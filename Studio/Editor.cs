@@ -17,6 +17,8 @@ public partial class Editor : Window
     int frame;
     bool dirty;
     Prop? Current => scene.Props.Find(p => p.Id == selected);
+    bool HasCharacter => scene.Model != "Empty" || scene.Recipe != null || rig.Base.Count > 0;
+    string CharacterLabel => scene.Recipe != null ? Pretty(Path.GetFileNameWithoutExtension(scene.Recipe)) : scene.Model;
     readonly Stack<string> undo = new(), redo = new();
     readonly DispatcherTimer autosave = new() { Interval = TimeSpan.FromSeconds(45) };
     readonly string recoveryFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "aRigStudio", "Recovery");
@@ -35,6 +37,8 @@ public partial class Editor : Window
         B(Output, "Import OBJ", Import); B(Output, "Export GLB  ↗", ExportFile, true);
         Section(Library, "Start a scene");
         B(Library, "Create from scratch", StartFigure, true);
+        B(Library, "Celeste    /    Showcase", () => LoadRecipeCharacter("celeste"));
+        B(Library, "Vesper    /    Showcase", () => LoadRecipeCharacter("vesper"));
         foreach (string name in Scene.Starters) B(Library, name + "    /    Character", () => New(name));
         B(Library, "Empty studio", () => New("Empty"));
         B(Views, "Front", () => Camera(0, 0)); B(Views, "Side", () => Camera(-MathF.PI / 2, 0));
@@ -108,7 +112,11 @@ public partial class Editor : Window
     void History(Stack<string> from, Stack<string> to)
     {
         if (from.Count == 0) return;
-        Stop(); to.Push(scene.Pack()); scene = Scene.Read(from.Pop()); dirty = true; ClearFace();
+        Stop(); to.Push(scene.Pack());
+        var prev = Scene.Read(from.Pop());
+        if (prev.Model != scene.Model || prev.Recipe != scene.Recipe)
+            rig = prev.Recipe != null ? CharacterBuilder.BuildByName(prev.Recipe) : new Rig(prev.Model);
+        scene = prev; dirty = true; ClearFace();
         if (Current == null && mode is "Model" or "Sculpt")
             selected = scene.Props.FirstOrDefault(p => p.Id == portraitId)?.Id ?? scene.Props.FirstOrDefault()?.Id ?? "";
         Refresh();
@@ -127,12 +135,54 @@ public partial class Editor : Window
         if (name != "Empty") { next.Values["r/leftUpperArm/z"] = -65; next.Values["r/rightUpperArm/z"] = 65; }
         LoadScene(next, null);
     }
-    void LoadScene(Scene next, string? path)
+    void LoadRecipeCharacter(string name)
     {
-        var nextRig = new Rig(next.Model); nextRig.Update(next);
+        if (!Leave()) return;
+        var built = CharacterBuilder.BuildByName(name);
+        bool isVesper = name.Equals("vesper", StringComparison.OrdinalIgnoreCase);
+        var next = new Scene
+        {
+            Model = "Empty",
+            Recipe = name,
+            Springs = built.Springs,
+            Colliders = built.Colliders,
+            Render = new RenderSettings
+            {
+                Look = isVesper ? RenderLook.Anime : RenderLook.Soft,
+                Camera = CameraMode.Perspective,
+                Fov = LensFov(85f),
+                Light = isVesper ? LightPreset.Dramatic : LightPreset.Studio,
+                Outlines = true,
+                OutlineWidth = isVesper ? 1.15f : 0.9f,
+                OutlineColor = isVesper ? 0x14101A : 0x261E34,
+                FloorShadow = !isVesper,
+                CastShadow = !isVesper,
+                FloorReflection = isVesper,
+                ReflectionBlur = isVesper,
+                Ao = 0.55f,
+                Sss = 0.65f,
+                BounceStrength = 0.35f,
+                EnvironmentIntensity = 0.45f,
+                Bloom = isVesper ? 0.18f : 0.35f,
+                BackgroundTop = isVesper ? 0x14151D : 0x282A34,
+                BackgroundBottom = isVesper ? 0x090A0F : 0x1C1E26
+            }
+        };
+        if (isVesper) Poses.Contrapposto(next, built);
+        else Poses.APose(next, built);
+        SpringSolver.SolveStatic(next, built, 24);
+        LoadScene(next, null, built);
+        Say($"Loaded {Pretty(name)} showcase recipe ({built.Base.Count} bones, {built.Springs.Count} spring chains).");
+    }
+    static float LensFov(float focalMm) => 2f * MathF.Atan(12f / Math.Clamp(focalMm, 12f, 300f)) * (180f / MathF.PI);
+    void LoadScene(Scene next, string? path, Rig? prebuilt = null)
+    {
+        var nextRig = prebuilt ?? (next.Recipe != null ? CharacterBuilder.BuildByName(next.Recipe) : new Rig(next.Model));
+        nextRig.Update(next);
         scene = next; rig = nextRig; file = path; session = Guid.NewGuid().ToString("N"); copied = null;
         undo.Clear(); redo.Clear(); dirty = false; frame = scene.Playhead; selected = scene.Props.FirstOrDefault()?.Id ?? "";
-        bone = "head"; material = "hair"; mode = scene.Model == "Empty" ? "Model" : "Character";
+        bone = "head"; material = rig.Parts.FirstOrDefault()?.Name ?? "hair";
+        mode = HasCharacter ? "Character" : "Model";
         ClearFace(); Camera(-.23f, .13f); Refresh();
         if (Current?.Blueprint != null) Fit();
         Say("Scene loaded. Double-click a slider to reset it.");
@@ -176,12 +226,12 @@ public partial class Editor : Window
             Title = "Export character: choose where it is going under \"Save as type\"",
             Filter = string.Join("|", ExportProfiles.All.Select(p => "For " + p.Label + " (*.glb)|*.glb")),
             FilterIndex = exportProfile + 1,
-            FileName = file == null ? scene.Model : Path.GetFileNameWithoutExtension(file)
+            FileName = file == null ? (scene.Recipe ?? scene.Model) : Path.GetFileNameWithoutExtension(file)
         };
         if (d.ShowDialog() != true) return;
         exportProfile = Math.Clamp(d.FilterIndex - 1, 0, ExportProfiles.All.Length - 1);
         var profile = ExportProfiles.All[exportProfile];
-        Scene.Write(d.FileName, Export.Glb(scene, rig, profile));
+        Scene.Write(d.FileName, Export.Glb(scene, rig, profile, groupMaterials: rig.Procedural));
         Say("Exported " + d.FileName + " for " + profile.Label + ". To change that, export again and use \"Save as type\".");
     }
     void Draw(bool update = false)
@@ -197,7 +247,7 @@ public partial class Editor : Window
     void Camera(float spin, float tilt)
     {
         View.Spin = spin; View.Tilt = tilt;
-        if (mode != "Sculpt") { View.Center = new(0, scene.Model == "Empty" ? 0 : .87f, 0); View.Zoom = 1; }
+        if (mode != "Sculpt") { View.Center = new(0, HasCharacter ? .87f : 0, 0); View.Zoom = 1; }
         Draw(true);
     }
     void Fit()
@@ -248,10 +298,10 @@ public partial class Editor : Window
         frame = scene.Playhead = Math.Clamp(scene.Playhead, 0, scene.End);
         TitleBar(); Modes.Children.Clear(); Tree.Children.Clear();
         foreach (var m in new[] { "Character", "Model", "Sculpt", "Materials", "Rig", "Animate" }) B(Modes, m, () => Switch(m), mode == m).Padding = new(8, 7, 8, 7);
-        Section(Tree, "Scene   /   " + (scene.Props.Count + (scene.Model == "Empty" ? 0 : 1)));
-        if (scene.Model != "Empty")
+        Section(Tree, "Scene   /   " + (scene.Props.Count + (HasCharacter ? 1 : 0)));
+        if (HasCharacter)
         {
-            B(Tree, "◇   " + scene.Model, () => Switch("Character"), selected == "");
+            B(Tree, "◇   " + CharacterLabel, () => Switch("Character"), selected == "");
             Text(Tree, $"{rig.Base.Count} bones   ·   {rig.Expressions.Length} shapes", Dim).FontSize = 12;
         }
         foreach (var p in scene.Props)
@@ -259,7 +309,7 @@ public partial class Editor : Window
             string label = p.Name.Length > 19 ? p.Name[..17] + "…" : p.Name;
             B(Tree, "▱   " + label, () => { selected = p.Id; ClearFace(); Switch(mode == "Sculpt" ? "Sculpt" : "Model"); }, p.Id == selected, p.Name);
         }
-        if (scene.Model == "Empty" && scene.Props.Count == 0) Text(Tree, "Build a figure in Sculpt or add individual shapes in Model.", Dim);
+        if (!HasCharacter && scene.Props.Count == 0) Text(Tree, "Build a figure in Sculpt or add individual shapes in Model.", Dim);
         Section(Tree, "Recovery");
         B(Tree, "Browse autosaves", () =>
         {

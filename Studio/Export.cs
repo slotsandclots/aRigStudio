@@ -356,12 +356,19 @@ public static class Export
             ViewVec3 = BufferViewOnly
         };
 
+        var usedExtensions = new HashSet<string>(StringComparer.Ordinal);
         if (activeParts.Count > 0)
         {
             if (groupMaterials)
-                BuildGroupedPrimitives(s, rig, activeParts, morphCount, materials, accessors, bodyPrimitives, facePrimitives, bufDel, AddPngTexture);
+                BuildGroupedPrimitives(s, rig, activeParts, morphCount, materials, accessors, bodyPrimitives, facePrimitives, bufDel, AddPngTexture, usedExtensions);
             else
-                BuildIndividualPrimitives(s, rig, activeParts, morphCount, materials, accessors, bodyPrimitives, facePrimitives, bufDel, AddPngTexture);
+                BuildIndividualPrimitives(s, rig, activeParts, morphCount, materials, accessors, bodyPrimitives, facePrimitives, bufDel, AddPngTexture, usedExtensions);
+        }
+        if (usedExtensions.Count > 0)
+        {
+            var extArr = new JsonArray();
+            foreach (string ext in usedExtensions.Order(StringComparer.Ordinal)) extArr.Add(ext);
+            g["extensionsUsed"] = extArr;
         }
 
         int morphMeshIndex = -1;
@@ -495,7 +502,8 @@ public static class Export
         JsonArray bodyPrimitives,
         JsonArray facePrimitives,
         BufferDelegate writeBuf,
-        Func<int[], int, int, bool, int> addPngTexture)
+        Func<int[], int, int, bool, int> addPngTexture,
+        HashSet<string> usedExtensions)
     {
         foreach (var part in parts)
         {
@@ -536,6 +544,7 @@ public static class Export
                 float e = Math.Clamp(style.Emissive, 0f, 1f);
                 matObj["emissiveFactor"] = J(new float[] { Math.Clamp(em[0] * e, 0f, 1f), Math.Clamp(em[1] * e, 0f, 1f), Math.Clamp(em[2] * e, 0f, 1f) });
             }
+            ApplyTactileMaterialExtensions(matObj, style, usedExtensions);
 
             int matIdx = materials.Count;
             materials.Add(matObj);
@@ -543,6 +552,58 @@ public static class Export
             bool hasMorphs = morphCount > 0 && part.Morphs.Length > 0;
             var prim = WriteSurfacePrimitive(part, matIdx, rig.Base.Count > 0, hasMorphs ? morphCount : 0, accessors, writeBuf);
             if (hasMorphs) facePrimitives.Add(prim); else bodyPrimitives.Add(prim);
+        }
+    }
+
+    static void ApplyTactileMaterialExtensions(JsonObject matObj, MaterialStyle style, HashSet<string> usedExtensions)
+    {
+        JsonObject? exts = null;
+        if (style.Clearcoat > 0.01f)
+        {
+            exts ??= new JsonObject();
+            exts["KHR_materials_clearcoat"] = new JsonObject
+            {
+                ["clearcoatFactor"] = Math.Clamp(style.Clearcoat, 0f, 1f),
+                ["clearcoatRoughnessFactor"] = Math.Clamp(style.ClearcoatRoughness, 0f, 1f)
+            };
+            usedExtensions.Add("KHR_materials_clearcoat");
+        }
+        if (style.Sheen > 0.01f)
+        {
+            exts ??= new JsonObject();
+            float sheen = Math.Clamp(style.Sheen, 0f, 1f);
+            var sc = LinearRgb(style.SheenColor, 1f);
+            exts["KHR_materials_sheen"] = new JsonObject
+            {
+                ["sheenColorFactor"] = J(new float[] { sc[0] * sheen, sc[1] * sheen, sc[2] * sheen }),
+                ["sheenRoughnessFactor"] = Math.Clamp(1f - sheen * 0.45f, 0.25f, 0.85f)
+            };
+            usedExtensions.Add("KHR_materials_sheen");
+        }
+        if (style.Iridescence > 0.01f)
+        {
+            exts ??= new JsonObject();
+            exts["KHR_materials_iridescence"] = new JsonObject
+            {
+                ["iridescenceFactor"] = Math.Clamp(style.Iridescence, 0f, 1f)
+            };
+            usedExtensions.Add("KHR_materials_iridescence");
+        }
+        if (exts != null) matObj["extensions"] = exts;
+
+        // Preserve anime/tactile shader metadata for Unreal, Unity, and Blender importers.
+        if (style.Sss > 0.01f || style.Anisotropy > 0.01f || style.HairRing > 0.01f || style.ShadowTint != 0)
+        {
+            var ms = new JsonObject
+            {
+                ["sss"] = Math.Clamp(style.Sss, 0f, 1f),
+                ["anisotropy"] = Math.Clamp(style.Anisotropy, 0f, 1f),
+                ["hairRing"] = Math.Clamp(style.HairRing, 0f, 1f)
+            };
+            if (style.ShadowTint != 0)
+                ms["shadowTint"] = "#" + (style.ShadowTint & 0xffffff).ToString("X6");
+            var extras = (matObj["extras"] ??= new JsonObject()).AsObject();
+            extras["materialStyle"] = ms;
         }
     }
 
@@ -644,7 +705,8 @@ public static class Export
         JsonArray bodyPrimitives,
         JsonArray facePrimitives,
         BufferDelegate buf,
-        Func<int[], int, int, bool, int> addPngTexture)
+        Func<int[], int, int, bool, int> addPngTexture,
+        HashSet<string> usedExtensions)
     {
         // Bucket surfaces into at most 5 canonical groups (plus optional Outfit_Sheer for BLEND stockings/fishnet -> <= 6 total).
         var buckets = new Dictionary<string, List<Surface>>(StringComparer.Ordinal);
@@ -665,8 +727,11 @@ public static class Export
             var (atlasPixels, atlasW, atlasH, remappedUvs, hasAlpha) = PackGroupAtlas(s, groupParts);
             int texIdx = addPngTexture(atlasPixels, atlasW, atlasH, true);
 
-            // Derive aggregate PBR properties for the group material.
+            // Derive aggregate PBR + tactile finish properties for the group material.
             float metallic = 0f, roughness = 0f, emissive = 0f;
+            float clearcoat = 0f, clearcoatRough = 0.08f, sheen = 0f, iridescence = 0f;
+            float sss = 0f, anisotropy = 0f, hairRing = 0f;
+            int sheenColor = 0xffffff, shadowTint = 0;
             float cutoff = 0.5f;
             bool twoSided = false;
             bool allBlend = true;
@@ -683,6 +748,13 @@ public static class Export
                     emissive = st.Emissive;
                     emissiveRgb = s.Colors.TryGetValue(p.Name, out var hex) ? Convert.ToInt32(hex, 16) : p.Color;
                 }
+                if (st.Clearcoat > clearcoat) { clearcoat = st.Clearcoat; clearcoatRough = st.ClearcoatRoughness; }
+                if (st.Sheen > sheen) { sheen = st.Sheen; sheenColor = st.SheenColor; }
+                if (st.Iridescence > iridescence) iridescence = st.Iridescence;
+                if (st.Sss > sss) sss = st.Sss;
+                if (st.Anisotropy > anisotropy) anisotropy = st.Anisotropy;
+                if (st.HairRing > hairRing) hairRing = st.HairRing;
+                if (shadowTint == 0 && st.ShadowTint != 0) shadowTint = st.ShadowTint;
                 if (p.TwoSided) twoSided = true;
                 if (p.Alpha != "BLEND") allBlend = false;
                 if (p.Alpha == "MASK") { anyMask = true; cutoff = MathF.Min(cutoff, p.Cutoff); }
@@ -715,6 +787,19 @@ public static class Export
                 float e = Math.Clamp(emissive, 0f, 1f);
                 matObj["emissiveFactor"] = J(new float[] { Math.Clamp(em[0] * e, 0f, 1f), Math.Clamp(em[1] * e, 0f, 1f), Math.Clamp(em[2] * e, 0f, 1f) });
             }
+            var groupStyle = new MaterialStyle
+            {
+                Clearcoat = clearcoat,
+                ClearcoatRoughness = clearcoatRough,
+                Sheen = sheen,
+                SheenColor = sheenColor,
+                Iridescence = iridescence,
+                Sss = sss,
+                Anisotropy = anisotropy,
+                HairRing = hairRing,
+                ShadowTint = shadowTint
+            };
+            ApplyTactileMaterialExtensions(matObj, groupStyle, usedExtensions);
 
             int matIdx = materials.Count;
             materials.Add(matObj);

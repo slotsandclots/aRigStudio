@@ -601,6 +601,83 @@ public class RigUpgradeTests
     }
 
     [Fact]
+    public void ProceduralAndGroupedGlbExportWritesKhrTactileExtensionsAndMaterialStyleExtras()
+    {
+        var rig = BuildSyntheticProceduralRig(out var scene);
+        // Author explicit tactile finishes on synthetic surfaces
+        rig.Parts.First(p => p.Name == "bodysuit").Style = new MaterialStyle
+        {
+            Roughness = 0.2f, Specular = 0.9f, Clearcoat = 0.90f, ClearcoatRoughness = 0.06f
+        };
+        rig.Parts.First(p => p.Name == "gloves").Style = new MaterialStyle
+        {
+            Roughness = 0.72f, Sheen = 0.62f, SheenColor = 0xFFF5FA
+        };
+        rig.Parts.First(p => p.Name == "halo").Style = new MaterialStyle
+        {
+            Roughness = 0.15f, Metallic = 0.88f, Iridescence = 0.72f, Anisotropy = 0.75f, Emissive = 1.2f
+        };
+        rig.Parts.First(p => p.Name == "skin_body").Style = new MaterialStyle
+        {
+            Roughness = 0.72f, Sss = 0.65f, ShadowTint = 0xDBA4A4
+        };
+        rig.Parts.First(p => p.Name == "hair_front").Style = new MaterialStyle
+        {
+            Roughness = 0.40f, HairRing = 0.72f
+        };
+
+        foreach (bool grouped in new[] { false, true })
+        {
+            byte[] glb = Export.Glb(scene, rig, ExportProfiles.Neutral, groupMaterials: grouped);
+            ValidateGlbStructure(glb);
+            var g = Mesh.GltfJson(glb);
+
+            var extUsed = g["extensionsUsed"]!.AsArray().Select(e => e!.ToString()).ToArray();
+            Assert.Contains("KHR_materials_clearcoat", extUsed);
+            Assert.Contains("KHR_materials_sheen", extUsed);
+            Assert.Contains("KHR_materials_iridescence", extUsed);
+
+            var mats = g["materials"]!.AsArray();
+            var clearcoatMat = mats.FirstOrDefault(m => m?["extensions"]?["KHR_materials_clearcoat"] != null);
+            Assert.NotNull(clearcoatMat);
+            Assert.Equal(0.90f, clearcoatMat!["extensions"]!["KHR_materials_clearcoat"]!["clearcoatFactor"]!.GetValue<float>(), 1e-3f);
+            Assert.Equal(0.06f, clearcoatMat["extensions"]!["KHR_materials_clearcoat"]!["clearcoatRoughnessFactor"]!.GetValue<float>(), 1e-3f);
+
+            var sheenMat = mats.FirstOrDefault(m => m?["extensions"]?["KHR_materials_sheen"] != null);
+            Assert.NotNull(sheenMat);
+            Assert.Equal(3, sheenMat!["extensions"]!["KHR_materials_sheen"]!["sheenColorFactor"]!.AsArray().Count);
+
+            var iridMat = mats.FirstOrDefault(m => m?["extensions"]?["KHR_materials_iridescence"] != null);
+            Assert.NotNull(iridMat);
+            Assert.Equal(0.72f, iridMat!["extensions"]!["KHR_materials_iridescence"]!["iridescenceFactor"]!.GetValue<float>(), 1e-3f);
+
+            // extras.materialStyle preserves sss, anisotropy, hairRing, shadowTint
+            Assert.Contains(mats, m => m?["extras"]?["materialStyle"]?["sss"]?.GetValue<float>() > 0.5f);
+            Assert.Contains(mats, m => m?["extras"]?["materialStyle"]?["anisotropy"]?.GetValue<float>() > 0.5f);
+            Assert.Contains(mats, m => m?["extras"]?["materialStyle"]?["hairRing"]?.GetValue<float>() > 0.5f);
+            Assert.Contains(mats, m => m?["extras"]?["materialStyle"]?["shadowTint"]?.ToString() == "#DBA4A4");
+        }
+
+        // Verify extensionsUsed is omitted when no KHR extensions are active.
+        var plainRig = new Rig("Empty") { Procedural = true };
+        plainRig.Base.Add(new("root", "", default));
+        plainRig.Parts.Add(new Surface
+        {
+            Name = "matte_box",
+            Style = new MaterialStyle { Roughness = 0.8f },
+            Vertices = [new(0, 0, 0), new(1, 0, 0), new(0, 1, 0)],
+            Normals = [V.UnitZ, V.UnitZ, V.UnitZ],
+            Indices = [0, 1, 2],
+            Bones = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            Weights = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
+        });
+        plainRig.InitProceduralShares();
+        var plainGlb = Export.Glb(new Scene { Model = "Empty" }, plainRig);
+        ValidateGlbStructure(plainGlb);
+        Assert.Null(Mesh.GltfJson(plainGlb)["extensionsUsed"]);
+    }
+
+    [Fact]
     public void BatchRigCommandsExecuteEndToEnd()
     {
         string tempDir = Path.Combine(Path.GetTempPath(), "arig-batch-rig-" + Guid.NewGuid().ToString("N"));

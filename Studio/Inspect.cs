@@ -76,10 +76,90 @@ public partial class Editor
             default: AnimationPanel(); break;
         }
     }
+    void StudioLookPanel()
+    {
+        var rs = scene.Render ?? new RenderSettings();
+        void UpdateRender(Action<RenderSettings> edit) => Change(() =>
+        {
+            scene.Render ??= new RenderSettings();
+            edit(scene.Render);
+        });
+
+        Section(Inspector, "Showcase recipes");
+        var recRow = Row();
+        B(recRow, "Celeste", () => LoadRecipeCharacter("celeste"), string.Equals(scene.Recipe, "celeste", StringComparison.OrdinalIgnoreCase));
+        B(recRow, "Vesper", () => LoadRecipeCharacter("vesper"), string.Equals(scene.Recipe, "vesper", StringComparison.OrdinalIgnoreCase));
+
+        Section(Inspector, "Studio look");
+        var lookRow = Row();
+        foreach (var lk in new[] { RenderLook.Classic, RenderLook.Anime, RenderLook.Soft })
+            B(lookRow, lk.ToString(), () => UpdateRender(r => r.Look = lk), rs.Look == lk);
+
+        Section(Inspector, "Lighting");
+        var lights = new[] { LightPreset.Studio, LightPreset.Dramatic, LightPreset.GoldenHour, LightPreset.BlueHour, LightPreset.Chiaroscuro, LightPreset.Overcast, LightPreset.Front, LightPreset.Rim, LightPreset.Soft };
+        Choose(lights.Select(l => l.ToString()), rs.Light.ToString(), v => UpdateRender(r =>
+        {
+            if (Enum.TryParse<LightPreset>(v, out var lp)) r.Light = lp;
+        }));
+
+        Section(Inspector, "Camera lens");
+        var lensRow = Row();
+        bool isOrtho = rs.Camera == CameraMode.Orthographic;
+        B(lensRow, "Ortho", () => UpdateRender(r => r.Camera = CameraMode.Orthographic), isOrtho);
+        foreach (var (label, mm) in new[] { ("85mm", 85f), ("50mm", 50f), ("24mm", 24f) })
+        {
+            float fov = LensFov(mm);
+            bool active = !isOrtho && MathF.Abs(rs.Fov - fov) < 2.5f;
+            B(lensRow, label, () => UpdateRender(r => { r.Camera = CameraMode.Perspective; r.Fov = fov; }), active);
+        }
+
+        Section(Inspector, "Floor");
+        var floorRow = Row();
+        bool fOff = !rs.FloorShadow && !rs.FloorReflection && !rs.CastShadow;
+        bool fShadow = (rs.FloorShadow || rs.CastShadow) && !rs.FloorReflection;
+        bool fReflect = rs.FloorReflection && !rs.CastShadow && !rs.FloorShadow;
+        bool fBoth = rs.FloorReflection && (rs.CastShadow || rs.FloorShadow);
+        B(floorRow, "Off", () => UpdateRender(r => { r.FloorShadow = false; r.FloorReflection = false; r.CastShadow = false; r.ReflectionBlur = false; }), fOff);
+        B(floorRow, "Shadow", () => UpdateRender(r => { r.FloorShadow = true; r.CastShadow = true; r.FloorReflection = false; r.ReflectionBlur = false; }), fShadow);
+        B(floorRow, "Reflect", () => UpdateRender(r => { r.FloorShadow = false; r.CastShadow = false; r.FloorReflection = true; r.ReflectionBlur = true; }), fReflect);
+        B(floorRow, "Cast+Reflect", () => UpdateRender(r => { r.FloorShadow = true; r.CastShadow = true; r.FloorReflection = true; r.ReflectionBlur = true; }), fBoth);
+
+        Section(Inspector, "Color grade");
+        var grades = Enum.GetNames<ColorGrade>();
+        Choose(grades, rs.Grade.ToString(), v => UpdateRender(r =>
+        {
+            if (Enum.TryParse<ColorGrade>(v, out var cg)) r.Grade = cg;
+        }));
+
+        Section(Inspector, "Optics & finish");
+        var fxRow = Row();
+        B(fxRow, "SSAO", () => UpdateRender(r => r.Ao = r.Ao > 0.01f ? 0f : 0.65f), rs.Ao > 0.01f);
+        B(fxRow, "SSS", () => UpdateRender(r => r.Sss = r.Sss > 0.01f ? 0f : 0.70f), rs.Sss > 0.01f);
+        B(fxRow, "Vignette", () => UpdateRender(r => r.Vignette = r.Vignette > 0.01f ? 0f : 0.35f), rs.Vignette > 0.01f);
+        B(fxRow, "Bokeh BG", () => UpdateRender(r => r.BokehBackground = !r.BokehBackground), rs.BokehBackground);
+        B(fxRow, "Silhouette", () => UpdateRender(r => r.Silhouette = !r.Silhouette), rs.Silhouette);
+
+        if (rig.Base.Count > 0)
+        {
+            Section(Inspector, "Quick pose");
+            var poseRow = Row();
+            B(poseRow, "Relax", () => Preset(false));
+            B(poseRow, "A-Pose", () => ApplyPosePreset("apose"));
+            B(poseRow, "Contrapposto", () => ApplyPosePreset("contrapposto"));
+            B(poseRow, "Overhead", () => ApplyPosePreset("overhead"));
+        }
+    }
+    void ApplyPosePreset(string preset) => Change(() =>
+    {
+        Poses.Apply(scene, rig, preset);
+        if (SpringSolver.AllChains(scene, rig).Count > 0) SpringSolver.SolveStatic(scene, rig, 24);
+        Edited();
+    });
     void Character()
     {
-        if (scene.Model == "Empty") { Section(Inspector, "Custom character"); Hint("Shape your figure in Sculpt. Pose it in Rig."); B(Inspector, "Open Sculpt", () => Switch("Sculpt"), true); return; }
-        Section(Inspector, scene.Model + "   /   Proportions");
+        StudioLookPanel();
+        if (!HasCharacter) { Section(Inspector, "Custom character"); Hint("Shape your figure in Sculpt. Pose it in Rig."); B(Inspector, "Open Sculpt", () => Switch("Sculpt"), true); return; }
+        Section(Inspector, CharacterLabel + "   /   Proportions");
         void Body(string title, string[] names, string axes, float low, float high)
         {
             var keys = names.SelectMany(n => axes.Select(a => "s/" + n + "/" + a)).ToArray();
@@ -280,6 +360,11 @@ public partial class Editor
         if (rig.Base.Count > 0)
         {
             B(row, "Relax", () => Preset(false)); B(row, "T-pose", () => Preset(true));
+            B(row, "A-Pose", () => ApplyPosePreset("apose"));
+            B(row, "Contrapposto", () => ApplyPosePreset("contrapposto"));
+            B(row, "Overhead", () => ApplyPosePreset("overhead"));
+            if (SpringSolver.AllChains(scene, rig).Count > 0)
+                B(row, "Settle physics", () => Change(() => { SpringSolver.SolveStatic(scene, rig, 24); Edited(); }));
         }
         B(row, "+ Joint", () => Change(() =>
         {
