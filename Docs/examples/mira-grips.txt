@@ -1,0 +1,10 @@
+# Mira's hands: a fist on the left, a pinch on the right, with a close look at each.
+new Mira
+pose t
+grip left fist
+grip right pinch
+picture leftHand mira-fist.png
+picture rightHand mira-pinch.png
+curl left index 0
+picture leftHand mira-pointing.png
+sheet mira-grips.png

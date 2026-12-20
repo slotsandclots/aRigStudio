@@ -185,6 +185,9 @@ Chest, waist and hips reshape the body and the clothes on it together. `reset ha
 | `pose relax` | Arms lowered, everything else straight. This is how a new character starts. |
 | `pose t` | Arms straight out to the sides. |
 | `turn head 0 25 0` | Turns a joint, in degrees, around its x, y and z axes. |
+| `raise left 90` | Lifts that arm from straight out to the side: 90 is straight up, -70 is down by the side. It goes from -90 to 100. Above 30 the collarbone shares the lift, as a real shoulder does, so the shoulder rises with the arm. It replaces any earlier turn of that arm and collarbone, so swing the arm forward with `turn` afterwards. Use `right` for the other arm. |
+| `grip left fist` | Sets the whole hand to a grip: `open`, `relaxed`, `fist` or `pinch` (thumb and index fingertips together). Use `right` for the other hand. Works on characters whose hands have finger joints; today that is Mira. |
+| `curl left index 0.5` | Curls one finger: 0 is straight, 1 is fully closed. Fingers are `thumb`, `index`, `middle`, `ring` and `little`; `all` curls every finger. It replaces any earlier turn of that finger's joints. |
 | `reach leftHand 0.3 1.4 0.2` | Moves a hand or foot to a spot, in metres, bending the elbow or knee to get there. The floor is 0 and up is the second number. |
 | `reach leftHand by 0 0.2 0` | Moves a hand or foot from where it is now. |
 
@@ -210,9 +213,9 @@ Once a project has an animation, a pose or face change is recorded at the curren
 | --- | --- |
 | `save hero.arig` | Saves the editable project. |
 | `export hero.glb` | Exports a GLB file with the editor's own bone names, for Blender and other tools. |
-| `export hero.glb for unreal` | The same file with Unreal Engine bone names. `for unity` gives Unity bone names. |
+| `export hero.glb for unreal` | The same character with Unreal Engine bone names and its materials gathered into a handful. `for unity` does the same with Unity bone names. |
 | `sheet hero.png` | Saves the turnaround sheet. |
-| `picture face hero-face.png` | Saves one larger view: `front`, `left`, `back`, `right`, `above`, `below`, `face` or `threequarter`. |
+| `picture face hero-face.png` | Saves one larger view: `front`, `left`, `back`, `right`, `above`, `below`, `face` or `threequarter`. `leftHand` and `rightHand` give a close look at one hand's grip from the front, from the thumb side and from underneath. The hand is shown with the arm straight out, whatever the pose, so nothing hides it. |
 | `list` | Writes the current settings, face shapes, surfaces and joints to the log. |
 
 ## Not in the no-mouse mode yet

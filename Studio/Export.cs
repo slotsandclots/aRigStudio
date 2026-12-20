@@ -16,7 +16,8 @@ public static class Export
         }
         return [Channel(0), Channel(2), Channel(4), 1];
     }
-    // The profile only changes what the bones are called in the file (see ExportProfiles.cs).
+    // The profile sets what the bones are called in the file and whether a built-in character's
+    // materials are gathered into a handful (see ExportProfiles.cs and MaterialMerge.cs).
     public static byte[] Glb(Scene original, Rig rig, ExportProfile? profile = null)
     {
         profile ??= ExportProfiles.Neutral;
@@ -278,6 +279,11 @@ public static class Export
             ["channels"] = channels,
             ["samplers"] = samplers
         });
+        // Engine exports gather the character's materials into a handful. If that cannot be done
+        // the file is left as it was, and says so, which is still a complete export.
+        if (profile.MergeMaterials && rig.Base.Count > 0)
+            (g["asset"]!["extras"] ??= new JsonObject())["materials"] =
+                MaterialMerge.Apply(g, bin, rig.Source["materials"]!.AsArray().Count, rig.Source["meshes"]!.AsArray().Count) ? "merged" : "separate";
         // Rename the bones for the chosen engine last, because everything above finds them by
         // the editor's own names. Engines need every bone name to be different, and Unreal
         // ignores capitals when it compares them, so a joint the user added whose name is

@@ -286,9 +286,11 @@ public static class Png
         int p = a + b - c, pa = Math.Abs(p - a), pb = Math.Abs(p - b), pc = Math.Abs(p - c);
         return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
     }
-    // Writes solid pictures: each pixel is red, green, blue from the third byte down.
-    public static byte[] Write(int[] rgb, int w, int h)
+    // Each pixel is red, green, blue from the third byte down. With opacity, the top byte is
+    // kept as each pixel's opacity; without it the picture is solid.
+    public static byte[] Write(int[] rgb, int w, int h, bool opacity = false)
     {
+        int step = opacity ? 4 : 3;
         if (rgb.Length != w * h) throw new ArgumentException("Picture size does not match its pixels.");
         using var file = new MemoryStream();
         file.Write(Signature);
@@ -303,17 +305,18 @@ public static class Png
             void Number(uint v) => file.Write([(byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v]);
             Number((uint)data.Length); file.Write(body); Number(c);
         }
-        Chunk("IHDR", [(byte)(w >> 24), (byte)(w >> 16), (byte)(w >> 8), (byte)w, (byte)(h >> 24), (byte)(h >> 16), (byte)(h >> 8), (byte)h, 8, 2, 0, 0, 0]);
+        Chunk("IHDR", [(byte)(w >> 24), (byte)(w >> 16), (byte)(w >> 8), (byte)w, (byte)(h >> 24), (byte)(h >> 16), (byte)(h >> 8), (byte)h, 8, (byte)(opacity ? 6 : 2), 0, 0, 0]);
         using var packed = new MemoryStream();
         using (var z = new ZLibStream(packed, CompressionLevel.Optimal, true))
         {
-            var line = new byte[w * 3 + 1];
+            var line = new byte[w * step + 1];
             for (int y = 0; y < h; y++)
             {
                 for (int x = 0; x < w; x++)
                 {
                     int c = rgb[y * w + x];
-                    line[x * 3 + 1] = (byte)(c >> 16); line[x * 3 + 2] = (byte)(c >> 8); line[x * 3 + 3] = (byte)c;
+                    line[x * step + 1] = (byte)(c >> 16); line[x * step + 2] = (byte)(c >> 8); line[x * step + 3] = (byte)c;
+                    if (opacity) line[x * step + 4] = (byte)(c >> 24);
                 }
                 z.Write(line);
             }

@@ -72,7 +72,7 @@ public partial class Editor
         Current.Points[cheek] += new V(.01f, 0, 0);
         require(Scene.Read(scene.Pack()).Props[0].Pairs()[cheek] == other, "Lost asymmetric pairing");
         Current.Points[cheek] = prior[cheek];
-        RigFigure(); require(rig.Bones.Count == 18 && Current!.Skin != null, "Fitted skeleton");
+        RigFigure(); require(rig.Bones.Count == 20 && Current!.Skin != null, "Fitted skeleton");
         scene.Key(0); DragJoint("leftHand", rig.World["leftHand"].Translation + new V(-.19f, .21f, .03f)); scene.Key(24);
         scene.Seek(24); Refresh(); capture("fitted");
         var keys = JsonSerializer.Serialize(scene.Keys);

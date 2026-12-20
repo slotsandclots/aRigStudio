@@ -13,7 +13,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Studio/Portrait.cs;../Studio/PortraitPaint.cs;../Studio/Hair.cs" LinkBase="Studio" />
-    <Compile Include="../Studio/Scene.cs;../Studio/Polygon.cs;../Studio/MeshTools.cs;../Studio/Clay.cs;../Studio/Rig.cs;../Studio/Export.cs;../Studio/ExportProfiles.cs;../Studio/Picture.cs;../Studio/Batch.cs" LinkBase="Studio" />
+    <Compile Include="../Studio/Scene.cs;../Studio/Polygon.cs;../Studio/MeshTools.cs;../Studio/Clay.cs;../Studio/Rig.cs;../Studio/Export.cs;../Studio/ExportProfiles.cs;../Studio/MaterialMerge.cs;../Studio/Picture.cs;../Studio/Batch.cs;../Studio/Hands.cs" LinkBase="Studio" />
     <EmbeddedResource Include="../Studio/Characters/*.glb" LogicalName="%(Filename).glb" />
     <InternalsVisibleTo Include="aRigStudio.Engine.Tests" />
   </ItemGroup>

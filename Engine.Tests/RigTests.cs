@@ -199,7 +199,7 @@ public class RigTests
         scene.Joints = plan.Skeleton();
         rig.Update(scene);
         figure.Skin = plan.Bind(figure, rig);
-        Assert.Equal(18, rig.Bones.Count);
+        Assert.Equal(20, rig.Bones.Count);
         Assert.Equal(figure.Points.Count, figure.Skin.Weights.Count);
         figure.Check();
 
