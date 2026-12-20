@@ -78,8 +78,9 @@ In Rig, add a joint. Add another to make a chain. Position them with the
 offset sliders. Select your object on the left. In Model, choose a bone to
 attach a rigid object to it, or bind with automatic weights for bending.
 Binding captures the CURRENT pose. Do this before animating whenever possible.
-To refine a bend, click a face and then a corner. Pick its two joints and
-adjust the second joint's weight. Use Rig to test your changes.
+To refine a bend, click a face and then a corner. A corner can follow up to
+four joints. Pick each joint and set its weight. The first joint gets what
+the others leave over. Use Rig to test your changes.
 The starter characters already have their own skeleton and skin weights.
 
 Animate
@@ -98,6 +99,8 @@ Use Save for the editable .arig project. Use Browse autosaves to recover one
 of the last three snapshots for a session. The app takes a snapshot every
 45 seconds while there are unsaved changes. Sort by date to find recent copies.
 Use Save As after recovery. Keep your own backups of important projects.
+Projects saved by this version do not open in older copies of aRigStudio.
+Older projects open here unchanged.
 
 Export GLB writes the scene with textures, skeletons, facial shapes and motion
 where available. It is a separate file for use in other tools. Reopen .arig

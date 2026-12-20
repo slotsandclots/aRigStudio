@@ -13,6 +13,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Engine/aRigStudio.Engine.csproj" />
+    <None Include="Fixtures/*" CopyToOutputDirectory="PreserveNewest" />
     <Using Include="Xunit" />
     <Using Include="System.Numerics" />
     <Using Include="System.Text.Json.Nodes" />
