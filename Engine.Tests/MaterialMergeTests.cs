@@ -66,14 +66,16 @@ public class MaterialMergeTests
                         c[k] = float.Lerp(float.Lerp(Channel(x0, y0), Channel(x1, y0), x - x0), float.Lerp(Channel(x0, y1), Channel(x1, y1), x - x0), y - y0);
                     }
                 }
-                result.Add((positions[i], c[0] * factor[0], c[1] * factor[1], c[2] * factor[2], solid ? 1 : c[3] * factor[3]));
+                // Back to the 0..255 scale pictures are stored in, where equal steps look equal.
+                static float Stored(float v) => 255 * (v <= .0031308f ? 12.92f * v : 1.055f * MathF.Pow(v, 1 / 2.4f) - .055f);
+                result.Add((positions[i], Stored(c[0] * factor[0]), Stored(c[1] * factor[1]), Stored(c[2] * factor[2]), solid ? 255 : 255 * c[3] * factor[3]));
             }
         }
         return result;
     }
 
     [Theory]
-    [InlineData("Mira", 28, 7), InlineData("Nova", 40, 6), InlineData("Aria", 22, 6), InlineData("Wren", 16, 4)]
+    [InlineData("Mira", 28, 8), InlineData("Nova", 40, 5), InlineData("Aria", 22, 4), InlineData("Wren", 16, 4)]
     public void EngineExportsHaveAHandfulOfMaterials(string model, int before, int most)
     {
         var scene = new Scene { Model = model };
@@ -83,6 +85,7 @@ public class MaterialMergeTests
         {
             var merged = Export(scene, profile);
             var names = merged.List("materials").Select(m => m!["name"]!.ToString()).ToArray();
+            Assert.Equal("merged", merged.Json["asset"]!["extras"]!["materials"]!.ToString());
             Assert.True(names.Length <= most, model + " still has " + names.Length + " materials: " + string.Join(", ", names));
             Assert.Equal(names.Length, names.Distinct().Count());
             // One mesh part per material, so the engine draws each material once per mesh.
@@ -109,14 +112,13 @@ public class MaterialMergeTests
         var examples = new List<string>();
         foreach (var c in after)
         {
-            // Textures are resized by a few pixels to make room on the sheet, so allow a small difference.
+            // Pixels are copied, not resized, so only rounding separates the two: 2 steps out of 255.
             bool Close((V at, float r, float g, float b, float a) o) =>
-                Math.Abs(o.r - c.r) < .06f && Math.Abs(o.g - c.g) < .06f && Math.Abs(o.b - c.b) < .06f && Math.Abs(o.a - c.a) < .12f;
+                Math.Abs(o.r - c.r) < 2 && Math.Abs(o.g - c.g) < 2 && Math.Abs(o.b - c.b) < 2 && Math.Abs(o.a - c.a) < 2;
             Assert.True(known.Contains(c.at), "A point moved or appeared");
             if (!known[c.at].Any(Close)) { off++; examples.Add($"{c.at} now {c.r:F2},{c.g:F2},{c.b:F2},{c.a:F2} was {string.Join("|", known[c.at].Select(o => $"{o.r:F2},{o.g:F2},{o.b:F2},{o.a:F2}"))}"); }
         }
-        // Points that sit exactly on a hard edge in a texture can land a pixel to either side.
-        Assert.True(off <= after.Count / 200, off + " of " + after.Count + " points changed colour, such as " + string.Join("; ", examples.Take(6)));
+        Assert.True(off == 0, off + " of " + after.Count + " points changed colour, such as " + string.Join("; ", examples.Take(6)));
     }
 
     [Fact]
@@ -250,7 +252,8 @@ public class MaterialMergeTests
         Assert.Equal("clothes", MaterialMerge.Group("jacket_trim"));
         // See-through and cut-out parts get their own sheets, because engines draw them differently.
         var names = Export(new Scene { Model = "Mira" }, ExportProfiles.Unreal).List("materials").Select(m => m!["name"]!.ToString()).Order().ToArray();
-        Assert.Equal(["accessories", "clothes", "face", "face_iris", "face_soft", "hair", "skin"], names);
+        // Mira's body texture already fills the largest sheet, so her two skin materials stay as they are.
+        Assert.Equal(["accessories", "clothes", "face", "face_iris", "face_soft", "hair", "skin_body", "skin_face"], names);
     }
 
     [Fact]
@@ -262,5 +265,115 @@ public class MaterialMergeTests
         Assert.Equal(pixels, read);
         // Without opacity the picture is solid, as before.
         Assert.Equal(pixels.Select(p => p | unchecked((int)0xff000000)), Png.Read(Png.Write(pixels, 3, 2)).pixels);
+    }
+
+    // A starter's own file, ready to be changed by hand before merging.
+    static (JsonNode g, MemoryStream bin, int materials, int meshes) Raw(string model)
+    {
+        var rig = new Rig(model);
+        var bin = new MemoryStream();
+        bin.Write(rig.Bin);
+        return (rig.Source.DeepClone(), bin, rig.Source["materials"]!.AsArray().Count, rig.Source["meshes"]!.AsArray().Count);
+    }
+    static JsonNode Material(JsonNode g, string name) => g["materials"]!.AsArray().Single(m => m!["name"]!.ToString() == name)!;
+
+    [Fact]
+    public void EveryPatchHasItsOwnBorderAndPlainColoursSitOnACoarseGrid()
+    {
+        var file = Export(new Scene { Model = "Mira" }, ExportProfiles.Unreal);
+        int checkedPatches = 0;
+        foreach (var material in file.List("materials").Where(m => m!["extras"]?["sheet"] != null))
+        {
+            var texture = file.List("textures")[material!["pbrMetallicRoughness"]!["baseColorTexture"]!["index"]!.GetValue<int>()]!;
+            var (pixels, w, h) = Png.Read(file.View(file.List("images")[texture["source"]!.GetValue<int>()]!["bufferView"]!.GetValue<int>()));
+            var sheet = material["extras"]!["sheet"]!;
+            Assert.Equal((w, h), (sheet["width"]!.GetValue<int>(), sheet["height"]!.GetValue<int>()));
+            var patches = sheet["patches"]!.AsArray().Select(p => (x: p!["x"]!.GetValue<int>(), y: p["y"]!.GetValue<int>(), w: p["width"]!.GetValue<int>(), h: p["height"]!.GetValue<int>(), plain: p["plain"]!.GetValue<bool>())).ToArray();
+            Assert.Equal(material["extras"]!["merged"]!.AsArray().Count, patches.Length);
+            foreach (var p in patches)
+            {
+                // Eight pixels all round repeat the patch's own edge, so no neighbour can bleed in.
+                for (int y = p.y - 8; y < p.y + p.h + 8; y++)
+                    for (int x = p.x - 8; x < p.x + p.w + 8; x++)
+                        Assert.Equal(pixels[Math.Clamp(y, p.y, p.y + p.h - 1) * w + Math.Clamp(x, p.x, p.x + p.w - 1)], pixels[y * w + x]);
+                Assert.True(p.x % 8 == 0 && p.y % 8 == 0, "A patch is off the grid");
+                if (p.plain) Assert.True((p.x - 8) % 32 == 0 && (p.y - 8) % 32 == 0 && p.w == 16 && p.h == 16, "A plain colour is off its grid");
+                // Borders included, no two patches overlap.
+                Assert.DoesNotContain(patches, o => o != p && o.x - 8 < p.x + p.w + 8 && p.x - 8 < o.x + o.w + 8 && o.y - 8 < p.y + p.h + 8 && p.y - 8 < o.y + o.h + 8);
+                checkedPatches++;
+            }
+        }
+        Assert.True(checkedPatches > 15);
+    }
+
+    [Fact]
+    public void MaterialsThatLookDifferentAreNotBlendedTogether()
+    {
+        var (g, bin, materials, meshes) = Raw("Wren");
+        // A metal sole, a glowing brow and a one-sided lash would each be lost on a shared sheet.
+        Material(g, "shoes_sole")["pbrMetallicRoughness"]!["metallicFactor"] = 1;
+        Material(g, "face_brow")["emissiveFactor"] = new JsonArray(1, 0, 0);
+        Material(g, "face_lash")["doubleSided"] = false;
+        Assert.True(MaterialMerge.Apply(g, bin, materials, meshes));
+        var names = g["materials"]!.AsArray().Select(m => m!["name"]!.ToString()).ToArray();
+        Assert.Contains("shoes_sole", names);
+        Assert.Contains("face_brow", names);
+        Assert.Contains("face_lash", names);
+        Assert.Equal("1", Material(g, "shoes_sole")["pbrMetallicRoughness"]!["metallicFactor"]!.ToJsonString());
+        Assert.Equal(new[] { "top", "bottom", "shoes" }, Material(g, "clothes")["extras"]!["merged"]!.AsArray().Select(n => n!.ToString()));
+        Assert.Equal(names.Length, names.Distinct().Count());
+    }
+
+    [Fact]
+    public void AFileTheMergeCannotHandleIsLeftExactlyAsItWas()
+    {
+        var (g, bin, materials, meshes) = Raw("Wren");
+        // Point a mesh part at data that does not exist.
+        g["meshes"]![0]!["primitives"]![3]!["attributes"]!["POSITION"] = 99999;
+        string before = g.ToJsonString();
+        byte[] data = bin.ToArray();
+        Assert.False(MaterialMerge.Apply(g, bin, materials, meshes));
+        Assert.Equal(before, g.ToJsonString());
+        Assert.Equal(data, bin.ToArray());
+    }
+
+    [Fact]
+    public void PartsThatStoreDataDifferentlyShareAMaterialButStaySeparate()
+    {
+        var (g, bin, materials, meshes) = Raw("Wren");
+        // Give one hair part 32-bit joint numbers, which cannot be joined to 16-bit ones.
+        var part = g["meshes"]![0]!["primitives"]!.AsArray().First(p => g["materials"]![p!["material"]!.GetValue<int>()]!["name"]!.ToString() == "hair_under")!;
+        var joints = g["accessors"]![part["attributes"]!["JOINTS_0"]!.GetValue<int>()]!;
+        int count = joints["count"]!.GetValue<int>();
+        var wide = new uint[count * 4];
+        joints["componentType"] = 5125;
+        joints["bufferView"] = g["bufferViews"]!.AsArray().Count;
+        g["bufferViews"]!.AsArray().Add(new JsonObject { ["buffer"] = 0, ["byteOffset"] = (int)bin.Length, ["byteLength"] = wide.Length * 4 });
+        bin.Write(MemoryMarshal.AsBytes(wide.AsSpan()));
+        Assert.True(MaterialMerge.Apply(g, bin, materials, meshes));
+        int hair = g["materials"]!.AsArray().Select((m, i) => (m, i)).Single(x => x.m!["name"]!.ToString() == "hair").i;
+        Assert.Equal(2, g["meshes"]![0]!["primitives"]!.AsArray().Count(p => p!["material"]!.GetValue<int>() == hair));
+    }
+
+    [Fact]
+    public void ASheetNeverTakesANameAnotherMaterialKeeps()
+    {
+        var scene = new Scene { Model = "Wren" };
+        foreach (string name in new[] { "hair", "Clothes" })
+        {
+            var prop = Prop.Primitive("Cube"); prop.Name = name;
+            scene.Props.Add(prop);
+        }
+        var names = Export(scene, ExportProfiles.Unity).List("materials").Select(m => m!["name"]!.ToString()).ToArray();
+        Assert.Equal(names.Length, names.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.Contains("hair_2", names);
+        Assert.Contains("clothes_2", names);
+    }
+
+    [Fact]
+    public void ExportsAreTheSameEveryTime()
+    {
+        var scene = new Scene { Model = "Aria" };
+        Assert.Equal(Export(scene, ExportProfiles.Unreal).Glb, Export(scene, ExportProfiles.Unreal).Glb);
     }
 }

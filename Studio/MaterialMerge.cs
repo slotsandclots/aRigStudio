@@ -5,34 +5,75 @@ namespace Studio;
 // slot someone has to set up. The built-in characters have 16 to 40. For the Unreal and Unity
 // exports this step gathers them into a handful (skin, face, hair, clothes, accessories): every
 // material in a group is painted onto one shared picture, a "sheet", and the mesh is told where
-// on the sheet to look. Colours, tints and textures end up the same; only the bookkeeping changes.
-// Objects the user added keep their own materials.
+// on the sheet to look. Base colours, tints and textures end up the same, pixel for pixel.
+// Materials only share a sheet when the rest of their look matches too (shine, sidedness,
+// see-through or cut-out), and a material with a glow or extra texture maps is left as it is.
+// Objects the user added keep their own materials. If anything goes wrong the export carries
+// on with the materials unmerged.
 public static class MaterialMerge
 {
-    // Pixels of spare border around each texture on a sheet, so neighbours never bleed in when
-    // an engine shrinks the picture for distant views.
-    const int Gutter = 4;
-    // A plain colour needs only a small patch of the sheet.
-    const int Swatch = 8;
-    const int Largest = 4096;
+    // Pixels of spare border around each texture on a sheet, so neighbours do not bleed in when
+    // an engine shrinks the picture for distant views. Patches sit on a grid of the same size,
+    // which also keeps them apart when engines compress the sheet in small blocks.
+    const int Gutter = 8;
+    // A plain colour gets a patch this size, on a grid of its own, so it stays pure even at
+    // one thirty-second of the sheet's size.
+    const int Swatch = 16, SwatchCell = Swatch + 2 * Gutter;
+    // No sheet is larger than this on a side: every engine and phone accepts it, and a texture
+    // that is already this large keeps its own material instead of forcing a giant sheet.
+    const int Largest = 2048;
+    // A sheet may hold this many times the pixels of the textures on it. Past that, merging
+    // would cost the game more memory than the saved materials are worth.
+    const float MostGrowth = 2;
 
     sealed class Tile
     {
         public int Material, W, H, X, Y;
+        // For a texture: the corner of the part of it that the mesh uses, and its full size.
+        public int CropX, CropY, SourceW, SourceH;
         public int[] Pixels = [];
         public bool Plain;
     }
 
+    static float? Number(JsonNode? value) => value?.Deserialize<float>();
+
     // Which sheet a built-in material goes on, from its name.
     public static string Group(string name) =>
-        name.StartsWith("skin") ? "skin" : name.StartsWith("face") ? "face" : name.StartsWith("hair") ? "hair" :
-        name.StartsWith("acc_") ? "accessories" : "clothes";
+        name.StartsWith("skin", StringComparison.Ordinal) ? "skin" : name.StartsWith("face", StringComparison.Ordinal) ? "face" :
+        name.StartsWith("hair", StringComparison.Ordinal) ? "hair" : name.StartsWith("acc_", StringComparison.Ordinal) ? "accessories" : "clothes";
 
     // builtInMaterials and builtInMeshes say how many of each came with the starter character;
     // anything after those belongs to the user's own objects and is left alone.
-    public static void Apply(JsonNode g, MemoryStream bin, int builtInMaterials, int builtInMeshes)
+    // Returns whether anything was merged. The file is only changed if the whole merge worked.
+    public static bool Apply(JsonNode g, MemoryStream bin, int builtInMaterials, int builtInMeshes)
     {
-        if (builtInMaterials < 2) return;
+        if (builtInMaterials < 2) return false;
+        // Everything that holds, or points at, the data this step rewrites.
+        string[] touched = ["materials", "meshes", "accessors", "bufferViews", "images", "textures", "samplers", "skins", "animations"];
+        var work = new JsonObject();
+        foreach (string key in touched) if (g[key] != null) work[key] = g[key]!.DeepClone();
+        using var data = new MemoryStream();
+        bin.WriteTo(data);
+        try
+        {
+            if (!Merge(work, data, builtInMaterials, builtInMeshes)) return false;
+        }
+        catch (Exception e) when (e is InvalidDataException or InvalidOperationException or ArgumentException or IndexOutOfRangeException or NullReferenceException or KeyNotFoundException)
+        {
+            return false;
+        }
+        foreach (string key in touched)
+        {
+            g.AsObject().Remove(key);
+            if (work[key] is { } value) { work.Remove(key); g[key] = value; }
+        }
+        bin.SetLength(0);
+        data.WriteTo(bin);
+        return true;
+    }
+
+    static bool Merge(JsonNode g, MemoryStream bin, int builtInMaterials, int builtInMeshes)
+    {
         var materials = g["materials"]!.AsArray();
         var meshes = g["meshes"]!.AsArray();
         var accessors = g["accessors"]!.AsArray();
@@ -76,7 +117,7 @@ public static class MaterialMerge
             var mat = materials[id]!;
             var pbr = mat["pbrMetallicRoughness"];
             if (mat["normalTexture"] != null || mat["occlusionTexture"] != null || mat["emissiveTexture"] != null || mat["extensions"] != null ||
-                pbr?["metallicRoughnessTexture"] != null) return false;
+                pbr?["metallicRoughnessTexture"] != null || (mat["emissiveFactor"] is { } glow && Rig.ArrayOf(glow).Any(c => c != 0))) return false;
             var texture = pbr?["baseColorTexture"];
             if (texture != null)
             {
@@ -87,7 +128,7 @@ public static class MaterialMerge
                     var view = views[Rig.Index(image["bufferView"])]!;
                     textures[id] = Png.Read(data.AsSpan(Rig.Index(view["byteOffset"] ?? 0), Rig.Index(view["byteLength"])));
                 }
-                catch (Exception e) when (e is InvalidDataException or NullReferenceException or InvalidOperationException) { return false; }
+                catch (InvalidDataException) { return false; }
             }
             foreach (var primitive in uses[id])
             {
@@ -102,6 +143,19 @@ public static class MaterialMerge
             return true;
         }
 
+        // The part of a material's texture that its mesh actually looks at, as 0..1 corners.
+        (Vector2 low, Vector2 high) Used(int id)
+        {
+            Vector2 low = new(1), high = new(0);
+            foreach (var primitive in uses[id])
+                if (primitive["attributes"]!["TEXCOORD_0"] is { } uv && textures.ContainsKey(id))
+                    foreach (var v in MemoryMarshal.Cast<byte, Vector2>(Bytes(Rig.Index(uv))))
+                    {
+                        low = Vector2.Min(low, v); high = Vector2.Max(high, v);
+                    }
+            return (Vector2.Clamp(low, Vector2.Zero, Vector2.One), Vector2.Clamp(high, Vector2.Zero, Vector2.One));
+        }
+
         var groups = new SortedDictionary<string, List<int>>(StringComparer.Ordinal);
         foreach (int id in uses.Keys.Order())
         {
@@ -109,19 +163,31 @@ public static class MaterialMerge
             var mat = materials[id]!;
             string alpha = mat["alphaMode"]?.ToString() ?? "OPAQUE";
             // See-through and cut-out surfaces are drawn differently, so they get sheets of their own.
-            string key = Group(mat["name"]?.ToString() ?? "") + (alpha == "BLEND" ? "_soft" : alpha == "MASK" ? "_cutout" : "");
+            // So do materials that differ in shine or sidedness, so none of that is lost.
+            var look = mat["pbrMetallicRoughness"];
+            string key = Group(mat["name"]?.ToString() ?? "") + (alpha == "BLEND" ? "_soft" : alpha == "MASK" ? "_cutout" : "") + "|" +
+                (mat["doubleSided"]?.GetValue<bool>() == true) + "|" + (Number(look?["metallicFactor"]) ?? 1) + "|" + (Number(look?["roughnessFactor"]) ?? 1) + "|" +
+                (alpha == "MASK" ? Number(mat["alphaCutoff"]) ?? .5f : 0);
             (groups.TryGetValue(key, out var list) ? list : groups[key] = []).Add(id);
         }
 
         var changed = new HashSet<JsonNode>();
         int sheetSampler = -1;
-        foreach (var (name, members) in groups)
+        // Engines file materials by name, so a sheet never takes a name another material keeps.
+        var grouped = groups.Values.Where(m => m.Count >= 2).SelectMany(m => m).ToHashSet();
+        var names = new HashSet<string>(Enumerable.Range(0, materials.Count).Where(i => !grouped.Contains(i)).Select(i => materials[i]!["name"]?.ToString() ?? ""), StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, members) in groups)
         {
             if (members.Count < 2) continue;
+            string wanted = key[..key.IndexOf('|')], name = wanted;
+            for (int n = 2; names.Contains(name); n++) name = wanted + "_" + n;
             var first = materials[members[0]]!;
             string alpha = first["alphaMode"]?.ToString() ?? "OPAQUE";
-            var tiles = members.Select(id => Paint(materials[id]!, id, textures.GetValueOrDefault(id))).ToList();
+            var tiles = members.Select(id => Paint(materials[id]!, id, textures.GetValueOrDefault(id), Used(id))).ToList();
             if (Pack(tiles) is not var (width, height)) continue;
+            long textured = tiles.Where(t => !t.Plain).Sum(t => (long)t.SourceW * t.SourceH);
+            if ((long)width * height > Math.Max(textured * MostGrowth, 512 * 512)) continue;
+            names.Add(name);
             var sheet = Draw(tiles, width, height, alpha == "OPAQUE");
 
             var images = (g["images"] ??= new JsonArray()).AsArray();
@@ -135,15 +201,16 @@ public static class MaterialMerge
             if (sheetSampler < 0)
             {
                 // Smooth when enlarged or shrunk; clamped so the far edge of the sheet never wraps round.
-                sheetSampler = samplers.Count;
-                samplers.Add(new JsonObject { ["magFilter"] = 9729, ["minFilter"] = 9987, ["wrapS"] = 33071, ["wrapT"] = 33071 });
+                var wanted4 = new JsonObject { ["magFilter"] = 9729, ["minFilter"] = 9987, ["wrapS"] = 33071, ["wrapT"] = 33071 };
+                sheetSampler = Enumerable.Range(0, samplers.Count).FirstOrDefault(i => JsonNode.DeepEquals(samplers[i], wanted4), -1);
+                if (sheetSampler < 0) { sheetSampler = samplers.Count; samplers.Add(wanted4); }
             }
             textureList.Add(new JsonObject { ["sampler"] = sheetSampler, ["source"] = images.Count - 1 });
 
             var merged = new JsonObject
             {
                 ["name"] = name,
-                ["doubleSided"] = members.Any(id => materials[id]!["doubleSided"]?.GetValue<bool>() == true),
+                ["doubleSided"] = first["doubleSided"]?.GetValue<bool>() == true,
                 ["pbrMetallicRoughness"] = new JsonObject
                 {
                     ["baseColorFactor"] = new JsonArray(1, 1, 1, 1),
@@ -151,10 +218,22 @@ public static class MaterialMerge
                     ["metallicFactor"] = first["pbrMetallicRoughness"]?["metallicFactor"]?.DeepClone() ?? 1,
                     ["roughnessFactor"] = first["pbrMetallicRoughness"]?["roughnessFactor"]?.DeepClone() ?? 1
                 },
-                ["extras"] = new JsonObject { ["kind"] = Group(first["name"]?.ToString() ?? ""), ["merged"] = new JsonArray(members.Select(id => (JsonNode)materials[id]!["name"]!.ToString()).ToArray()) }
+                // Where each original material sits on the sheet, in pixels, so later steps (a shadow
+                // colour sheet, an engine material setup) can find the same places.
+                ["extras"] = new JsonObject
+                {
+                    ["kind"] = Group(first["name"]?.ToString() ?? ""),
+                    ["merged"] = new JsonArray(members.Select(id => (JsonNode)materials[id]!["name"]!.ToString()).ToArray()),
+                    ["sheet"] = new JsonObject
+                    {
+                        ["width"] = width, ["height"] = height,
+                        ["patches"] = new JsonArray(tiles.OrderBy(t => t.Material).Select(t => (JsonNode)new JsonObject
+                            { ["name"] = materials[t.Material]!["name"]!.ToString(), ["x"] = t.X, ["y"] = t.Y, ["width"] = t.W, ["height"] = t.H, ["plain"] = t.Plain }).ToArray())
+                    }
+                }
             };
             if (alpha != "OPAQUE") merged["alphaMode"] = alpha;
-            if (alpha == "MASK") merged["alphaCutoff"] = members.Min(id => materials[id]!["alphaCutoff"]?.GetValue<float>() ?? .5f);
+            if (alpha == "MASK") merged["alphaCutoff"] = Number(first["alphaCutoff"]) ?? .5f;
             materials.Add(merged);
 
             // Point every mesh part at its place on the sheet.
@@ -168,7 +247,7 @@ public static class MaterialMerge
                     {
                         var old = MemoryMarshal.Cast<byte, Vector2>(Bytes(Rig.Index(primitive["attributes"]!["TEXCOORD_0"])));
                         for (int i = 0; i < count; i++)
-                            uv[i] = new((tile.X + Math.Clamp(old[i].X, 0, 1) * tile.W) / width, (tile.Y + Math.Clamp(old[i].Y, 0, 1) * tile.H) / height);
+                            uv[i] = new((tile.X + Math.Clamp(old[i].X, 0, 1) * tile.SourceW - tile.CropX) / width, (tile.Y + Math.Clamp(old[i].Y, 0, 1) * tile.SourceH - tile.CropY) / height);
                     }
                     primitive["attributes"]!["TEXCOORD_0"] = Add(MemoryMarshal.AsBytes(uv.AsSpan()),
                         new JsonObject { ["type"] = "VEC2", ["componentType"] = 5126, ["count"] = count }, 34962);
@@ -176,7 +255,7 @@ public static class MaterialMerge
                     changed.Add(primitive);
                 }
         }
-        if (changed.Count == 0) return;
+        if (changed.Count == 0) return false;
 
         // Parts of one mesh that now share a material become one part, so the engine draws them together.
         data = bin.ToArray();
@@ -193,6 +272,15 @@ public static class MaterialMerge
             {
                 var parts = set.ToList();
                 if (parts.Count == 1) { result.Add(parts[0]); continue; }
+                JsonNode? Accessor(JsonNode p, Func<JsonNode, JsonNode?> pick) => accessors[Rig.Index(pick(p))];
+                bool Alike(Func<JsonNode, JsonNode?> pick) => parts.All(p => Accessor(p, pick)!["type"]!.ToString() == Accessor(parts[0], pick)!["type"]!.ToString() &&
+                    Rig.Index(Accessor(p, pick)!["componentType"]) == Rig.Index(Accessor(parts[0], pick)!["componentType"]));
+                // Parts that store their data differently stay separate; they still share the material.
+                if (!parts[0]["attributes"]!.AsObject().All(a => Alike(p => p["attributes"]![a.Key])) ||
+                    !(parts[0]["targets"]?.AsArray() ?? []).Select((t, i) => t!.AsObject().All(a => Alike(p => p["targets"]![i]![a.Key]))).All(x => x))
+                {
+                    result.AddRange(parts); continue;
+                }
                 int Join(Func<JsonNode, JsonNode?> pick, int target)
                 {
                     var template = accessors[Rig.Index(pick(parts[0]))]!;
@@ -255,25 +343,29 @@ public static class MaterialMerge
             foreach (var p in result) primitives.Add(p.Parent == null ? p : p.DeepClone());
         }
         Tidy(g, bin);
+        return true;
     }
 
-    // One material's look as a patch of pixels: its texture with the material's tint baked in,
-    // or a small patch of its plain colour.
-    static Tile Paint(JsonNode material, int id, (int[] pixels, int w, int h) texture)
+    // One material's look as a patch of pixels: the used part of its texture with the material's
+    // tint baked in, or a small patch of its plain colour. Texture pixels are copied, never
+    // resized, so nothing is blurred.
+    static Tile Paint(JsonNode material, int id, (int[] pixels, int w, int h) texture, (Vector2 low, Vector2 high) used)
     {
-        float[] factor = material["pbrMetallicRoughness"]?["baseColorFactor"] is { } f ? Rig.ArrayOf(f) : [1, 1, 1, 1];
-        int opacity = Math.Clamp((int)MathF.Round(factor[3] * 255), 0, 255);
+        float[] factor = (material["pbrMetallicRoughness"]?["baseColorFactor"] is { } f ? Rig.ArrayOf(f) : [1, 1, 1, 1]).Select(c => Math.Clamp(c, 0, 1)).ToArray();
+        int opacity = (int)MathF.Round(factor[3] * 255);
         if (texture.pixels == null)
         {
             var patch = new int[Swatch * Swatch];
             Array.Fill(patch, opacity << 24 | Rig.ToColor(factor));
             return new() { Material = id, W = Swatch, H = Swatch, Pixels = patch, Plain = true };
         }
-        // A texture exactly as wide or tall as a sheet would not fit beside its gutter, so
-        // sizes that are a power of two give up the gutter's few pixels.
-        int Fit(int size) => size >= 64 && (size & (size - 1)) == 0 ? size - 2 * Gutter : size;
-        int w = Fit(texture.w), h = Fit(texture.h);
-        var pixels = w == texture.w && h == texture.h ? texture.pixels.ToArray() : Resize(texture.pixels, texture.w, texture.h, w, h);
+        // One pixel more than the mesh reaches, because engines blend each point from its neighbours.
+        int x0 = Math.Max(0, (int)MathF.Floor(used.low.X * texture.w - .5f) - 1), x1 = Math.Min(texture.w, (int)MathF.Ceiling(used.high.X * texture.w + .5f) + 1);
+        int y0 = Math.Max(0, (int)MathF.Floor(used.low.Y * texture.h - .5f) - 1), y1 = Math.Min(texture.h, (int)MathF.Ceiling(used.high.Y * texture.h + .5f) + 1);
+        if (x1 <= x0 || y1 <= y0) (x0, y0, x1, y1) = (0, 0, 1, 1);
+        int w = x1 - x0, h = y1 - y0;
+        var pixels = new int[w * h];
+        for (int y = 0; y < h; y++) Array.Copy(texture.pixels, (y0 + y) * texture.w + x0, pixels, y * w, w);
         if (factor.Any(c => c != 1))
         {
             // The tint multiplies light, not the stored numbers, so convert, multiply and convert back.
@@ -287,62 +379,48 @@ public static class MaterialMerge
                 pixels[i] = a << 24 | tables[0][p >> 16 & 255] << 16 | tables[1][p >> 8 & 255] << 8 | tables[2][p & 255];
             }
         }
-        return new() { Material = id, W = w, H = h, Pixels = pixels };
-    }
-
-    static int[] Resize(int[] source, int w, int h, int toW, int toH)
-    {
-        var result = new int[toW * toH];
-        for (int y = 0; y < toH; y++)
-        {
-            float fy = Math.Clamp((y + .5f) * h / toH - .5f, 0, h - 1);
-            int y0 = (int)fy, y1 = Math.Min(h - 1, y0 + 1);
-            for (int x = 0; x < toW; x++)
-            {
-                float fx = Math.Clamp((x + .5f) * w / toW - .5f, 0, w - 1);
-                int x0 = (int)fx, x1 = Math.Min(w - 1, x0 + 1);
-                int pixel = 0;
-                for (int shift = 0; shift < 32; shift += 8)
-                {
-                    float Channel(int px, int py) => source[py * w + px] >>> shift & 255;
-                    float top = float.Lerp(Channel(x0, y0), Channel(x1, y0), fx - x0), bottom = float.Lerp(Channel(x0, y1), Channel(x1, y1), fx - x0);
-                    pixel |= Math.Clamp((int)MathF.Round(float.Lerp(top, bottom, fy - y0)), 0, 255) << shift;
-                }
-                result[y * toW + x] = pixel;
-            }
-        }
-        return result;
+        return new() { Material = id, W = w, H = h, CropX = x0, CropY = y0, SourceW = texture.w, SourceH = texture.h, Pixels = pixels };
     }
 
     // Places the patches in rows, tallest first, and picks the smallest sheet that holds them.
-    // Sheet sides are powers of two because engines handle those best. Returns null if they
-    // would not fit on the largest sheet.
+    // Sheet sides are powers of two because engines handle those best. Every patch sits on a
+    // grid, with its gutter around it; plain colours come last on a coarser grid of their own.
+    // Returns null if they would not fit on the largest sheet.
     static (int width, int height)? Pack(List<Tile> tiles)
     {
-        (int width, int height)? best = null;
-        var order = tiles.OrderByDescending(t => t.H).ThenByDescending(t => t.W).ThenBy(t => t.Material).ToList();
-        for (int width = 64; width <= Largest; width *= 2)
+        var order = tiles.OrderBy(t => t.Plain).ThenByDescending(t => t.H).ThenByDescending(t => t.W).ThenBy(t => t.Material).ToList();
+        static int Cell(int size) => (size + 2 * Gutter + Gutter - 1) / Gutter * Gutter;
+        // Lays everything out for one sheet width and returns the height it needs.
+        int Lay(int width, bool place)
         {
-            if (order.Any(t => t.W + 2 * Gutter > width)) continue;
             int x = 0, y = 0, row = 0;
+            bool plain = false;
             foreach (var t in order)
             {
-                if (x + t.W + 2 * Gutter > width) { x = 0; y += row; row = 0; }
-                x += t.W + 2 * Gutter; row = Math.Max(row, t.H + 2 * Gutter);
+                int w = t.Plain ? SwatchCell : Cell(t.W), h = t.Plain ? SwatchCell : Cell(t.H);
+                if (t.Plain && !plain)
+                {
+                    plain = true; x = 0; y = (y + row + SwatchCell - 1) / SwatchCell * SwatchCell; row = 0;
+                }
+                if (x + w > width) { x = 0; y += row; row = 0; }
+                if (place) { t.X = x + Gutter; t.Y = y + Gutter; }
+                x += w; row = Math.Max(row, h);
             }
-            int height = 64;
-            while (height < y + row) height *= 2;
-            if (height > Largest) continue;
-            if (best == null || (long)width * height < (long)best.Value.width * best.Value.height) best = (width, height);
+            return y + row;
         }
-        if (best is not var (w, _)) return null;
-        int px = 0, py = 0, tallest = 0;
-        foreach (var t in order)
+        (int width, int height)? best = null;
+        for (int width = 64; width <= Largest; width *= 2)
         {
-            if (px + t.W + 2 * Gutter > w) { px = 0; py += tallest; tallest = 0; }
-            t.X = px + Gutter; t.Y = py + Gutter;
-            px += t.W + 2 * Gutter; tallest = Math.Max(tallest, t.H + 2 * Gutter);
+            if (order.Any(t => (t.Plain ? SwatchCell : Cell(t.W)) > width)) continue;
+            int needed = Lay(width, false), height = 64;
+            while (height < needed) height *= 2;
+            if (height > Largest) continue;
+            // The smallest sheet wins; between equals, the squarer one.
+            if (best == null || (long)width * height < (long)best.Value.width * best.Value.height ||
+                ((long)width * height == (long)best.Value.width * best.Value.height && Math.Abs(width - height) < Math.Abs(best.Value.width - best.Value.height)))
+                best = (width, height);
         }
+        if (best is var (w, _)) Lay(w, true);
         return best;
     }
 
@@ -366,7 +444,8 @@ public static class MaterialMerge
 
     // Drops everything the file no longer uses (the old materials, their textures and the
     // mesh data that was joined) and closes the gaps, so the export does not carry dead weight.
-    public static void Tidy(JsonNode g, MemoryStream bin)
+    // It knows the kinds of data this exporter writes, not every glTF feature.
+    static void Tidy(JsonNode g, MemoryStream bin)
     {
         JsonArray List(string name) => g[name] as JsonArray ?? [];
         var meshes = List("meshes");
