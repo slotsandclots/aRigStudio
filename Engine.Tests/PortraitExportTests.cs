@@ -81,10 +81,11 @@ public class PortraitExportTests
                 if (smooth) Assert.Equal(expectedNormals[j], normals[k]);
                 if (p.Skin == null) continue;
                 var w = p.Skin.Weights[j];
-                float blend = w.A == w.B ? 0 : w.Blend;
-                Assert.Equal(new Vector4(1 - blend, blend, 0, 0), weights![k]);
-                if (blend < 1) Assert.Equal(w.A, (int)joints![4 * k]);
-                if (blend > 0) Assert.Equal(w.B, (int)joints![4 * k + 1]);
+                // Export writes each joint once, strongest first, so compare joint by joint.
+                var mix = w.ToMix();
+                var written = Enumerable.Range(0, 4).Where(n => weights![k][n] > 0).ToDictionary(n => (int)joints![4 * k + n], n => weights![k][n]);
+                Assert.Equal(mix.Keys.Order(), written.Keys.Order());
+                foreach (var (joint, share) in mix) Assert.Equal(share, written[joint], .000001f);
             }
         }
         Assert.Equal(indices.Length, cursor);

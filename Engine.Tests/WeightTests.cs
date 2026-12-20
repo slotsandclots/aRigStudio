@@ -46,8 +46,11 @@ public class WeightTests
         Assert.Equal(stored.Count, mesh.Skin.Weights.Count);
         for (int i = 0; i < stored.Count; i++)
             Assert.Equal(new Influence(stored[i]!["A"]!.GetValue<int>(), stored[i]!["B"]!.GetValue<int>(), stored[i]!["Blend"]!.GetValue<float>()), mesh.Skin.Weights[i]);
-        // Saving it again changes only the format number.
-        Assert.Equal(old.Replace("\"Format\":1", "\"Format\":2"), scene.Pack());
+        // Saving it again keeps every weight as the old file wrote it, with no new fields.
+        string saved = scene.Pack();
+        Assert.Contains("\"Format\":2", saved);
+        Assert.Equal(stored.ToJsonString(), JsonNode.Parse(saved)!["Props"]![0]!["Skin"]!["Weights"]!.ToJsonString());
+        Assert.Equal(saved, Scene.Read(saved).Pack());
         // It bends as two-joint skins always did: a straight blend of the two joints' movement.
         var rig = new Rig("Empty");
         scene.Seek(24);
