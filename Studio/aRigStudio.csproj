@@ -10,6 +10,12 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Characters/*.glb" LogicalName="%(Filename).glb"/>
-    <Content Include="Quick start.txt;Characters/LICENSE-NOTE.md" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
+    <Content Include="Quick start.txt" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
+    <Content Include="Characters/LICENSE-NOTE.md;../characters/celeste.json;../characters/vesper.json"
+             Link="characters/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
+    <Content Include="../vendor/vroid-base-female/Base_Female.vrm;../vendor/vroid-base-female/LICENSE-NOTE.md"
+             Link="vendor/vroid-base-female/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
   </ItemGroup>
 </Project>

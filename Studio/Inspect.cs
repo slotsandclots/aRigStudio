@@ -213,15 +213,15 @@ public partial class Editor
         {
             foreach (var d in scene.Keys.Values.Append(scene.Values))
             {
-                d["t/" + p.Id + "/y"] = scene.Model == "Empty" ? 0 : .85f;
-                d["t/" + p.Id + "/x"] = scene.Model == "Empty" ? 0 : .55f;
+                d["t/" + p.Id + "/y"] = HasCharacter ? .85f : 0;
+                d["t/" + p.Id + "/x"] = HasCharacter ? .55f : 0;
             }
         }
         Switch("Model"); Say("Click a face to select it. Drag the selected face or one of its corner points to reshape it.");
     }
     void Model()
     {
-        if (scene.Model == "Empty" && scene.Props.Count == 0) B(Inspector, "Create from scratch", () => Switch("Sculpt"), true);
+        if (!HasCharacter && scene.Props.Count == 0) B(Inspector, "Create from scratch", () => Switch("Sculpt"), true);
         Section(Inspector, "Add mesh");
         var row = Row();
         foreach (var n in new[] { "Cube", "Sphere", "Cylinder", "Cone", "Plane" }) B(row, n, () => Add(Prop.Primitive(n)));

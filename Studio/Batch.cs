@@ -275,16 +275,12 @@ public sealed partial class Session
         rig.Update(next);
         Scene = next; Rig = rig;
     }
-    partial void LoadRecipe(Scene next, ref Rig? built);
     partial void RunRenderCommand(string[] w, string rest, ref bool handled);
     partial void RunRecipeCommand(string[] w, string rest, ref bool handled);
     partial void RunRigCommand(string[] w, string rest, ref bool handled);
     void Load(Scene next)
     {
-        Rig? rig = null;
-        if (next.Recipe != null) LoadRecipe(next, ref rig);
-        rig ??= new Rig(next.Model);
-        LoadRig(next, rig);
+        LoadRig(next, next.BuildRig(Folder));
     }
     // A pose change is recorded at the current frame when the project already has an animation,
     // as the editor does with Auto key on.
@@ -363,8 +359,11 @@ public sealed partial class Session
                 break;
             case "open":
                 Count(1, 99, "open my-character.arig");
+                string project = PathOf(rest);
+                var opened = Scene.Read(File.ReadAllText(project));
+                var openedRig = opened.BuildRig(Path.GetDirectoryName(project));
                 Remember();
-                Load(Scene.Read(File.ReadAllText(PathOf(rest))));
+                LoadRig(opened, openedRig);
                 Say($"Opened {rest} ({Scene.Model}).");
                 break;
             case "set":
@@ -478,7 +477,7 @@ public sealed partial class Session
                 string back = "";
                 for (int i = 0; i < steps; i++) back = undo.Pop();
                 var earlier = Scene.Read(back);
-                if (earlier.Model == Scene.Model && earlier.Recipe == Scene.Recipe) { Scene = earlier; Rig.Update(Scene); } else Load(earlier);
+                if (earlier.SameCharacter(Scene)) { Scene = earlier; Rig.Update(Scene); } else Load(earlier);
                 Say(steps == 1 ? "Undid the last change." : $"Undid the last {steps} changes.");
                 break;
             case "save":

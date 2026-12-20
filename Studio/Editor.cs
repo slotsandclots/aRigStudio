@@ -112,10 +112,11 @@ public partial class Editor : Window
     void History(Stack<string> from, Stack<string> to)
     {
         if (from.Count == 0) return;
-        Stop(); to.Push(scene.Pack());
-        var prev = Scene.Read(from.Pop());
-        if (prev.Model != scene.Model || prev.Recipe != scene.Recipe)
-            rig = prev.Recipe != null ? CharacterBuilder.BuildByName(prev.Recipe) : new Rig(prev.Model);
+        Stop();
+        var prev = Scene.Read(from.Peek());
+        var restored = prev.SameCharacter(scene) ? rig : prev.BuildRig(Path.GetDirectoryName(file));
+        to.Push(scene.Pack()); from.Pop();
+        rig = restored;
         scene = prev; dirty = true; ClearFace();
         if (Current == null && mode is "Model" or "Sculpt")
             selected = scene.Props.FirstOrDefault(p => p.Id == portraitId)?.Id ?? scene.Props.FirstOrDefault()?.Id ?? "";
@@ -138,12 +139,14 @@ public partial class Editor : Window
     void LoadRecipeCharacter(string name)
     {
         if (!Leave()) return;
-        var built = CharacterBuilder.BuildByName(name);
+        var design = CharacterRecipe.Load(CharacterRecipe.FindPath(name));
+        var built = CharacterBuilder.Build(design);
         bool isVesper = name.Equals("vesper", StringComparison.OrdinalIgnoreCase);
         var next = new Scene
         {
             Model = "Empty",
             Recipe = name,
+            Design = design,
             Springs = built.Springs,
             Colliders = built.Colliders,
             Render = new RenderSettings
@@ -177,7 +180,7 @@ public partial class Editor : Window
     static float LensFov(float focalMm) => 2f * MathF.Atan(12f / Math.Clamp(focalMm, 12f, 300f)) * (180f / MathF.PI);
     void LoadScene(Scene next, string? path, Rig? prebuilt = null)
     {
-        var nextRig = prebuilt ?? (next.Recipe != null ? CharacterBuilder.BuildByName(next.Recipe) : new Rig(next.Model));
+        var nextRig = prebuilt ?? next.BuildRig(Path.GetDirectoryName(path));
         nextRig.Update(next);
         scene = next; rig = nextRig; file = path; session = Guid.NewGuid().ToString("N"); copied = null;
         undo.Clear(); redo.Clear(); dirty = false; frame = scene.Playhead; selected = scene.Props.FirstOrDefault()?.Id ?? "";
@@ -202,7 +205,7 @@ public partial class Editor : Window
         var path = file;
         if (choose || path == null)
         {
-            var d = new SaveFileDialog { Filter = Filter, FileName = file == null ? scene.Model : Path.GetFileName(file) };
+            var d = new SaveFileDialog { Filter = Filter, FileName = file == null ? CharacterLabel : Path.GetFileName(file) };
             if (d.ShowDialog() != true) return false;
             path = d.FileName;
         }
@@ -226,7 +229,7 @@ public partial class Editor : Window
             Title = "Export character: choose where it is going under \"Save as type\"",
             Filter = string.Join("|", ExportProfiles.All.Select(p => "For " + p.Label + " (*.glb)|*.glb")),
             FilterIndex = exportProfile + 1,
-            FileName = file == null ? (scene.Recipe ?? scene.Model) : Path.GetFileNameWithoutExtension(file)
+            FileName = file == null ? CharacterLabel : Path.GetFileNameWithoutExtension(file)
         };
         if (d.ShowDialog() != true) return;
         exportProfile = Math.Clamp(d.FilterIndex - 1, 0, ExportProfiles.All.Length - 1);

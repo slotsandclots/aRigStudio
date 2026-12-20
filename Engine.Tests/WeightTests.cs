@@ -38,7 +38,7 @@ public class WeightTests
         string old = Fixture("format1-bound.arig");
         Assert.Contains("\"Format\":1", old);
         var scene = Scene.Read(old);
-        Assert.Equal(Scene.Newest, scene.Format);
+        Assert.Equal(Scene.StandardFormat, scene.Format);
         var mesh = scene.Props[0];
         Assert.All(mesh.Skin!.Weights, w => Assert.True(w.TwoJoints && w.Valid(2)));
         // The same weights the old file held, read straight from its text.

@@ -6,7 +6,7 @@ public partial class Editor
     Figure? previewDesign;
     readonly Scene previewScene = new() { Model = "Empty" };
     readonly Rig previewRig = new("Empty");
-    bool Previewing => mode == "Sculpt" && scene.Model == "Empty" && scene.Props.Count == 0;
+    bool Previewing => mode == "Sculpt" && !HasCharacter && scene.Props.Count == 0;
     readonly DispatcherTimer previewTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     void UpdatePreview()
     {
@@ -110,7 +110,7 @@ public partial class Editor
     {
         if (Current is not { } p)
         {
-            if (scene.Model == "Empty") NewClay();
+            if (!HasCharacter) NewClay();
             else
             {
                 Section(Inspector, "New sculpture"); Hint("The built-in models use their own character controls. Start a new figure, or add a mesh in Model.");
