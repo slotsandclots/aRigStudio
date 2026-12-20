@@ -11,3 +11,4 @@ Desktop/
 *.suo
 Legacy-generator-backup.zip
 vendor/vroid-base-female/base_female.zip
+__pycache__/

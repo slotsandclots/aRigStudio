@@ -1,0 +1,48 @@
+newmtl skin
+Kd 0.9451 0.7882 0.6667
+
+newmtl hair
+Kd 0.4902 0.2275 0.1725
+
+newmtl hair_under
+Kd 0.3059 0.1294 0.0980
+
+newmtl top
+Kd 0.9098 0.8627 0.7686
+
+newmtl bottom
+Kd 0.3333 0.3843 0.2471
+
+newmtl shoes
+Kd 0.9529 0.9451 0.9176
+
+newmtl shoes_sole
+Kd 0.7804 0.6039 0.4000
+
+newmtl face_eyewhite
+Kd 0.9843 0.9686 0.9451
+
+newmtl face_iris
+Kd 0.2471 0.5412 0.4078
+
+newmtl face_iris_shade
+Kd 0.1412 0.3255 0.2471
+
+newmtl face_pupil
+Kd 0.0784 0.1255 0.1020
+
+newmtl face_highlight
+Kd 1.0000 1.0000 1.0000
+
+newmtl face_lash
+Kd 0.2314 0.1333 0.1137
+
+newmtl face_brow
+Kd 0.3529 0.1804 0.1412
+
+newmtl face_mouth
+Kd 0.6118 0.3098 0.2902
+
+newmtl face_blush
+Kd 0.9490 0.7059 0.6275
+
