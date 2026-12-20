@@ -392,11 +392,11 @@ public static class AccessoryGenerator
         float baseR = Math.Clamp(spec.Radius, 0.011f, 0.024f);
 
         // Sinuous S-curve tail launching cleanly BELOW & BEHIND the asymmetrical skirt hem (ZERO fabric piercing!)
-        // Sweeps gracefully out past the right calf (-X) so the vermilion/brass spade tip reads clearly in front & 3/4!
-        V p0 = new(0f, m.HipsY - 0.14f, m.BackSpineZ - m.HipRadiusX - 0.055f);
-        V p1 = new(-0.08f, m.HipsY - 0.37f, m.BackSpineZ - 0.38f);
-        V p2 = new(-0.30f, m.HipsY - 0.46f, m.BackSpineZ - 0.24f);
-        V p3 = new(-0.39f, m.HipsY - 0.27f, m.BackSpineZ + 0.06f);
+        // Exits well beneath the back-left skirt fold and sweeps gracefully out past the right calf (-X)!
+        V p0 = new(0f, m.HipsY - 0.175f, m.BackSpineZ - m.HipRadiusX - 0.082f);
+        V p1 = new(-0.09f, m.HipsY - 0.43f, m.BackSpineZ - 0.41f);
+        V p2 = new(-0.31f, m.HipsY - 0.48f, m.BackSpineZ - 0.24f);
+        V p3 = new(-0.40f, m.HipsY - 0.28f, m.BackSpineZ + 0.06f);
 
         // Scale curve span gently toward totalLen
         var bonePos = new V[segs];

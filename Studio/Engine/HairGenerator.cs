@@ -306,13 +306,13 @@ public static class HairGenerator
                 float curlIn = s.Curl * (isWolfBob ? (i == 0 ? 0.018f : -0.012f) : 0.026f);
                 float earClear = 0.024f; // Guarantees pink ear NEVER pokes through side hair!
 
-                // Crown-to-temple-to-cheek smooth 5-point spline
-                V p0 = SkullPoint(sc, m.SkullRx + 0.015f, m.SkullRy + 0.017f, m.SkullRz + 0.015f, 0.14f + 0.08f * frac, az * 0.75f);
-                V p1 = SkullPoint(sc, m.SkullRx + earClear, m.SkullRy + 0.016f, m.SkullRz + 0.018f, 0.92f, az);
+                // Smoothly rounded crown-to-temple-to-cheek spline (gently tucked upper temple curve -> zero boxy corner!)
+                V p0 = SkullPoint(sc, m.SkullRx + 0.011f, m.SkullRy + 0.014f, m.SkullRz + 0.011f, 0.16f + 0.08f * frac, az * 0.72f);
+                V p1 = SkullPoint(sc, m.SkullRx + 0.015f, m.SkullRy + 0.013f, m.SkullRz + 0.015f, 0.76f, az);
                 V p2 = new(
-                    sc.X + MathF.Sin(az) * (m.SkullRx + earClear + 0.008f),
+                    sc.X + MathF.Sin(az) * (m.SkullRx + earClear + 0.004f),
                     m.EyeY - 0.03f,
-                    sc.Z + MathF.Cos(az) * (m.SkullRz + 0.018f) + 0.014f);
+                    sc.Z + MathF.Cos(az) * (m.SkullRz + 0.016f) + 0.014f);
                 V p3 = new(
                     sc.X + MathF.Sin(az) * (m.SkullRx + 0.022f) - side * curlIn * 0.55f,
                     sc.Y - lockLen * 0.68f,
@@ -386,18 +386,20 @@ public static class HairGenerator
                 V dirXZ = new(MathF.Sin(az), 0f, MathF.Cos(az));
                 V sideXZ = new(MathF.Cos(az), 0f, -MathF.Sin(az));
 
-                // 6-point smooth crown -> upper cranium -> nape -> upper back -> waist -> mid-calf curtain spline!
-                // Starting right near the crown apex (phi ~ 0.06..0.18) completely eliminates the horizontal shelf
-                // AND covers Vesper's dome scalp seamlessly from above!
+                // 6-point smooth crown -> rounded upper cranium -> nape -> upper back -> waist -> mid-calf curtain spline!
+                // Gently tucked upper temple radii prevent boxy temple shoulders while covering crown seamlessly from above.
                 float startPhi = underLayer ? 0.72f : (outer ? 0.06f + 0.08f * MathF.Abs(t * 2f - 1f) : 0.34f);
-                V p0 = SkullPoint(sc, m.SkullRx + radialClear * 0.75f, m.SkullRy + 0.017f, m.SkullRz + radialClear * 0.75f, startPhi, az);
-                V p1 = SkullPoint(sc, m.SkullRx + radialClear + 0.006f, m.SkullRy + 0.016f, m.SkullRz + radialClear + 0.008f, 0.88f, az);
-                V p2 = SkullPoint(sc, m.SkullRx + radialClear + 0.010f, m.SkullRy + 0.010f, m.SkullRz + radialClear + 0.014f, 1.58f, az);
+                float templeTuck = 1f - 0.35f * MathF.Abs(MathF.Sin(offsetAngle));
+                V p0 = SkullPoint(sc, m.SkullRx + radialClear * 0.55f * templeTuck, m.SkullRy + 0.014f, m.SkullRz + radialClear * 0.65f, startPhi, az);
+                V p1 = SkullPoint(sc, m.SkullRx + radialClear * 0.75f * templeTuck + 0.004f, m.SkullRy + 0.013f, m.SkullRz + radialClear + 0.005f, 0.72f, az);
+                V p2 = SkullPoint(sc, m.SkullRx + radialClear + 0.006f, m.SkullRy + 0.010f, m.SkullRz + radialClear + 0.012f, 1.52f, az);
 
                 float dropStartY = m.NeckY + 0.015f;
                 float tipY = sc.Y - len;
-                float curtainWidthX = isWolfBob ? (m.SkullRx + 0.045f) : (m.ChestRadiusX * 1.18f + 0.025f);
-                float backZ = m.BackSpineZ - (isWolfBob ? 0.115f : 0.135f) - (outer ? 0.012f : 0f);
+                float curtainWidthX = isWolfBob ? (m.SkullRx + 0.042f) : (m.ChestRadiusX * 1.15f + 0.022f);
+                // Route long central back curtain cleanly ~2cm behind bunny pom-pom tail (zero white dot peeking through!)
+                float pomClear = (!isWolfBob && MathF.Abs(offsetAngle) < 0.75f) ? 0.032f * MathF.Cos(offsetAngle / 0.75f * MathF.PI * 0.5f) : 0f;
+                float backZ = m.BackSpineZ - (isWolfBob ? 0.115f : 0.155f + pomClear) - (outer ? 0.012f : 0f);
 
                 // Smooth gentle vertical curtain behind shoulders & back (NO wide horizontal wings!)
                 float waveSign = (i % 2 == 0 ? 1f : -1f);
@@ -422,8 +424,18 @@ public static class HairGenerator
                         float ripple = MathF.Sin(wv * MathF.Tau * 1.15f + i * 0.65f) * 0.009f * wv * bk.Curl;
                         pts[k] += sideXZ * ripple;
                     }
-                    pts[k] = PushOutsideSkull(pts[k], m, 0.012f + radialClear * 0.35f);
+                    pts[k] = PushOutsideSkull(pts[k], m, 0.011f + radialClear * 0.30f);
                     pts[k] = PushOutsideBody(pts[k], m, 0.024f + (outer ? 0.008f : 0f));
+                    // Extra spherical clearance behind bunny pom-pom tail on long cascading hair
+                    if (!isWolfBob)
+                    {
+                        V pomC = new(0f, m.HipsY - 0.024f, m.BackSpineZ - 0.160f);
+                        V dp = pts[k] - pomC;
+                        float dLen = dp.Length();
+                        const float minPomR = 0.078f;
+                        if (dLen < minPomR && dLen > 1e-5f)
+                            pts[k] = pomC + new V(dp.X, dp.Y, MathF.Min(dp.Z, -0.02f)) * (minPomR / dLen);
+                    }
                 }
 
                 float width = baseW * (0.90f + 0.22f * centerBias) * (outer ? 1.0f : 0.92f);
