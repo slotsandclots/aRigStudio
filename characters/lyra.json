@@ -42,12 +42,12 @@
     "seed": 43,
     "flyaways": 4,
     "bangs": {
-      "count": 11,
+      "count": 13,
       "spread": 68,
-      "width": 0.034,
+      "width": 0.029,
       "length": 0.132,
       "part": 0,
-      "thick": 0.012,
+      "thick": 0.010,
       "blunt": true
     },
     "sides": {
@@ -59,12 +59,12 @@
       "thick": 0.012
     },
     "back": {
-      "count": 12,
-      "length": 0.96,
-      "width": 0.060,
-      "curl": 0.50,
-      "thick": 0.017,
-      "vary": 0.12
+      "count": 14,
+      "length": 0.78,
+      "width": 0.062,
+      "curl": 0.65,
+      "thick": 0.018,
+      "vary": 0.16
     },
     "springs": {
       "chains": 6,
@@ -151,7 +151,7 @@
     {
       "type": "thighGarter",
       "side": "left",
-      "at": 0.34,
+      "at": 0.36,
       "color": "#181922",
       "gemColor": "#C41E32",
       "metalColor": "#DCE4EE",

@@ -274,6 +274,13 @@ public class RecipeCharacterTests
         // Shoe soles flush at y == 0
         var sole = rig.Parts.Single(p => p.Name == "outfit_shoes_sole");
         Assert.InRange(sole.Vertices.Min(v => v.Y), -0.005f, 0.005f);
+
+        // Phase 3 Iter 2: ZERO cylindrical UV-wrap seam glitches on fishnet tights (every tri maxU-minU <= 0.50)!
+        AssertZeroCylindricalUvSeamWrap(fishnet);
+        // Phase 3 Iter 2: Nyx side-hip cyan lacing hugs bodysuit tightly (zero floating wires > 1.8cm off suit!)
+        var suit = rig.Parts.Single(p => p.Name == "outfit_bodysuit");
+        var lacing = rig.Parts.Single(p => p.Name == "outfit_bodysuit_lacing");
+        AssertMaxDistanceToSurface(lacing, suit, 0.018f);
     }
 
     [Fact]
@@ -332,6 +339,35 @@ public class RecipeCharacterTests
         // Shoe soles flush at y == 0
         var sole = rig.Parts.Single(p => p.Name == "outfit_shoes_sole");
         Assert.InRange(sole.Vertices.Min(v => v.Y), -0.005f, 0.005f);
+
+        // Phase 3 Iter 2: ZERO cylindrical UV-wrap seam glitches on fishnet stockings!
+        AssertZeroCylindricalUvSeamWrap(fishnet);
+        // Phase 3 Iter 2: Lyra thigh garter, hip belt & arm harness hug skin_body tightly (ZERO floating hardware!)
+        var garter = rig.Parts.Single(p => p.Name == "acc_thigh_garter");
+        AssertMaxDistanceToSurface(garter, skin, 0.014f);
+        var armHarness = rig.Parts.Single(p => p.Name == "outfit_harness_arms");
+        AssertMaxDistanceToSurface(armHarness, skin, 0.014f);
+    }
+
+    static void AssertZeroCylindricalUvSeamWrap(Surface s)
+    {
+        for (int t = 0; t + 2 < s.Indices.Length; t += 3)
+        {
+            float u0 = s.Uv[s.Indices[t]].X, u1 = s.Uv[s.Indices[t + 1]].X, u2 = s.Uv[s.Indices[t + 2]].X;
+            float span = MathF.Max(u0, MathF.Max(u1, u2)) - MathF.Min(u0, MathF.Min(u1, u2));
+            Assert.True(span <= 0.501f, $"{s.Name} has UV-wrap seam triangle spanning {span:F3}!");
+        }
+    }
+
+    static void AssertMaxDistanceToSurface(Surface part, Surface target, float maxMeters)
+    {
+        float maxD = 0f;
+        foreach (var v in part.Vertices)
+        {
+            var hit = GarmentGenerator.ProjectOntoSurface(target, v);
+            maxD = MathF.Max(maxD, MathF.Sqrt(hit.DistSq));
+        }
+        Assert.True(maxD <= maxMeters, $"{part.Name} floats {maxD * 1000f:F1}mm off {target.Name} (limit {maxMeters * 1000f:F1}mm)");
     }
 
     static int CountTrisInYBand(Surface s, float yMin, float yMax)

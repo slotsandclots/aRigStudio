@@ -258,14 +258,14 @@ public static class HairGenerator
 
             float partGap = b.Blunt ? 0f : MathF.Exp(-distFromPart * distFromPart * 16f);
             float tipY = b.Blunt
-                ? float.Lerp(midBrowEye + 0.004f, eyeY - 0.008f, edgeFactor * edgeFactor * 0.65f) + ((float)rng.NextDouble() - 0.5f) * 0.0025f
+                ? float.Lerp(midBrowEye + 0.002f, eyeY - 0.007f, edgeFactor * edgeFactor * 0.60f) + (i % 2 == 0 ? 0.0022f : -0.0022f)
                 : (isWolfBob || b.Choppy)
                     ? float.Lerp(midBrowEye, eyeY - 0.022f, edgeFactor * edgeFactor) + (i % 2 == 0 ? -0.007f : 0.009f) + 0.012f * partGap
                     : float.Lerp(midBrowEye + 0.003f, eyeY - 0.024f, edgeFactor * edgeFactor) + ((float)rng.NextDouble() - 0.5f) * 0.005f + 0.016f * partGap;
 
-            float width = baseW * (b.Blunt ? 1.42f : (1.32f - 0.16f * edgeFactor)) * (isWolfBob ? 0.94f : 1.06f);
-            float thick = baseT * (0.95f - 0.14f * edgeFactor);
-            if (b.Blunt) sweep *= 0.15f;
+            float width = baseW * (b.Blunt ? 1.24f : (1.32f - 0.16f * edgeFactor)) * (isWolfBob ? 0.94f : 1.06f);
+            float thick = baseT * (b.Blunt ? 0.78f : (0.95f - 0.14f * edgeFactor));
+            if (b.Blunt) sweep *= 0.14f;
 
             // Start RIGHT AT THE CROWN APEX (phi ~ 0.06..0.16) so crown hair radiates cleanly from above!
             V p0 = SkullPoint(sc, m.SkullRx + 0.015f, m.SkullRy + 0.017f, m.SkullRz + 0.015f, 0.08f + 0.08f * edgeFactor, az * 0.45f + partRad * 0.55f);
@@ -291,9 +291,10 @@ public static class HairGenerator
             {
                 float vf = (float)k / segs;
                 float body = 0.52f + 0.58f * MathF.Sin(MathF.Pow(vf, 0.60f) * MathF.PI * 0.86f + 0.14f * MathF.PI);
-                float tipTaper = b.Blunt ? (1f - MathF.Pow(vf, 6.0f) * 0.52f) : (1f - MathF.Pow(vf, 2.2f));
+                // Silky feathered straight hime fringe tips (avoids chunky sausage teeth!)
+                float tipTaper = b.Blunt ? (1f - MathF.Pow(vf, 3.4f) * 0.78f) : (1f - MathF.Pow(vf, 2.2f));
                 ws[k] = width * body * tipTaper;
-                ts[k] = thick * (0.60f + 0.42f * MathF.Sin(vf * MathF.PI * 0.85f)) * (1f - MathF.Pow(vf, b.Blunt ? 4.5f : 2.5f));
+                ts[k] = thick * (0.60f + 0.42f * MathF.Sin(vf * MathF.PI * 0.85f)) * (1f - MathF.Pow(vf, b.Blunt ? 3.2f : 2.5f));
                 tws[k] = sweep * 1.8f * vf;
             }
 
@@ -467,63 +468,80 @@ public static class HairGenerator
             AddRibbonLock(mainMb, pullPts, pw, pt, ptw, (k % 4) * 0.25f, (k % 4) * 0.25f + 0.25f, sc, _ => new Skin4(headBone, 1f, 0, 0, 0, 0, 0, 0));
         }
 
-        // 16 long sweeping tapered S-curve ponytail ribbon locks fanning gracefully from high tie past mid-thigh!
+        // 16 sculpted cascading ponytail ribbon locks arranged in a 3D rounded teardrop cylindrical bundle
+        // (~22cm lush rounded mid-width, ZERO 50cm flat fan wall!) + 4 airy sweeping accent wisps past mid-thigh!
+        int outerRingCount = Math.Max(8, lockCount * 5 / 8); // 10 locks in rounded outer teardrop shell
+        int innerCoreCount = lockCount - outerRingCount;      // 6 locks in lush inner volume core
         for (int i = 0; i < lockCount; i++)
         {
-            bool outerLayer = i < (lockCount * 2 / 3);
-            float t = lockCount == 1 ? 0.5f : (float)i / (lockCount - 1);
-            float fan = (t * 2f - 1f);
-            float absFan = MathF.Abs(fan);
-            float depthLayer = outerLayer ? 1.0f : 0.65f;
-            float vary = 1f + ((float)rng.NextDouble() - 0.5f) * Math.Clamp(bk.Vary, 0.06f, 0.20f);
-            float len = baseLen * (outerLayer ? 1.00f : 0.90f) * (1.06f - 0.14f * absFan) * vary;
+            bool outerRing = i < outerRingCount;
+            float ringA = outerRing
+                ? MathF.Tau * i / outerRingCount
+                : MathF.Tau * (i - outerRingCount + 0.5f) / Math.Max(1, innerCoreCount);
+            float cosA = MathF.Cos(ringA); // +/- X around cylindrical teardrop
+            float sinA = MathF.Sin(ringA); // +/- Z depth around cylindrical teardrop
+            bool wispyAccent = outerRing && (i % 3 == 0);
+
+            float vary = 1f + ((float)rng.NextDouble() - 0.5f) * Math.Clamp(bk.Vary, 0.08f, 0.22f);
+            float len = baseLen * (wispyAccent ? 1.09f : outerRing ? 0.96f : 0.90f) * vary;
             float tipY = tiePos.Y - len;
 
-            float xArch = fan * (0.045f + 0.025f * depthLayer);
-            float xUpper = fan * (0.135f + 0.045f * depthLayer);
-            float xMid = fan * (0.215f + 0.065f * depthLayer);
-            float xTip = fan * (0.185f + 0.075f * depthLayer);
+            // Sculpted rounded teardrop radius profile: tight at high tie -> lush rounded fullness at shoulder/mid-back -> graceful airy tapered tips!
+            float radScale = outerRing ? 1.0f : 0.52f;
+            float rxArch = 0.036f * radScale;
+            float rxUpper = 0.095f * radScale;
+            float rxMid = (wispyAccent ? 0.132f : 0.110f) * radScale;
+            float rxTip = (wispyAccent ? 0.155f : 0.088f) * radScale;
 
-            float zArch = tiePos.Z - 0.065f - 0.022f * depthLayer;
-            float zUpper = tiePos.Z - 0.145f - 0.038f * depthLayer + 0.022f * absFan;
-            float zMid = tiePos.Z - 0.225f - 0.045f * depthLayer + 0.045f * absFan;
-            float zTip = tiePos.Z - 0.175f - 0.030f * depthLayer + 0.065f * absFan;
+            float rzArch = 0.030f * radScale;
+            float rzUpper = 0.064f * radScale;
+            float rzMid = 0.072f * radScale;
+            float rzTip = 0.056f * radScale;
 
-            V p0 = tiePos + new V(fan * 0.014f, 0.005f, -0.006f);
-            V p1 = new(xArch, tiePos.Y + 0.048f * depthLayer - 0.012f * absFan, zArch);
-            V p2 = new(xUpper, float.Lerp(tiePos.Y, tipY, 0.22f), zUpper);
-            V p3 = new(xMid, float.Lerp(tiePos.Y, tipY, 0.52f), zMid);
-            V p4 = new(xTip * 1.06f, float.Lerp(tiePos.Y, tipY, 0.80f), zTip - 0.015f);
-            V p5 = new(xTip * 0.90f, tipY, zTip + 0.028f);
+            // Flowing centerline arching back from high crown tie & draping gracefully clear of torso & bunny pom-tail
+            float zC0 = tiePos.Z - 0.012f;
+            float zC1 = tiePos.Z - 0.082f;
+            float zC2 = tiePos.Z - 0.165f;
+            float zC3 = tiePos.Z - 0.215f;
+            float zC4 = tiePos.Z - 0.195f;
+            float zC5 = tiePos.Z - 0.165f;
 
-            const int segs = 24;
+            V p0 = tiePos + new V(cosA * 0.014f, 0.005f, sinA * 0.012f - 0.006f);
+            V p1 = new(cosA * rxArch, tiePos.Y + 0.044f * (0.65f + 0.35f * MathF.Max(0f, -sinA)), zC1 + sinA * rzArch);
+            V p2 = new(cosA * rxUpper, float.Lerp(tiePos.Y, tipY, 0.22f), zC2 + sinA * rzUpper);
+            V p3 = new(cosA * rxMid, float.Lerp(tiePos.Y, tipY, 0.52f), zC3 + sinA * rzMid);
+            V p4 = new(cosA * (rxMid * 0.96f), float.Lerp(tiePos.Y, tipY, 0.78f), zC4 + sinA * rzTip);
+            V p5 = new(cosA * rxTip, tipY, zC5 + sinA * rzTip + (wispyAccent ? 0.025f : 0f));
+
+            const int segs = 26;
             var pts = SampleCatmullRom([p0, p1, p2, p3, p4, p5], segs);
             for (int k = 1; k <= segs; k++)
             {
                 float vf = (float)k / segs;
-                float wave = MathF.Sin(vf * MathF.Tau * 1.15f + i * 0.7f) * 0.010f * vf;
-                pts[k] += new V(wave, 0f, MathF.Cos(vf * MathF.Tau + i * 0.5f) * 0.008f * vf);
+                float wave = MathF.Sin(vf * MathF.Tau * 1.2f + i * 0.8f) * (wispyAccent ? 0.016f : 0.009f) * vf;
+                pts[k] += new V(wave, 0f, MathF.Cos(vf * MathF.Tau + i * 0.5f) * 0.007f * vf);
                 pts[k] = PushOutsideSkull(pts[k], m, 0.016f);
-                pts[k] = PushOutsideBody(pts[k], m, 0.034f);
+                pts[k] = PushOutsideBody(pts[k], m, 0.036f);
             }
 
-            float lockW = baseW * (outerLayer ? 1.24f : 1.04f) * (1.06f - 0.12f * absFan);
+            float lockW = baseW * (wispyAccent ? 0.86f : outerRing ? 1.06f : 0.95f);
             var ws = new float[segs + 1];
             var ts = new float[segs + 1];
             var tws = new float[segs + 1];
             for (int k = 0; k <= segs; k++)
             {
                 float vf = (float)k / segs;
-                float rootRamp = Math.Clamp(0.36f + vf * 3.2f, 0.36f, 1.08f);
-                float taper = 1f - MathF.Pow(Math.Clamp((vf - 0.14f) / 0.86f, 0f, 1f), 3.4f);
+                float rootRamp = Math.Clamp(0.32f + vf * 3.0f, 0.32f, 1.06f);
+                float taper = 1f - MathF.Pow(Math.Clamp((vf - 0.14f) / 0.86f, 0f, 1f), wispyAccent ? 2.4f : 3.2f);
                 ws[k] = lockW * rootRamp * taper;
-                ts[k] = baseT * (0.60f + 0.44f * MathF.Sin(vf * MathF.PI * 0.85f)) * (1f - MathF.Pow(vf, 3.0f));
-                tws[k] = fan * 0.20f * vf;
+                ts[k] = baseT * (0.58f + 0.42f * MathF.Sin(vf * MathF.PI * 0.85f)) * (1f - MathF.Pow(vf, 2.8f));
+                tws[k] = cosA * 0.22f * vf;
             }
 
-            var chain = ClosestChain(chains, fan * 0.65f);
+            var chain = ClosestChain(chains, cosA * 0.65f);
             float u0 = (i % 4) * 0.25f;
-            AddRibbonLock(mainMb, pts, ws, ts, tws, u0, u0 + 0.25f, tiePos + new V(0f, -0.35f, 0.12f), vf => SmoothSkinToChain(headBone, chain, vf));
+            V bundleCenter = new(0f, float.Lerp(tiePos.Y, tipY, 0.45f), zC3 + 0.04f);
+            AddRibbonLock(mainMb, pts, ws, ts, tws, u0, u0 + 0.25f, bundleCenter, vf => SmoothSkinToChain(headBone, chain, vf));
         }
     }
 
@@ -555,10 +573,12 @@ public static class HairGenerator
                 for (int s = 0; s < segCount; s++)
                 {
                     float frac = (s + 1f) / segCount;
-                    float archUp = 0.085f * MathF.Sin(Math.Clamp(frac * 1.4f, 0f, 1f) * MathF.PI) * (1f - frac * 0.65f);
-                    float outX = side * ((0.145f + xBoosts[c]) * MathF.Sin(MathF.Pow(frac, 0.65f) * MathF.PI * 0.62f) + 0.055f * frac);
-                    float dropY = len * 0.84f * MathF.Pow(frac, 1.30f) - archUp;
-                    float sweepZ = -0.045f * frac + zOffs[c] * MathF.Pow(frac, 0.7f);
+                    float archUp = 0.080f * MathF.Sin(Math.Clamp(frac * 1.45f, 0f, 1f) * MathF.PI) * (1f - frac * 0.68f);
+                    // Lush billowing S-wave outward sweep (widest around elbow/waist with graceful outward flare at tips!)
+                    float sWave = 0.090f * MathF.Sin(frac * MathF.PI * 1.15f) + 0.125f * frac * frac;
+                    float outX = side * ((0.140f + xBoosts[c]) * MathF.Sin(MathF.Pow(frac, 0.62f) * MathF.PI * 0.58f) + sWave);
+                    float dropY = len * 0.86f * MathF.Pow(frac, 1.24f) - archUp;
+                    float sweepZ = -0.055f * MathF.Sin(frac * MathF.PI * 0.85f) + zOffs[c] * MathF.Pow(frac, 0.72f);
 
                     V pos = new(tiePos.X + outX, tiePos.Y - dropY, tiePos.Z + sweepZ);
                     string bName = $"{cName}_{s}";
@@ -618,58 +638,63 @@ public static class HairGenerator
 
             mainMb.AddSphere(tiePos + tieDir * 0.022f, 0.034f, 0.034f, 0.034f, 8, 10, headBone, new Vector2(0.5f, 0.05f));
 
-            // 12 huge voluminous sweeping arched locks per twin-tail
-            for (int i = 0; i < locksPerTail; i++)
+            // 14 huge billowing outward S-wave twin-tail plumes per side (cloud-like volume + dramatic flared curved tips!)
+            int countPerTail = Math.Max(14, locksPerTail);
+            for (int i = 0; i < countPerTail; i++)
             {
-                float ringA = MathF.Tau * i / locksPerTail;
+                float ringA = MathF.Tau * i / countPerTail;
                 float cosA = MathF.Cos(ringA);
                 float sinA = MathF.Sin(ringA);
                 bool outerSweep = i % 2 == 0;
-                float vary = 1f + ((float)rng.NextDouble() - 0.5f) * Math.Clamp(bk.Vary, 0.08f, 0.22f);
-                float len = baseLen * (outerSweep ? 1.05f : 0.88f) * vary;
+                float vary = 1f + ((float)rng.NextDouble() - 0.5f) * Math.Clamp(bk.Vary, 0.10f, 0.24f);
+                float len = baseLen * (outerSweep ? 1.04f : 0.86f) * vary;
 
-                float archH = 0.068f + 0.026f * sinA + (outerSweep ? 0.018f : 0f);
-                float midOutX = 0.185f + 0.055f * (0.5f + 0.5f * sinA) + (outerSweep ? 0.042f : 0f);
-                float tipOutX = midOutX + (outerSweep ? 0.080f : 0.025f) + 0.032f * sinA;
-                float zSpread = cosA * 0.078f - 0.035f;
+                // Dramatic lush S-curve plume: graceful rounded arch -> billowing wide waist fullness -> flared sweeping curled tips!
+                float archH = 0.072f + 0.028f * sinA + (outerSweep ? 0.020f : 0f);
+                float upperOutX = 0.165f + 0.048f * (0.5f + 0.5f * sinA) + (outerSweep ? 0.032f : 0f);
+                float waistBillowX = upperOutX + 0.115f + (outerSweep ? 0.065f : 0.018f) + 0.035f * sinA;
+                float tipFlareX = waistBillowX + (outerSweep ? 0.115f : 0.042f) + 0.040f * MathF.Max(0f, sinA);
+                float zSpread = cosA * 0.095f - 0.030f;
+                float tipCurlZ = cosA * 0.115f + (outerSweep ? 0.035f : -0.025f);
 
-                // 7-point silky arch spline (extra control point near scrunchie eliminates any sharp polygon kink!)
                 V p0 = tiePos + tieFwd * (cosA * 0.015f) + tieUp * (sinA * 0.015f);
-                V p0b = tiePos + new V(side * (midOutX * 0.22f), archH * 0.72f, zSpread * 0.18f - 0.008f);
-                V p1 = tiePos + new V(side * (midOutX * 0.52f), archH, zSpread * 0.40f - 0.016f);
-                V p2 = tiePos + new V(side * (midOutX * 0.90f), -len * 0.12f + archH * 0.40f, zSpread * 0.72f - 0.028f);
-                V p3 = tiePos + new V(side * (midOutX * 1.08f), -len * 0.46f, zSpread * 0.94f - 0.040f);
-                V p4 = tiePos + new V(side * (tipOutX * 0.96f), -len * 0.76f, zSpread * 1.04f - 0.028f);
-                V p5 = tiePos + new V(side * (tipOutX * 1.16f), -len, zSpread * 0.88f - 0.008f);
+                V p0b = tiePos + new V(side * (upperOutX * 0.24f), archH * 0.74f, zSpread * 0.20f - 0.010f);
+                V p1 = tiePos + new V(side * (upperOutX * 0.58f), archH, zSpread * 0.42f - 0.018f);
+                V p2 = tiePos + new V(side * (upperOutX * 1.04f), -len * 0.16f + archH * 0.30f, zSpread * 0.76f - 0.034f);
+                V p3 = tiePos + new V(side * (waistBillowX * 0.94f), -len * 0.52f, zSpread * 1.08f - 0.046f);
+                V p4 = tiePos + new V(side * (waistBillowX * 1.12f), -len * 0.80f, tipCurlZ * 0.88f - 0.024f);
+                V p5 = tiePos + new V(side * tipFlareX, -len * 0.98f + (outerSweep ? 0.028f : 0f), tipCurlZ);
 
                 const int segs = 30;
                 var pts = SampleCatmullRom([p0, p0b, p1, p2, p3, p4, p5], segs);
                 for (int k = 1; k <= segs; k++)
                 {
                     float vf = (float)k / segs;
-                    float wave = MathF.Sin(vf * MathF.Tau * 1.1f + i * 0.9f) * 0.014f * vf;
-                    pts[k] += new V(side * wave * 0.6f, 0f, wave);
+                    // Flowing billowing S-wave ribbon curl across mid-to-tip!
+                    float sRipple = MathF.Sin(vf * MathF.Tau * 1.15f + i * 0.75f) * 0.024f * MathF.Pow(vf, 1.15f);
+                    pts[k] += new V(side * sRipple * 0.85f, 0f, MathF.Cos(vf * MathF.Tau + i * 0.6f) * 0.018f * vf);
                 }
 
-                float lockW = baseW * (outerSweep ? 1.12f : 0.92f);
+                float lockW = baseW * (outerSweep ? 1.24f : 1.06f);
                 var ws = new float[segs + 1];
                 var ts = new float[segs + 1];
                 var tws = new float[segs + 1];
                 for (int k = 0; k <= segs; k++)
                 {
                     float vf = (float)k / segs;
-                    float swell = Math.Clamp(0.36f + MathF.Sin(MathF.Pow(vf, 0.70f) * MathF.PI * 0.85f) * 0.85f, 0.36f, 1.18f);
-                    float taper = 1f - MathF.Pow(Math.Clamp((vf - 0.15f) / 0.85f, 0f, 1f), 2.5f);
+                    // Lush voluminous mid-body plume swelling around elbow/waist before tapering into graceful anime tips!
+                    float swell = Math.Clamp(0.38f + MathF.Sin(MathF.Pow(vf, 0.78f) * MathF.PI * 0.86f) * 0.95f, 0.38f, 1.32f);
+                    float taper = 1f - MathF.Pow(Math.Clamp((vf - 0.18f) / 0.82f, 0f, 1f), 2.8f);
                     ws[k] = lockW * swell * taper;
-                    ts[k] = baseT * (0.60f + 0.45f * MathF.Sin(vf * MathF.PI * 0.82f)) * (1f - MathF.Pow(vf, 2.7f));
-                    tws[k] = side * 0.28f * vf;
+                    ts[k] = baseT * (0.62f + 0.45f * MathF.Sin(vf * MathF.PI * 0.82f)) * (1f - MathF.Pow(vf, 2.7f));
+                    tws[k] = side * 0.42f * vf;
                 }
 
                 int chainSub = cosA > 0.33f ? 0 : cosA < -0.33f ? 2 : 1;
                 int chainIdx = (side > 0 ? 0 : 3) + chainSub;
                 var chain = chains[Math.Clamp(chainIdx, 0, chains.Count - 1)];
                 float u0 = (i % 4) * 0.25f;
-                V refC = tiePos + new V(side * 0.12f, -0.25f, 0.02f);
+                V refC = tiePos + new V(side * 0.22f, -len * 0.42f, 0.02f);
                 AddRibbonLock(mainMb, pts, ws, ts, tws, u0, u0 + 0.25f, refC, vf => SmoothSkinToChain(headBone, chain, vf));
             }
         }

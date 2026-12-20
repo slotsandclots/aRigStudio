@@ -712,42 +712,77 @@ public static class VrmLoader
         if (body.Pixels == null || body.W < 64 || body.H < 64 || body.Uv.Length != body.Vertices.Length) return;
         V lUpper = boneWorld[bIdx["leftUpperArm"]];
         V lLower = boneWorld[bIdx["leftLowerArm"]];
-        // Target center on outer-front left deltoid (guaranteed single UV island!)
-        V target = new(lUpper.X + (lLower.X - lUpper.X) * 0.24f, lUpper.Y + 0.008f, lUpper.Z + 0.036f);
+        // Clean mid-upper-arm front-outer deltoid target, well clear of the shoulder crease!
+        V armAxis = V.Normalize(lLower - lUpper);
+        V target = V.Lerp(lUpper, lLower, 0.32f) + new V(0f, 0.010f, 0.036f);
 
-        int bestIdx = -1;
+        // Locate exact hit triangle on the outer-front left upper arm so we get an exact 2x2 UV Jacobian
+        // (guaranteed upright, un-skewed, un-mirrored stencil regardless of VRoid's UV island rotation!)
+        int bestTri = -1;
         float bestD2 = float.MaxValue;
-        for (int i = 0; i < body.Vertices.Length; i++)
+        V bestCenter = default, bestNrm = V.UnitZ;
+        Vector2 bestUv = default;
+        for (int t = 0; t + 2 < body.Indices.Length; t += 3)
         {
-            V v = body.Vertices[i], n = body.Normals[i];
-            if (v.X < lUpper.X || n.Z < 0.15f) continue;
-            float d2 = (v - target).LengthSquared();
-            if (d2 < bestD2) { bestD2 = d2; bestIdx = i; }
+            int ia = body.Indices[t], ib = body.Indices[t + 1], ic = body.Indices[t + 2];
+            V va = body.Vertices[ia], vb = body.Vertices[ib], vc = body.Vertices[ic];
+            V c = (va + vb + vc) * (1f / 3f);
+            if (c.X < lUpper.X + 0.03f) continue;
+            V n = V.Cross(vb - va, vc - va);
+            if (n.LengthSquared() < 1e-10f) continue;
+            n = V.Normalize(n);
+            if (n.Z < 0.25f) continue;
+            float d2 = (c - target).LengthSquared();
+            if (d2 < bestD2)
+            {
+                bestD2 = d2;
+                bestTri = t;
+                bestCenter = c;
+                bestNrm = n;
+                bestUv = (body.Uv[ia] + body.Uv[ib] + body.Uv[ic]) * (1f / 3f);
+            }
         }
-        if (bestIdx < 0 || bestD2 > 0.01f) return;
+        if (bestTri < 0 || bestD2 > 0.01f) return;
 
-        Vector2 anchorUv = body.Uv[bestIdx];
-        // Measure local UV patch bounds from vertices within 2.4cm of anchor on the SAME UV island
-        float uMin = anchorUv.X, uMax = anchorUv.X, vMin = anchorUv.Y, vMax = anchorUv.Y;
-        V anchorP = body.Vertices[bestIdx];
-        for (int i = 0; i < body.Vertices.Length; i++)
-        {
-            if ((body.Vertices[i] - anchorP).LengthSquared() > 0.024f * 0.024f) continue;
-            Vector2 uv = body.Uv[i];
-            if (MathF.Abs(uv.X - anchorUv.X) > 0.06f || MathF.Abs(uv.Y - anchorUv.Y) > 0.06f) continue;
-            uMin = MathF.Min(uMin, uv.X); uMax = MathF.Max(uMax, uv.X);
-            vMin = MathF.Min(vMin, uv.Y); vMax = MathF.Max(vMax, uv.Y);
-        }
+        // Orthonormal 3D stencil frame on the deltoid:
+        // eRight points along +armAxis (left-to-right when viewed from front), eDown points down along skin tangent (-Y projected)
+        V eRight = V.Normalize(armAxis - bestNrm * V.Dot(armAxis, bestNrm));
+        V eDown = V.Normalize(V.Cross(bestNrm, eRight));
+        if (eDown.Y > 0f) eDown = -eDown; // ensure +Y of stencil goes downward in world space!
 
-        float cu = (uMin + uMax) * 0.5f, cv = (vMin + vMax) * 0.5f;
-        float hw = Math.Clamp((uMax - uMin) * 0.48f, 0.014f, 0.032f);
-        float hh = Math.Clamp((vMax - vMin) * 0.48f, 0.011f, 0.024f);
-        int x0 = Math.Clamp((int)((cu - hw) * body.W), 0, body.W - 1);
-        int x1 = Math.Clamp((int)((cu + hw) * body.W), 0, body.W - 1);
-        int y0 = Math.Clamp((int)((cv - hh) * body.H), 0, body.H - 1);
-        int y1 = Math.Clamp((int)((cv + hh) * body.H), 0, body.H - 1);
-        int pw = x1 - x0 + 1, ph = y1 - y0 + 1;
-        if (pw < 10 || ph < 8) return;
+        // Compute exact dUV/dRight and dUV/dDown from the triangle's 3 vertices
+        int i0 = body.Indices[bestTri], i1 = body.Indices[bestTri + 1], i2 = body.Indices[bestTri + 2];
+        V dp1 = body.Vertices[i1] - body.Vertices[i0], dp2 = body.Vertices[i2] - body.Vertices[i0];
+        Vector2 duv1 = body.Uv[i1] - body.Uv[i0], duv2 = body.Uv[i2] - body.Uv[i0];
+        float x1 = V.Dot(dp1, eRight), y1 = V.Dot(dp1, eDown);
+        float x2 = V.Dot(dp2, eRight), y2 = V.Dot(dp2, eDown);
+        float det = x1 * y2 - x2 * y1;
+        if (MathF.Abs(det) < 1e-9f) return;
+        float invDet = 1f / det;
+        // dUv / dRight (per meter) and dUv / dDown (per meter)
+        Vector2 duvDr = (duv1 * y2 - duv2 * y1) * invDet;
+        Vector2 duvDd = (duv2 * x1 - duv1 * x2) * invDet;
+
+        // Physical stencil dimensions on skin: 2.4cm wide x 1.7cm tall
+        const float halfW = 0.012f, halfH = 0.0085f;
+        Vector2 c00 = bestUv - duvDr * halfW - duvDd * halfH;
+        Vector2 c10 = bestUv + duvDr * halfW - duvDd * halfH;
+        Vector2 c01 = bestUv - duvDr * halfW + duvDd * halfH;
+        Vector2 c11 = bestUv + duvDr * halfW + duvDd * halfH;
+        float uMin = MathF.Min(MathF.Min(c00.X, c10.X), MathF.Min(c01.X, c11.X));
+        float uMax = MathF.Max(MathF.Max(c00.X, c10.X), MathF.Max(c01.X, c11.X));
+        float vMin = MathF.Min(MathF.Min(c00.Y, c10.Y), MathF.Min(c01.Y, c11.Y));
+        float vMax = MathF.Max(MathF.Max(c00.Y, c10.Y), MathF.Max(c01.Y, c11.Y));
+
+        int px0 = Math.Clamp((int)MathF.Floor(uMin * body.W) - 1, 0, body.W - 1);
+        int px1 = Math.Clamp((int)MathF.Ceiling(uMax * body.W) + 1, 0, body.W - 1);
+        int py0 = Math.Clamp((int)MathF.Floor(vMin * body.H) - 1, 0, body.H - 1);
+        int py1 = Math.Clamp((int)MathF.Ceiling(vMax * body.H) + 1, 0, body.H - 1);
+
+        // Inverse Jacobian: map (du, dv) -> physical (rMeters, dMeters)
+        float jDet = duvDr.X * duvDd.Y - duvDd.X * duvDr.Y;
+        if (MathF.Abs(jDet) < 1e-8f) return;
+        float invJ = 1f / jDet;
 
         static string Glyph(char c) => c switch
         {
@@ -766,14 +801,23 @@ public static class VrmLoader
 
         string label = text.Length > 3 ? text[..3] : text;
         int cols = label.Length * 6 - 1;
-        for (int py = y0; py <= y1; py++)
+        for (int py = py0; py <= py1; py++)
         {
-            float fy = (float)(py - y0) / Math.Max(1, ph - 1);
-            for (int px = x0; px <= x1; px++)
+            float v = (py + 0.5f) / body.H;
+            float dv = v - bestUv.Y;
+            for (int px = px0; px <= px1; px++)
             {
-                float fx = (float)(px - x0) / Math.Max(1, pw - 1);
+                float u = (px + 0.5f) / body.W;
+                float du = u - bestUv.X;
+                float rM = (du * duvDd.Y - dv * duvDd.X) * invJ;
+                float dM = (dv * duvDr.X - du * duvDr.Y) * invJ;
+                float fx = (rM + halfW) / (2f * halfW);
+                float fy = (dM + halfH) / (2f * halfH);
+                if (fx < 0f || fx > 1f || fy < 0f || fy > 1f) continue;
+
                 bool ink = false;
-                if ((fy < 0.12f || fy > 0.88f) && (fx < 0.25f || fx > 0.75f)) ink = true;
+                // Clean tactical top/bottom hairline rule bars + crisp 5x7 stencil glyphs
+                if ((fy < 0.10f || fy > 0.90f) && fx >= 0.08f && fx <= 0.92f) ink = true;
                 else if (fy >= 0.18f && fy <= 0.82f && fx >= 0.10f && fx <= 0.90f)
                 {
                     float gx = (fx - 0.10f) / 0.80f * cols;
@@ -791,7 +835,7 @@ public static class VrmLoader
                 {
                     int idx = py * body.W + px;
                     int bg = body.Pixels[idx] & 0xffffff;
-                    body.Pixels[idx] = RecipeColor.WithAlpha(RecipeColor.Lerp(bg, rgb, 0.84f), 255);
+                    body.Pixels[idx] = RecipeColor.WithAlpha(RecipeColor.Lerp(bg, rgb, 0.86f), 255);
                 }
             }
         }
