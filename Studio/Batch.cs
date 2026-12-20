@@ -272,6 +272,14 @@ public sealed class Session
     {
         if (Scene.Model == "Empty") throw Problem($"{what} needs a built-in character. Start with: new Mira");
     }
+    // Which hand an instruction means, after checking this character has fingers to move.
+    bool HandSide(string word)
+    {
+        if (!Same(word, "left") && !Same(word, "right")) throw Problem("Say which hand first: left or right.");
+        bool left = Same(word, "left");
+        if (!Hands.Has(Rig, left)) throw Problem("This character's hands have no finger joints yet, so there is nothing to curl. Mira has them.");
+        return left;
+    }
     string Joint(string word) => Rig.Bones.FirstOrDefault(b => Same(b.Name, word))?.Name
         ?? throw Problem($"There is no joint called \"{word}\". Joints: {string.Join(", ", Rig.Bones.Select(b => b.Name))}.");
 
@@ -369,6 +377,29 @@ public sealed class Session
                 Posed();
                 Say($"Raised the {which} arm to {lift:0.#}" + (lift != asked ? $" (the furthest it goes; you asked for {asked:0.#})" : "") + (shoulder != null ? ", with the shoulder sharing the lift." : "."));
                 break;
+            case "curl":
+            {
+                Count(3, 3, "curl left index 0.5   (0 is straight, 1 is fully closed; fingers: thumb, index, middle, ring, little, or all)");
+                bool left = HandSide(w[1]);
+                string[] fingers = Same(w[2], "all") ? Hands.Fingers : [Hands.Fingers.FirstOrDefault(f => Same(f, w[2]) || Same(w[2], "pinky") && f == "Little")
+                    ?? throw Problem($"There is no finger called \"{w[2]}\". Fingers: thumb, index, middle, ring, little, or all.")];
+                float amount = Number(w[3]);
+                if (amount < 0 || amount > 1) throw Problem("A curl goes from 0 (straight) to 1 (fully closed).");
+                Remember();
+                foreach (string finger in fingers) Hands.Curl(Scene, Rig, left, finger, amount);
+                Posed(); Say($"Curled the {Hands.Side(left)} {(fingers.Length > 1 ? "fingers" : fingers[0].ToLowerInvariant() + (fingers[0] == "Thumb" ? "" : " finger"))} to {amount:0.##}.");
+                break;
+            }
+            case "grip":
+            {
+                Count(2, 2, "grip left fist   (grips: " + string.Join(", ", Hands.Grips) + ")");
+                bool left = HandSide(w[1]);
+                if (!Hands.Grips.Any(g => Same(g, w[2]))) throw Problem($"There is no grip called \"{w[2]}\". Grips: {string.Join(", ", Hands.Grips)}.");
+                Remember();
+                Hands.Grip(Scene, Rig, left, w[2]);
+                Posed(); Say($"Set the {Hands.Side(left)} hand to {w[2].ToLowerInvariant()}.");
+                break;
+            }
             case "reach":
                 Remember(); Reach(w);
                 break;
@@ -445,8 +476,16 @@ public sealed class Session
             case "picture":
                 Count(2, 99, "picture front my-character-front.png");
                 Rig.Update(Scene);
+                if (Same(w[1], "leftHand") || Same(w[1], "rightHand"))
+                {
+                    string close = string.Join(' ', w.Skip(2));
+                    Directory.CreateDirectory(Path.GetDirectoryName(PathOf(close))!);
+                    Scene.Write(PathOf(close), Png.Write(Hands.Picture(Scene, Rig, Same(w[1], "leftHand"), 900, 1200), 900, 1200));
+                    Say($"Picture ({w[1]}) saved as {close}");
+                    break;
+                }
                 string view = Sheet.Views.FirstOrDefault(v => Same(v.Name, w[1])).Name
-                    ?? throw Problem($"Unknown view \"{w[1]}\". Use one of: {string.Join(", ", Sheet.Views.Select(v => v.Name))}.");
+                    ?? throw Problem($"Unknown view \"{w[1]}\". Use one of: {string.Join(", ", Sheet.Views.Select(v => v.Name))}, leftHand, rightHand.");
                 string file = string.Join(' ', w.Skip(2));
                 Directory.CreateDirectory(Path.GetDirectoryName(PathOf(file))!);
                 Scene.Write(PathOf(file), Png.Write(Sheet.Picture(Scene, Rig, view, 900, 1200), 900, 1200));
@@ -457,7 +496,7 @@ public sealed class Session
                 Describe();
                 break;
             default:
-                throw Problem($"Unknown instruction \"{w[0]}\". Instructions: new, open, figure, fit, shape, paint, set, reset, color, face, turn, raise, reach, pose, wave, frame, key, undo, save, export, sheet, picture, list.");
+                throw Problem($"Unknown instruction \"{w[0]}\". Instructions: new, open, figure, fit, shape, paint, set, reset, color, face, turn, raise, curl, grip, reach, pose, wave, frame, key, undo, save, export, sheet, picture, list.");
         }
     }
     // Words are separated by spaces. A # starts a comment unless it begins a colour such as #7D3A2C.
