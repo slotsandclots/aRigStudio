@@ -7,6 +7,9 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        // No-mouse mode: aRigStudio.exe run instructions.txt carries out the file with no window.
+        // What happened is written next to it as instructions.txt.log.txt (Docs/NoMouseMode.md).
+        if (args.Length == 2 && args[0] == "run") return File.Exists(args[1]) ? Session.RunAndReport(args[1]) : 1;
         bool check = args.Contains("--check");
         try
         {
@@ -92,6 +95,12 @@ public partial class Editor
         Require(scene.Model == "Wren" && rig.Base.Count >= 23 && rig.Parts.Count > 0, "Wren starter");
         CloseUp(); Capture("wren-face");
         Camera(MathF.PI, .1f); Capture("wren-back");
+        // A turnaround sheet of every built-in character, made the way the no-mouse mode makes them.
+        foreach (string model in Scene.Starters)
+        {
+            File.WriteAllLines("checks/sheet-" + model + ".txt", ["new " + model, "sheet sheet-" + model + ".png"]);
+            Require(Session.RunAndReport("checks/sheet-" + model + ".txt") == 0, "Turnaround sheet for " + model);
+        }
         LoadScene(new() { Model = "Empty" }, null);
         Add(Prop.Primitive("Cube")); ClearFace(); View.Face = 1;
         Change(() => Current!.Extrude(1, .22f, .35f));

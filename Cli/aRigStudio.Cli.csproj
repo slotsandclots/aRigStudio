@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The no-mouse mode as a small command-line program that runs on Windows, Linux and macOS.
+    It uses the same engine as the desktop editor: aRigStudio.Cli run instructions.txt
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Studio.Cli</RootNamespace>
+    <AssemblyName>aRigStudio.Cli</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Engine/aRigStudio.Engine.csproj" />
+  </ItemGroup>
+</Project>

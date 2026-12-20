@@ -290,8 +290,7 @@ public partial class Editor
     }
     void Preset(bool t) => Change(() =>
     {
-        foreach (var j in rig.Base) foreach (char a in "xyz") scene.Values.Remove("r/" + j.Name + "/" + a);
-        if (!t) { scene.Values["r/leftUpperArm/z"] = -65; scene.Values["r/rightUpperArm/z"] = 65; }
+        Posing.Rest(scene, rig, !t);
         Edited();
     });
 }

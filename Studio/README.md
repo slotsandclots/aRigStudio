@@ -35,9 +35,10 @@ This compiles the whole desktop editor (using `EnableWindowsTargeting`) and runs
 
 ## Code map
 
-- Scene.cs, Polygon.cs and Rig.cs hold projects, geometry, joints and skinning. RigTexture.cs decodes character textures with WPF for the viewport.
+- Scene.cs, Polygon.cs and Rig.cs hold projects, geometry, joints and skinning.
 - Clay.cs builds the figure and fitted skeleton. MeshTools.cs handles subdivision and mirrored pairs. Sculpt.cs implements the workspace and brushes. ClayTests.cs checks geometry and motion.
-- Viewport.cs renders the editor using a CPU rasterizer with depth and picking buffers.
+- Picture.cs is the CPU rasterizer with depth and picking buffers, plus PNG reading and writing, with no window. Viewport.cs shows its result in the editor and draws the joint and brush overlays.
+- Batch.cs is the no-mouse mode: instruction files, turnaround sheets, and the posing helpers the editor shares. `Cli` is a small command-line program around it for any system. See `Docs/NoMouseMode.md`.
 - Window.xaml, Editor.cs, Input.cs and Inspect.cs implement the desktop editor.
 - Timeline.cs handles playback and key editing. Export.cs writes glTF 2.0 binary scenes.
 - Program.cs contains startup and the test harness.

@@ -16,3 +16,5 @@ Engine/obj/
 Engine.Tests/bin/
 Engine.Tests/obj/
 __pycache__/
+Cli/bin/
+Cli/obj/
