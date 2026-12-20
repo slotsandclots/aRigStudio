@@ -16,8 +16,10 @@ public static class Export
         }
         return [Channel(0), Channel(2), Channel(4), 1];
     }
-    public static byte[] Glb(Scene original, Rig rig)
+    // The profile only changes what the bones are called in the file (see ExportProfiles.cs).
+    public static byte[] Glb(Scene original, Rig rig, ExportProfile? profile = null)
     {
+        profile ??= ExportProfiles.Neutral;
         if (original.Model == "Empty" && original.Props.Count == 0) throw new InvalidOperationException("Add a mesh to export first.");
         var s = Scene.Read(original.Pack());
         var g = rig.Source.DeepClone();
@@ -200,6 +202,18 @@ public static class Export
             ["channels"] = channels,
             ["samplers"] = samplers
         });
+        // Rename the bones for the chosen engine last, because everything above finds them by
+        // the editor's own names. Engines need every bone name to be different, so a joint the
+        // user added whose name is already taken gets a number.
+        var taken = new HashSet<string>();
+        foreach (var bone in rig.Base.Concat(s.Joints))
+        {
+            string wanted = profile.Name(bone.Name), name = wanted;
+            for (int n = 2; !taken.Add(name); n++) name = wanted + "_" + n;
+            nodes[ids[bone.Name]]!["name"] = name;
+        }
+        if (profile != ExportProfiles.Neutral)
+            (g["asset"]!["extras"] ??= new JsonObject())["boneNames"] = profile.Id;
         g["buffers"]![0]!["byteLength"] = bin.Length;
         var json = Encoding.UTF8.GetBytes(g.ToJsonString());
         int padded = (json.Length + 3) & ~3;

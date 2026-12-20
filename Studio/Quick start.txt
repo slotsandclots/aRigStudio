@@ -84,8 +84,11 @@ Use Save As after recovery. Keep your own backups of important projects.
 
 Export GLB writes the scene with textures, skeletons, facial shapes and motion
 where available. It is a separate file for use in other tools. Reopen .arig
-to continue editing. Try a small export in your game engine before production.
-Engine-specific materials and skeleton retargeting may need additional setup.
+to continue editing. In the save window, "Save as type" picks the bone names:
+Unreal Engine, Unity, or neutral for Blender and other tools. The character is
+the same in all three. Only the bone names change, to match what each engine
+expects. Try a small export in your game engine before production.
+Engine-specific materials may need additional setup.
 
 Preview limits
 

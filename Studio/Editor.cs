@@ -160,14 +160,25 @@ public partial class Editor : Window
         var d = new OpenFileDialog { Filter = "Wavefront geometry (*.obj)|*.obj" };
         if (d.ShowDialog() == true) { Add(Prop.FromObj(d.FileName), true); Fit(); }
     }
+    // The engine picked in the last export this session, so the dialog opens on it again.
+    int exportProfile;
     void ExportFile()
     {
         if (Previewing) { Say("Click Build figure before exporting your sculpture."); return; }
         Stop(); if (!Settle()) return;
-        var d = new SaveFileDialog { Filter = "Binary glTF (*.glb)|*.glb", FileName = file == null ? scene.Model : Path.GetFileNameWithoutExtension(file) };
+        // "Save as type" picks the bone names, so the file drops into the chosen engine.
+        var d = new SaveFileDialog
+        {
+            Title = "Export GLB: pick the engine under \"Save as type\"",
+            Filter = string.Join("|", ExportProfiles.All.Select(p => "Binary glTF, " + p.Label + " (*.glb)|*.glb")),
+            FilterIndex = exportProfile + 1,
+            FileName = file == null ? scene.Model : Path.GetFileNameWithoutExtension(file)
+        };
         if (d.ShowDialog() != true) return;
-        Scene.Write(d.FileName, Export.Glb(scene, rig));
-        Say("Exported " + d.FileName);
+        exportProfile = Math.Clamp(d.FilterIndex - 1, 0, ExportProfiles.All.Length - 1);
+        var profile = ExportProfiles.All[exportProfile];
+        Scene.Write(d.FileName, Export.Glb(scene, rig, profile));
+        Say("Exported " + d.FileName + " with " + profile.Label);
     }
     void Draw(bool update = false)
     {
