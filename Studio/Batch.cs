@@ -407,7 +407,7 @@ public sealed class Session
                 break;
             case "export":
                 Count(1, 99, "export my-character.glb   (or: export my-character.glb for unreal)");
-                // "for unreal" or "for unity" at the end picks that engine's bone names.
+                // "for unreal" or "for unity" at the end picks that engine's bone names and merged materials.
                 var profile = ExportProfiles.Neutral;
                 if (w.Length >= 4 && w[^2].Equals("for", StringComparison.OrdinalIgnoreCase))
                 {

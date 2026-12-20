@@ -90,7 +90,8 @@ public class ExportProfileTests
         byte[] plain = Export.Glb(scene, rig);
         foreach (var (profile, armName) in new[] { (ExportProfiles.Unreal, "upperarm_r"), (ExportProfiles.Unity, "RightUpperArm") })
         {
-            byte[] renamed = Export.Glb(scene, rig, profile);
+            // Engine exports also merge materials (MaterialMergeTests); switch that off to compare names alone.
+            byte[] renamed = Export.Glb(scene, rig, profile with { MergeMaterials = false });
             // Points, weights and animation values live in the binary part: it must not change at all.
             Assert.True(Binary(plain).AsSpan().SequenceEqual(Binary(renamed)), profile.Id + " changed the mesh or animation data");
             var neutral = Mesh.GltfJson(plain);
