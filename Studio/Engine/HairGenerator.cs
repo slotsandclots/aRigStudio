@@ -25,18 +25,18 @@ public static class HairGenerator
 
         // 2) Build main hair surface (recessed scalp under-cap + radiating crown/back curtains + bangs + side locks)
         var mainMb = new MeshBuilder();
-        AddScalpCap(mainMb, m, headBone, spec.Volume * 0.65f);
+        AddScalpCap(mainMb, m, headBone, spec);
 
-        // Asymmetric or choppy bangs anchored right at brow-eye level
+        // The cap, fringe, and upper locks share the same skull measurements.
         GenerateBangs(mainMb, spec, m, headBone, rng, isWolfBob);
 
         // Face-framing side locks (clearing ears cleanly, softly framing cheeks/collarbone)
         GenerateSideLocks(mainMb, spec, m, headBone, chains, rng, isWolfBob);
 
-        // Lush overlapping crown-to-tip flowing back curtain locks (ZERO horizontal shelf, ZERO spider-leg kinks!)
+        // Drape the back layers from the crown.
         GenerateBackLocks(mainMb, spec, m, headBone, chains, rng, isWolfBob, underLayer: false);
 
-        // Subtle tasteful crown ahoge (no long sideways wire tendrils)
+        // Retain the single crown wisp.
         GenerateFlyaways(mainMb, spec, m, headBone, isWolfBob);
 
         var (mainTex, tw, th) = BuildHairTexture(512, 512, mainRgb, tipRgb, ringRgb, spec.Seed);
@@ -172,118 +172,111 @@ public static class HairGenerator
         return chains;
     }
 
-    static void AddScalpCap(MeshBuilder mb, BodyMetrics m, int headBone, float volume)
+    static float Smooth(float t)
     {
-        // Recessed snug base cap tucked slightly underneath the crown ribbons so zero bald spots ever show
-        // while radiating crown locks provide the sculpted top silhouette!
-        V sc = m.SkullCenter;
-        float vol = Math.Clamp(volume, 0.010f, 0.045f) * 0.22f;
-        float rx = m.SkullRx + 0.008f + vol;
-        float ry = m.SkullRy + 0.009f + vol * 0.8f;
-        float rz = m.SkullRz + 0.010f + vol;
+        t = Math.Clamp(t, 0f, 1f);
+        return t * t * (3f - 2f * t);
+    }
 
-        const int rings = 14, segs = 32;
-        int baseV = mb.Vertices.Count;
+    // All crown layers use the same ellipsoid. Distances are offsets in metres
+    // from the measured skull, with the cap inside the swept locks.
+    static float CapLift(HairSpec spec) => 0.006f + Math.Clamp(spec.Volume, 0.01f, 0.07f) * 0.085f;
 
-        for (int i = 0; i <= rings; i++)
+    static V CrownPoint(BodyMetrics m, float lift, float phi, float az) =>
+        SkullPoint(m.SkullCenter, m.SkullRx + lift, m.SkullRy + lift + 0.008f * (1f - Smooth(phi / 1.35f)), m.SkullRz + lift, phi, az);
+
+    static void AddScalpCap(MeshBuilder mb, BodyMetrics m, int headBone, HairSpec spec)
+    {
+        float lift = CapLift(spec);
+        const int rings = 16, segs = 48;
+        int pole = mb.AddVertex(CrownPoint(m, lift, 0f, 0f), V.UnitY, new Vector2(0.5f, 0f), headBone);
+        for (int i = 1; i <= rings; i++)
         {
             float v = (float)i / rings;
             for (int j = 0; j <= segs; j++)
             {
                 float u = (float)j / segs;
-                float az = u * MathF.Tau;
-                float frontFactor = MathF.Cos(az);
-                float maxPhi = frontFactor > 0
-                    ? float.Lerp(1.56f, 0.96f, MathF.Pow(frontFactor, 1.25f))
-                    : float.Lerp(1.56f, 2.34f, MathF.Pow(-frontFactor, 0.85f));
-                float phi = v * maxPhi;
-                float sp = MathF.Sin(phi), cp = MathF.Cos(phi);
-
-                V dir = new(sp * MathF.Sin(az), cp, sp * MathF.Cos(az));
-                V pos = sc + new V(dir.X * rx, dir.Y * ry, dir.Z * rz);
-                V nrm = V.Normalize(new V(dir.X / rx, dir.Y / ry, dir.Z / rz));
-
-                mb.AddVertex(pos, nrm, new Vector2(u, v * 0.36f), headBone);
+                float az = (u - 0.5f) * MathF.Tau;
+                float front = MathF.Cos(az);
+                float maxPhi = front > 0
+                    ? float.Lerp(1.64f, 1.04f, front * front)
+                    : float.Lerp(1.64f, 2.34f, -front);
+                // Roll the hairline inward under the fringe and temples.
+                float inset = 0.009f * Smooth((v - 0.78f) / 0.22f);
+                V pos = CrownPoint(m, lift - inset, v * maxPhi, az);
+                int c = mb.AddVertex(pos, pos - m.SkullCenter, new Vector2(u, v * 0.36f), headBone);
+                if (j == 0) continue;
+                if (i == 1) mb.AddTri(pole, c - 1, c);
+                else mb.AddQuad(c - segs - 2, c - 1, c, c - segs - 1);
             }
         }
-
-        int stride = segs + 1;
-        for (int i = 0; i < rings; i++)
-            for (int j = 0; j < segs; j++)
-            {
-                int a = baseV + i * stride + j;
-                int b = a + stride;
-                int c = b + 1;
-                int d = a + 1;
-                mb.AddQuad(a, b, c, d);
-            }
     }
 
     static void GenerateBangs(MeshBuilder mb, HairSpec spec, BodyMetrics m, int headBone, Random rng, bool isWolfBob)
     {
         var b = spec.Bangs;
         int count = Math.Clamp(b.Count, 6, 16);
-        float spreadRad = Math.Clamp(b.Spread, 42f, 92f) * MathF.PI / 180f;
-        float partRad = b.Part * MathF.PI / 180f;
-        float baseW = Math.Clamp(b.Width, 0.020f, 0.055f);
-        float baseT = Math.Clamp(b.Thick, 0.008f, 0.020f);
-        V sc = m.SkullCenter;
-
-        float browY = m.BrowY;
-        float eyeY = m.EyeY;
-        float midBrowEye = float.Lerp(eyeY, browY, 0.34f);
+        float spread = Math.Clamp(b.Spread, 42f, 92f) * MathF.PI / 180f;
+        float part = b.Part * MathF.PI / 180f;
+        float width = Math.Clamp(b.Width, 0.020f, 0.055f);
+        float thick = Math.Clamp(b.Thick, 0.008f, 0.020f);
+        bool choppy = isWolfBob || b.Choppy;
+        float lift = CapLift(spec);
 
         for (int i = 0; i < count; i++)
         {
-            float t = count == 1 ? 0.5f : (float)i / (count - 1);
-            float az = (t * 2f - 1f) * spreadRad;
-            float distFromPart = az - partRad;
-            float edgeFactor = MathF.Abs(t * 2f - 1f);
+            float t = 2f * i / (count - 1) - 1f;
+            float az = t * spread;
+            float side = az >= part ? 1f : -1f;
+            float variation = (float)rng.NextDouble() - 0.5f;
+            float sweep = side * (choppy ? 0.075f : 0.16f) + variation * 0.14f;
+            float layer = (i % 3) switch { 0 => 0.35f, 1 => 0f, _ => 1f };
+            AddFringeLock(false);
+            if (i > 0 && i < count - 1 && i % 3 == 2)
+                AddFringeLock(true);
 
-            float sweep = isWolfBob
-                ? (distFromPart >= 0 ? 1f : -1f) * 0.006f + ((float)rng.NextDouble() - 0.5f) * 0.008f
-                : (distFromPart >= 0 ? 1f : -1f) * 0.022f * (1f - edgeFactor * 0.45f);
-
-            float partGap = MathF.Exp(-distFromPart * distFromPart * 16f);
-            float tipY = (isWolfBob || b.Choppy)
-                ? float.Lerp(midBrowEye, eyeY - 0.022f, edgeFactor * edgeFactor) + (i % 2 == 0 ? -0.007f : 0.009f) + 0.012f * partGap
-                : float.Lerp(midBrowEye + 0.003f, eyeY - 0.024f, edgeFactor * edgeFactor) + ((float)rng.NextDouble() - 0.5f) * 0.005f + 0.016f * partGap;
-
-            float width = baseW * (1.32f - 0.16f * edgeFactor) * (isWolfBob ? 0.94f : 1.06f);
-            float thick = baseT * (0.95f - 0.14f * edgeFactor);
-
-            // Start RIGHT AT THE CROWN APEX (phi ~ 0.06..0.16) so crown hair radiates cleanly from above!
-            V p0 = SkullPoint(sc, m.SkullRx + 0.015f, m.SkullRy + 0.017f, m.SkullRz + 0.015f, 0.08f + 0.08f * edgeFactor, az * 0.45f + partRad * 0.55f);
-            V p1 = SkullPoint(sc, m.SkullRx + 0.021f, m.SkullRy + 0.018f, m.SkullRz + 0.021f, 0.56f + 0.10f * edgeFactor, az * 0.85f + sweep * 2.2f);
-            V p2 = new(
-                sc.X + MathF.Sin(az) * (m.SkullRx + 0.020f) + sweep * 0.65f,
-                float.Lerp(m.CrownY - 0.05f, tipY, 0.55f),
-                sc.Z + MathF.Cos(az) * (m.SkullRz + 0.021f));
-            V p3 = new(
-                sc.X + MathF.Sin(az) * (m.SkullRx + 0.012f) + sweep * 1.10f,
-                tipY,
-                sc.Z + MathF.Cos(az) * (m.SkullRz + 0.015f));
-
-            const int segs = 12;
-            var pts = SampleCatmullRom([p0, p1, p2, p3], segs);
-            for (int k = 1; k <= segs; k++)
-                pts[k] = PushOutsideSkull(pts[k], m, float.Lerp(0.014f, 0.010f, (float)k / segs));
-
-            var ws = new float[segs + 1];
-            var ts = new float[segs + 1];
-            var tws = new float[segs + 1];
-            for (int k = 0; k <= segs; k++)
+            void AddFringeLock(bool accent)
             {
-                float vf = (float)k / segs;
-                float body = 0.52f + 0.58f * MathF.Sin(MathF.Pow(vf, 0.60f) * MathF.PI * 0.86f + 0.14f * MathF.PI);
-                float tipTaper = 1f - MathF.Pow(vf, 2.2f);
-                ws[k] = width * body * tipTaper;
-                ts[k] = thick * (0.60f + 0.42f * MathF.Sin(vf * MathF.PI * 0.85f)) * (1f - MathF.Pow(vf, 2.5f));
-                tws[k] = sweep * 1.8f * vf;
-            }
+                // Stagger tips near the brows, leaving the eye openings clear.
+                // Only the locks outside the eye corners fall towards the cheeks.
+                float temple = Smooth((MathF.Abs(az + sweep) - 0.62f) / 0.54f);
+                float partLift = MathF.Exp(-22f * (az - part) * (az - part));
+                float tipY = m.EyeY + (m.BrowY - m.EyeY) * (choppy ? 0.65f : 0.70f)
+                    + (layer - 0.5f) * (choppy ? 0.018f : 0.010f)
+                    + variation * 0.013f + partLift * 0.010f - temple * 0.051f;
+                if (accent) tipY -= 0.009f;
+                tipY = MathF.Max(tipY, m.EyeY + 0.013f - temple * 0.055f);
+                float endPhi = MathF.Acos(Math.Clamp((tipY - m.SkullCenter.Y) / (m.SkullRy + lift), -1f, 1f));
 
-            float u0 = (i % 4) * 0.25f;
-            AddRibbonLock(mb, pts, ws, ts, tws, u0, u0 + 0.25f, sc, _ => new Skin4(headBone, 1f, 0, 0, 0, 0, 0, 0));
+                const int segs = 22;
+                var pts = new V[segs + 1];
+                var ws = new float[segs + 1];
+                var ts = new float[segs + 1];
+                var tws = new float[segs + 1];
+                for (int k = 0; k <= segs; k++)
+                {
+                    float v = (float)k / segs;
+                    float phi = float.Lerp(0.045f, endPhi, v);
+                    float fan = Smooth((v - 0.25f) / 0.75f);
+                    float arch = MathF.Sin(v * MathF.PI);
+                    float angle = az + part * 0.52f * (1f - fan) + sweep * v * v * v;
+                    angle -= side * (choppy ? 0.055f : 0.08f) * arch;
+                    if (accent) angle += side * float.Lerp(0.06f, 0.135f, fan);
+                    float radius = lift + (0.010f + layer * 0.004f) * arch - 0.002f;
+                    radius -= 0.005f * (1f - temple) * Smooth((v - 0.77f) / 0.23f);
+                    if (accent) radius += 0.005f * arch;
+                    pts[k] = CrownPoint(m, radius, phi, angle);
+
+                    // Narrow roots fan out with the skull, then peel into separate points.
+                    float taper = 1f - MathF.Pow(v, accent ? 2.5f : (choppy ? 3.4f : 4.6f));
+                    float body = MathF.Sin(phi) * taper;
+                    ws[k] = width * (accent ? 0.66f : (choppy ? 1.46f : 1.55f) + variation * 0.49f) * body;
+                    ts[k] = thick * (0.36f + 0.74f * arch) * taper * (accent ? 0.52f : 1f);
+                    tws[k] = -side * 0.13f * v;
+                }
+                float u0 = (i % 4) * 0.25f;
+                AddRibbonLock(mb, pts, ws, ts, tws, u0, u0 + 0.25f, m.SkullCenter, _ => new Skin4(headBone, 1f, 0, 0, 0, 0, 0, 0));
+            }
         }
     }
 
@@ -302,15 +295,15 @@ public static class HairGenerator
             for (int i = 0; i < perSide; i++)
             {
                 float frac = perSide == 1 ? 0.5f : (float)i / (perSide - 1);
-                // Frontmost lock frames cheek/jaw in front of ear; rear side lock sweeps smoothly outside ear!
-                float az = side * float.Lerp(1.06f, 1.62f, frac);
+                // Fan the side locks from cheek to ear.
+                float az = side * float.Lerp(1.12f, 1.49f, frac);
                 float lockLen = len * (isWolfBob ? float.Lerp(0.84f, 1.08f, frac) : float.Lerp(0.82f, 1.12f, frac));
                 float curlIn = s.Curl * (isWolfBob ? (i == 0 ? 0.018f : -0.012f) : 0.026f);
-                float earClear = 0.024f; // Guarantees pink ear NEVER pokes through side hair!
+                const float earClear = 0.024f;
 
-                // Smoothly rounded crown-to-temple-to-cheek spline (gently tucked upper temple curve -> zero boxy corner!)
-                V p0 = SkullPoint(sc, m.SkullRx + 0.011f, m.SkullRy + 0.014f, m.SkullRz + 0.011f, 0.16f + 0.08f * frac, az * 0.72f);
-                V p1 = SkullPoint(sc, m.SkullRx + 0.015f, m.SkullRy + 0.013f, m.SkullRz + 0.015f, 0.76f, az);
+                float lift = CapLift(spec);
+                V p0 = CrownPoint(m, lift - 0.002f, 0.09f, az);
+                V p1 = CrownPoint(m, lift + 0.011f, 0.78f, az + side * 0.07f);
                 V p2 = new(
                     sc.X + MathF.Sin(az) * (m.SkullRx + earClear + 0.004f),
                     m.EyeY - 0.03f,
@@ -324,13 +317,27 @@ public static class HairGenerator
                     sc.Y - lockLen,
                     sc.Z + MathF.Cos(az) * (m.SkullRz + 0.010f) + (isWolfBob ? 0.018f : 0.036f));
 
-                const int segs = 16;
+                const int segs = 28;
                 var pts = SampleCatmullRom([p0, p1, p2, p3, p4], segs);
                 for (int k = 1; k <= segs; k++)
                 {
-                    pts[k] = PushOutsideSkull(pts[k], m, 0.018f);
+                    float v = (float)k / segs;
+                    float bow = MathF.Sin(v * MathF.Tau) * Smooth(v / 0.4f);
+                    pts[k].X += side * bow * (isWolfBob ? 0.009f : 0.005f);
+                    pts[k].Z += (0.014f - 0.008f * frac) * Smooth((v - 0.36f) / 0.26f);
+                    pts[k] = PushOutsideSkull(pts[k], m, lift + 0.012f * Smooth(k / 4f));
                     pts[k] = PushOutsideBody(pts[k], m, 0.020f);
                 }
+
+                // A sudden change in shoulder clearance can push a single ring
+                // sideways. Smooth the lower curve while retaining body clearance.
+                for (int pass = 0; pass < 6; pass++)
+                    for (int k = segs / 2; k < segs; k++)
+                    {
+                        V mid = (pts[k - 1] + pts[k + 1]) * 0.5f;
+                        mid.Y = pts[k].Y;
+                        pts[k] = PushOutsideBody(V.Lerp(pts[k], mid, 0.8f), m, 0.020f);
+                    }
 
                 var ws = new float[segs + 1];
                 var ts = new float[segs + 1];
@@ -340,15 +347,15 @@ public static class HairGenerator
                     float vf = (float)k / segs;
                     float body = 0.62f + 0.48f * MathF.Sin(vf * MathF.PI * 0.85f);
                     float taper = 1f - MathF.Pow(vf, 2.3f);
-                    ws[k] = width * body * taper;
+                    ws[k] = width * body * taper * float.Lerp(0.08f, 1f, Smooth(vf / 0.32f));
                     ts[k] = thick * (0.65f + 0.40f * MathF.Sin(vf * MathF.PI * 0.8f)) * (1f - MathF.Pow(vf, 2.8f));
                     tws[k] = side * 0.14f * vf;
                 }
 
-                // Side locks stay softly head-anchored with gentle lower-tip spring blend (zero wild sideways kinks!)
+                // Only the lower ends follow the spring chains.
                 var chain = ClosestChain(chains, az);
                 float u0 = ((i + (side > 0 ? 0 : 2)) % 4) * 0.25f;
-                AddRibbonLock(mb, pts, ws, ts, tws, u0, u0 + 0.25f, sc, vf => SmoothSkinToChain(headBone, chain, vf * 0.45f));
+                AddRibbonLock(mb, pts, ws, ts, tws, u0, u0 + 0.25f, sc, vf => SmoothSkinToChain(headBone, chain, vf * 0.45f, sideLock: true));
             }
         }
     }
@@ -370,7 +377,7 @@ public static class HairGenerator
             bool outer = layer == 0 && !underLayer;
             int layerCount = outer ? count : Math.Max(8, count * 3 / 4);
             float layerLenScale = underLayer ? 1.0f : (outer ? 0.94f : Math.Clamp(bk.InnerLength, 1.00f, 1.14f));
-            float radialClear = underLayer ? 0.012f : (outer ? 0.022f : 0.015f);
+            float lift = CapLift(spec);
 
             for (int i = 0; i < layerCount; i++)
             {
@@ -388,13 +395,14 @@ public static class HairGenerator
                 V dirXZ = new(MathF.Sin(az), 0f, MathF.Cos(az));
                 V sideXZ = new(MathF.Cos(az), 0f, -MathF.Sin(az));
 
-                // 6-point smooth crown -> rounded upper cranium -> nape -> upper back -> waist -> mid-calf curtain spline!
-                // Gently tucked upper temple radii prevent boxy temple shoulders while covering crown seamlessly from above.
-                float startPhi = underLayer ? 0.72f : (outer ? 0.06f + 0.08f * MathF.Abs(t * 2f - 1f) : 0.34f);
-                float templeTuck = 1f - 0.35f * MathF.Abs(MathF.Sin(offsetAngle));
-                V p0 = SkullPoint(sc, m.SkullRx + radialClear * 0.55f * templeTuck, m.SkullRy + 0.014f, m.SkullRz + radialClear * 0.65f, startPhi, az);
-                V p1 = SkullPoint(sc, m.SkullRx + radialClear * 0.75f * templeTuck + 0.004f, m.SkullRy + 0.013f, m.SkullRz + radialClear + 0.005f, 0.72f, az);
-                V p2 = SkullPoint(sc, m.SkullRx + radialClear + 0.006f, m.SkullRy + 0.010f, m.SkullRz + radialClear + 0.012f, 1.52f, az);
+                // Bury the shorter layers farther down the head. Keep the outer
+                // roots narrow and turn them behind the face-framing locks.
+                float rootAz = MathF.PI + offsetAngle * (outer ? 0.93f : 1f);
+                float startPhi = underLayer ? 1.05f : (outer ? 0.04f : 0.48f);
+                float clearance = outer ? 0.013f + (i % 2) * 0.003f : (underLayer ? -0.004f : 0.003f);
+                V p0 = CrownPoint(m, lift - 0.003f, startPhi, rootAz);
+                V p1 = CrownPoint(m, lift + clearance, float.Lerp(startPhi, 1.52f, 0.5f), rootAz);
+                V p2 = CrownPoint(m, lift + clearance + 0.005f, 1.52f, rootAz);
 
                 float dropStartY = m.NeckY + 0.015f;
                 float tipY = sc.Y - len;
@@ -422,7 +430,7 @@ public static class HairGenerator
                 V p4 = new(xMid * (isWolfBob ? 1.04f : 0.98f) + partFlare * 0.82f - sideXZ.X * gentleWave * 0.8f, float.Lerp(dropStartY, tipY, 0.70f), zMid - (isWolfBob ? 0.005f : 0.014f));
                 V p5 = new(xMid * (isWolfBob ? 1.10f : 0.94f) + partFlare * 1.15f + dirXZ.X * tipFlick + sideXZ.X * gentleWave * 0.5f, tipY, zMid + dirXZ.Z * tipFlick - (isWolfBob ? 0f : 0.010f));
 
-                int segs = isWolfBob ? 18 : 24;
+                int segs = isWolfBob ? 25 : 30;
                 var pts = SampleCatmullRom([p0, p1, p2, p3, p4, p5], segs);
                 for (int k = 1; k <= segs; k++)
                 {
@@ -433,7 +441,16 @@ public static class HairGenerator
                         float ripple = MathF.Sin(wv * MathF.Tau * 1.15f + i * 0.65f) * 0.009f * wv * bk.Curl;
                         pts[k] += sideXZ * ripple;
                     }
-                    pts[k] = PushOutsideSkull(pts[k], m, 0.011f + radialClear * 0.30f);
+                    if (vf <= 0.4f)
+                    {
+                        float phi = float.Lerp(startPhi, 1.52f, vf / 0.4f);
+                        float rise = Smooth(vf / 0.19f);
+                        float offset = float.Lerp(-0.003f, clearance, rise) + 0.005f * Smooth((vf - 0.2f) / 0.2f);
+                        V crown = CrownPoint(m, lift + offset, phi, rootAz);
+                        float blend = Smooth((vf - 0.22f) / 0.18f);
+                        pts[k] = V.Lerp(crown, PushOutsideSkull(pts[k], m, lift + offset), blend);
+                    }
+                    else pts[k] = PushOutsideSkull(pts[k], m, 0.016f);
                     pts[k] = PushOutsideBody(pts[k], m, 0.024f + (outer ? 0.008f : 0f));
                     // Extra spherical clearance behind bunny pom-pom tail on long cascading hair
                     if (!isWolfBob)
@@ -447,6 +464,7 @@ public static class HairGenerator
                     }
                 }
 
+                float crownWidth = (m.SkullRx + lift + clearance) * 2f * spreadHalf / (layerCount - 1);
                 float width = baseW * (0.90f + 0.22f * centerBias) * (outer ? 1.0f : 0.92f);
                 var ws = new float[segs + 1];
                 var ts = new float[segs + 1];
@@ -454,10 +472,11 @@ public static class HairGenerator
                 for (int k = 0; k <= segs; k++)
                 {
                     float vf = (float)k / segs;
-                    // Wide overlapping crown & mid curtain tapering softly to silky pointed anime tips!
-                    float rootRamp = Math.Clamp(0.45f + vf * 2.6f, 0.45f, 1.05f);
+                    // Limit width to the spacing at the crown before opening into the curtain.
+                    float rootRamp = outer ? 0.025f + 1.025f * Smooth(vf / 0.37f) : 1.05f * Smooth(vf / 0.23f);
                     float taper = 1f - MathF.Pow(Math.Clamp((vf - 0.15f) / 0.85f, 0f, 1f), isWolfBob ? 2.2f : 3.4f);
-                    ws[k] = width * rootRamp * taper;
+                    float breadth = float.Lerp(MathF.Min(width, crownWidth * 1.45f), width, Smooth((vf - 0.40f) / 0.24f));
+                    ws[k] = breadth * rootRamp * taper;
                     ts[k] = baseT * (0.65f + 0.38f * MathF.Sin(vf * MathF.PI * 0.85f)) * (1f - MathF.Pow(vf, 3.0f));
                     tws[k] = MathF.Sin(vf * MathF.PI) * 0.08f * waveSign;
                 }
@@ -523,7 +542,10 @@ public static class HairGenerator
                 : pts[i + 1] - pts[i - 1];
             tang = tang.LengthSquared() > 1e-10f ? V.Normalize(tang) : -V.UnitY;
 
-            V outDir = new(p.X - refCenter.X, (p.Y - refCenter.Y) * 0.25f, p.Z - refCenter.Z);
+            // Keep the full vertical component on the dome so the ribbon
+            // faces outward as it turns from the crown down to the temple.
+            V outDir = p - refCenter;
+            if (outDir.Y < 0) outDir.Y *= 0.25f;
             if (outDir.LengthSquared() < 1e-5f) outDir = V.UnitZ;
             outDir = V.Normalize(outDir);
 
@@ -609,8 +631,8 @@ public static class HairGenerator
         return best;
     }
 
-    // C2-smooth 4-bone Gaussian weight distribution across (head, seg_0, ..., seg_{k-1}) -> ZERO angular kinks!
-    static Skin4 SmoothSkinToChain(int headBone, ChainInfo chain, float vf)
+    // Blend the four strongest influences from the head and the spring chain.
+    static Skin4 SmoothSkinToChain(int headBone, ChainInfo chain, float vf, bool sideLock = false)
     {
         if (vf <= 0.24f) return new Skin4(headBone, 1f, 0, 0, 0, 0, 0, 0);
         int segs = chain.BoneIndices.Length;
@@ -618,13 +640,16 @@ public static class HairGenerator
         float t = Math.Clamp((vf - 0.24f) / 0.76f, 0f, 1f);
         float pos = t * segs;
 
-        // Compute smooth Gaussian weights over all chain nodes, keep top 4, normalize!
+        // The first Gaussian already pulls at the attachment point. Ease into
+        // the chain so a moving bone cannot lift a whole row off the crown.
+        float release = sideLock ? Smooth((vf - 0.24f) / 0.21f) : Smooth((vf - 0.33f) / 0.34f);
         Span<(int bone, float w)> raw = stackalloc (int, float)[total];
         const float sigma = 0.85f;
         for (int j = 0; j < total; j++)
         {
             float d = (pos - j) / sigma;
             float w = MathF.Exp(-0.5f * d * d);
+            w = j == 0 ? float.Lerp(1f, w, release) : w * release;
             int bone = j == 0 ? headBone : chain.BoneIndices[j - 1];
             raw[j] = (bone, w);
         }
