@@ -96,6 +96,21 @@ public sealed class Scene
         foreach (string k in tracks ?? Tracks())
             Values[k] = float.Lerp(a.Value.GetValueOrDefault(k), b.Value.GetValueOrDefault(k), f);
     }
+    // Lifts an arm from straight out to the side: 90 is straight up, negative lowers it. A real
+    // shoulder shares the lift: above the horizontal the collarbone takes about a third of it,
+    // up to 30 degrees, which carries the top of the shoulder up with the arm. Without a
+    // collarbone joint the upper arm does it all.
+    public void RaiseArm(bool left, float degrees, bool collarbone)
+    {
+        degrees = Math.Clamp(degrees, -90, 180);
+        float shared = collarbone ? Math.Clamp(degrees * .35f, 0, 30) : 0;
+        string side = left ? "left" : "right";
+        int sign = left ? 1 : -1;
+        foreach (string joint in new[] { side + "Shoulder", side + "UpperArm" })
+            foreach (char axis in "xyz") Values.Remove($"r/{joint}/{axis}");
+        if (collarbone) Values[$"r/{side}Shoulder/z"] = sign * shared;
+        Values[$"r/{side}UpperArm/z"] = sign * (degrees - shared);
+    }
     public float Get(string k, float fallback = 0) => Values.GetValueOrDefault(k, fallback);
     public V Vector(string key, float d = 0) => new(Get(key + "x", d), Get(key + "y", d), Get(key + "z", d));
     public Quaternion Rotation(string id)

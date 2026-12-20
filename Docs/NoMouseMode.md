@@ -159,6 +159,7 @@ Chest, waist and hips reshape the body and the clothes on it together. `reset ha
 | `pose relax` | Arms lowered, everything else straight. This is how a new character starts. |
 | `pose t` | Arms straight out to the sides. |
 | `turn head 0 25 0` | Turns a joint, in degrees, around its x, y and z axes. |
+| `raise left 90` | Lifts that arm from straight out to the side: 90 is straight up, -70 is down by the side. The collarbone shares the lift, as a real shoulder does, so the shoulder rises with the arm. Use `right` for the other arm. |
 | `reach leftHand 0.3 1.4 0.2` | Moves a hand or foot to a spot, in metres, bending the elbow or knee to get there. The floor is 0 and up is the second number. |
 | `reach leftHand by 0 0.2 0` | Moves a hand or foot from where it is now. |
 

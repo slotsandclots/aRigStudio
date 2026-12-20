@@ -356,6 +356,15 @@ public sealed class Session
                 for (int i = 0; i < 3; i++) Scene.Values["r/" + turned + "/" + "xyz"[i]] = Math.Clamp(Number(w[2 + i]), -180, 180);
                 Posed(); Say($"Turned {turned}.");
                 break;
+            case "raise":
+                Count(2, 2, "raise left 90   (lifts that arm from straight out to the side; 90 is straight up, -70 is down by the side)");
+                if (!Same(w[1], "left") && !Same(w[1], "right")) throw Problem("Use: raise left 90   or   raise right 90");
+                string arm = Joint(w[1].ToLowerInvariant() + "UpperArm");
+                Remember();
+                bool collarbone = Rig.World.ContainsKey(w[1].ToLowerInvariant() + "Shoulder");
+                Scene.RaiseArm(Same(w[1], "left"), Number(w[2]), collarbone);
+                Posed(); Say(collarbone ? $"Raised the {w[1].ToLowerInvariant()} arm, with the shoulder sharing the lift." : $"Raised the {w[1].ToLowerInvariant()} arm.");
+                break;
             case "reach":
                 Remember(); Reach(w);
                 break;
@@ -444,7 +453,7 @@ public sealed class Session
                 Describe();
                 break;
             default:
-                throw Problem($"Unknown instruction \"{w[0]}\". Instructions: new, open, figure, fit, shape, paint, set, reset, color, face, turn, reach, pose, wave, frame, key, undo, save, export, sheet, picture, list.");
+                throw Problem($"Unknown instruction \"{w[0]}\". Instructions: new, open, figure, fit, shape, paint, set, reset, color, face, turn, raise, reach, pose, wave, frame, key, undo, save, export, sheet, picture, list.");
         }
     }
     // Words are separated by spaces. A # starts a comment unless it begins a colour such as #7D3A2C.
