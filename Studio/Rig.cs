@@ -1,6 +1,4 @@
 global using System.Text.Json.Nodes;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Runtime.InteropServices;
 
 namespace Studio;
@@ -64,7 +62,7 @@ public sealed class Surface
     }
 }
 
-public sealed class Rig
+public sealed partial class Rig
 {
     public JsonNode Source;
     public byte[] Bin = [];
@@ -149,17 +147,16 @@ public sealed class Rig
                 if (pbr["baseColorTexture"] is { } tex)
                 {
                     int image = Index(Source["textures"]![Index(tex["index"])]!["source"]);
-                    using var ms = new MemoryStream(View(Source["images"]![image]!["bufferView"]).ToArray());
-                    var decoder = new PngBitmapDecoder(ms, BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad);
-                    var bitmap = new FormatConvertedBitmap(decoder.Frames[0], PixelFormats.Bgra32, null, 0);
-                    s.W = bitmap.PixelWidth; s.H = bitmap.PixelHeight; s.Pixels = new int[s.W * s.H];
-                    bitmap.CopyPixels(s.Pixels, s.W * 4, 0);
+                    DecodeTexture(s, View(Source["images"]![image]!["bufferView"]).ToArray());
                     s.Uv = Read<Vector2>(attr["TEXCOORD_0"]);
                 }
                 Parts.Add(s);
             }
         }
     }
+    // The desktop app fills Pixels from the PNG in RigTexture.cs. Builds without the
+    // viewport (the engine library and its tests) leave textures undecoded.
+    static partial void DecodeTexture(Surface s, byte[] png);
     ReadOnlySpan<byte> View(JsonNode? n)
     {
         var v = Source["bufferViews"]![Index(n)]!;

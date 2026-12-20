@@ -23,9 +23,19 @@ Get-Content checks/result.txt
 
 Confirm result.txt has a fresh timestamp. Failures write error.txt. Check the GLBs with a glTF 2.0 validator as a separate step. Test fixtures cover save/load, binding, undo/redo, keyframing, styling, custom rigs, concave faces, hand dragging, manual pose discard and object placement. The rendered PNGs are for visual review. These tests do not certify compatibility with a specific game engine.
 
+## Checks without Windows
+
+The engine (projects, meshes, joints, skinning and glTF export) also builds on its own in `Engine`, which links to the same source files in this folder, and `Engine.Tests` holds its unit tests. From the repository root on any system with the .NET 10 SDK, run
+
+```sh
+scripts/check.sh
+```
+
+This compiles the whole desktop editor (using `EnableWindowsTargeting`) and runs the engine tests. On Windows, `scripts/check.ps1` also publishes the app and runs the `--check` regression above. GitHub Actions runs both on every pull request and keeps the rendered PNGs as a download on the run. Keep WPF types out of the files listed in `Engine/aRigStudio.Engine.csproj`; the engine build fails if one slips in.
+
 ## Code map
 
-- Scene.cs, Polygon.cs and Rig.cs hold projects, geometry, joints and skinning.
+- Scene.cs, Polygon.cs and Rig.cs hold projects, geometry, joints and skinning. RigTexture.cs decodes character textures with WPF for the viewport.
 - Clay.cs builds the figure and fitted skeleton. MeshTools.cs handles subdivision and mirrored pairs. Sculpt.cs implements the workspace and brushes. ClayTests.cs checks geometry and motion.
 - Viewport.cs renders the editor using a CPU rasterizer with depth and picking buffers.
 - Window.xaml, Editor.cs, Input.cs and Inspect.cs implement the desktop editor.
