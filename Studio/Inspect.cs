@@ -158,6 +158,15 @@ public partial class Editor
     });
     void Character()
     {
+        if (scene.Design != null)
+        {
+            if (designingFace) { DesignFacePanel(scene.Design); return; }
+            B(Inspector, "Sculpt face", () =>
+            {
+                designingFace = true;
+                Inspect(); InspectorScroll.ScrollToTop(); FrameDesignFace(0);
+            }, true);
+        }
         StudioLookPanel();
         if (!HasCharacter) { Section(Inspector, "Custom character"); Hint("Shape your figure in Sculpt. Pose it in Rig."); B(Inspector, "Open Sculpt", () => Switch("Sculpt"), true); return; }
         Section(Inspector, CharacterLabel + "   /   Proportions");

@@ -183,6 +183,7 @@ public partial class Editor : Window
         var nextRig = prebuilt ?? next.BuildRig(Path.GetDirectoryName(path));
         nextRig.Update(next);
         scene = next; rig = nextRig; file = path; session = Guid.NewGuid().ToString("N"); copied = null;
+        designingFace = false;
         undo.Clear(); redo.Clear(); dirty = false; frame = scene.Playhead; selected = scene.Props.FirstOrDefault()?.Id ?? "";
         bone = "head"; material = rig.Parts.FirstOrDefault()?.Name ?? "hair";
         mode = HasCharacter ? "Character" : "Model";
@@ -280,6 +281,7 @@ public partial class Editor : Window
     void Switch(string next)
     {
         Stop();
+        designingFace = false;
         portraitId = null;
         mode = next; InspectorScroll.ScrollToTop();
         if (Previewing) previewDesign = null;

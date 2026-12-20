@@ -1,0 +1,63 @@
+namespace Studio;
+
+public partial class Editor
+{
+    bool designingFace;
+
+    void SetDesignFace(FaceSpec next)
+    {
+        rig.ShapeDesignFace(next);
+        scene.Design!.Face = next;
+    }
+
+    void FrameDesignFace(float angle)
+    {
+        Stop();
+        var head = rig.World["head"];
+        View.Center = V.Transform(new V(0, .07f, 0), head);
+        View.Zoom = 5.35f;
+        View.Spin = angle;
+        View.Tilt = 0;
+        Draw();
+    }
+
+    void DesignFacePanel(CharacterRecipe design)
+    {
+        Heading.Text = "Face shape";
+        var views = Row();
+        B(views, "‹  Character", () =>
+        {
+            designingFace = false;
+            Inspect(); InspectorScroll.ScrollToTop(); Fit();
+        });
+        B(views, "Front", () => FrameDesignFace(0));
+        B(views, "¾", () => FrameDesignFace(-.68f));
+        B(views, "Side", () => FrameDesignFace(-MathF.PI / 2));
+        var face = design.Face;
+        Section(Inspector, "Eyes");
+        void Shape(string title, float current, Func<FaceSpec, float, FaceSpec> edit) =>
+            Slide(title, "portrait", -1, 1, 0, v => SetDesignFace(edit(design.Face, v)), current);
+        Shape("Outer tilt", face.EyeTilt, (f, v) => f with { EyeTilt = v });
+        Shape("Eye opening", face.EyeOpening, (f, v) => f with { EyeOpening = v });
+        Section(Inspector, "Jaw and cheeks");
+        Shape("Jaw width", face.JawWidth, (f, v) => f with { JawWidth = v });
+        Shape("Cheek fullness", face.Cheeks, (f, v) => f with { Cheeks = v });
+        Shape("Chin length", face.ChinLength, (f, v) => f with { ChinLength = v });
+        Shape("Chin depth", face.ChinDepth, (f, v) => f with { ChinDepth = v });
+        Section(Inspector, "Nose and lips");
+        Shape("Nose depth", face.NoseDepth, (f, v) => f with { NoseDepth = v });
+        Shape("Lip fullness", face.LipFullness, (f, v) => f with { LipFullness = v });
+        Section(Inspector, "Starting shapes");
+        void Apply(FaceSpec next)
+        {
+            if (design.Face != next) Change(() => SetDesignFace(next));
+        }
+        var row = Row();
+        B(row, "Soft", () => Apply(face with { EyeTilt = -.25f, EyeOpening = .36f, JawWidth = -.24f, ChinLength = -.43f, ChinDepth = -.14f,
+            Cheeks = .53f, NoseDepth = -.16f, LipFullness = .34f }));
+        B(row, "Angular", () => Apply(face with { EyeTilt = .68f, EyeOpening = -.65f, JawWidth = .36f, ChinLength = .42f, ChinDepth = .48f,
+            Cheeks = -.38f, NoseDepth = .48f, LipFullness = -.15f }));
+        B(row, "Reset", () => Apply(design.Face.NeutralShape()));
+        Hint("Orbit to check the profile. Double-click a slider to reset it. The new shape follows every expression and pose.");
+    }
+}

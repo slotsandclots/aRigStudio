@@ -99,8 +99,20 @@ public sealed class BodySpec
     public string SssColor { get; set; } = "#E86C58";
 }
 
-public sealed class FaceSpec
+public sealed record FaceSpec
 {
+    public float EyeTilt { get; set; }
+    public float EyeOpening { get; set; }
+    public float JawWidth { get; set; }
+    public float ChinLength { get; set; }
+    public float ChinDepth { get; set; }
+    public float Cheeks { get; set; }
+    public float NoseDepth { get; set; }
+    public float LipFullness { get; set; }
+    public FaceSpec NeutralShape() => this with
+    {
+        EyeTilt = 0, EyeOpening = 0, JawWidth = 0, ChinLength = 0, ChinDepth = 0, Cheeks = 0, NoseDepth = 0, LipFullness = 0
+    };
     public EyeSpec Eyes { get; set; } = new();
     public string BrowColor { get; set; } = "#4A3C54";
     public string? EyelineColor { get; set; }

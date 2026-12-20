@@ -1,0 +1,33 @@
+namespace Studio;
+
+public sealed partial class Rig
+{
+    // Keep only the face surfaces. Replaying from unstyled originals
+    // avoids accumulated drift and rebuilding every garment on each drag.
+    sealed class FaceSource(Surface part)
+    {
+        readonly V[] points = part.Original.ToArray();
+        readonly V[] normals = part.OriginalNormals.ToArray();
+        readonly V[][] shapes = part.Morphs.Select(s => s.ToArray()).ToArray();
+
+        public void Restore()
+        {
+            points.CopyTo(part.Original, 0);
+            normals.CopyTo(part.OriginalNormals, 0);
+            part.Restore();
+            for (int i = 0; i < shapes.Length; i++)
+                shapes[i].CopyTo(part.Morphs[i], 0);
+        }
+    }
+    FaceSource[]? neutralFace;
+
+    internal void ShapeDesignFace(FaceSpec face)
+    {
+        if (!Procedural) throw new InvalidOperationException("Select a recipe character first.");
+        neutralFace ??= Parts.Where(p => p.MaterialGroup == "Face" && p.Name is not ("face_eye_iris" or "face_eye_highlight"))
+            .Select(p => new FaceSource(p)).ToArray();
+        foreach (var source in neutralFace) source.Restore();
+        FaceSculpt.Apply(this, face);
+        EyeShape.Apply(this, face);
+    }
+}

@@ -138,6 +138,26 @@ public partial class Editor
         scene.Save("checks/Wave.arig");
         Capture("final");
         CheckClay(Capture, Require);
+        LoadScene(new() { Model = "Empty" }, null);
+        LoadRecipeCharacter("vesper");
+        designingFace = true;
+        Inspect(); FrameDesignFace(0);
+        var baseline = scene.Design!.Face;
+        Change(() => SetDesignFace(baseline with
+        {
+            EyeTilt = .8f, EyeOpening = -.72f, ChinLength = -.2f, Cheeks = .25f, JawWidth = -.22f, LipFullness = .4f
+        }));
+        Capture("face-design");
+        History(undo, redo);
+        Require(scene.Design!.Face.EyeTilt == 0, "Undo design face");
+        History(redo, undo);
+        Require(scene.Design!.Face.EyeTilt == .8f, "Redo design face");
+        FrameDesignFace(-.68f);
+        Capture("face-design-quarter");
+        scene.Save("checks/Vesper.arig");
+        Scene.Write("checks/Vesper.glb", Export.Glb(scene, rig, ExportProfiles.Unreal, groupMaterials: true));
+        Switch("Sculpt");
+        Require(!Previewing && rig.Procedural, "Sculpt replaced the recipe character");
         File.WriteAllText("checks/result.txt", "PASS");
     }
 }
