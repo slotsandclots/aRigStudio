@@ -1,0 +1,7 @@
+# A fitted figure with both arms raised overhead. The collarbones share the lift, so the shoulders rise with the arms.
+figure
+fit
+raise left 90
+raise right 90
+sheet arms-up.png
+list

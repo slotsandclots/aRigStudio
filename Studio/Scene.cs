@@ -97,19 +97,21 @@ public sealed class Scene
             Values[k] = float.Lerp(a.Value.GetValueOrDefault(k), b.Value.GetValueOrDefault(k), f);
     }
     // Lifts an arm from straight out to the side: 90 is straight up, negative lowers it. A real
-    // shoulder shares the lift: above the horizontal the collarbone takes about a third of it,
-    // up to 30 degrees, which carries the top of the shoulder up with the arm. Without a
-    // collarbone joint the upper arm does it all.
-    public void RaiseArm(bool left, float degrees, bool collarbone)
+    // shoulder barely rises at first, so the collarbone joins in above 30 degrees and gives up to
+    // 20 by the time the arm is overhead, which carries the top of the shoulder up with the arm.
+    // The lift replaces any earlier turn of the two joints. Without a collarbone joint (shoulder
+    // null) the upper arm does it all. Returns the lift it used, kept within Lowest..Highest.
+    public const float LowestArm = -90, HighestArm = 100;
+    public float RaiseArm(bool left, float degrees, string arm, string? shoulder)
     {
-        degrees = Math.Clamp(degrees, -90, 180);
-        float shared = collarbone ? Math.Clamp(degrees * .35f, 0, 30) : 0;
-        string side = left ? "left" : "right";
+        degrees = Math.Clamp(degrees, LowestArm, HighestArm);
+        float shared = shoulder == null ? 0 : Math.Clamp((degrees - 30) / 3, 0, 20);
         int sign = left ? 1 : -1;
-        foreach (string joint in new[] { side + "Shoulder", side + "UpperArm" })
-            foreach (char axis in "xyz") Values.Remove($"r/{joint}/{axis}");
-        if (collarbone) Values[$"r/{side}Shoulder/z"] = sign * shared;
-        Values[$"r/{side}UpperArm/z"] = sign * (degrees - shared);
+        foreach (string? joint in new[] { shoulder, arm })
+            if (joint != null) foreach (char axis in "xyz") Values.Remove($"r/{joint}/{axis}");
+        if (shoulder != null) Values[$"r/{shoulder}/z"] = sign * shared;
+        Values[$"r/{arm}/z"] = sign * (degrees - shared);
+        return degrees;
     }
     public float Get(string k, float fallback = 0) => Values.GetValueOrDefault(k, fallback);
     public V Vector(string key, float d = 0) => new(Get(key + "x", d), Get(key + "y", d), Get(key + "z", d));

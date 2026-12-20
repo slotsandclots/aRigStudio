@@ -359,11 +359,15 @@ public sealed class Session
             case "raise":
                 Count(2, 2, "raise left 90   (lifts that arm from straight out to the side; 90 is straight up, -70 is down by the side)");
                 if (!Same(w[1], "left") && !Same(w[1], "right")) throw Problem("Use: raise left 90   or   raise right 90");
-                string arm = Joint(w[1].ToLowerInvariant() + "UpperArm");
+                string which = w[1].ToLowerInvariant(), arm = Joint(which + "UpperArm");
+                float asked = Number(w[2]);
+                // The collarbone only shares the lift when it is the joint the arm hangs from.
+                string above = Rig.Bones.First(b => b.Name == arm).Parent;
+                string? shoulder = Same(above, which + "Shoulder") ? above : null;
                 Remember();
-                bool collarbone = Rig.World.ContainsKey(w[1].ToLowerInvariant() + "Shoulder");
-                Scene.RaiseArm(Same(w[1], "left"), Number(w[2]), collarbone);
-                Posed(); Say(collarbone ? $"Raised the {w[1].ToLowerInvariant()} arm, with the shoulder sharing the lift." : $"Raised the {w[1].ToLowerInvariant()} arm.");
+                float lift = Scene.RaiseArm(which == "left", asked, arm, shoulder);
+                Posed();
+                Say($"Raised the {which} arm to {lift:0.#}" + (lift != asked ? $" (the furthest it goes; you asked for {asked:0.#})" : "") + (shoulder != null ? ", with the shoulder sharing the lift." : "."));
                 break;
             case "reach":
                 Remember(); Reach(w);
