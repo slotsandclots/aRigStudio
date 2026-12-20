@@ -108,9 +108,10 @@ public class RecipeCharacterTests
         }
         else
         {
-            // Vesper: contrasting under-hair, fishnet sleeves (BLEND, skin preserved on arms!), vermilion lining, 6-bone spade tail
+            // Vesper: contrasting under-hair, fishnet sleeves (BLEND, skin preserved on arms!), vermilion lining, modest under-shorts, 6-bone spade tail
             Assert.Contains(rig.Parts, p => p.Name == "hair_under");
             Assert.Contains(rig.Parts, p => p.Name == "outfit_skirt_lining");
+            Assert.Contains(rig.Parts, p => p.Name == "outfit_under_shorts");
             var fishnet = rig.Parts.Single(p => p.Name == "outfit_fishnet_sleeves");
             Assert.Equal("BLEND", fishnet.Alpha);
             Assert.Contains(rig.Base, b => b.Name == "tail_0");
@@ -120,6 +121,19 @@ public class RecipeCharacterTests
             int armSkinTris = CountTrisInAbsXBand(skin, armX - 0.12f, armX - 0.02f);
             Assert.True(armSkinTris > 30, "Skin under fishnet sleeves must be preserved!");
         }
+
+        // Shoe soles must sit flush on floor y == 0 (within 5mm) for clean floor reflection & shadow contact
+        var sole = rig.Parts.Single(p => p.Name == "outfit_shoes_sole");
+        float soleMinY = sole.Vertices.Min(v => v.Y);
+        Assert.InRange(soleMinY, -0.005f, 0.005f);
+
+        // Body skin texture must have zero chalk-white/dark VRoid knee-sock pixels (all pixels warm skin tone)
+        Assert.NotNull(skin.Pixels);
+        Assert.All(skin.Pixels!, px =>
+        {
+            int r = (px >> 16) & 255, g = (px >> 8) & 255, b = px & 255;
+            Assert.True(r >= 150 && r >= g && g >= b - 4, $"Unexpected non-skin pixel RGB({r},{g},{b}) in skin_body");
+        });
 
         // Verify all vertices & normals finite and all weights valid after posing
         scene.Values["r/leftUpperArm/z"] = -50f;

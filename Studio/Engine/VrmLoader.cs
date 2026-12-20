@@ -614,13 +614,38 @@ public static class VrmLoader
     static void CleanBodySkinTexture(int[] pixels, (float r, float g, float b) refMean, int targetRgb)
     {
         // VRoid Base_Female's Body_00_SKIN texture has painted-on pale-blue camisole straps, white underwear,
-        // and dark brown/gray knee-high socks, plus alpha cutouts. Strip ALL painted clothing cleanly while
-        // keeping natural warm skin shading (clavicle, waist, knees) matched to Face_00_SKIN!
+        // dark knee-high socks, and alpha-cutout holes. Rather than patching pixels with a brighter mismatched
+        // fill color (which turns socks chalk-white or leaves vertical UV seams), compute the EXACT matched
+        // skin tone post-(kr,kg,kb) that matches Face_00_SKIN's neck transition, and preserve ONLY subtle
+        // clean warm anatomical shading while replacing ALL painted uniform/sock/cutout pixels seamlessly.
         var (tr, tg, tb) = RecipeColor.Unpack(targetRgb);
         float kr = Math.Clamp(tr / Math.Max(160f, refMean.r), 0.78f, 1.06f);
         float kg = Math.Clamp(tg / Math.Max(140f, refMean.g), 0.78f, 1.06f);
         float kb = Math.Clamp(tb / Math.Max(120f, refMean.b), 0.75f, 1.06f);
-        int solidTarget = RecipeColor.Pack(tr, tg, tb, 255);
+
+        // Compute the EXACT matched base skin tone of clean thighs/upper-body after (kr, kg, kb)
+        double sr = 0, sg = 0, sb = 0;
+        long cnt = 0;
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            int p = pixels[i];
+            if (((p >>> 24) & 255) < 250) continue;
+            int r = (p >> 16) & 255, g = (p >> 8) & 255, b = p & 255;
+            // Strict clean warm skin sample (warm pink-peach, neither dark sock nor blue/white cloth)
+            if (r is >= 215 and <= 246 && g is >= 178 and <= 222 && b is >= 152 and <= 204 &&
+                (r - g) >= 14 && (g - b) >= 8 && (r - b) >= 24)
+            {
+                sr += r; sg += g; sb += b; cnt++;
+            }
+        }
+        float cleanR = cnt > 200 ? (float)(sr / cnt) : refMean.r;
+        float cleanG = cnt > 200 ? (float)(sg / cnt) : refMean.g;
+        float cleanB = cnt > 200 ? (float)(sb / cnt) : refMean.b;
+
+        int matchedR = (int)MathF.Round(Math.Clamp(cleanR * kr, 0f, 255f));
+        int matchedG = (int)MathF.Round(Math.Clamp(cleanG * kg, 0f, 255f));
+        int matchedB = (int)MathF.Round(Math.Clamp(cleanB * kb, 0f, 255f));
+        int seamlessSkin = RecipeColor.Pack(matchedR, matchedG, matchedB, 255);
 
         for (int i = 0; i < pixels.Length; i++)
         {
@@ -628,26 +653,29 @@ public static class VrmLoader
             int a = (p >>> 24) & 255;
             if (a < 250)
             {
-                pixels[i] = solidTarget;
+                pixels[i] = seamlessSkin;
                 continue;
             }
             int r = (p >> 16) & 255, g = (p >> 8) & 255, b = p & 255;
-            // Detect non-skin painted uniform pixels:
-            // - Dark painted socks / shoes (low brightness)
-            // - Blue/cyan camisole straps (b >= r - 6 or g >= r - 2)
-            // - Pure neutral white underwear (high brightness with almost zero warm red-blue warmth)
-            bool isDarkCloth = r < 175 || g < 135;
-            bool isBlueOrCool = b > r - 8 || g > r - 3;
-            bool isWhiteUnderwear = r > 246 && g > 242 && b > 238 && (r - b) < 12;
-            if (isDarkCloth || isBlueOrCool || isWhiteUnderwear)
+            // Only keep genuine warm skin pixels whose hue & brightness are close to clean skin (e.g. subtle
+            // clavicle, navel, knee warmth). Replace EVERYTHING else (white/gray/dark socks, blue straps,
+            // underwear, seam fringes) with the exact seamless matched skin tone!
+            bool warmSkin = r >= 198 && g >= 156 && b >= 132 &&
+                (r - g) >= 12 && (r - b) >= 22 && (g - b) >= 6 &&
+                MathF.Abs(r - cleanR) < 26f && MathF.Abs(g - cleanG) < 30f && MathF.Abs(b - cleanB) < 30f;
+            if (!warmSkin)
             {
-                pixels[i] = solidTarget;
+                pixels[i] = seamlessSkin;
                 continue;
             }
-            int nr = (int)MathF.Round(Math.Clamp(r * kr, 0f, 255f));
-            int ng = (int)MathF.Round(Math.Clamp(g * kg, 0f, 255f));
-            int nb = (int)MathF.Round(Math.Clamp(b * kb, 0f, 255f));
-            pixels[i] = RecipeColor.Pack(nr, ng, nb, 255);
+            float nr = Math.Clamp(r * kr, 0f, 255f);
+            float ng = Math.Clamp(g * kg, 0f, 255f);
+            float nb = Math.Clamp(b * kb, 0f, 255f);
+            // Smooth 78% blend toward seamlessSkin eliminates all VRoid knee-sock edges & shin UV seams
+            int fr = (int)MathF.Round(nr * 0.22f + matchedR * 0.78f);
+            int fg = (int)MathF.Round(ng * 0.22f + matchedG * 0.78f);
+            int fb = (int)MathF.Round(nb * 0.22f + matchedB * 0.78f);
+            pixels[i] = RecipeColor.Pack(fr, fg, fb, 255);
         }
     }
 

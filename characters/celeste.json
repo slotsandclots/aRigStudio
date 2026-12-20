@@ -52,19 +52,19 @@
     },
     "back": {
       "count": 14,
-      "length": 0.98,
-      "width": 0.056,
-      "curl": 0.75,
-      "innerLength": 1.10,
-      "thick": 0.018,
-      "vary": 0.18
+      "length": 0.96,
+      "width": 0.064,
+      "curl": 0.55,
+      "innerLength": 1.08,
+      "thick": 0.017,
+      "vary": 0.14
     },
     "springs": {
       "chains": 6,
       "segments": 4,
-      "stiffness": 0.32,
-      "drag": 0.25,
-      "gravity": 0.42
+      "stiffness": 0.44,
+      "drag": 0.34,
+      "gravity": 0.52
     }
   },
   "outfit": {
