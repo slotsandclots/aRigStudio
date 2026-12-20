@@ -415,23 +415,23 @@ public static class AnimeShader
         float zig2 = SawTriangleWave(phase * 2.0f + 0.9f);
         float bandPos = n.Y + zig1 * 0.050f + zig2 * 0.018f;
 
-        float viewWeight = envelope * Math.Clamp(ndotv * 1.4f, 0.25f, 1.0f) * (0.42f + 0.58f * litFactor);
-        float d1 = MathF.Abs(bandPos - 0.35f);
+        float viewWeight = envelope * Math.Clamp(ndotv * 1.45f, 0.28f, 1.0f) * (0.45f + 0.55f * litFactor);
+        float d1 = MathF.Abs(bandPos - 0.36f);
         float ring1 = crisp
-            ? (1f - SmoothStep(0.016f, 0.042f, d1))
-            : (1f - SmoothStep(0.014f, 0.064f, d1)) * 0.74f;
+            ? (1f - SmoothStep(0.020f, 0.048f, d1))
+            : (1f - SmoothStep(0.016f, 0.068f, d1)) * 0.78f;
 
         float lum = 0.2126f * albedo.X + 0.7152f * albedo.Y + 0.0722f * albedo.Z;
-        float lumScale = 1f - 0.52f * SmoothStep(0.42f, 0.88f, lum);
-        V tint1 = V.Lerp(albedo * 1.25f + new V(0.24f), mat.HairRingColor, 0.72f);
-        V result = tint1 * (ring1 * mat.HairRing * viewWeight * 0.52f * lumScale);
+        float lumScale = 1f - 0.56f * SmoothStep(0.38f, 0.86f, lum);
+        V tint1 = V.Lerp(albedo * 1.28f + new V(0.28f), mat.HairRingColor, 0.78f);
+        V result = tint1 * (ring1 * mat.HairRing * viewWeight * 0.68f * lumScale);
 
         // Optional secondary tint hugs the lower fringe of the SAME single band (subtle chromatic accent).
         if (mat.HasSecondaryRing)
         {
-            float d2 = MathF.Abs(bandPos - 0.305f);
-            float fringe = (1f - SmoothStep(0.008f, 0.026f, d2)) * (1f - ring1 * 0.65f);
-            result += mat.HairRingSecondary * (fringe * mat.HairRing * viewWeight * 0.34f * lumScale);
+            float d2 = MathF.Abs(bandPos - 0.312f);
+            float fringe = (1f - SmoothStep(0.010f, 0.028f, d2)) * (1f - ring1 * 0.60f);
+            result += mat.HairRingSecondary * (fringe * mat.HairRing * viewWeight * 0.46f * lumScale);
         }
         return result;
     }
@@ -473,12 +473,12 @@ public static class AnimeShader
 
         float silMaxAlpha = softLook ? 0.68f : 0.96f;
         float depthMaxAlpha = softLook ? 0.44f : 0.84f;
-        float creaseMaxAlpha = softLook ? 0.28f : 0.60f;
+        float creaseMaxAlpha = softLook ? 0.16f : 0.60f;
         float partMaxAlpha = softLook ? 0.38f : 0.74f;
 
-        float depthEdgeMin = softLook ? 0.022f : 0.015f;
-        float depthEdgeMax = softLook ? 0.068f : 0.052f;
-        float creaseDotHi = softLook ? 0.38f : 0.46f;
+        float depthEdgeMin = softLook ? 0.024f : 0.015f;
+        float depthEdgeMax = softLook ? 0.070f : 0.052f;
+        float creaseDotHi = softLook ? 0.14f : 0.46f;
 
         var src = new int[rgb.Length];
         Array.Copy(rgb, src, rgb.Length);
@@ -551,7 +551,13 @@ public static class AnimeShader
                             float dot = V.Dot(n0, normals[ni]);
                             if (dot < creaseDotHi)
                             {
-                                float s = SmoothStep(creaseDotHi, -0.10f, dot) * creaseMaxAlpha;
+                                float s = SmoothStep(creaseDotHi, -0.20f, dot) * creaseMaxAlpha;
+                                if (softLook && !isSkin)
+                                {
+                                    V c0 = UnpackRgb(src[i]);
+                                    float l0 = 0.2126f * c0.X + 0.7152f * c0.Y + 0.0722f * c0.Z;
+                                    if (l0 > 0.74f) s *= 0.25f;
+                                }
                                 if (s > interiorEdge) interiorEdge = s;
                             }
                         }
