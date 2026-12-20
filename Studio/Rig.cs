@@ -149,16 +149,13 @@ public sealed partial class Rig
                 if (pbr["baseColorTexture"] is { } tex)
                 {
                     int image = Index(Source["textures"]![Index(tex["index"])]!["source"]);
-                    DecodeTexture(s, View(Source["images"]![image]!["bufferView"]).ToArray());
+                    (s.Pixels, s.W, s.H) = Png.Read(View(Source["images"]![image]!["bufferView"]));
                     s.Uv = Read<Vector2>(attr["TEXCOORD_0"]);
                 }
                 Parts.Add(s);
             }
         }
     }
-    // The desktop app fills Pixels from the PNG in RigTexture.cs. Builds without the
-    // viewport (the engine library and its tests) leave textures undecoded.
-    static partial void DecodeTexture(Surface s, byte[] png);
     ReadOnlySpan<byte> View(JsonNode? n)
     {
         var v = Source["bufferViews"]![Index(n)]!;
