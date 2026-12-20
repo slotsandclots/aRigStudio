@@ -417,4 +417,65 @@ public class RenderTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => session.Run("floor lava"));
         Assert.Throws<InvalidOperationException>(() => session.Run("bg notacolor"));
     }
+
+    [Fact]
+    public void NonEmissiveWhiteSilkNeverBlowsOutOrBloomsAndSkinUsesWarmInk()
+    {
+        var rig = new Rig("Empty");
+        // White silk glove sphere (non-emissive, bright ivory #F6F2EE) next to dark background.
+        var glove = MakeSphere("opera_gloves", new(0, 0.9f, 0), 0.25f, 0xF6F2EE,
+            new MaterialStyle { Roughness = 0.65f, Specular = 0.10f, Rim = 0.25f, Emissive = 0f, Outline = false });
+        rig.Parts.Add(glove);
+
+        var scene = new Scene
+        {
+            Model = "Empty",
+            Render = new RenderSettings
+            {
+                Look = RenderLook.Soft,
+                Light = LightPreset.Soft,
+                Outlines = false,
+                Bloom = 0.35f,
+                BackgroundTop = 0x181A22,
+                BackgroundBottom = 0x181A22
+            }
+        };
+        var painter = new Painter { Spin = 0, Tilt = 0, Grid = false, Center = new(0, 0.9f, 0), Zoom = 1.6f };
+        painter.Draw(scene, rig, 140, 140);
+
+        int clippedWhite = 0;
+        int minLit = 255, maxLit = 0;
+        for (int i = 0; i < painter.Rgb.Length; i++)
+        {
+            if (!painter.Covered(i % 140, i / 140)) continue;
+            var (r, g, b) = Unpack(painter.Rgb[i]);
+            if (r == 255 && g == 255 && b == 255) clippedWhite++;
+            if (r < minLit) minLit = r;
+            if (r > maxLit) maxLit = r;
+        }
+        Assert.Equal(0, clippedWhite);
+        Assert.True(maxLit - minLit > 22, $"White silk should retain visible shading range (min={minLit}, max={maxLit})");
+
+        // Adjacent dark background pixel should NOT receive radioactive bloom from non-emissive white gloves.
+        Assert.Equal(0x181A22, painter.Rgb[20 * 140 + 70]);
+
+        // Skin silhouette outline in Anime mode uses warm dark-brown ink (R > B).
+        var skinRig = new Rig("Empty");
+        skinRig.Parts.Add(MakeQuad("skin_body", -0.25f, 0.65f, 0.25f, 1.15f, 0f, 0xFCE0D4,
+            new MaterialStyle { ReceiveShadow = false, Outline = true, Rim = 0 }));
+        var skinScene = new Scene
+        {
+            Model = "Empty",
+            Render = new RenderSettings { Look = RenderLook.Anime, Outlines = true, OutlineWidth = 1.5f, OutlineColor = 0x14101C }
+        };
+        painter.Draw(skinScene, skinRig, 120, 120);
+        int warmOutlineCount = 0;
+        for (int i = 0; i < painter.Rgb.Length; i++)
+        {
+            if (!painter.Covered(i % 120, i / 120)) continue;
+            var (r, g, b) = Unpack(painter.Rgb[i]);
+            if (r < 140 && r > b + 8) warmOutlineCount++;
+        }
+        Assert.True(warmOutlineCount > 30, $"Expected warm dark-brown skin ink pixels (R > B), got {warmOutlineCount}");
+    }
 }

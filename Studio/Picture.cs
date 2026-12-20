@@ -85,6 +85,7 @@ public sealed class Painter
         public V[] Normals = [];
         public byte[] Layer = [];
         public byte[] OutlineMask = [];
+        public byte[] SkinMask = [];
         public int[] PartGroup = [];
         public V[]? Emissive;
 
@@ -100,6 +101,7 @@ public sealed class Painter
                     Normals = new V[n];
                     Layer = new byte[n];
                     OutlineMask = new byte[n];
+                    SkinMask = new byte[n];
                     PartGroup = new int[n];
                 }
             }
@@ -235,6 +237,7 @@ public sealed class Painter
             Array.Clear(fb.Normals);
             Array.Clear(fb.Layer);
             Array.Clear(fb.OutlineMask);
+            Array.Clear(fb.SkinMask);
             Array.Clear(fb.PartGroup);
         }
         table.Clear();
@@ -469,7 +472,7 @@ public sealed class Painter
             if (rs.Outlines)
             {
                 Func<int, bool>? isSelKey = hasSelection ? k => table[k].id == Selected : null;
-                AnimeShader.ApplyOutlines(fb.Rgb, fb.Hit, fb.Depth, fb.Normals, fb.OutlineMask, fb.PartGroup, w, h, rs, renderScale, isSelKey);
+                AnimeShader.ApplyOutlines(fb.Rgb, fb.Hit, fb.Depth, fb.Normals, fb.OutlineMask, fb.SkinMask, fb.PartGroup, w, h, rs, renderScale, isSelKey);
             }
         }
     }
@@ -556,13 +559,13 @@ public sealed class Painter
         }
 
         // 2. Grounded soft floor contact shadow on y = floorY.
-        float stanceRx = Math.Clamp((maxX - minX) * 0.46f, 0.16f, 0.42f);
-        float stanceRz = Math.Clamp(MathF.Max(maxZ - minZ, 0.24f) * 0.65f, 0.16f, 0.38f);
+        float stanceRx = Math.Clamp((maxX - minX) * 0.48f, 0.18f, 0.44f);
+        float stanceRz = Math.Clamp(MathF.Max(maxZ - minZ, 0.26f) * 0.68f, 0.18f, 0.40f);
 
         if (persp || camFloorN.Z > 0.04f)
         {
-            // Project corners of the floor shadow quad to bound screen-space ray-plane intersection.
-            float padX = stanceRx * 2.1f, padZ = stanceRz * 2.1f;
+            // Project corners of the floor shadow stage to bound screen-space ray-plane intersection.
+            float padX = MathF.Max(0.75f, stanceRx * 2.8f), padZ = MathF.Max(0.75f, stanceRz * 2.8f);
             int sx0 = w, sy0 = h, sx1 = -1, sy1 = -1;
             V[] corners = [
                 new(midX - padX, floorY, midZ - padZ), new(midX + padX, floorY, midZ - padZ),
@@ -586,7 +589,8 @@ public sealed class Painter
                 float invUnit = 1f / unit;
                 float invStanceX2 = 1f / (stanceRx * stanceRx);
                 float invStanceZ2 = 1f / (stanceRz * stanceRz);
-                const float footR2 = 0.115f * 0.115f;
+                const float footR2 = 0.13f * 0.13f;
+                const float stageR2 = 0.72f * 0.72f;
 
                 for (int y = sy0; y <= sy1; y++)
                 {
@@ -615,18 +619,25 @@ public sealed class Painter
                         }
 
                         float dx = hitWorld.X - midX, dz = hitWorld.Z - midZ;
-                        float poolD2 = dx * dx * invStanceX2 + dz * dz * invStanceZ2;
-                        if (poolD2 > 2.6f) continue;
+                        float dist2 = dx * dx + dz * dz;
+                        if (dist2 > stageR2 * 2.4f) continue;
 
-                        float pool = MathF.Exp(-poolD2 * 1.45f) * 0.26f;
+                        // Subtle radial studio stage lift on shadow-only mode makes grounded shadows pop on dark backgrounds.
+                        V bg = AnimeShader.UnpackRgb(fb.Rgb[row + x]);
+                        if (!rs.FloorReflection)
+                        {
+                            float stageGlow = MathF.Exp(-dist2 / stageR2) * 0.045f;
+                            bg += new V(stageGlow * 0.94f, stageGlow * 0.96f, stageGlow * 1.08f);
+                        }
+
+                        float poolD2 = dx * dx * invStanceX2 + dz * dz * invStanceZ2;
+                        float pool = poolD2 < 3.2f ? MathF.Exp(-poolD2 * 1.35f) * 0.42f : 0f;
                         float ldx = hitWorld.X - leftFoot.X, ldz = hitWorld.Z - leftFoot.Z;
                         float rdx = hitWorld.X - rightFoot.X, rdz = hitWorld.Z - rightFoot.Z;
-                        float lFoot = leftCnt > 0 ? MathF.Exp(-(ldx * ldx + ldz * ldz) / footR2) * 0.42f : 0f;
-                        float rFoot = rightCnt > 0 ? MathF.Exp(-(rdx * rdx + rdz * rdz) / footR2) * 0.42f : 0f;
-                        float occ = Math.Clamp(pool + MathF.Max(lFoot, rFoot), 0f, 0.62f);
-                        if (occ <= 0.004f) continue;
+                        float lFoot = leftCnt > 0 ? MathF.Exp(-(ldx * ldx + ldz * ldz) / footR2) * 0.64f : 0f;
+                        float rFoot = rightCnt > 0 ? MathF.Exp(-(rdx * rdx + rdz * rdz) / footR2) * 0.64f : 0f;
+                        float occ = Math.Clamp(pool + MathF.Max(lFoot, rFoot), 0f, 0.80f);
 
-                        V bg = AnimeShader.UnpackRgb(fb.Rgb[row + x]);
                         fb.Rgb[row + x] = AnimeShader.PackRgb(bg * (1f - occ));
                     }
                 }
@@ -638,12 +649,12 @@ public sealed class Painter
             var fc = V.TransformNormal(new V(midX, floorY, midZ) - Center, cam);
             float scx = w * 0.5f + fc.X * unit;
             float scy = h * 0.5f - fc.Y * unit;
-            float rx = Math.Clamp(stanceRx * unit * 1.1f, 8f, w * 0.35f);
-            float ry = Math.Clamp(unit * 0.032f, 3f, Math.Max(4f, (h - scy - 6f) * 0.75f));
-            int x0 = Math.Clamp((int)(scx - rx * 1.6f), 4, w - 5);
-            int x1 = Math.Clamp((int)(scx + rx * 1.6f), 4, w - 5);
-            int y0 = Math.Clamp((int)(scy - ry * 1.6f), 4, h - 5);
-            int y1 = Math.Clamp((int)(scy + ry * 1.6f), 4, h - 5);
+            float rx = Math.Clamp(stanceRx * unit * 1.15f, 10f, w * 0.36f);
+            float ry = Math.Clamp(unit * 0.036f, 4f, Math.Max(4f, (h - scy - 6f) * 0.75f));
+            int x0 = Math.Clamp((int)(scx - rx * 1.7f), 4, w - 5);
+            int x1 = Math.Clamp((int)(scx + rx * 1.7f), 4, w - 5);
+            int y0 = Math.Clamp((int)(scy - ry * 1.7f), 4, h - 5);
+            int y1 = Math.Clamp((int)(scy + ry * 1.7f), 4, h - 5);
             for (int y = y0; y <= y1; y++)
             {
                 float ny = (y + 0.5f - scy) / ry;
@@ -652,8 +663,8 @@ public sealed class Painter
                 {
                     float nx = (x + 0.5f - scx) / rx;
                     float d2 = nx * nx + ny * ny;
-                    if (d2 > 2.5f) continue;
-                    float occ = MathF.Exp(-d2 * 1.55f) * 0.44f;
+                    if (d2 > 2.8f) continue;
+                    float occ = MathF.Exp(-d2 * 1.35f) * 0.62f;
                     V bg = AnimeShader.UnpackRgb(fb.Rgb[row + x]);
                     fb.Rgb[row + x] = AnimeShader.PackRgb(bg * (1f - occ));
                 }
@@ -667,7 +678,7 @@ public sealed class Painter
         in AnimeShader.LightRig light, float floorY)
     {
         int w = fb.W, h = fb.H;
-        const float maxReflHeight = 0.62f;
+        const float maxReflHeight = 0.52f;
 
         var reflRgb = new int[w * h];
         var reflDepth = new float[w * h];
@@ -831,8 +842,9 @@ public sealed class Painter
                     }
                 }
                 V rc = sum / wSum;
-                float fade = MathF.Pow(Math.Clamp(1f - hv / maxReflHeight, 0f, 1f), 1.85f);
-                float alpha = 0.34f * fade;
+                float t = Math.Clamp(hv / maxReflHeight, 0f, 1f);
+                float fade = (1f - t) * (1f - t);
+                float alpha = 0.27f * fade;
                 if (alpha <= 0.004f) continue;
 
                 V bg = AnimeShader.UnpackRgb(fb.Rgb[i]);
@@ -967,6 +979,7 @@ public sealed class Painter
         int maskCut = isMask ? (int)(255f * part!.Cutoff) : 0;
         byte layerByte = (byte)mat.RenderLayer;
         byte outlineByte = (byte)(mat.Outline ? 1 : 0);
+        byte skinByte = (byte)(mat.IsSkin ? 1 : 0);
         bool writeDepth = !blendMode && !overHairMode;
         bool hasEm = fb.Emissive != null;
 
@@ -1084,6 +1097,7 @@ public sealed class Painter
                     fb.Normals[addr] = n;
                     fb.Layer[addr] = layerByte;
                     fb.OutlineMask[addr] = outlineByte;
+                    fb.SkinMask[addr] = skinByte;
                     fb.PartGroup[addr] = partGroup;
                 }
                 else if (overHairMode && alpha >= 0.99f)
@@ -1092,11 +1106,13 @@ public sealed class Painter
                     fb.Hit[addr] = key;
                     fb.Layer[addr] = layerByte;
                     fb.OutlineMask[addr] = outlineByte;
+                    fb.SkinMask[addr] = skinByte;
                 }
                 else if (fb.Hit[addr] == 0)
                 {
                     fb.Hit[addr] = key;
                     fb.OutlineMask[addr] = outlineByte;
+                    fb.SkinMask[addr] = skinByte;
                 }
             }
         }

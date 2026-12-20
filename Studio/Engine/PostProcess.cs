@@ -1,6 +1,6 @@
 namespace Studio;
 
-// Pure-C# post-processing pipeline: 2x SSAA crisp downsampling and separable Gaussian anime bloom.
+// Pure-C# post-processing pipeline: 2x SSAA crisp downsampling and strict emissive/specular-peak anime bloom.
 public static class PostProcess
 {
     // Downsamples a 2x-resolution RGB buffer (srcW = dstW * 2, srcH = dstH * 2) into dstRgb,
@@ -29,7 +29,6 @@ public static class PostProcess
                 int b = ((c00 & 255) + (c10 & 255) + (c01 & 255) + (c11 & 255) + 2) >> 2;
                 dstRgb[dy + x] = (r << 16) | (g << 8) | b;
 
-                // Nearest subpixel wins depth & pick identity so Pick()/Covered()/Visible() remain exact.
                 int bestIdx = sy0 + sx;
                 float bestZ = srcDepth[bestIdx];
                 int i1 = sy0 + sx + 1;
@@ -49,7 +48,7 @@ public static class PostProcess
             for (int y = 0; y < dstH; y++) Row(y);
     }
 
-    // Half-resolution bright + emissive extraction, two-pass separable Gaussian blur, and soft additive blend.
+    // Half-resolution emissive + extreme specular-peak bloom (never blooms white gloves or pale skin!).
     public static void ApplyBloom(int[] rgb, V[]? emissive, int w, int h, float strength)
     {
         strength = Math.Clamp(strength, 0f, 1.5f);
@@ -60,7 +59,7 @@ public static class PostProcess
         var bufA = new V[bw * bh];
         var bufB = new V[bw * bh];
 
-        // 1. Extract bright highlights (soft knee above luma 0.78) + explicit emissive pixels (halos/highlights).
+        // 1. Strict emissive + extreme specular-peak extraction (threshold luma > 0.985 only for non-emissive).
         void ExtractRow(int by)
         {
             int sy0 = Math.Min(h - 1, by * 2);
@@ -75,12 +74,17 @@ public static class PostProcess
                 for (int k = 0; k < 4; k++)
                 {
                     int idx = ids[k];
+                    V contribution = default;
+                    if (emissive != null)
+                        contribution += emissive[idx] * 1.25f;
+
                     V c = AnimeShader.UnpackRgb(rgb[idx]);
                     float luma = 0.2126f * c.X + 0.7152f * c.Y + 0.0722f * c.Z;
-                    float bright = AnimeShader.SmoothStep(0.76f, 1.0f, luma) * 0.55f;
-                    V contribution = c * bright;
-                    if (emissive != null)
-                        contribution += emissive[idx] * 1.15f;
+                    if (luma > 0.982f)
+                    {
+                        float peak = AnimeShader.SmoothStep(0.982f, 1.0f, luma) * 0.25f;
+                        contribution += c * peak;
+                    }
                     sum += contribution;
                 }
                 bufA[dstRow + bx] = sum * 0.25f;
@@ -92,13 +96,20 @@ public static class PostProcess
         else
             for (int y = 0; y < bh; y++) ExtractRow(y);
 
-        // 2. Separable Gaussian blur (two passes: tight halo + wide atmospheric glow).
+        // Quick early exit if nothing emissive/peak was found in the frame.
+        bool anyGlow = false;
+        for (int i = 0; i < bufA.Length; i++)
+        {
+            if (bufA[i].X > 0.002f || bufA[i].Y > 0.002f || bufA[i].Z > 0.002f) { anyGlow = true; break; }
+        }
+        if (!anyGlow) return;
+
+        // 2. Separable Gaussian blur (two stages: tight halo core + wide luminous anime aura).
         int r1 = Math.Clamp(Math.Min(bw, bh) / 55, 3, 14);
         var k1 = GaussianKernel(r1, r1 * 0.48f);
         BlurHorizontal(bufA, bufB, bw, bh, k1, r1);
         BlurVertical(bufB, bufA, bw, bh, k1, r1);
 
-        // Second pass widens the glow smoothly for luminous anime halos.
         int r2 = Math.Clamp(Math.Min(bw, bh) / 28, 5, 22);
         var k2 = GaussianKernel(r2, r2 * 0.52f);
         var wide = new V[bw * bh];
@@ -106,7 +117,7 @@ public static class PostProcess
         BlurVertical(bufB, wide, bw, bh, k2, r2);
 
         for (int i = 0; i < bufA.Length; i++)
-            bufA[i] = bufA[i] * 0.62f + wide[i] * 0.58f;
+            bufA[i] = bufA[i] * 0.65f + wide[i] * 0.60f;
 
         // 3. Bilinearly upsample and additively composite with gentle highlight shoulder.
         void CompositeRow(int y)
@@ -128,7 +139,6 @@ public static class PostProcess
                 if (glow.X <= 0.001f && glow.Y <= 0.001f && glow.Z <= 0.001f) continue;
 
                 V baseCol = AnimeShader.UnpackRgb(rgb[row + x]);
-                // Soft-shoulder screen/additive mix keeps saturated glow hues vivid without flat white clipping.
                 V added = new(
                     SoftAdd(baseCol.X, glow.X),
                     SoftAdd(baseCol.Y, glow.Y),
