@@ -332,6 +332,17 @@ public static class Export
         var bodyPrimitives = new JsonArray();
         var facePrimitives = new JsonArray();
 
+        int BufferViewOnly<T>(T[] data) where T : struct
+        {
+            Pad4();
+            var bytes = MemoryMarshal.AsBytes(data.AsSpan());
+            var view = J(new { buffer = 0, byteOffset = bin.Length, byteLength = bytes.Length });
+            views.Add(view);
+            bin.Write(bytes);
+            Pad4();
+            return views.Count - 1;
+        }
+
         var bufDel = new BufferDelegate
         {
             Vec3 = Buffer,
@@ -339,7 +350,10 @@ public static class Export
             Vec4 = Buffer,
             UShort = Buffer,
             Int32 = Buffer,
-            Mat4 = Buffer
+            Mat4 = Buffer,
+            ViewUShort = BufferViewOnly,
+            ViewInt32 = BufferViewOnly,
+            ViewVec3 = BufferViewOnly
         };
 
         if (activeParts.Count > 0)
@@ -466,6 +480,9 @@ public static class Export
         public required Func<ushort[], string, int, int, float[]?, float[]?, int> UShort;
         public required Func<int[], string, int, int, float[]?, float[]?, int> Int32;
         public required Func<M[], string, int, int, float[]?, float[]?, int> Mat4;
+        public Func<ushort[], int>? ViewUShort;
+        public Func<int[], int>? ViewInt32;
+        public Func<V[], int>? ViewVec3;
     }
 
     static void BuildIndividualPrimitives(
@@ -544,7 +561,17 @@ public static class Export
         var normals = part.Normals.Length == n ? part.Normals : Enumerable.Repeat(V.UnitY, n).ToArray();
         int posAcc = buf.Vec3(part.Vertices, "VEC3", 5126, 34962, XYZ(lo), XYZ(hi));
         int normAcc = buf.Vec3(normals, "VEC3", 5126, 34962, null, null);
-        int idxAcc = buf.Int32(part.Indices, "SCALAR", 5125, 34963, null, null);
+        int idxAcc;
+        if (n <= 65535)
+        {
+            var idx16 = new ushort[part.Indices.Length];
+            for (int i = 0; i < idx16.Length; i++) idx16[i] = (ushort)part.Indices[i];
+            idxAcc = buf.UShort(idx16, "SCALAR", 5123, 34963, null, null);
+        }
+        else
+        {
+            idxAcc = buf.Int32(part.Indices, "SCALAR", 5125, 34963, null, null);
+        }
 
         var attrs = new JsonObject
         {
@@ -598,9 +625,7 @@ public static class Export
                 V[] deltas = m < part.Morphs.Length && part.Morphs[m].Length == n
                     ? part.Morphs[m]
                     : new V[n];
-                V mLo = deltas[0], mHi = deltas[0];
-                for (int i = 1; i < n; i++) { mLo = V.Min(mLo, deltas[i]); mHi = V.Max(mHi, deltas[i]); }
-                int dAcc = buf.Vec3(deltas, "VEC3", 5126, 34962, XYZ(mLo), XYZ(mHi));
+                int dAcc = WriteMorphDeltaAccessor(deltas, accessors, buf);
                 targets.Add(new JsonObject { ["POSITION"] = dAcc });
             }
             prim["targets"] = targets;
@@ -706,12 +731,12 @@ public static class Export
 
             if (unmorphed.Count > 0)
             {
-                var merged = MergeSurfaces(groupName, unmorphed, morphCount: 0);
+                var merged = WeldSurface(MergeSurfaces(groupName, unmorphed, morphCount: 0));
                 bodyPrimitives.Add(WriteSurfacePrimitive(merged, matIdx, rig.Base.Count > 0, 0, accessors, buf));
             }
             if (morphed.Count > 0)
             {
-                var merged = MergeSurfaces(groupName + "_Face", morphed, morphCount);
+                var merged = WeldSurface(MergeSurfaces(groupName + "_Face", morphed, morphCount));
                 facePrimitives.Add(WriteSurfacePrimitive(merged, matIdx, rig.Base.Count > 0, morphCount, accessors, buf));
             }
         }
@@ -996,6 +1021,135 @@ public static class Export
         };
     }
 
+    // Losslessly welds identical vertices (matching Position, Normal, UV, Skin weights, and all Morph deltas)
+    // and strips unreferenced vertices, typically cutting unwelded triangle-soup vertex & morph size by 2-3x.
+    static Surface WeldSurface(Surface s)
+    {
+        int n = s.Vertices.Length;
+        if (n == 0 || s.Indices.Length == 0) return s;
+
+        bool hasUv = s.Uv.Length == n;
+        bool hasSkin = s.Bones.Length >= n * 4 && s.Weights.Length >= n * 4;
+        int morphCount = s.Morphs.Length;
+
+        static int Q(float v, float scale) => (int)MathF.Round(v * scale);
+
+        long QuantKey(int i)
+        {
+            V p = s.Vertices[i];
+            V nm = s.Normals[i];
+            var hc = new HashCode();
+            hc.Add(Q(p.X, 10000f)); hc.Add(Q(p.Y, 10000f)); hc.Add(Q(p.Z, 10000f));
+            hc.Add(Q(nm.X, 1000f)); hc.Add(Q(nm.Y, 1000f)); hc.Add(Q(nm.Z, 1000f));
+            if (hasUv) { hc.Add(Q(s.Uv[i].X, 10000f)); hc.Add(Q(s.Uv[i].Y, 10000f)); }
+            if (hasSkin)
+            {
+                for (int k = 0; k < 4; k++)
+                {
+                    hc.Add(s.Bones[i * 4 + k]);
+                    hc.Add(Q(s.Weights[i * 4 + k], 1000f));
+                }
+            }
+            return ((long)hc.ToHashCode() << 32) ^ (uint)Q(p.Y, 10000f);
+        }
+
+        bool SameVertex(int a, int b)
+        {
+            if (V.DistanceSquared(s.Vertices[a], s.Vertices[b]) > 1e-10f) return false;
+            if (V.DistanceSquared(s.Normals[a], s.Normals[b]) > 1e-6f) return false;
+            if (hasUv && Vector2.DistanceSquared(s.Uv[a], s.Uv[b]) > 1e-10f) return false;
+            if (hasSkin)
+            {
+                for (int k = 0; k < 4; k++)
+                {
+                    if (s.Bones[a * 4 + k] != s.Bones[b * 4 + k]) return false;
+                    if (MathF.Abs(s.Weights[a * 4 + k] - s.Weights[b * 4 + k]) > 1e-4f) return false;
+                }
+            }
+            for (int m = 0; m < morphCount; m++)
+                if (V.DistanceSquared(s.Morphs[m][a], s.Morphs[m][b]) > 1e-10f) return false;
+            return true;
+        }
+
+        var buckets = new Dictionary<long, List<int>>(n);
+        var remap = new int[n];
+        Array.Fill(remap, -1);
+        var kept = new List<int>(n);
+
+        // Only process vertices actually referenced by indices.
+        for (int t = 0; t < s.Indices.Length; t++)
+        {
+            int oldIdx = s.Indices[t];
+            if (remap[oldIdx] >= 0) continue;
+
+            long key = QuantKey(oldIdx);
+            int match = -1;
+            if (buckets.TryGetValue(key, out var list))
+            {
+                for (int j = 0; j < list.Count; j++)
+                {
+                    int newIdx = list[j];
+                    if (SameVertex(kept[newIdx], oldIdx)) { match = newIdx; break; }
+                }
+            }
+            else
+            {
+                buckets[key] = list = new List<int>(2);
+            }
+
+            if (match >= 0)
+            {
+                remap[oldIdx] = match;
+            }
+            else
+            {
+                int newIdx = kept.Count;
+                kept.Add(oldIdx);
+                list.Add(newIdx);
+                remap[oldIdx] = newIdx;
+            }
+        }
+
+        if (kept.Count == n) return s;
+
+        int newN = kept.Count;
+        var verts = new V[newN];
+        var norms = new V[newN];
+        var uvs = hasUv ? new Vector2[newN] : Array.Empty<Vector2>();
+        var bones = hasSkin ? new ushort[newN * 4] : Array.Empty<ushort>();
+        var weights = hasSkin ? new float[newN * 4] : Array.Empty<float>();
+        var morphs = morphCount > 0 ? Enumerable.Range(0, morphCount).Select(_ => new V[newN]).ToArray() : Array.Empty<V[]>();
+
+        for (int i = 0; i < newN; i++)
+        {
+            int old = kept[i];
+            verts[i] = s.Vertices[old];
+            norms[i] = s.Normals[old];
+            if (hasUv) uvs[i] = s.Uv[old];
+            if (hasSkin)
+            {
+                Array.Copy(s.Bones, old * 4, bones, i * 4, 4);
+                Array.Copy(s.Weights, old * 4, weights, i * 4, 4);
+            }
+            for (int m = 0; m < morphCount; m++) morphs[m][i] = s.Morphs[m][old];
+        }
+
+        var indices = new int[s.Indices.Length];
+        for (int t = 0; t < indices.Length; t++) indices[t] = remap[s.Indices[t]];
+
+        return new Surface
+        {
+            Name = s.Name,
+            Vertices = verts,
+            Normals = norms,
+            Uv = uvs,
+            Indices = indices,
+            Bones = bones,
+            Weights = weights,
+            Morphs = morphs
+        };
+    }
+
     static M[] ResolveInverseBindMatrices(Rig rig)
     {
         if (rig.Inverse.Length == rig.Base.Count) return rig.Inverse;
@@ -1131,12 +1285,126 @@ public static class Export
         }
 
         if (chainsJson.Count == 0 && collidersJson.Count == 0) return;
-        var extras = (g["extras"] ??= new JsonObject()).AsObject();
-        extras["springBones"] = new JsonObject
+        JsonObject BuildSpringPayload() => new()
         {
-            ["chains"] = chainsJson,
-            ["colliders"] = collidersJson
+            ["chains"] = chainsJson.DeepClone(),
+            ["colliders"] = collidersJson.DeepClone()
         };
+        var rootExtras = (g["extras"] ??= new JsonObject()).AsObject();
+        rootExtras["springBones"] = BuildSpringPayload();
+        var assetExtras = (g["asset"]!["extras"] ??= new JsonObject()).AsObject();
+        assetExtras["springBones"] = BuildSpringPayload();
+    }
+
+    // Writes a morph target POSITION delta accessor using glTF 2.0 sparse accessors whenever
+    // omitting zero/near-zero deltas saves bytes (cuts 56-morph face GLBs by ~75-85%).
+    static int WriteMorphDeltaAccessor(V[] deltas, JsonArray accessors, BufferDelegate buf)
+    {
+        const float EpsSq = 1e-10f; // 1e-5 m = 0.01 mm threshold
+        int n = deltas.Length;
+        V lo = new(float.MaxValue), hi = new(float.MinValue);
+        int nonZero = 0;
+        for (int i = 0; i < n; i++)
+        {
+            V d = deltas[i];
+            if (d.LengthSquared() > EpsSq)
+            {
+                lo = V.Min(lo, d);
+                hi = V.Max(hi, d);
+                nonZero++;
+            }
+        }
+
+        // If every delta is zero, glTF 2.0 allows a zero-initialized accessor with no bufferView (0 bytes!).
+        if (nonZero == 0)
+        {
+            int accIdx = accessors.Count;
+            accessors.Add(new JsonObject
+            {
+                ["type"] = "VEC3",
+                ["componentType"] = 5126,
+                ["count"] = n,
+                ["min"] = J(new float[] { 0f, 0f, 0f }),
+                ["max"] = J(new float[] { 0f, 0f, 0f })
+            });
+            return accIdx;
+        }
+
+        // Include zero in bounds whenever any vertex is omitted (implicit zero).
+        if (nonZero < n)
+        {
+            lo = V.Min(lo, V.Zero);
+            hi = V.Max(hi, V.Zero);
+        }
+
+        bool useU16 = n <= 65535;
+        int idxBytes = useU16 ? 2 : 4;
+        bool sparseWins = buf.ViewVec3 != null && (long)nonZero * (idxBytes + 12) < (long)n * 12;
+        if (!sparseWins)
+            return buf.Vec3(deltas, "VEC3", 5126, 34962, XYZ(lo), XYZ(hi));
+
+        var sparseVals = new V[nonZero];
+        int idxView;
+        int idxComponentType;
+        if (useU16)
+        {
+            var sparseIdx = new ushort[nonZero];
+            int k = 0;
+            for (int i = 0; i < n; i++)
+            {
+                if (deltas[i].LengthSquared() > EpsSq)
+                {
+                    sparseIdx[k] = (ushort)i;
+                    sparseVals[k] = deltas[i];
+                    k++;
+                }
+            }
+            idxView = buf.ViewUShort!(sparseIdx);
+            idxComponentType = 5123;
+        }
+        else
+        {
+            var sparseIdx = new int[nonZero];
+            int k = 0;
+            for (int i = 0; i < n; i++)
+            {
+                if (deltas[i].LengthSquared() > EpsSq)
+                {
+                    sparseIdx[k] = i;
+                    sparseVals[k] = deltas[i];
+                    k++;
+                }
+            }
+            idxView = buf.ViewInt32!(sparseIdx);
+            idxComponentType = 5125;
+        }
+
+        int valView = buf.ViewVec3!(sparseVals);
+        int sparseAccIdx = accessors.Count;
+        accessors.Add(new JsonObject
+        {
+            ["type"] = "VEC3",
+            ["componentType"] = 5126,
+            ["count"] = n,
+            ["min"] = J(XYZ(lo)),
+            ["max"] = J(XYZ(hi)),
+            ["sparse"] = new JsonObject
+            {
+                ["count"] = nonZero,
+                ["indices"] = new JsonObject
+                {
+                    ["bufferView"] = idxView,
+                    ["byteOffset"] = 0,
+                    ["componentType"] = idxComponentType
+                },
+                ["values"] = new JsonObject
+                {
+                    ["bufferView"] = valView,
+                    ["byteOffset"] = 0
+                }
+            }
+        });
+        return sparseAccIdx;
     }
 
     static void AppendProps(

@@ -1,36 +1,68 @@
+using System.Runtime.CompilerServices;
+
 namespace Studio;
 
 // Damped Verlet + angular constraint Spring-Bone / PhysBone solver for dynamic hair, ears,
-// tails, and ribbons with sphere-collider push-out and 24fps keyframe baking.
+// tails, and ribbons with gentle tangential sphere-collider push-out, inter-segment curvature
+// smoothing, and 24fps keyframe baking.
 public static class SpringSolver
 {
+    // Tracks spring bones whose current Scene.Values rotations were written by SpringSolver
+    // (as opposed to intentional artist/preset poses like Poses.Contrapposto's S-curved tail).
+    static readonly ConditionalWeakTable<Scene, HashSet<string>> PhysicsOwned = new();
+
     sealed class BoneState
     {
         public required Joint Joint;
         public required SpringChain Chain;
-        public V LocalDir;     // Unit rest direction from this bone toward its child/tip in local space
-        public float Length;   // Segment length in metres
-        public V CurrTip;      // World-space tip position at current step
-        public V PrevTip;      // World-space tip position at previous step
-        public V EulerDeg;     // Latest solved local Euler rotation (degrees)
+        public int ChainIndex;       // Index of this bone within its chain (0 = root)
+        public int ChainLength;      // Total bones in its chain
+        public bool IsHair;          // Hair chains receive tighter static cone clamp + curvature smoothing
+        public bool PreserveAuthored;
+        public Quaternion BaseRot = Quaternion.Identity;
+        public V LocalDir;           // Unit rest direction from this bone toward its child/tip in local space
+        public float Length;         // Segment length in metres
+        public V CurrTip;            // World-space tip position at current step
+        public V PrevTip;            // World-space tip position at previous step
+        public V SolvedDir;          // World-space unit direction after current substep
+        public V EulerDeg;           // Latest solved local Euler rotation (degrees)
     }
 
-    // Collects all configured chains from both Rig and Scene (preserving order, skipping empty).
+    // Collects all configured chains from both Rig and Scene (deduplicated, preserving order, skipping empty).
     public static List<SpringChain> AllChains(Scene scene, Rig rig)
     {
         var list = new List<SpringChain>(rig.Springs.Count + (scene.Springs?.Count ?? 0));
-        foreach (var c in rig.Springs) if (c.Bones.Length > 0) list.Add(c);
-        if (scene.Springs != null)
-            foreach (var c in scene.Springs) if (c.Bones.Length > 0) list.Add(c);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        void AddRange(IEnumerable<SpringChain> src)
+        {
+            foreach (var c in src)
+            {
+                if (c.Bones.Length == 0) continue;
+                string key = c.Name + "|" + string.Join(',', c.Bones);
+                if (seen.Add(key)) list.Add(c);
+            }
+        }
+        AddRange(rig.Springs);
+        if (scene.Springs != null) AddRange(scene.Springs);
         return list;
     }
 
-    // Collects all configured sphere colliders from both Rig and Scene.
+    // Collects all configured sphere colliders from both Rig and Scene (deduplicated).
     public static List<SpringCollider> AllColliders(Scene scene, Rig rig)
     {
         var list = new List<SpringCollider>(rig.Colliders.Count + (scene.Colliders?.Count ?? 0));
-        list.AddRange(rig.Colliders);
-        if (scene.Colliders != null) list.AddRange(scene.Colliders);
+        var seen = new HashSet<(string, int, int, int, int)>();
+        void AddRange(IEnumerable<SpringCollider> src)
+        {
+            foreach (var c in src)
+            {
+                var key = (c.Bone, (int)MathF.Round(c.Offset.X * 1000f), (int)MathF.Round(c.Offset.Y * 1000f),
+                    (int)MathF.Round(c.Offset.Z * 1000f), (int)MathF.Round(c.Radius * 1000f));
+                if (seen.Add(key)) list.Add(c);
+            }
+        }
+        AddRange(rig.Colliders);
+        if (scene.Colliders != null) AddRange(scene.Colliders);
         return list;
     }
 
@@ -53,12 +85,22 @@ public static class SpringSolver
         return list;
     }
 
+    // Marks bones as artist-posed (not physics-generated) so SolveStatic preserves intentional curves.
+    internal static void MarkAuthored(Scene scene, IEnumerable<string> bones)
+    {
+        if (!PhysicsOwned.TryGetValue(scene, out var owned)) return;
+        foreach (string b in bones) owned.Remove(b);
+    }
+
     // Zeroes out spring-bone rotations (`r/<bone>/*`) in Scene.Values and Scene.Keys.
     public static void Clear(Scene scene, Rig rig)
     {
         var chains = AllChains(scene, rig);
         if (chains.Count == 0) return;
         var boneSet = chains.SelectMany(c => c.Bones).ToHashSet();
+        if (PhysicsOwned.TryGetValue(scene, out var owned))
+            foreach (string b in boneSet) owned.Remove(b);
+
         foreach (string bone in boneSet)
         {
             string prefix = "r/" + bone + "/";
@@ -73,7 +115,9 @@ public static class SpringSolver
     }
 
     // Settles all spring chains under gravity and colliders for the current pose,
-    // writing local Euler rotations (`r/<bone>/*`) into Scene.Values.
+    // writing smooth local Euler rotations (`r/<bone>/*`) into Scene.Values.
+    // Preserves intentional authored tail poses (e.g. contrapposto S-curve) while gently
+    // keeping them clear of body colliders.
     public static void SolveStatic(Scene scene, Rig rig, int settleSteps = 24)
     {
         var chains = AllChains(scene, rig);
@@ -84,8 +128,26 @@ public static class SpringSolver
         var states = BuildStates(chains, allBones);
         if (states.Count == 0) return;
 
-        var springSet = states.Select(s => s.Joint.Name).ToHashSet();
-        ClearValuesOnly(scene.Values, springSet);
+        var owned = PhysicsOwned.GetOrCreateValue(scene);
+
+        // Preserve non-zero artist-authored poses (e.g. contrapposto S-curve tail) that weren't written by physics.
+        foreach (var st in states)
+        {
+            string b = st.Joint.Name;
+            bool isOwnedByPhysics = owned.Contains(b);
+            V curEuler = scene.Vector("r/" + b + "/");
+            if (!isOwnedByPhysics && curEuler.LengthSquared() > 1e-4f)
+            {
+                st.PreserveAuthored = true;
+                st.BaseRot = scene.Rotation(b);
+            }
+            else
+            {
+                st.PreserveAuthored = false;
+                st.BaseRot = Quaternion.Identity;
+                foreach (char axis in "xyz") scene.Values.Remove("r/" + b + "/" + axis);
+            }
+        }
 
         var world = ComputeBoneWorld(scene, allBones);
         InitRestTips(states, world);
@@ -93,16 +155,18 @@ public static class SpringSolver
         int steps = Math.Clamp(settleSteps, 1, 240);
         for (int step = 0; step < steps; step++)
         {
-            // Higher damping during static settle ensures smooth convergence without oscillation.
-            StepSimulation(scene, allBones, states, colliders, world, substeps: 2, staticSettle: true);
+            bool finalStep = step == steps - 1;
+            StepSimulation(scene, states, colliders, world, substeps: 2, staticSettle: true, finalExactClearance: finalStep);
         }
 
         WriteEulerToDict(scene.Values, states);
+        foreach (var st in states)
+            if (!st.PreserveAuthored) owned.Add(st.Joint.Name);
         rig.Update(scene);
     }
 
     // Runs a damped multi-frame Verlet simulation across frames 0..scene.End at 24 fps
-    // (with warmup at frame 0), baking spring-bone rotations into Scene.Keys.
+    // (with warmup at frame 0), baking smooth spring-bone rotations into Scene.Keys.
     public static void BakeToScene(Scene scene, Rig rig, int warmupFrames = 12)
     {
         var chains = AllChains(scene, rig);
@@ -152,7 +216,7 @@ public static class SpringSolver
 
         int warmup = Math.Clamp(warmupFrames, 0, 120);
         for (int w = 0; w < warmup; w++)
-            StepSimulation(scene, allBones, states, colliders, world, substeps: 2, staticSettle: true);
+            StepSimulation(scene, states, colliders, world, substeps: 2, staticSettle: true, finalExactClearance: w == warmup - 1);
 
         // Zero velocity right after static warmup so frame 0 begins cleanly from rest equilibrium.
         foreach (var st in states) st.PrevTip = st.CurrTip;
@@ -162,11 +226,14 @@ public static class SpringSolver
         {
             ApplyBasePoseAt(frame);
             world = ComputeBoneWorld(scene, allBones);
-            StepSimulation(scene, allBones, states, colliders, world, substeps: 2, staticSettle: false);
+            StepSimulation(scene, states, colliders, world, substeps: 2, staticSettle: false, finalExactClearance: false);
 
             WriteEulerToDict(scene.Values, states);
             scene.Key(frame);
         }
+
+        var owned = PhysicsOwned.GetOrCreateValue(scene);
+        foreach (var st in states) owned.Add(st.Joint.Name);
 
         scene.Seek(Math.Clamp(origPlayhead, 0, scene.End));
         rig.Update(scene);
@@ -178,13 +245,6 @@ public static class SpringSolver
         int slash = key.IndexOf('/', 2);
         if (slash <= 2) return false;
         return springSet.Contains(key[2..slash]);
-    }
-
-    static void ClearValuesOnly(Dictionary<string, float> values, HashSet<string> springSet)
-    {
-        foreach (string bone in springSet)
-            foreach (char axis in "xyz")
-                values.Remove("r/" + bone + "/" + axis);
     }
 
     static void WriteEulerToDict(Dictionary<string, float> dict, List<BoneState> states)
@@ -214,16 +274,20 @@ public static class SpringSolver
 
         foreach (var chain in chains)
         {
-            for (int i = 0; i < chain.Bones.Length; i++)
-            {
-                string name = chain.Bones[i];
-                if (!byName.TryGetValue(name, out var joint) || !added.Add(name)) continue;
+            bool isHair = chain.Name.Contains("hair", StringComparison.OrdinalIgnoreCase) ||
+                          (chain.Bones.Length > 0 && chain.Bones[0].StartsWith("hair", StringComparison.OrdinalIgnoreCase));
+            var validBones = chain.Bones.Where(b => byName.ContainsKey(b) && !added.Contains(b)).ToArray();
 
-                // Determine bone tip vector in local space from next bone in chain, direct child, or own offset.
+            for (int i = 0; i < validBones.Length; i++)
+            {
+                string name = validBones[i];
+                if (!added.Add(name)) continue;
+                var joint = byName[name];
+
                 V localVec = default;
-                if (i + 1 < chain.Bones.Length && byName.TryGetValue(chain.Bones[i + 1], out var nextJoint) && nextJoint.Parent == name)
+                if (i + 1 < validBones.Length && byName[validBones[i + 1]].Parent == name)
                 {
-                    localVec = nextJoint.Offset;
+                    localVec = byName[validBones[i + 1]].Offset;
                 }
                 else if (children.TryGetValue(name, out var kids) && kids.Count > 0)
                 {
@@ -249,6 +313,9 @@ public static class SpringSolver
                 {
                     Joint = joint,
                     Chain = chain,
+                    ChainIndex = i,
+                    ChainLength = validBones.Length,
+                    IsHair = isHair,
                     LocalDir = localVec / len,
                     Length = len
                 });
@@ -275,21 +342,23 @@ public static class SpringSolver
         {
             M parentWorld = st.Joint.Parent == "" ? M.Identity : world.GetValueOrDefault(st.Joint.Parent, M.Identity);
             V head = V.Transform(st.Joint.Offset, parentWorld);
-            V restDir = V.TransformNormal(st.LocalDir, parentWorld);
+            V localAim = V.Transform(st.LocalDir, st.BaseRot);
+            V restDir = V.TransformNormal(localAim, parentWorld);
             restDir = restDir.LengthSquared() > 1e-10f ? V.Normalize(restDir) : -V.UnitY;
             st.CurrTip = head + restDir * st.Length;
             st.PrevTip = st.CurrTip;
+            st.SolvedDir = restDir;
         }
     }
 
     static void StepSimulation(
         Scene scene,
-        List<Joint> allBones,
         List<BoneState> states,
         List<SpringCollider> colliders,
         Dictionary<string, M> world,
         int substeps,
-        bool staticSettle)
+        bool staticSettle,
+        bool finalExactClearance)
     {
         // Precompute collider world centers once (they live on non-spring body bones).
         var colCenters = new V[colliders.Count];
@@ -306,72 +375,149 @@ public static class SpringSolver
         float dtScale = 1f / substeps;
         for (int sub = 0; sub < substeps; sub++)
         {
-            foreach (var st in states)
+            bool exactPass = finalExactClearance && sub == substeps - 1;
+
+            // Pass 1: Solve Verlet + stiffness + gravity + smooth tangential collider push-out per bone.
+            for (int i = 0; i < states.Count; i++)
             {
+                var st = states[i];
                 var chain = st.Chain;
                 M parentWorld = st.Joint.Parent == "" ? M.Identity : world.GetValueOrDefault(st.Joint.Parent, M.Identity);
                 V scale = scene.Scale(st.Joint.Name);
                 V head = V.Transform(st.Joint.Offset + scene.Move(st.Joint.Name), parentWorld);
 
-                V restDir = V.TransformNormal(st.LocalDir, parentWorld);
+                V localRestAim = V.Transform(st.LocalDir, st.BaseRot);
+                V restDir = V.TransformNormal(localRestAim, parentWorld);
                 restDir = restDir.LengthSquared() > 1e-10f ? V.Normalize(restDir) : -V.UnitY;
                 float boneLen = st.Length;
 
-                // Damped Verlet velocity + stiffness restoring force + gravity drape.
-                float drag = Math.Clamp(staticSettle ? MathF.Max(chain.Drag, 0.55f) : chain.Drag, 0.02f, 0.98f);
-                float stiffness = Math.Clamp(chain.Stiffness, 0f, 1.5f);
-                float gravity = chain.Gravity;
+                // Authored curved poses (e.g. contrapposto S-curved tail) keep high stiffness toward their
+                // intentional arc and gentle gravity so they never collapse or ram forward into skirts.
+                float drag = Math.Clamp(staticSettle ? MathF.Max(chain.Drag, 0.58f) : chain.Drag, 0.02f, 0.98f);
+                float stiffness = st.PreserveAuthored ? MathF.Max(chain.Stiffness, 0.85f) : Math.Clamp(chain.Stiffness, 0f, 1.5f);
+                float gravity = st.PreserveAuthored ? chain.Gravity * 0.12f : chain.Gravity;
 
                 V velocity = (st.CurrTip - st.PrevTip) * MathF.Pow(1f - drag, dtScale);
                 V nextTip = st.CurrTip + velocity;
 
-                // Restoring spring pulls tip toward rest orientation; gravity pulls straight down (-Y).
+                // Stronger clean downward drape on hair so locks hang like silky curtains.
+                float gravMult = st.IsHair ? 0.58f : 0.45f;
                 V force = restDir * (stiffness * boneLen * 0.50f)
-                        + new V(0f, -1f, 0f) * (gravity * boneLen * 0.45f);
+                        + new V(0f, -1f, 0f) * (gravity * boneLen * gravMult);
                 nextTip += force * dtScale;
 
-                // Enforce bone length constraint.
                 V dir = nextTip - head;
                 dir = dir.LengthSquared() > 1e-10f ? V.Normalize(dir) : restDir;
 
-                // Apply MaxAngle angular cone constraint around restDir.
-                float maxRad = Math.Clamp(chain.MaxAngle, 1f, 179f) * (MathF.PI / 180f);
+                // Tight per-joint cone limit in static hair settle (~8 deg per segment -> max ~24 deg smooth arc
+                // over a 4-bone lock, producing silky curtains with zero sideways flare or 90-degree kinks!).
+                float maxDeg = st.IsHair && staticSettle
+                    ? MathF.Min(chain.MaxAngle, 8f)
+                    : st.IsHair
+                        ? MathF.Min(chain.MaxAngle, 24f)
+                        : chain.MaxAngle;
+                float maxRad = Math.Clamp(maxDeg, 1f, 179f) * (MathF.PI / 180f);
                 dir = ClampAngle(restDir, dir, maxRad);
 
-                // Sphere collider push-out (2 passes for multi-collider corners), preserving exact bone length.
+                // Smooth tangential sphere-collider push-out.
+                // For hair chains at static settle, use slightly softer torso clearance so rest-draped curtains
+                // glide cleanly rearward (-Z) over shoulders/back without flaring sideways.
+                float relax = st.IsHair ? 0.35f : (exactPass ? 1.0f : 0.72f);
                 for (int pass = 0; pass < 2; pass++)
                 {
                     for (int c = 0; c < colliders.Count; c++)
                     {
                         if (!colActive[c]) continue;
-                        float minDist = colliders[c].Radius + chain.Radius;
+                        float minDist = st.IsHair && staticSettle
+                            ? colliders[c].Radius * 0.85f + chain.Radius * 0.45f
+                            : colliders[c].Radius + chain.Radius;
                         if (minDist <= 0f) continue;
-                        dir = PushDirOutsideSphere(head, dir, boneLen, colCenters[c], minDist);
+                        V pushed = PushDirOutsideSphere(head, dir, boneLen, colCenters[c], minDist, preferRearward: st.IsHair);
+                        if (pushed != dir)
+                            dir = V.Normalize(V.Lerp(dir, pushed, relax));
                     }
                 }
 
-                V finalTip = head + dir * boneLen;
-                st.PrevTip = st.CurrTip;
-                st.CurrTip = finalTip;
-
-                // Convert world tip direction into local bone rotation (shortest-arc, twist-free).
-                Quaternion localRot = Quaternion.Identity;
-                if (M.Invert(parentWorld, out var invParent))
+                // Hair chains strictly enforce post-collider cone limit (~9 deg static / ~26 deg dynamic)
+                // so a tight shoulder/hip collider can NEVER snap a hair lock into a jagged spike!
+                if (st.IsHair)
                 {
-                    V targetLocal = V.TransformNormal(dir, invParent);
-                    if (targetLocal.LengthSquared() > 1e-10f)
-                    {
-                        targetLocal = V.Normalize(targetLocal);
-                        localRot = FromToRotation(st.LocalDir, targetLocal);
-                    }
+                    float hairPostMax = (staticSettle ? MathF.Min(chain.MaxAngle, 9f) : MathF.Min(chain.MaxAngle, 26f)) * (MathF.PI / 180f);
+                    dir = ClampAngle(restDir, dir, hairPostMax);
                 }
 
-                st.EulerDeg = QuaternionToEulerDegrees(localRot);
-                // Update this bone's world matrix immediately so children in the chain follow it.
-                world[st.Joint.Name] = M.CreateScale(scale) * M.CreateFromQuaternion(localRot)
-                                     * M.CreateTranslation(st.Joint.Offset + scene.Move(st.Joint.Name)) * parentWorld;
+                st.SolvedDir = dir;
+                ApplyDirectionToBone(scene, st, dir, parentWorld, scale, world);
+            }
+
+            // Pass 2: Inter-segment angular curvature smoothing on multi-bone hair chains (length >= 3)
+            // so adjacent segments flow in a silky continuous C1 curve with zero sharp kinks.
+            int idx = 0;
+            V[] smoothedBuf = Array.Empty<V>();
+            while (idx < states.Count)
+            {
+                int len = states[idx].ChainLength;
+                if (states[idx].IsHair && len >= 3 && idx + len <= states.Count)
+                {
+                    if (smoothedBuf.Length < len) smoothedBuf = new V[len];
+                    for (int k = 0; k < len; k++)
+                    {
+                        if (k == 0)
+                            smoothedBuf[k] = V.Normalize(states[idx].SolvedDir * 0.80f + states[idx + 1].SolvedDir * 0.20f);
+                        else if (k == len - 1)
+                            smoothedBuf[k] = V.Normalize(states[idx + k - 1].SolvedDir * 0.20f + states[idx + k].SolvedDir * 0.80f);
+                        else
+                            smoothedBuf[k] = V.Normalize(states[idx + k - 1].SolvedDir * 0.22f + states[idx + k].SolvedDir * 0.56f + states[idx + k + 1].SolvedDir * 0.22f);
+                    }
+
+                    for (int k = 0; k < len; k++)
+                    {
+                        var st = states[idx + k];
+                        M parentWorld = st.Joint.Parent == "" ? M.Identity : world.GetValueOrDefault(st.Joint.Parent, M.Identity);
+                        V localRestAim = V.Transform(st.LocalDir, st.BaseRot);
+                        V restDir = V.TransformNormal(localRestAim, parentWorld);
+                        restDir = restDir.LengthSquared() > 1e-10f ? V.Normalize(restDir) : -V.UnitY;
+
+                        float capRad = (staticSettle ? MathF.Min(st.Chain.MaxAngle, 9f) : MathF.Min(st.Chain.MaxAngle, 26f)) * (MathF.PI / 180f);
+                        V smoothDir = ClampAngle(restDir, smoothedBuf[k], capRad);
+                        st.SolvedDir = smoothDir;
+                        ApplyDirectionToBone(scene, st, smoothDir, parentWorld, scene.Scale(st.Joint.Name), world);
+                    }
+                }
+                idx += Math.Max(1, len);
             }
         }
+    }
+
+    static void ApplyDirectionToBone(Scene scene, BoneState st, V dir, M parentWorld, V scale, Dictionary<string, M> world)
+    {
+        V head = V.Transform(st.Joint.Offset + scene.Move(st.Joint.Name), parentWorld);
+        V finalTip = head + dir * st.Length;
+        st.PrevTip = st.CurrTip;
+        st.CurrTip = finalTip;
+
+        Quaternion localRot = st.BaseRot;
+        if (M.Invert(parentWorld, out var invParent))
+        {
+            V targetLocal = V.TransformNormal(dir, invParent);
+            if (targetLocal.LengthSquared() > 1e-10f)
+            {
+                targetLocal = V.Normalize(targetLocal);
+                if (st.PreserveAuthored)
+                {
+                    V authoredLocal = V.Transform(st.LocalDir, st.BaseRot);
+                    localRot = Quaternion.Normalize(FromToRotation(authoredLocal, targetLocal) * st.BaseRot);
+                }
+                else
+                {
+                    localRot = FromToRotation(st.LocalDir, targetLocal);
+                }
+            }
+        }
+
+        st.EulerDeg = QuaternionToEulerDegrees(localRot);
+        world[st.Joint.Name] = M.CreateScale(scale) * M.CreateFromQuaternion(localRot)
+                             * M.CreateTranslation(st.Joint.Offset + scene.Move(st.Joint.Name)) * parentWorld;
     }
 
     static V ClampAngle(V restDir, V dir, float maxRad)
@@ -391,8 +537,9 @@ public static class SpringSolver
     }
 
     // Rotates unit direction `dir` (with tip = head + dir * L) so that |tip - colCenter| >= minDist,
-    // while keeping tip strictly at distance L from head.
-    static V PushDirOutsideSphere(V head, V dir, float L, V colCenter, float minDist)
+    // while keeping tip strictly at distance L from head. When preferRearward is true (long back hair),
+    // biases tangential escape smoothly rearward (-Z) instead of flaring sideways (+-X).
+    static V PushDirOutsideSphere(V head, V dir, float L, V colCenter, float minDist, bool preferRearward = false)
     {
         V tip = head + dir * L;
         V diff = tip - colCenter;
@@ -402,26 +549,24 @@ public static class SpringSolver
 
         V c = colCenter - head;
         float d = c.Length();
-        if (d < 1e-6f)
-        {
-            // Head is right at collider center: keep current direction.
-            return dir;
-        }
+        if (d < 1e-6f) return dir;
 
         V cHat = c / d;
-        // Desired cos(alpha) = (L^2 + d^2 - R^2) / (2 * L * d)
         float cosTarget = (L * L + d * d - minDistSq) / (2f * L * d);
-        if (cosTarget <= -1f)
-        {
-            // Even pointing directly away from collider barely clears it.
-            return -cHat;
-        }
+        if (cosTarget <= -1f) return -cHat;
+
         cosTarget = Math.Clamp(cosTarget, -1f, 1f);
-        // Subtract a tiny epsilon so floating-point rounding lands strictly outside.
         cosTarget = MathF.Max(-1f, cosTarget - 1e-4f);
         float sinTarget = MathF.Sqrt(MathF.Max(0f, 1f - cosTarget * cosTarget));
 
-        V perp = dir - cHat * V.Dot(dir, cHat);
+        V escapeHint = dir;
+        if (preferRearward && tip.Z <= colCenter.Z + 0.02f)
+        {
+            // Gently steer escape backward (-Z) and downward (-Y) so long hair glides over shoulders/back cleanly.
+            escapeHint = V.Normalize(dir + new V(0f, -0.25f, -0.85f));
+        }
+
+        V perp = escapeHint - cHat * V.Dot(escapeHint, cHat);
         if (perp.LengthSquared() < 1e-10f)
         {
             V ortho = MathF.Abs(cHat.X) < 0.9f ? V.UnitX : V.UnitY;
