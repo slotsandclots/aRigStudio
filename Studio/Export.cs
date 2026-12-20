@@ -261,6 +261,8 @@ public static class Export
             ["channels"] = channels,
             ["samplers"] = samplers
         });
+        if (profile.MergeMaterials && rig.Base.Count > 0)
+            MaterialMerge.Apply(g, bin, rig.Source["materials"]!.AsArray().Count, rig.Source["meshes"]!.AsArray().Count);
         // Rename the bones for the chosen engine last, because everything above finds them by
         // the editor's own names. Engines need every bone name to be different, and Unreal
         // ignores capitals when it compares them, so a joint the user added whose name is

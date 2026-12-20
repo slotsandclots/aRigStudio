@@ -42,6 +42,7 @@ This compiles the whole desktop editor (using `EnableWindowsTargeting`) and runs
 - Batch.cs is the no-mouse mode: instruction files, turnaround sheets, and the posing helpers the editor shares. `Cli` is a small command-line program around it for any system. See `Docs/NoMouseMode.md`.
 - Window.xaml, Editor.cs, Input.cs and Inspect.cs implement the desktop editor.
 - Timeline.cs handles playback and key editing. Export.cs writes glTF 2.0 binary scenes.
+- MaterialMerge.cs gathers a built-in character's materials into a handful for the Unreal and Unity exports: materials are grouped by name (skin, face, hair, clothes, accessories; see-through and cut-out ones apart), each group is painted onto one texture sheet with tints baked in, mesh parts that end up sharing a material are joined, and unused data is dropped. The neutral export and objects the user added are untouched.
 - ExportProfiles.cs lists the bone names each export choice uses (Blender and other tools, which keeps the editor's names; Unreal; Unity). `Export.Glb(scene, rig, profile)` renames bones as its last step; for Unreal and Unity it also numbers any other object that shares a bone's name. Nothing else changes. A new built-in bone needs a name in every profile; an engine test fails until it has one. `Docs/ImportTests.md` has the by-hand import test for each engine.
 - Program.cs contains startup and the test harness.
 

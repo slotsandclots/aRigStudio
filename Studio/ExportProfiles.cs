@@ -7,7 +7,8 @@ namespace Studio;
 // Importers do not turn the bones' own axes, and our rest pose is a T-pose, so an engine's
 // stock animations still have to be retargeted; the names let its tools recognise the bones.
 // Label completes the sentence "Export for ...".
-public sealed record ExportProfile(string Id, string Label, IReadOnlyDictionary<string, string> Bones)
+// MergeMaterials gathers a built-in character's many materials into a handful (MaterialMerge.cs).
+public sealed record ExportProfile(string Id, string Label, IReadOnlyDictionary<string, string> Bones, bool MergeMaterials = false)
 {
     // The exported name of one of the editor's bones. Bones the profile does not know, such as
     // joints the user added, keep their own name.
@@ -25,11 +26,11 @@ public static class ExportProfiles
 
     // The Unreal Engine mannequin's naming (root, pelvis, spine_01, upperarm_l...), which
     // Unreal's Retarget Animations tool recognises without a hand-made mapping.
-    public static readonly ExportProfile Unreal = new("unreal", "Unreal Engine", UnrealNames());
+    public static readonly ExportProfile Unreal = new("unreal", "Unreal Engine", UnrealNames(), true);
 
     // Unity's HumanBodyBones names (Hips, LeftUpperArm, LeftIndexProximal...), so a Humanoid
     // Avatar can be built by name. Unity's glTF importer does not create one by itself.
-    public static readonly ExportProfile Unity = new("unity", "Unity", UnityNames());
+    public static readonly ExportProfile Unity = new("unity", "Unity", UnityNames(), true);
 
     // In the order the export dialog lists them.
     public static readonly ExportProfile[] All = [Neutral, Unreal, Unity];

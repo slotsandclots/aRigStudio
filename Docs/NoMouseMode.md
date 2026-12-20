@@ -184,7 +184,7 @@ Once a project has an animation, a pose or face change is recorded at the curren
 | --- | --- |
 | `save hero.arig` | Saves the editable project. |
 | `export hero.glb` | Exports a GLB file with the editor's own bone names, for Blender and other tools. |
-| `export hero.glb for unreal` | The same file with Unreal Engine bone names. `for unity` gives Unity bone names. |
+| `export hero.glb for unreal` | The same character with Unreal Engine bone names and its materials gathered into a handful. `for unity` does the same with Unity bone names. |
 | `sheet hero.png` | Saves the turnaround sheet. |
 | `picture face hero-face.png` | Saves one larger view: `front`, `left`, `back`, `right`, `above`, `below`, `face` or `threequarter`. |
 | `list` | Writes the current settings, face shapes, surfaces and joints to the log. |
