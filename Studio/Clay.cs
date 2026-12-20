@@ -241,6 +241,10 @@ public sealed record Figure(float Height = 1.72f, float Head = 1, float Build = 
         }
         return joints;
     }
+    // How many times the fitted weights are evened out. Ten clears most creases at shoulders, hips
+    // and neck. More passes smooth further but thin the joints when they bend; there is no
+    // sweet spot, so this is a middle value.
+    public const int Evening = 10;
     public Skin Bind(Prop p, Rig rig)
     {
         var skin = Skin.Bind(p, rig);
@@ -248,7 +252,18 @@ public sealed record Figure(float Height = 1.72f, float Head = 1, float Build = 
         for (int i = 0; i < p.Points.Count; i++)
         {
             var v = p.Points[i] / Scale;
-            string side = v.X >= 0 ? "left" : "right";
+            // A point on the centre line belongs to both sides equally, so the two halves of
+            // the body get mirror-image weights.
+            if (Math.Abs(v.X) < 1e-4f)
+            {
+                var both = Rule(v, "left").ToMix();
+                foreach (var (joint, share) in Rule(v, "right").ToMix()) both[joint] = both.GetValueOrDefault(joint) + share;
+                skin.Weights[i] = Influence.From(both);
+            }
+            else skin.Weights[i] = Rule(v, v.X > 0 ? "left" : "right");
+        }
+        Influence Rule(V v, string side)
+        {
             float x = Math.Abs(v.X), y = v.Y;
             // Keep the full face rigid, including the lips and chin, while
             // still letting the narrower neck bend below the jaw.
@@ -258,7 +273,7 @@ public sealed record Figure(float Height = 1.72f, float Head = 1, float Build = 
                 float u = Math.Clamp(.5f + .5f * t / radius, 0, 1);
                 return new(Array.IndexOf(skin.Names, a), Array.IndexOf(skin.Names, b), u * u * (3 - 2 * u));
             }
-            skin.Weights[i] = x > Span - .075f && Math.Abs(y - Bust + .018f) < .104f ?
+            return x > Span - .075f && Math.Abs(y - Bust + .018f) < .104f ?
                 x > Span + .4f ? Mix(side + "LowerArm", side + "Hand", x - Span - .514f, .042f) :
                 x > Span + .14f ? Mix(side + "UpperArm", side + "LowerArm", x - Span - .27f, .075f) :
                 Mix("chest", side + "UpperArm", x - Span, .079f) :
@@ -267,16 +282,26 @@ public sealed record Figure(float Height = 1.72f, float Head = 1, float Build = 
                 y < Hip + .05f ? HipWeight() :
                 y < Hip + .19f ? Mix("hips", "spine", y - Hip - .13f, .08f) :
                 y < Bust ? Mix("spine", "chest", y - Bust + .12f, .083f) :
-                y < Bust + .10f && jaw == 0 ? Mix("chest", "neck", y - Bust - .055f, .05f) :
+                y < Bust + .10f && jaw == 0 ? Mix("chest", "neck", y - Bust - .055f, .07f) :
                 Mix("neck", "head", y - Skull + (.10f + .13f * jaw) * Head, .06f * Head);
             Influence HipWeight()
             {
                 // Keep a gradual transition across the inner thigh even on narrow hips.
                 float u = Math.Clamp(x / Math.Max(.104f, .105f * Build * HipWidth), 0, 1);
                 float drop = .148f * (1 - u * u * (3 - 2 * u));
-                return Mix(side + "UpperLeg", "hips", y - Hip + .035f + drop, .084f);
+                return Mix(side + "UpperLeg", "hips", y - Hip + .035f + drop, .10f);
             }
         }
+        // The rules above give each point two joints and change abruptly where regions meet
+        // (armpit, top of the shoulder, groin, base of the neck). Evening them out lets those
+        // points share up to four joints, so the surface stretches instead of creasing. Only the
+        // trunk, shoulders, hips and neck are evened: elbows, knees, wrists, ankles and the top of
+        // the head already bend as intended, and widening their blends would only cost them volume.
+        skin.Relax(p, Evening, only: i =>
+        {
+            var v = p.Points[i] / Scale;
+            return v.Y > .65f * Hip && Math.Abs(v.X) < Span + .14f && v.Y < Skull - .06f * Head;
+        });
         return skin;
     }
 }

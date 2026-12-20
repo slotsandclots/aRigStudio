@@ -214,6 +214,8 @@ public partial class Editor
             {
                 p.Detach(rig);
             }));
+            Hint("If the surface creases where it bends, smooth the weights. Each click evens out how neighbouring points follow the joints. A few clicks are usually enough: many clicks make limbs soft and thin where they bend. Ctrl+Z undoes a click.");
+            B(Inspector, "Smooth weights", () => Change(() => p.Skin.Relax(p, 2)));
             return;
         }
         if (rig.Bones.Count > 0)
