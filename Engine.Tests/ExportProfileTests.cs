@@ -59,18 +59,24 @@ public class ExportProfileTests
     }
 
     // A bone a profile forgot would keep its editor name and need fixing by hand in the engine.
-    [Theory]
-    [InlineData("Mira"), InlineData("Nova"), InlineData("Aria"), InlineData("Wren")]
-    public void EveryStarterBoneHasAUniqueNameInEveryProfile(string model)
+    [Fact]
+    public void EveryStarterBoneHasAUniqueNameInEveryProfile()
     {
-        var rig = new Rig(model);
-        foreach (var profile in new[] { ExportProfiles.Unreal, ExportProfiles.Unity })
+        foreach (string model in Scene.Starters)
+        foreach (var profile in ExportProfiles.All.Where(p => p != ExportProfiles.Neutral))
         {
+            var rig = new Rig(model);
             foreach (var bone in rig.Base) Assert.True(profile.Bones.ContainsKey(bone.Name), profile.Id + " has no name for " + bone.Name);
             var bones = BoneNames(Exported(new Scene { Model = model }, profile));
             Assert.Equal(rig.Base.Count, bones.Length);
             Assert.Equal(bones.Length, bones.Distinct().Count());
         }
+    }
+
+    static byte[] Binary(byte[] glb)
+    {
+        int json = BitConverter.ToInt32(glb, 12);
+        return glb[(28 + json)..];
     }
 
     [Fact]
@@ -79,21 +85,30 @@ public class ExportProfileTests
         var scene = new Scene { Model = "Aria" };
         scene.Key(0);
         scene.Values["r/rightUpperArm/z"] = -60; scene.Key(24);
-        var neutral = Exported(scene, null);
-        var unreal = Exported(scene, ExportProfiles.Unreal);
-        // The animation still turns the same bone, now under its Unreal name.
-        int arm = Array.IndexOf(BoneNames(unreal), "upperarm_r");
-        Assert.Equal(arm, Array.IndexOf(BoneNames(neutral), "rightUpperArm"));
-        int node = unreal["skins"]![0]!["joints"]![arm]!.GetValue<int>();
-        Assert.Contains(unreal["animations"]![0]!["channels"]!.AsArray(),
-            c => c!["target"]!["node"]!.GetValue<int>() == node && c["target"]!["path"]!.ToString() == "rotation");
-        // Apart from names, the two files describe the same scene.
-        foreach (var gltf in new[] { neutral, unreal })
+        var rig = new Rig("Aria");
+        rig.Update(scene);
+        byte[] plain = Export.Glb(scene, rig);
+        foreach (var (profile, armName) in new[] { (ExportProfiles.Unreal, "upperarm_r"), (ExportProfiles.Unity, "RightUpperArm") })
         {
-            foreach (var n in gltf["nodes"]!.AsArray()) n!.AsObject().Remove("name");
-            gltf["asset"]!.AsObject().Remove("extras");
+            byte[] renamed = Export.Glb(scene, rig, profile);
+            // Points, weights and animation values live in the binary part: it must not change at all.
+            Assert.True(Binary(plain).AsSpan().SequenceEqual(Binary(renamed)), profile.Id + " changed the mesh or animation data");
+            var neutral = Mesh.GltfJson(plain);
+            var engine = Mesh.GltfJson(renamed);
+            // The animation still turns the same bone, now under its engine name.
+            int arm = Array.IndexOf(BoneNames(engine), armName);
+            Assert.Equal(arm, Array.IndexOf(BoneNames(neutral), "rightUpperArm"));
+            int node = engine["skins"]![0]!["joints"]![arm]!.GetValue<int>();
+            Assert.Contains(engine["animations"]![0]!["channels"]!.AsArray(),
+                c => c!["target"]!["node"]!.GetValue<int>() == node && c["target"]!["path"]!.ToString() == "rotation");
+            // Apart from names, the two files describe the same scene.
+            foreach (var gltf in new[] { neutral, engine })
+            {
+                foreach (var n in gltf["nodes"]!.AsArray()) n!.AsObject().Remove("name");
+                gltf["asset"]!.AsObject().Remove("extras");
+            }
+            Assert.Equal(neutral.ToJsonString(), engine.ToJsonString());
         }
-        Assert.Equal(neutral.ToJsonString(), unreal.ToJsonString());
     }
 
     [Fact]
@@ -117,6 +132,34 @@ public class ExportProfileTests
             Assert.Single(names, expected);
         var bones = BoneNames(gltf);
         Assert.Equal(bones.Length, bones.Distinct().Count());
+        // The figure's skin still points at the same bones, in the same order, under their new names.
+        var skinBones = figure.Skin.Names.Select(ExportProfiles.Unreal.Name).ToArray();
+        skinBones[Array.IndexOf(figure.Skin.Names, "pelvis")] = "pelvis_2";
+        Assert.Equal(skinBones, bones);
+    }
+
+    // Unreal ignores capitals in bone names, and an imported object can be called anything.
+    [Fact]
+    public void NamesThatClashWithEngineBonesGetANumber()
+    {
+        var scene = new Scene { Model = "Wren" };
+        scene.Joints.Add(new("Pelvis", "hips", new(0, 0, .1f)));
+        scene.Joints.Add(new("HEAD", "head", new(0, .1f, 0)));
+        var hat = Prop.Primitive("Cube"); hat.Name = "Head"; hat.Parent = "head";
+        var belt = Prop.Primitive("Cube"); belt.Name = "pelvis";
+        scene.Props.AddRange([hat, belt]);
+        foreach (var profile in new[] { ExportProfiles.Unreal, ExportProfiles.Unity })
+        {
+            var gltf = Exported(scene, profile);
+            var names = gltf["nodes"]!.AsArray().Select(n => n!["name"]!.ToString()).ToArray();
+            Assert.Equal(names.Length, names.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+            // Built-in bones keep the engine's name; the newcomer is the one that changes.
+            Assert.Contains(profile.Name("hips"), names);
+            Assert.Contains(profile.Name("head"), names);
+        }
+        // The neutral export leaves every name as the editor shows it.
+        var plain = Exported(scene, null)["nodes"]!.AsArray().Select(n => n!["name"]!.ToString()).ToArray();
+        foreach (string kept in new[] { "hips", "head", "Pelvis", "HEAD", "Head", "pelvis" }) Assert.Single(plain, kept);
     }
 
     [Fact]

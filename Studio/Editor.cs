@@ -166,11 +166,11 @@ public partial class Editor : Window
     {
         if (Previewing) { Say("Click Build figure before exporting your sculpture."); return; }
         Stop(); if (!Settle()) return;
-        // "Save as type" picks the bone names, so the file drops into the chosen engine.
+        // "Save as type" picks where the file is going, which sets the bone names.
         var d = new SaveFileDialog
         {
-            Title = "Export GLB: pick the engine under \"Save as type\"",
-            Filter = string.Join("|", ExportProfiles.All.Select(p => "Binary glTF, " + p.Label + " (*.glb)|*.glb")),
+            Title = "Export character: choose where it is going under \"Save as type\"",
+            Filter = string.Join("|", ExportProfiles.All.Select(p => "For " + p.Label + " (*.glb)|*.glb")),
             FilterIndex = exportProfile + 1,
             FileName = file == null ? scene.Model : Path.GetFileNameWithoutExtension(file)
         };
@@ -178,7 +178,7 @@ public partial class Editor : Window
         exportProfile = Math.Clamp(d.FilterIndex - 1, 0, ExportProfiles.All.Length - 1);
         var profile = ExportProfiles.All[exportProfile];
         Scene.Write(d.FileName, Export.Glb(scene, rig, profile));
-        Say("Exported " + d.FileName + " with " + profile.Label);
+        Say("Exported " + d.FileName + " for " + profile.Label + ". To change that, export again and use \"Save as type\".");
     }
     void Draw(bool update = false)
     {

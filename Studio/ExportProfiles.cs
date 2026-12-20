@@ -1,10 +1,12 @@
 namespace Studio;
 
 // An export profile decides what the bones are called in the exported file, so the skeleton
-// matches what each game engine expects and its ready-made animations and retargeting tools
-// find every bone without manual mapping. The mesh, weights and animation are the same in
+// uses the naming each game engine expects. The mesh, weights and animation are the same in
 // every profile. glTF already fixes the units (metres), the up axis (Y) and the facing (+Z),
-// and each engine's importer converts those to its own, so profiles only rename bones.
+// and each engine's glTF importer converts those to its own, so profiles only rename bones.
+// Importers do not turn the bones' own axes, and our rest pose is a T-pose, so an engine's
+// stock animations still have to be retargeted; the names let its tools recognise the bones.
+// Label completes the sentence "Export for ...".
 public sealed record ExportProfile(string Id, string Label, IReadOnlyDictionary<string, string> Bones)
 {
     // The exported name of one of the editor's bones. Bones the profile does not know, such as
@@ -19,14 +21,15 @@ public static class ExportProfiles
     static readonly string[] Segments = ["Proximal", "Intermediate", "Distal"];
 
     // The editor's own names. They follow the VRM humanoid convention (hips, leftUpperArm...).
-    public static readonly ExportProfile Neutral = new("neutral", "Neutral bone names", new Dictionary<string, string>());
+    public static readonly ExportProfile Neutral = new("neutral", "Blender and other tools", new Dictionary<string, string>());
 
-    // The Unreal Engine mannequin skeleton (root, pelvis, spine_01, upperarm_l...).
-    public static readonly ExportProfile Unreal = new("unreal", "Unreal Engine bone names", UnrealNames());
+    // The Unreal Engine mannequin's naming (root, pelvis, spine_01, upperarm_l...), which
+    // Unreal's Retarget Animations tool recognises without a hand-made mapping.
+    public static readonly ExportProfile Unreal = new("unreal", "Unreal Engine", UnrealNames());
 
-    // Unity's humanoid bone names (Hips, LeftUpperArm, LeftIndexProximal...), which Unity's
-    // Humanoid rig setup maps automatically.
-    public static readonly ExportProfile Unity = new("unity", "Unity bone names", UnityNames());
+    // Unity's HumanBodyBones names (Hips, LeftUpperArm, LeftIndexProximal...), so a Humanoid
+    // Avatar can be built by name. Unity's glTF importer does not create one by itself.
+    public static readonly ExportProfile Unity = new("unity", "Unity", UnityNames());
 
     // In the order the export dialog lists them.
     public static readonly ExportProfile[] All = [Neutral, Unreal, Unity];

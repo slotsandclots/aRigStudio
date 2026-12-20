@@ -7,36 +7,39 @@
 1. Open aRigStudio and choose **Mira**.
 2. Choose **Animate**, click **Load wave example**.
 3. Click **Export GLB**. In the save window, open **Save as type** and pick the engine:
-   - **Unreal Engine bone names** for the Unreal test. Save as `Mira_Unreal.glb`.
-   - **Unity bone names** for the Unity test. Save as `Mira_Unity.glb`.
+   - **For Unreal Engine** for the Unreal test. Save as `Mira_Unreal.glb`.
+   - **For Unity** for the Unity test. Save as `Mira_Unity.glb`.
 
-The three choices produce the same character. Only the bone names differ, so each engine recognises the skeleton. "Neutral bone names" is the editor's own naming and is the right choice for Blender and other tools.
+The three choices produce the same character. Only the bone names differ, to follow each engine's naming. "For Blender and other tools" keeps the editor's own names.
 
 ## Unreal test
 
 Use the same Unreal version as the Last Stop Motel project.
 
-1. Drag `Mira_Unreal.glb` into the Content Browser and accept the import window's defaults.
+1. Drag `Mira_Unreal.glb` into the Content Browser. In the import window leave **Combine Skeletal Meshes** and **Import Morph Targets** ticked and import. You should get one Skeletal Mesh, one Skeleton, one Physics Asset and one Animation Sequence, plus materials and textures.
 2. **Skeleton:** open the skeleton it made. The bones should read `root`, `pelvis`, `spine_01`, `spine_02`, `spine_03`, `neck_01`, `head`, `clavicle_l`, `upperarm_l`, `lowerarm_l`, `hand_l`, `thigh_l`, `calf_l`, `foot_l`, `ball_l`, the same with `_r`, and fingers such as `index_01_l`.
 3. **Size and facing:** drop the character into a level next to the default mannequin. She should stand upright on the floor, about 1.6 m tall, facing the same way as the mannequin.
 4. **Skin:** in the skeleton editor, turn an upper arm and a thigh. The body should bend with the bone and nothing should be left behind.
 5. **Face shapes:** open the skeletal mesh and look at its Morph Target list. It should list the face shapes, and dragging one should move the face.
 6. **Materials:** note how many material slots there are and whether the colours and textures look right. (Today this is 28 slots; cutting it down is a later M2 step.)
-7. **Animation:** open the animation that came in with the file and play it. She should wave.
+7. **Animation:** open the Animation Sequence that came in with the file (it is named after the clip, "Take 01") and play it. She should wave.
+8. **Optional, Unreal 5.4 or newer:** right-click a mannequin animation, choose **Retarget Animations** and pick Mira as the target. Note whether Unreal lines the bones up by itself. Mannequin animations are not expected to play on her without this step: her bones use the mannequin's naming, but she rests in a T-pose with fewer bones.
 
 ## Unity test
 
-Unity does not read GLB files by itself. Install Unity's free **glTFast** package once (Window > Package Manager > add by name: `com.unity.cloud.gltfast`).
+Unity does not read GLB files by itself. Install Unity's free **glTFast** package once, version 6.10.3 or newer: Window > Package Management > Package Manager (Window > Package Manager on older versions), click **+**, **Install package by name**, enter `com.unity.cloud.gltfast`.
 
 1. Drag `Mira_Unity.glb` into the Project window.
-2. **Skeleton:** drag her into the scene and unfold her in the Hierarchy. The bones should read `Root`, `Hips`, `Spine`, `Chest`, `UpperChest`, `Neck`, `Head`, `LeftShoulder`, `LeftUpperArm`, `LeftLowerArm`, `LeftHand`, `LeftUpperLeg`, `LeftLowerLeg`, `LeftFoot`, `LeftToes`, the same with `Right`, and fingers such as `LeftIndexProximal`.
+2. **Skeleton:** drag her into the scene and unfold her in the Hierarchy. Next to `mira` and `mira_face` (the body and face meshes) is the skeleton. Its bones should read `Root`, `Hips`, `Spine`, `Chest`, `UpperChest`, `Neck`, `Head`, `LeftShoulder`, `LeftUpperArm`, `LeftLowerArm`, `LeftHand`, `LeftUpperLeg`, `LeftLowerLeg`, `LeftFoot`, `LeftToes`, the same with `Right`, and fingers such as `LeftIndexProximal`.
 3. **Size and facing:** she should stand upright on the ground, about 1.6 units tall, facing along the blue (Z) arrow.
 4. **Skin:** rotate `LeftUpperArm` and `LeftUpperLeg`. The body should bend with the bone.
 5. **Face shapes:** select the face mesh. The Skinned Mesh Renderer should list the face shapes under BlendShapes, and dragging one should move the face.
 6. **Materials:** note how many materials there are and whether the colours and textures look right.
-7. **Animation:** play the animation clip that came in with the file. She should wave.
+7. **Animation:** select `Mira_Unity.glb` in the Project window. In the Inspector set **Animation** to **Legacy** and click **Apply**. Drag her into the scene and press Play. She should wave. (With the default setting, Mecanim, the clip is imported but not hooked up to anything.)
 
-## Not known yet
+## Known limits and open questions
 
-- Nothing from aRigStudio has been opened in Unreal or Unity so far. These tests are the first time.
-- Whether Unity can set this character up as a **Humanoid** (for sharing animations between characters) straight from a GLB is not confirmed. If it cannot, the plan needs another export format for Unity, and that is a decision to bring back to Noble.
+- Nothing from aRigStudio has been opened in Unreal or Unity so far. These tests are the first time, and the steps above come from each engine's documentation, not from a run.
+- **Unreal:** the export aims at Unreal's retargeting, not at sharing the mannequin's own skeleton. Sharing it directly would need the mannequin's A-pose, bone directions and full bone set, which is a much larger change.
+- **Unity:** glTFast has no Rig tab, so a GLB cannot be set up as **Humanoid** in the Inspector. The bone names equal Unity's `HumanBodyBones` names, which leaves two ways forward: ship a small Unity editor script that builds the Humanoid Avatar from those names, or add FBX export for Unity. That is a decision for Noble.
+- A joint you add in the editor is called "Joint 1", with a space. Note whether either engine changes that name on import.

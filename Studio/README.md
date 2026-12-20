@@ -40,7 +40,7 @@ This compiles the whole desktop editor (using `EnableWindowsTargeting`) and runs
 - Viewport.cs renders the editor using a CPU rasterizer with depth and picking buffers.
 - Window.xaml, Editor.cs, Input.cs and Inspect.cs implement the desktop editor.
 - Timeline.cs handles playback and key editing. Export.cs writes glTF 2.0 binary scenes.
-- ExportProfiles.cs lists the bone names each export choice uses (neutral, Unreal, Unity). `Export.Glb(scene, rig, profile)` renames bones as its last step and changes nothing else. A new built-in bone needs a name in every profile; an engine test fails until it has one. `Docs/ImportTests.md` has the by-hand import test for each engine.
+- ExportProfiles.cs lists the bone names each export choice uses (Blender and other tools, which keeps the editor's names; Unreal; Unity). `Export.Glb(scene, rig, profile)` renames bones as its last step; for Unreal and Unity it also numbers any other object that shares a bone's name. Nothing else changes. A new built-in bone needs a name in every profile; an engine test fails until it has one. `Docs/ImportTests.md` has the by-hand import test for each engine.
 - Program.cs contains startup and the test harness.
 
 Coordinates use metres, Y up, with a front-facing character looking along +Z. The GLB reader is specific to the embedded models. Mesh import currently supports OBJ geometry only. Export profiles do not change units or axes, because each engine's glTF importer converts those itself. The GLB exporter retains the original materials and uses sampled local rotations, translations and facial weights at 24 frames per second.
