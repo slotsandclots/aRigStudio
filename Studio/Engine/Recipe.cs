@@ -95,6 +95,8 @@ public sealed class BodySpec
     public string Skin { get; set; } = "#FFE4D8";
     public string SkinShadow { get; set; } = "#DBA4A4";
     public string RimColor { get; set; } = "#FFFFFF";
+    public float Sss { get; set; } = 0.62f;
+    public string SssColor { get; set; } = "#E86C58";
 }
 
 public sealed class FaceSpec
@@ -123,6 +125,7 @@ public sealed class HairSpec
     public float Shadow { get; set; } = 0.72f;
     public float Volume { get; set; } = 0.055f;
     public float Gloss { get; set; } = 0.50f;
+    public float Anisotropy { get; set; } = 0.50f;
     public int Seed { get; set; } = 11;
     public int Flyaways { get; set; } = 5;
     public string? Band { get; set; }
@@ -199,7 +202,10 @@ public sealed class BodysuitSpec
     public string Accent { get; set; } = "#F6F2EE";
     public float Specular { get; set; } = 0.90f;
     public float Roughness { get; set; } = 0.20f;
-    public float Metallic { get; set; } = 0.85f;
+    public float Metallic { get; set; } = 0.90f;
+    public float Clearcoat { get; set; } = 0.90f;
+    public float ClearcoatRoughness { get; set; } = 0.06f;
+    public float Anisotropy { get; set; } = 0.72f;
     public bool Strapless { get; set; } = true;
     public bool HighCut { get; set; } = true;
 }
@@ -211,7 +217,10 @@ public sealed class CorsetSpec
     public string PipingColor { get; set; } = "#D9B566";
     public float Specular { get; set; } = 0.95f;
     public float Roughness { get; set; } = 0.18f;
-    public float Metallic { get; set; } = 0.90f;
+    public float Metallic { get; set; } = 0.92f;
+    public float Clearcoat { get; set; } = 0.92f;
+    public float ClearcoatRoughness { get; set; } = 0.07f;
+    public float Anisotropy { get; set; } = 0.75f;
     public bool Halter { get; set; } = true;
     public bool Studs { get; set; } = true;
 }
@@ -245,6 +254,9 @@ public sealed class BottomSpec
     public float Jagged { get; set; } = 0f;
     public float Asymmetry { get; set; } = 0f;
     public float Waist { get; set; } = 0.44f;
+    public float Sheen { get; set; } = 0.40f;
+    public string? SheenColor { get; set; }
+    public float Anisotropy { get; set; } = 0.75f;
 }
 
 public sealed class JacketSpec
@@ -264,6 +276,10 @@ public sealed class GlovesSpec
     public string? BuckleColor { get; set; }
     public float Length { get; set; } = 0.72f;
     public bool Scalloped { get; set; } = true;
+    public float Sheen { get; set; } = 0.62f;
+    public string? SheenColor { get; set; }
+    public float Clearcoat { get; set; } = 0f;
+    public float Anisotropy { get; set; } = 0.72f;
 }
 
 public sealed class SleevesSpec
@@ -274,6 +290,8 @@ public sealed class SleevesSpec
     public float Start { get; set; } = 0.14f;
     public float End { get; set; } = 0.94f;
     public float MeshScale { get; set; } = 1.0f;
+    public float Sheen { get; set; } = 0.35f;
+    public string? SheenColor { get; set; }
 }
 
 public sealed class StockingsSpec
@@ -285,6 +303,8 @@ public sealed class StockingsSpec
     public string? Trim { get; set; }
     public float Height { get; set; } = 0.72f;
     public float Opacity { get; set; } = 0.62f;
+    public float Sheen { get; set; } = 0.38f;
+    public string? SheenColor { get; set; }
 }
 
 public sealed class ShoesSpec
@@ -299,6 +319,9 @@ public sealed class ShoesSpec
     public float HeelHeight { get; set; } = 0.065f;
     public float Specular { get; set; } = 0.95f;
     public float Roughness { get; set; } = 0.16f;
+    public float Clearcoat { get; set; } = 0.90f;
+    public float ClearcoatRoughness { get; set; } = 0.06f;
+    public float Anisotropy { get; set; } = 0.72f;
 }
 
 public sealed class AccessorySpec
@@ -315,6 +338,14 @@ public sealed class AccessorySpec
     public float Tilt { get; set; } = 18f;
     public float CockAngle { get; set; } = 22f;
     public float Emissive { get; set; } = 1.4f;
+    public float Clearcoat { get; set; } = 0f;
+    public float ClearcoatRoughness { get; set; } = 0.07f;
+    public float Sheen { get; set; } = 0f;
+    public string? SheenColor { get; set; }
+    public float Iridescence { get; set; } = 0f;
+    public float Sss { get; set; } = 0f;
+    public string? SssColor { get; set; }
+    public float Anisotropy { get; set; } = 0.72f;
     public int Segments { get; set; } = 6;
     public int Studs { get; set; } = 0;
     public string Color { get; set; } = "#23242E";

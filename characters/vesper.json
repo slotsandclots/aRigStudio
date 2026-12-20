@@ -12,7 +12,9 @@
     "shoulders": 0.96,
     "skin": "#FCE0D4",
     "skinShadow": "#D69BA4",
-    "rimColor": "#B8E8FF"
+    "rimColor": "#B8E8FF",
+    "sss": 0.52,
+    "sssColor": "#E5685A"
   },
   "face": {
     "eyes": {
@@ -76,7 +78,10 @@
       "pipingColor": "#D9B566",
       "specular": 0.95,
       "roughness": 0.18,
-      "metallic": 0.90,
+      "metallic": 0.92,
+      "clearcoat": 0.92,
+      "clearcoatRoughness": 0.07,
+      "anisotropy": 0.75,
       "halter": true,
       "studs": true
     },
@@ -86,7 +91,9 @@
       "opacity": 0.92,
       "start": 0.14,
       "end": 0.93,
-      "meshScale": 1.15
+      "meshScale": 1.15,
+      "sheen": 0.35,
+      "sheenColor": "#7A84A0"
     },
     "gloves": {
       "type": "cuffs",
@@ -94,7 +101,9 @@
       "trim": "#D9B566",
       "buckleColor": "#D9B566",
       "length": 0.25,
-      "scalloped": false
+      "scalloped": false,
+      "clearcoat": 0.86,
+      "anisotropy": 0.75
     },
     "bottom": {
       "type": "asymSkirt",
@@ -110,7 +119,10 @@
       "pleats": 10,
       "pleatDepth": 0.06,
       "jagged": 0.65,
-      "asymmetry": 0.72
+      "asymmetry": 0.72,
+      "sheen": 0.40,
+      "sheenColor": "#8AA0B8",
+      "anisotropy": 0.75
     },
     "shoes": {
       "type": "platform",
@@ -120,7 +132,10 @@
       "buckleColor": "#D9B566",
       "heelHeight": 0.072,
       "specular": 0.92,
-      "roughness": 0.18
+      "roughness": 0.18,
+      "clearcoat": 0.92,
+      "clearcoatRoughness": 0.07,
+      "anisotropy": 0.75
     }
   },
   "accessories": [
@@ -129,6 +144,9 @@
       "color": "#2A3244",
       "accentColor": "#B82D3D",
       "trimColor": "#D9B566",
+      "iridescence": 0.68,
+      "clearcoat": 0.75,
+      "anisotropy": 0.75,
       "length": 0.85,
       "segments": 6,
       "radius": 0.016
@@ -138,6 +156,9 @@
       "color": "#232938",
       "innerColor": "#4C3244",
       "metalColor": "#D9B566",
+      "sss": 0.52,
+      "sssColor": "#E5685A",
+      "anisotropy": 0.75,
       "length": 0.125,
       "width": 0.042
     },
@@ -145,6 +166,7 @@
       "type": "spikedChoker",
       "color": "#1E202B",
       "metalColor": "#D9B566",
+      "anisotropy": 0.75,
       "studs": 8
     },
     {
@@ -153,7 +175,10 @@
       "at": 0.44,
       "color": "#232734",
       "gemColor": "#2FB5B0",
-      "metalColor": "#D9B566"
+      "metalColor": "#D9B566",
+      "iridescence": 0.68,
+      "clearcoat": 0.75,
+      "anisotropy": 0.75
     }
   ]
 }

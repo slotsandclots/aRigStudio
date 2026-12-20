@@ -257,6 +257,8 @@ public static class VrmLoader
         var targetSkinRgb = RecipeColor.Parse(body.Skin, 0xFFE4D8);
         var skinShadowRgb = RecipeColor.Parse(body.SkinShadow, 0xDBA4A4);
         var rimRgb = RecipeColor.Parse(body.RimColor, 0xFFFFFF);
+        float skinSss = Math.Clamp(body.Sss, 0f, 1f);
+        int skinSssRgb = RecipeColor.Parse(body.SssColor, 0xE86C58);
         var eyeRgb = RecipeColor.Parse(face.Eyes.Color, 0x3AA0C8);
         var browRgb = RecipeColor.Parse(face.BrowColor, 0x4A3C54);
         int? eyelineRgb = face.EyelineColor != null ? RecipeColor.Parse(face.EyelineColor, 0x241B24) : null;
@@ -333,6 +335,8 @@ public static class VrmLoader
                         RimColor = rimRgb,
                         ShadowTint = skinShadowRgb,
                         ShadowShift = 0.08f,
+                        Sss = skinSss,
+                        SssColor = skinSssRgb,
                         Outline = true,
                         ReceiveShadow = true
                     };
@@ -407,7 +411,7 @@ public static class VrmLoader
                         surf.H = tex.h;
                     }
 
-                    surf.Style = FaceStyleFor(shortName, skinShadowRgb, rimRgb, face.OverHairAlpha);
+                    surf.Style = FaceStyleFor(shortName, skinShadowRgb, rimRgb, face.OverHairAlpha, skinSss, skinSssRgb);
                     rig.Parts.Add(surf);
                 }
             }
@@ -515,7 +519,7 @@ public static class VrmLoader
         return "face_" + lower;
     }
 
-    static MaterialStyle FaceStyleFor(string name, int skinShadow, int rimColor, float overHairAlpha) => name switch
+    static MaterialStyle FaceStyleFor(string name, int skinShadow, int rimColor, float overHairAlpha, float skinSss, int skinSssRgb) => name switch
     {
         "face_brow" or "face_eyeline" or "face_eyelash" => new MaterialStyle
         {
@@ -537,8 +541,10 @@ public static class VrmLoader
         },
         "face_eye_iris" => new MaterialStyle
         {
-            Roughness = 0.16f,
+            Roughness = 0.14f,
             Specular = 0.65f,
+            Clearcoat = 0.80f,
+            ClearcoatRoughness = 0.05f,
             Rim = 0.08f,
             Emissive = 0.12f,
             Outline = false,
@@ -560,6 +566,8 @@ public static class VrmLoader
             RimColor = rimColor,
             ShadowTint = skinShadow,
             ShadowShift = 0.10f,
+            Sss = skinSss,
+            SssColor = skinSssRgb,
             Outline = true,
             ReceiveShadow = true
         }
