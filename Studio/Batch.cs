@@ -559,6 +559,9 @@ public sealed class Session
                 "shoulders" => plan with { Shoulders = Value(.86f, 1.23f) },
                 "legs" => plan with { Legs = Value(.78f, 1.18f) },
                 "chest" => plan with { Chest = Value() },
+                "bustdepth" => plan with { BustDepth = Value(0, 2) },
+                "seatdepth" => plan with { SeatDepth = Value(0, 2) },
+                "calves" => plan with { Calves = Value() },
                 "waist" => plan with { Waist = Value() },
                 "hips" => plan with { Hips = Value() },
                 "arms" => plan with { Arms = Value() },
@@ -608,6 +611,8 @@ public sealed class Session
                     "jaw" => shape with { Jaw = Value() },
                     "cheeks" => shape with { Cheeks = Value() },
                     "chin" => shape with { Chin = Value() },
+                    "chinwidth" => shape with { ChinWidth = Value() },
+                    "chindepth" => shape with { ChinDepth = Value() },
                     "nose" => shape with { Nose = Value() },
                     "lips" => shape with { Lips = Value() },
                     _ => throw Problem($"Unknown shape setting \"{name}\".")

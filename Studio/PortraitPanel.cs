@@ -38,6 +38,8 @@ public partial class Editor
             Slider("Jaw width", shape.Jaw, v => p.ShapeFace(p.Portrait! with { Jaw = v }));
             Slider("Cheek fullness", shape.Cheeks, v => p.ShapeFace(p.Portrait! with { Cheeks = v }));
             Slider("Chin length", shape.Chin, v => p.ShapeFace(p.Portrait! with { Chin = v }));
+            Slider("Chin width", shape.ChinWidth, v => p.ShapeFace(p.Portrait! with { ChinWidth = v }));
+            Slider("Chin depth", shape.ChinDepth, v => p.ShapeFace(p.Portrait! with { ChinDepth = v }));
             Slider("Nose profile", shape.Nose, v => p.ShapeFace(p.Portrait! with { Nose = v }));
             Slider("Lip profile", shape.Lips, v => p.ShapeFace(p.Portrait! with { Lips = v }));
             Hint("Use Side to check the profile. These controls keep your hand sculpting.");

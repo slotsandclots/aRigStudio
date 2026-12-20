@@ -61,6 +61,7 @@ public partial class Editor
         void Template(Figure plan) { design = plan; Inspect(); UpdatePreview(); }
         var presets = Row();
         B(presets, "Classic", () => Template(new()));
+        B(presets, "Iris", () => Template(Figure.Iris));
         B(presets, "Dancer", () => Template(new(1.76f, .89f, .9f, .92f, 1.12f) { Waist = .91f, Hips = 1.12f, Chest = 1.06f, Arms = .89f, Thighs = 1.09f }));
         B(presets, "Fighter", () => Template(new(1.87f, .88f, 1.03f, 1.16f, 1.04f) { Chest = 1.14f, Arms = 1.18f, Thighs = 1.14f, Hips = .94f }));
         var tabs = Row();
@@ -69,9 +70,12 @@ public partial class Editor
         if (bodyDetails)
         {
             Setting("Chest", design.Chest, .8f, 1.2f, v => design = design with { Chest = v });
+            Setting("Bust depth", design.BustDepth, 0, 2, v => design = design with { BustDepth = v });
             Setting("Waist", design.Waist, .8f, 1.2f, v => design = design with { Waist = v });
             Setting("Hips", design.Hips, .8f, 1.2f, v => design = design with { Hips = v });
+            Setting("Seat depth", design.SeatDepth, 0, 2, v => design = design with { SeatDepth = v });
             Setting("Thighs", design.Thighs, .8f, 1.2f, v => design = design with { Thighs = v });
+            Setting("Calves", design.Calves, .8f, 1.2f, v => design = design with { Calves = v });
             Setting("Arms", design.Arms, .8f, 1.2f, v => design = design with { Arms = v });
         }
         else

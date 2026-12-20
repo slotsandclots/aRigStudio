@@ -114,6 +114,53 @@ public class HairExportTests
         var attrs = primitive["attributes"]!;
         Assert.Null(attrs["JOINTS_0"]);
         Assert.Null(attrs["WEIGHTS_0"]);
+        AssertHairMesh(file, primitive, owner);
+    }
+
+    [Theory]
+    [InlineData("unreal")]
+    [InlineData("unity")]
+    public void MergingMirasMaterialsKeepsAddedHairAndFingerAnimation(string profileId)
+    {
+        // Empty scenes skip material merging. Keep both the portrait and hair textures
+        // here so a wrong image reference can still point to a valid PNG.
+        var profile = ExportProfiles.Find(profileId);
+        var owner = new Figure().Create(true);
+        owner.Parent = "head";
+        owner.Hair = new HairStyle(Color: 0x123456, Tips: 0xffab22);
+        var scene = new Scene { Model = "Mira", Props = [owner], End = 12 };
+        var rig = new Rig(scene.Model);
+        rig.Update(scene);
+        scene.Key(0);
+        Assert.True(Hands.Grip(scene, rig, true, "fist"));
+        scene.Key(scene.End);
+        rig.Update(scene);
+
+        var file = new FileData(Export.Glb(scene, rig, profile));
+        var g = file.Json;
+        Assert.Equal("merged", g["asset"]!["extras"]!["materials"]!.ToString());
+        var nodes = g["nodes"]!.AsArray();
+        var head = nodes.Single(n => n!["name"]!.ToString() == profile.Name("head"))!;
+        var study = head["children"]!.AsArray().Select(i => nodes[Rig.Index(i)])
+            .Single(n => n!["name"]!.ToString() == owner.Name)!;
+        var hair = nodes[Rig.Index(Assert.Single(study["children"]!.AsArray()))]!;
+        AssertHairMesh(file, file.Primitive(Rig.Index(hair["mesh"])), owner);
+
+        const string finger = "leftIndexProximal";
+        var animation = g["animations"]![0]!;
+        var curl = animation["channels"]!.AsArray().Single(c =>
+            c!["target"]!["path"]!.ToString() == "rotation" &&
+            nodes[Rig.Index(c["target"]!["node"])]!["name"]!.ToString() == profile.Name(finger))!;
+        var sampler = animation["samplers"]![Rig.Index(curl["sampler"])]!;
+        var rotations = file.Read<Quaternion>(sampler["output"]);
+        Assert.Equal(Quaternion.Identity, rotations[0]);
+        Assert.Equal(scene.Rotation(finger), rotations[^1]);
+    }
+
+    static void AssertHairMesh(FileData file, JsonNode primitive, Prop owner)
+    {
+        var g = file.Json;
+        var attrs = primitive["attributes"]!;
         var (mesh, map) = owner.BuildHair()!.Value;
         Assert.True(mesh.Points.SequenceEqual(file.Read<V>(attrs["POSITION"])));
         Assert.Equal(map.Uv, file.Read<Vector2>(attrs["TEXCOORD_0"]));
@@ -123,6 +170,9 @@ public class HairExportTests
         var material = g["materials"]![Rig.Index(primitive["material"])]!["pbrMetallicRoughness"]!;
         Assert.Equal(new float[] { 1, 1, 1, 1 }, Rig.ArrayOf(material["baseColorFactor"]));
         var texture = g["textures"]![Rig.Index(material["baseColorTexture"]!["index"])]!;
+        var sampler = g["samplers"]![Rig.Index(texture["sampler"])]!;
+        Assert.Equal(33071, Rig.Index(sampler["wrapS"]));
+        Assert.Equal(33071, Rig.Index(sampler["wrapT"]));
         var image = g["images"]![Rig.Index(texture["source"])]!;
         Assert.Equal("image/png", image["mimeType"]!.ToString());
         var (pixels, w, h) = Png.Read(file.View(image["bufferView"]));

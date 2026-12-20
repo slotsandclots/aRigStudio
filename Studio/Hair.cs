@@ -101,19 +101,25 @@ public sealed record HairStyle(float Length = .42f, float Fringe = 1, float Swee
         const float half = MathF.PI / 2;
         float lift = (Volume - 1) * .065f;
 
-        // A low dome under the parting fills gaps between roots. Its lower
-        // half is inside the skull, leaving the temples and face uncovered.
-        const int slices = 36, rings = 14;
-        int pole = Add(new(0, .188f + lift, -.01f), .5f, .08f);
-        for (int r = 1; r < rings; r++)
+        // Follow the skull below the locks. Raise the hairline over the brow
+        // and tuck the last ring into the scalp so volume can't lower it.
+        const int slices = 48, rings = 12;
+        int pole = Add(new(0, .188f + lift, -.009f), .5f, .08f);
+        for (int r = 1; r <= rings; r++)
         {
-            float phi = MathF.PI * r / rings;
+            float t = (float)r / rings;
+            float inset = Ease((t - .85f) / .15f);
+            float padding = float.Lerp(.009f + .4f * lift, -.008f, inset);
             int row = mesh.Points.Count;
             for (int i = 0; i < slices; i++)
             {
                 float a = MathF.Tau * i / slices;
-                Add(new((.132f + lift) * Sin(phi) * Sin(a), .084f + (.104f + lift) * Cos(phi),
-                    -.01f + (.137f + lift) * Sin(phi) * Cos(a)), .5f, .08f + .18f * r / rings);
+                float brow = Ease((Cos(a) - .1f) / .9f);
+                float edge = 1.94f - brow * (.89f - .045f * Cos(6 * a) + .026f * Sin(11 * a + Sweep));
+                float phi = edge * t;
+                float height = .161f + padding + (.018f + .6f * lift) * (1 - Ease(phi / half));
+                Add(new((.132f + padding) * Sin(phi) * Sin(a), height * Cos(phi),
+                    -.009f + (.137f + padding) * Sin(phi) * Cos(a)), .5f, .08f + .1f * t);
             }
             for (int i = 0; i < slices; i++)
             {
@@ -121,7 +127,7 @@ public sealed record HairStyle(float Length = .42f, float Fringe = 1, float Swee
                 mesh.Faces.Add(r == 1 ? [pole, b, c] : [b - slices, b, c, c - slices]);
             }
         }
-        int bottom = Add(new(0, -.02f - lift, -.01f), .5f, .26f);
+        int bottom = Add(new(0, -.08f, -.009f), .5f, .18f);
         for (int i = 0; i < slices; i++)
             mesh.Faces.Add([bottom - slices + i, bottom, bottom - slices + (i + 1) % slices]);
 
@@ -144,11 +150,13 @@ public sealed record HairStyle(float Length = .42f, float Fringe = 1, float Swee
                 float part = 1 - Ease(t / .68f);
                 float x = rad * Sin(a) + Sweep * .043f * Cos(phi) * Cos(phi) + part * .006f * Sin(seed);
                 float z = -.009f + (rad + .006f * Sin(phi)) * Cos(a) + part * .034f * Cos(azimuth);
-                float clear = Ease((amount + .02f) / (shoulders - .025f));
+                float clear = Ease(amount / (shoulders - .045f));
                 if (framing)
                 {
                     x += Math.Sign(azimuth) * (.022f * ripple * Sin(f * 5 + seed) - .026f * f);
-                    z = float.Lerp(z, .205f + .022f * Sin(seed + f * 5), clear);
+                    // Curve past the cheek before swinging out over the chest.
+                    float forward = Ease((amount - .098f) / (shoulders - .155f));
+                    z = float.Lerp(z, .147f + .018f * Sin(seed + f * 5), forward);
                 }
                 else if (!front)
                 {
@@ -158,7 +166,8 @@ public sealed record HairStyle(float Length = .42f, float Fringe = 1, float Swee
                     z = float.Lerp(z, back, clear);
                     x *= 1 - .18f * clear;
                 }
-                float loft = (.012f + layer * .45f) * Sin(MathF.PI * Math.Min(1, t));
+                float loft = (.012f + layer * .45f) * Sin(MathF.PI * Math.Min(1, t))
+                    + .007f * (1 - Ease(t / .48f));
                 return new(x, height * Cos(phi) - amount + loft, z);
             }
             const int sides = 10;
@@ -213,8 +222,8 @@ public sealed record HairStyle(float Length = .42f, float Fringe = 1, float Swee
         }
         foreach (int side in new[] { -1, 1 })
         {
-            Lock(.89f * side, Length * .54f, .027f, .014f, .009f, side * 1.4f, false, true);
-            Lock(.77f * side, Length * .38f, .011f, .007f, .018f, side * 2.5f, false, true);
+            Lock(1.23f * side, Length * .54f, .027f, .014f, .009f, side * 1.4f, false, true);
+            Lock(1.15f * side, Length * .38f, .011f, .007f, .018f, side * 2.5f, false, true);
         }
         return (mesh, Texture(uv.ToArray()));
     }

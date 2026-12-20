@@ -6,13 +6,16 @@ Double-click aRigStudio.exe. The characters are built in. You can work offline.
 To see Mira move, choose Animate, click Load wave example and press Space.
 Pause, choose Rig and drag a wrist. Press Space to watch your edit play back.
 Use Ctrl+Z to undo, Ctrl+Y to redo and Ctrl+S to save an editable .arig file.
+To see a finished example of the new controls, open Examples > Hair studio >
+Iris.arig. The Iris button in Create from scratch starts with just the body.
 
 Your first character
 
-Click Create from scratch at bottom left. Start from Classic, Dancer or Fighter.
+Click Create from scratch at bottom left. Choose Classic, Iris, Dancer or Fighter.
 Use Frame for height, head size, build, shoulders and leg length. Body shape
-adjusts chest, waist, hips, thighs and arms. Set these before clicking Build
-figure. You can also start with Head study or Clay ball.
+adjusts chest, waist, hips, thighs, calves and arms. Turn to the side to adjust
+bust and seat depth separately. Set these before clicking Build figure.
+You can also start with Head study or Clay ball.
 Create from scratch starts a new scene. To keep your current scene and work
 on an existing shape, choose its name in the left panel and click Sculpt.
 
@@ -20,7 +23,8 @@ Design the face
 
 Select a generated figure or head study and click Sculpt, then Edit face.
 Drag to turn the head. Use Front, ¾ and Side to check the shape. Shape changes
-the actual jaw, cheeks, chin, nose and lips. Eyes adjusts the lids, spacing,
+the actual jaw, cheeks, nose and lips. Try chin width from the front and
+chin length and depth from the side. Eyes adjusts the lids, spacing,
 tilt, iris size, lashes and brows. Color sets the iris color, pupil and blush.
 Mouth adjusts the width, smile and opening. Double-click a slider to reset it.
 
@@ -28,6 +32,14 @@ The eyes, brows and expression are painted onto the surface and follow it
 when you sculpt and pose. They stay the same throughout the animation.
 Hide details gives you plain clay and leaves the paint out of GLB exports.
 Show details brings it back. Click Brushes to return to hand sculpting.
+
+Style the hair
+
+In Edit face, open Hair and choose Bob, Waves or Cascade. Adjust length,
+fringe, sweep, volume and curl. Pick separate colours for the roots and tips.
+View all hair frames the full style. Hide hair lets you sculpt underneath.
+Show it again before exporting. Hair follows the head when you pose it.
+Long locks can pass through shoulders because they have no collision or physics.
 
 Sculpt the surface
 

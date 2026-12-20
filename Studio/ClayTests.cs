@@ -4,6 +4,28 @@ public partial class Editor
 {
     void CheckClay(Action<string> capture, Action<bool, string> require)
     {
+        void Views(string name, bool close)
+        {
+            var plan = Current!.Blueprint!;
+            int w = close ? 420 : 520, h = close ? 480 : 920;
+            var strip = new int[w * h * 3];
+            float[] angles = [0, -.68f, -MathF.PI / 2];
+            rig.Update(scene);
+            for (int k = 0; k < angles.Length; k++)
+            {
+                float unit = plan.Scale * plan.Head;
+                var view = new Painter
+                {
+                    Grid = false, Spin = angles[k],
+                    Center = new(0, close ? plan.Skull * plan.Scale - .026f * unit : plan.Height / 2, 0),
+                    Zoom = (close ? 420 / (.45f * unit) : 850 / plan.Height) / Painter.UnitFor(w, h, 1)
+                };
+                view.Draw(scene, rig, w, h);
+                for (int y = 0; y < h; y++)
+                    Array.Copy(view.Rgb, y * w, strip, (y * 3 + k) * w, w);
+            }
+            Scene.Write($"checks/{name}.png", Png.Write(strip, 3 * w, h));
+        }
         void Watertight(Prop p)
         {
             var edges = new Dictionary<(int, int), int>();
@@ -127,6 +149,27 @@ public partial class Editor
         Switch("Rig"); rig.Update(scene);
         var sheet = Sheet.Turnaround(scene, rig, 540);
         Scene.Write("checks/hair-views.png", Png.Write(sheet.rgb, sheet.w, sheet.h));
+        LoadScene(new() { Model = "Empty" }, null);
+        AddClay(Figure.Iris.Create());
+        Current!.Hair = new(.49f, .93f, .23f, 1, .74f, 0x373158, 0x7961a0);
+        Current.Paint = new(Opening: .79f, EyeWidth: .97f, Tilt: .39f, Iris: .94f, Brow: -.18f,
+            Lashes: 1.19f, Color: 0x8d5dba, Smile: .82f, Part: .68f, Blush: .48f);
+        Current.ShapeFace(new(-.18f, .18f, .14f, .14f, .35f, ChinWidth: -.19f, ChinDepth: .1f));
+        Watertight(Current);
+        RigFigure();
+        scene.Values["r/leftUpperArm/z"] = -69;
+        scene.Values["r/rightUpperArm/z"] = 69;
+        var style = Current.Hair;
+        Current.Hair = null;
+        Views("jaw-views", true);
+        Views("body-views", false);
+        Current.Hair = style;
+        Views("Iris-portrait", true);
+        Views("Iris", false);
+        scene.Save("checks/Iris.arig");
+        Scene.Write("checks/Iris.glb", Export.Glb(scene, rig));
+        foreach (var profile in new[] { ExportProfiles.Unity, ExportProfiles.Unreal })
+            Scene.Write($"checks/Iris-{profile.Id}.glb", Export.Glb(scene, rig, profile));
         foreach (var bp in new[] { new Figure(1.25f, .82f, .79f, .86f, .78f), new Figure(2.15f, 1.4f, 1.18f, 1.23f, 1.18f) })
             Watertight(bp.Create());
         var ball = Prop.Primitive("Sphere"); ball.Subdivide(); ball.Subdivide(); Watertight(ball);
