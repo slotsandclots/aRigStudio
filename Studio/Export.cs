@@ -53,25 +53,25 @@ public static class Export
             Overwrite(part.NormalAccessor, part.Normals, false);
         }
         bin.Position = bin.Length;
-        int? portraitSampler = null;
-        int PortraitTexture(Surface portrait)
+        int? paintSampler = null;
+        int PaintTexture(Surface map)
         {
             var images = (g["images"] ??= new JsonArray()).AsArray();
             var textures = (g["textures"] ??= new JsonArray()).AsArray();
-            if (portraitSampler == null)
+            if (paintSampler == null)
             {
                 var samplers = (g["samplers"] ??= new JsonArray()).AsArray();
-                portraitSampler = samplers.Count;
+                paintSampler = samplers.Count;
                 // Linear filtering, clamp both edges so the opposite edge never bleeds in.
                 samplers.Add(J(new { magFilter = 9729, minFilter = 9729, wrapS = 33071, wrapT = 33071 }));
             }
-            var png = Png.Write(portrait.Pixels!, portrait.W, portrait.H);
+            var png = Png.Write(map.Pixels!, map.W, map.H);
             images.Add(J(new { bufferView = views.Count, mimeType = "image/png" }));
             views.Add(J(new { buffer = 0, byteOffset = bin.Length, byteLength = png.Length }));
             bin.Write(png);
             // Padding belongs to the GLB buffer, outside the PNG's view.
             while ((bin.Length & 3) != 0) bin.WriteByte(0);
-            textures.Add(J(new { sampler = portraitSampler.Value, source = images.Count - 1 }));
+            textures.Add(J(new { sampler = paintSampler.Value, source = images.Count - 1 }));
             return textures.Count - 1;
         }
         int Buffer<T>(T[] data, string type, int component, int target = 0, float[]? min = null, float[]? max = null) where T : struct
@@ -96,16 +96,27 @@ public static class Export
             nodes.Add(J(new { name }));
         }
         foreach (var j in s.Joints) Add(j.Name, j.Name, j.Parent);
+        // Append only to the export copy, after the objects that parent unskinned hair.
+        var hairMaps = new Dictionary<Prop, Surface>();
+        foreach (var owner in s.Props.ToArray())
+        {
+            if (owner.Hair is not { Visible: true } || owner.BuildHair() is not { } hair) continue;
+            hair.Mesh.Check();
+            hairMaps.Add(hair.Mesh, hair.Map);
+            s.Props.Add(hair.Mesh);
+        }
         var bound = new HashSet<string>();
         foreach (var p in s.Props)
         {
             Add(p.Id, p.Name, p.Parent);
             string color = s.Colors.GetValueOrDefault(p.Id, "94B8EB");
-            var portrait = p.PortraitSurface(Convert.ToInt32(color, 16));
-            if (portrait != null && portrait.Uv.Length != p.Points.Count)
-                throw new InvalidDataException("Portrait coordinates must match the mesh points.");
-            var front = portrait == null ? null : p.Faces.Select(p.PortraitFront).ToArray();
-            var uv = portrait == null ? null : new List<Vector2>();
+            var hairMap = hairMaps.GetValueOrDefault(p);
+            var map = hairMap ?? p.PortraitSurface(Convert.ToInt32(color, 16));
+            if (map != null && map.Uv.Length != p.Points.Count)
+                throw new InvalidDataException("Texture coordinates must match the mesh points.");
+            // Portraits mask the back of the head. Hair uses its map on every face.
+            var front = map == null || hairMap != null ? null : p.Faces.Select(p.PortraitFront).ToArray();
+            var uv = map == null ? null : new List<Vector2>();
             var backCopies = new Dictionary<int, int>();
             var influences = new List<Influence>();
             var pos = new List<V>(); var normals = new List<V>(); var indices = new List<int>();
@@ -114,12 +125,13 @@ public static class Export
             {
                 pos.AddRange(p.Points); normals.AddRange(p.Normals(p.Points));
                 if (p.Skin != null) influences.AddRange(p.Skin.Weights);
-                if (portrait != null)
+                if (hairMap != null) uv!.AddRange(hairMap.Uv);
+                else if (map != null)
                 {
                     uv!.AddRange(new Vector2[p.Points.Count]);
                     for (int i = 0; i < p.Faces.Count; i++)
                         if (front![i])
-                            foreach (int j in p.Faces[i]) uv[j] = portrait.Uv[j];
+                            foreach (int j in p.Faces[i]) uv[j] = map.Uv[j];
                 }
                 low = pos.Aggregate(V.Min); high = pos.Aggregate(V.Max);
             }
@@ -151,7 +163,7 @@ public static class Export
                 foreach (int j in f)
                 {
                     var v = p.Points[j]; pos.Add(v); normals.Add(n);
-                    uv?.Add(back ? Vector2.Zero : portrait!.Uv[j]);
+                    uv?.Add(back ? Vector2.Zero : map!.Uv[j]);
                     if (p.Skin != null) influences.Add(p.Skin.Weights[j]);
                     low = V.Min(v, low); high = V.Max(v, high);
                 }
@@ -194,16 +206,16 @@ public static class Export
                 doubleSided = true,
                 pbrMetallicRoughness = new
                 {
-                    // The portrait already includes the skin color.
-                    baseColorFactor = portrait == null ? Linear(color) : new float[] { 1, 1, 1, 1 },
+                    // Painted maps already include their base color.
+                    baseColorFactor = map == null ? Linear(color) : new float[] { 1, 1, 1, 1 },
                     metallicFactor = 0,
                     roughnessFactor = .75
                 }
             });
-            if (portrait != null)
+            if (map != null)
             {
                 primitive["attributes"]!["TEXCOORD_0"] = Buffer(uv!.ToArray(), "VEC2", 5126, 34962);
-                material["pbrMetallicRoughness"]!["baseColorTexture"] = J(new { index = PortraitTexture(portrait) });
+                material["pbrMetallicRoughness"]!["baseColorTexture"] = J(new { index = PaintTexture(map) });
             }
             materials.Add(material);
             nodes[ids[p.Id]]!["mesh"] = meshes.Count;

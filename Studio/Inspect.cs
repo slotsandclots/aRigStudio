@@ -27,7 +27,8 @@ public partial class Editor
         Inspector.Children.Add(dock);
         var slider = new Slider { Minimum = lo, Maximum = hi, Value = current ?? scene.Get(key, fallback), IsMoveToPointEnabled = true, Margin = new(2, 0, 2, 2) };
         Inspector.Children.Add(slider);
-        string Label() => slider.Value.ToString(hi > 10 ? "0°" : fallback == 1 || key == "portrait" || key.StartsWith("f/") || lo == 0 ? "0%" : "0.000", CultureInfo.InvariantCulture);
+        string Label() => key == "hairLengthCm" ? $"{slider.Value * 100:0} cm" :
+            slider.Value.ToString(hi > 10 ? "0°" : fallback == 1 || key is "portrait" or "hairStyle" || key.StartsWith("f/") || lo == 0 ? "0%" : "0.000", CultureInfo.InvariantCulture);
         val.Text = Label();
         bool changing = false, recorded = false;
         slider.PreviewMouseLeftButtonDown += (_, e) =>

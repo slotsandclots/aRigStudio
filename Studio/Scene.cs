@@ -310,6 +310,8 @@ public sealed partial class Prop
     public List<int[]> Faces { get; set; } = [];
     public void Check()
     {
+        if (Hair != null && (Portrait == null || !Hair.Valid()))
+            throw new InvalidDataException("Invalid hair settings.");
         if (Paint == null || (Portrait == null) != (FaceAnchors == null) ||
             FaceAnchors is { } anchors && (anchors.Count != Points.Count || anchors.Any(v => !(v.Length() < 10))))
             throw new InvalidDataException("Invalid face mapping.");

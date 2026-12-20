@@ -67,7 +67,7 @@ public sealed class Viewport : FrameworkElement
             }
             if (Hover is Point h)
             {
-                bool over = Pick(h).id == Selected;
+                bool over = Pick(h) is { face: >= 0 } hit && hit.id == Selected;
                 dc.DrawEllipse(null, edge, h, Radius + 1, Radius + 1);
                 dc.DrawEllipse(null, new Pen(over ? mint : Brushes.Gray, 1.5), h, Radius, Radius);
                 dc.DrawEllipse(mint, null, h, 2, 2);

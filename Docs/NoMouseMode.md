@@ -71,11 +71,14 @@ colour such as `#6C96F3`. Capital letters do not matter, and `hairLength`, `hair
 ### Build a figure and edit its face
 
 Try [portrait.txt](examples/portrait.txt). Each line is one undo step. Give settings in any order.
+For a full example with layered hair, a fitted skeleton and both game exports, try
+[iris.txt](examples/iris.txt). Adjust the first line to change its proportions.
 
 ```text
 figure height 1.76 head 95% hips 1.1
 shape jaw -0.3 cheeks 0.2
 paint color #357ED6 brow 0.2 smile 0.6
+hair length 0.48 sweep -0.3 color #493565 tips #D597B8
 fit
 turn head 0 20 0
 picture face portrait.png
@@ -90,7 +93,8 @@ picture face portrait.png
 | build | 0.79 to 1.18 |
 | shoulders | 0.86 to 1.23 |
 | legs | 0.78 to 1.18 |
-| chest, waist, hips, thighs, arms | 0.8 to 1.2 |
+| chest, waist, hips, thighs, calves, arms | 0.8 to 1.2 |
+| bustDepth, seatDepth | 0 to 2 |
 
 `fit` adds the figure's skeleton once. Do this before moving the figure or posing it with
 `turn` or `reach`. Use `shape` and `paint` before or after fitting. They change every frame
@@ -98,7 +102,7 @@ and keep any settings you leave out.
 
 | Command | Settings | Range or choices |
 | --- | --- | --- |
-| shape | jaw, cheeks, chin, nose, lips | −1 to 1, with 0 restoring the original 3D shape |
+| shape | jaw, cheeks, chin (length), chinWidth, chinDepth, nose, lips | −1 to 1, with 0 restoring the original 3D shape |
 | paint | eyeWidth, opening, spacing | 0.75 to 1.16, 0.56 to 1.28, 0.84 to 1.13 respectively |
 | paint | iris, lashes, mouth | 0.68 to 1.25, 0.55 to 1.4, 0.65 to 1.45 respectively |
 | paint | tilt, brow, arch, smile | −1 to 1 |
@@ -111,7 +115,32 @@ These edits require a scene containing just one generated figure or head study w
 controls already enabled. Older projects without those controls stay unchanged. Only a
 full figure can take a skeleton. Use `face` below for built-in characters.
 
-### Shape, hair and clothing
+### Hair for a generated figure or head study
+
+Use `hair on` for the default style, or start with a line like
+`hair length 0.52 fringe 95% curl 0.7 color #49549B tips #92B6EF`.
+Each line changes only the settings you name and counts as one edit when it changes the style.
+Use `list` to see the current settings.
+
+| Setting | Range | Default |
+| --- | --- | --- |
+| length | 0.14 to 0.66 metres on a standard head, scaled to your head size | 0.42 |
+| fringe | 0.65 to 1.18 | 1 |
+| sweep | −1 to 1 | 0.25 |
+| volume | 0.85 to 1.22 | 1 |
+| curl | 0 to 1 | 0.55 |
+| color | Six-digit base colour | `#49549B` |
+| tips | Six-digit colour at the ends | `#92B6EF` |
+
+`hair off` hides the hair and keeps the settings. You can edit them while hidden.
+`hair on` shows it again. `hair clear` removes the style, so the next `hair on` starts fresh.
+Use `undo` to take back a change. Hair follows the head across all frames.
+
+`picture face close.png` frames the face and crown. For the full length, use
+`picture front full.png` or `sheet views.png`. Only the settings are saved in the project.
+No separate hair files are needed.
+
+### Shape, hair and clothing for built-in characters
 
 These are the sliders under **Character** in the editor, with the same limits. 1 is the starting value. A percentage works too: `set height 110%`.
 

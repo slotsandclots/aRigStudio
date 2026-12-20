@@ -61,6 +61,7 @@ public partial class Editor
         void Template(Figure plan) { design = plan; Inspect(); UpdatePreview(); }
         var presets = Row();
         B(presets, "Classic", () => Template(new()));
+        B(presets, "Iris", () => Template(Figure.Iris));
         B(presets, "Dancer", () => Template(new(1.76f, .89f, .9f, .92f, 1.12f) { Waist = .91f, Hips = 1.12f, Chest = 1.06f, Arms = .89f, Thighs = 1.09f }));
         B(presets, "Fighter", () => Template(new(1.87f, .88f, 1.03f, 1.16f, 1.04f) { Chest = 1.14f, Arms = 1.18f, Thighs = 1.14f, Hips = .94f }));
         var tabs = Row();
@@ -69,9 +70,12 @@ public partial class Editor
         if (bodyDetails)
         {
             Setting("Chest", design.Chest, .8f, 1.2f, v => design = design with { Chest = v });
+            Setting("Bust depth", design.BustDepth, 0, 2, v => design = design with { BustDepth = v });
             Setting("Waist", design.Waist, .8f, 1.2f, v => design = design with { Waist = v });
             Setting("Hips", design.Hips, .8f, 1.2f, v => design = design with { Hips = v });
+            Setting("Seat depth", design.SeatDepth, 0, 2, v => design = design with { SeatDepth = v });
             Setting("Thighs", design.Thighs, .8f, 1.2f, v => design = design with { Thighs = v });
+            Setting("Calves", design.Calves, .8f, 1.2f, v => design = design with { Calves = v });
             Setting("Arms", design.Arms, .8f, 1.2f, v => design = design with { Arms = v });
         }
         else
@@ -116,7 +120,11 @@ public partial class Editor
         }
         if (EditingPortrait) { PortraitPanel(p); return; }
         if (p.Portrait != null || p.Blueprint != null)
-            B(Inspector, "Edit face", () => OpenPortrait(p), true);
+        {
+            var features = Row();
+            B(features, "Edit face", () => OpenPortrait(p), true);
+            B(features, "Style hair", () => OpenPortrait(p, "Hair"), true);
+        }
         Section(Inspector, p.Name + "   /   " + p.Points.Count.ToString("N0") + " points");
         if (p.Skin != null) Hint("Rest pose • Sculpting changes the mesh for every frame. Rig shows the animated pose.");
         var row = Row();
@@ -148,7 +156,7 @@ public partial class Editor
     }
     void FocusMesh(Prop p)
     {
-        var points = rig.Posed[p.Id];
+        var points = rig.Posed[p.Id].Concat(HairPoints(p)).ToArray();
         V min = points.Aggregate(V.Min), max = points.Aggregate(V.Max);
         View.Center = (min + max) * .5f;
         View.Zoom = Math.Clamp(1.62f / Math.Max(.001f, Math.Max(max.Y - min.Y, Math.Max(max.Z - min.Z, max.X - min.X))), .003f, 150);
@@ -168,7 +176,7 @@ public partial class Editor
         }
         View.Center = V.Transform(center, mat);
         float scale = Math.Max(.01f, V.TransformNormal(V.UnitY, mat).Length());
-        View.Zoom = 4.65f / ((bp == null ? 1 : bp.Head * bp.Scale) * scale);
+        View.Zoom = (faceTab == "Hair" && EditingPortrait || p.Hair is { Visible: true } ? 3.96f : 4.65f) / ((bp == null ? 1 : bp.Head * bp.Scale) * scale);
         View.Spin = View.Tilt = 0; Draw();
     }
     void BeginStroke(Prop p, Point pt, int face, string brush, bool inverse)
@@ -203,7 +211,7 @@ public partial class Editor
     {
         var p = s.Mesh; bool grab = s.Brush == "Grab";
         var hit = View.Pick(pt);
-        if (!grab && hit.id != p.Id) return;
+        if (!grab && (hit.id != p.Id || hit.face < 0)) return;
         int face = grab ? s.Face : hit.face;
         V center = grab ? s.Center : View.SurfaceAt(pt);
         var matrix = p.Skin == null ? rig.World[p.Id] : M.Identity;

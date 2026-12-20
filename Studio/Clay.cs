@@ -9,6 +9,15 @@ public sealed record Figure(float Height = 1.72f, float Head = 1, float Build = 
     public float Chest { get; init; } = 1;
     public float Thighs { get; init; } = 1;
     public float Arms { get; init; } = 1;
+    public float BustDepth { get; init; } = 1;
+    public float SeatDepth { get; init; } = 1;
+    public float Calves { get; init; } = 1;
+
+    public static Figure Iris => new(1.74f, .88f, .95f, .94f, 1.08f)
+    {
+        Chest = 1.04f, BustDepth = 1.6f, Waist = .94f, Hips = 1.13f,
+        SeatDepth = 1.18f, Thighs = 1.15f, Arms = .97f, Calves = 1.05f
+    };
 
     public float Hip => .89f * Legs;
     public float Bust => Hip + .39f;
@@ -40,11 +49,15 @@ public sealed record Figure(float Height = 1.72f, float Head = 1, float Build = 
     static float HeadShape(V p)
     {
         p.X = Math.Abs(p.X);
-        // A continuous jaw sweeps forward under the cheeks into a narrow chin.
-        float lower = Math.Clamp(-p.Y / .161f, 0, 1);
+        // Lift the underside behind the chin, keeping fullness under the eyes.
+        float earY = p.Y;
+        p.Y -= .015f * (1 - Smooth(-.043f, .081f, p.Z)) * Smooth(.052f, .13f, -p.Y);
+        float lower = Math.Clamp(-p.Y / .147f, 0, 1);
         float jaw = lower * lower;
-        float d = Orb(p, 0, 0, -.009f + .086f * jaw * lower,
-            .132f - .035f * jaw, .161f, .137f - .014f * jaw);
+        float width = .132f - .015f * jaw - .034f * Smooth(.075f, .15f, -p.Y);
+        float d = Orb(p, 0, 0, -.009f + .096f * jaw * lower,
+            width, p.Y < 0 ? .147f : .161f, .137f - .038f * jaw);
+        p.Y = earY;
         return Join(d, Orb(p, .129f + .14f * p.Y, -.024f, -.006f,
             .016f, .036f, .021f), .005f);
     }
@@ -60,8 +73,10 @@ public sealed record Figure(float Height = 1.72f, float Head = 1, float Build = 
             + .003f * Patch(.052f, .019f, .043f, .018f)
             + .006f * Patch(.062f, -.051f, .039f, .029f)
             + .007f * Patch(0, -.036f, .015f, .036f)
-            + .012f * Patch(0, -.059f, .017f, .014f)
-            + .004f * Patch(0, -.093f, .034f, .014f);
+            + .010f * Patch(0, -.059f, .017f, .014f)
+            + .006f * Patch(0, -.093f, .034f, .011f)
+            - .003f * Patch(0, -.11f, .027f, .009f)
+            + .002f * Patch(0, -.13f, .03f, .013f);
         return depth * Smooth(.045f, .095f, p.Z);
     }
     static V DetailHead(V p)
@@ -88,12 +103,15 @@ public sealed record Figure(float Height = 1.72f, float Head = 1, float Build = 
     {
         p.X = Math.Abs(p.X);
         float h = Hip, y = Bust, b = Build, s = Span;
-        float d = HeadShape((p - new V(0, Skull, 0)) / Head) * Head;
-        d = Join(d, Limb(p, new(0, y + .015f, 0), new(0, Skull - .087f * Head, -.012f), .066f * b, .049f), .03f);
-        d = Join(d, Orb(p, 0, y - .079f, 0, .17f * b, .191f, .108f * b), .045f);
+        // Blend the collar into the neck before adding the head. Otherwise
+        // the wide shoulder blend can bridge the air below a small chin.
+        float neck = Limb(p, new(0, y + .015f, -.009f), new(0, Skull - .087f * Head, -.03f), .054f * b, .041f);
+        float d = Orb(p, 0, y - .097f, 0, .17f * b, .172f, .108f * b);
         d = Join(d, Orb(p, 0, h + .145f, 0, .123f * b, .191f, .089f * b), .038f);
         d = Join(d, Orb(p, 0, h + .006f, -.01f, .168f * b, .127f, .111f * b), .035f);
-        d = Join(d, Limb(p, new(.046f, y, .002f), new(s, y - .017f, 0), .079f * b, .066f * b), .036f);
+        d = Join(d, Limb(p, new(.046f, y, .002f), new(s, y - .017f, 0), .066f * b, .066f * b), .036f);
+        d = Join(d, neck, .033f);
+        d = Join(d, HeadShape((p - new V(0, Skull, 0)) / Head) * Head, .012f);
         d = Join(d, Limb(p, new(s, y - .017f, 0), new(s + .27f, y - .018f, 0), .063f * b, .042f * b), .029f);
         d = Join(d, Limb(p, new(s + .266f, y - .018f, 0), new(s + .514f, y - .018f, .006f), .045f * b, .026f * b), .02f);
         d = Join(d, Orb(p, s + .579f, y - .018f, .004f, .088f, .026f, .051f), .016f);
@@ -102,7 +120,16 @@ public sealed record Figure(float Height = 1.72f, float Head = 1, float Build = 
         d = Join(d, Limb(p, new(x, h - .015f, -.007f), new(x + .012f, k, .016f), .082f * b, .052f * b), .032f);
         d = Join(d, Limb(p, new(x + .012f, k, .016f), new(x + .018f, .085f, 0), .051f * b, .033f * b), .024f);
         d = Join(d, Orb(p, x + .015f, k - .131f, -.013f, .055f * b, .124f, .057f * b), .02f);
-        return Join(d, Orb(p, x + .018f, .049f, .052f, .056f * b, .049f, .123f), .024f);
+        if (p.Y > .16f) return d;
+        // Heel under the ankle, instep sloping down towards the ball of
+        // the foot and a slightly raised inner arch between contact patches.
+        float axis = x + .018f;
+        float heel = Orb(p, axis, .04f, -.012f, .038f * b, .05f, .056f);
+        float instep = Orb(p, axis, .049f - .3f * (p.Z - .04f), .04f, .041f * b, .033f, .092f);
+        float toes = Orb(p, axis - .005f, .022f, .113f, .051f * b, .029f, .077f);
+        float foot = Join(Join(heel, instep, .023f), toes, .022f);
+        float arch = .015f * Bell((p.Z - .046f) / .037f) * Smooth(-.024f, .02f, axis - p.X);
+        return Math.Max(arch - p.Y, Join(d, foot, .019f));
     }
     // Shape the joined surface without changing its connectivity. Fade each
     // adjustment out at neighbouring landmarks, preserving hands and feet.
@@ -117,23 +144,42 @@ public sealed record Figure(float Height = 1.72f, float Head = 1, float Build = 
         float pelvis = Smooth(-.49f * Hip, -.035f, y) * (1 - Smooth(.01f, .157f, y));
         float thigh = Smooth(-.49f * Hip, -.19f * Hip, y) * (1 - Smooth(-.14f * Hip, .015f, y));
 
-        float width = 1 + waist * (.91f * Waist - 1) + upper * (Chest - 1)
-            + pelvis * (HipWidth - 1);
+        float width = 1 + waist * (.95f * Waist - 1) + upper * (Chest - 1)
+            + pelvis * (HipWidth - 1) - .054f * Bell((y - .015f) / .064f);
         float depth = 1 + waist * (.94f * Waist - 1) + upper * (1.09f * Chest - 1)
             + pelvis * (.66f * (Hips - 1) + .06f);
         p.X *= width;
         p.Z *= depth;
         p.Z += .012f * upper - .009f * pelvis;
         float front = Smooth(.012f, .09f, p.Z);
-        float chest = Bell((x / Build - .075f) / .065f) * Bell((y - .29f) / .069f);
+        float dx = (x / Build - .078f) / .094f, dy = (y - .269f) / .093f;
+        // Round the front with a gentle arc, fading to a flat slope at the rim.
+        float r2 = Math.Min(1, dx * dx + dy * dy);
+        float chest = (1 - r2) * (1 - r2 * r2) * (1 - Smooth(.31f, .375f, y));
         float collar = Bell((y - .374f - .11f * x) / .014f) * Bell((x - .09f) / .078f);
-        p.Z += front * (.028f * Chest * chest + .006f * collar);
+        p.Z += front * (.043f * BustDepth * Chest * chest + .006f * collar);
+
+        // Separate the side profile from the width of the pelvis. Round the
+        // seat into the upper thigh and let the waist curve forward at the back.
+        float rear = Smooth(.02f, .086f, -p.Z);
+        float seat = Bell((x / Build - .081f) / .079f) * Bell((y + .043f) / .091f)
+            * Smooth(-.23f, -.14f, y) * (1 - Smooth(.04f, .13f, y));
+        p.Z += rear * (.009f * waist - .024f * SeatDepth * seat);
 
         // Keep the inner thighs apart even at the widest setting.
         float fullness = thigh * (1.11f * Thighs - 1);
         float axis = .097f * Build + .012f * Math.Clamp(-y / (.49f * Hip), 0, 1);
         p.X += Math.Sign(p.X) * (x - axis) * fullness * Smooth(0, .052f * Build, x);
         p.Z += fullness * p.Z + .007f * thigh;
+
+        // The front of the knee sits above the shin. Widen the calf around
+        // its own axis, leaving the knee and ankle fixed.
+        float knee = .51f * Hip;
+        float shin = Math.Clamp((knee - p.Y) / (knee - .085f), 0, 1);
+        float calf = Smooth(.025f, .34f, shin) * (1 - Smooth(.37f, .91f, shin));
+        float gain = (Calves - 1) * calf;
+        p.X += gain * (p.X - Math.Sign(p.X) * (.097f * Build + .012f + .006f * shin));
+        p.Z += gain * (p.Z + .01f) + .006f * front * Bell((p.Y - knee) / .038f);
 
         float muscle = alongArm * (Arms * (.9f + .12f * Bell((arm - .125f) / .085f)
             + .17f * Bell((arm - .336f) / .069f)) - 1);
@@ -147,7 +193,7 @@ public sealed record Figure(float Height = 1.72f, float Head = 1, float Build = 
     // those edges to the original quads at the neck.
     void RefineHead(Prop mesh)
     {
-        float cut = Skull - .16f * Head;
+        float cut = Skull - .175f * Head;
         var points = mesh.Points;
         var midpoints = new Dictionary<(int, int), int>();
         var refined = new List<int[]>();
@@ -302,7 +348,7 @@ public sealed record Figure(float Height = 1.72f, float Head = 1, float Build = 
                 // Keep a gradual transition across the inner thigh even on narrow hips.
                 float u = Math.Clamp(x / Math.Max(.104f, .105f * Build * HipWidth), 0, 1);
                 float drop = .148f * (1 - u * u * (3 - 2 * u));
-                return Mix(side + "UpperLeg", "hips", y - Hip + .035f + drop, .10f);
+                return Mix(side + "UpperLeg", "hips", y - Hip + .035f + drop, .116f);
             }
         }
         // The rules above give each point two joints and change abruptly where regions meet
@@ -334,6 +380,7 @@ static class SurfaceNet
         });
         var mesh = new Prop();
         int[] stride = [1, nx, layer];
+        ResolveDiagonals(values, nx, ny, nz, stride, step);
         V[] directions = [V.UnitX, V.UnitY, V.UnitZ];
         int[] corner = [0, 1, nx, nx + 1, layer, layer + 1, layer + nx, layer + nx + 1];
         for (int z = 0; z < nz - 1; z++) for (int y = 0; y < ny - 1; y++) for (int x = 0; x < nx - 1; x++)
@@ -367,5 +414,36 @@ static class SurfaceNet
         }
         mesh.Check();
         return mesh;
+    }
+
+    // If only two opposite corners of a grid square are inside, four quads
+    // would share the same edge. Fill the closer outside corner and its
+    // mirror. Each change only adds interior samples, so the pass converges.
+    static void ResolveDiagonals(float[] samples, int nx, int ny, int nz, int[] stride, float step)
+    {
+        bool filled;
+        do
+        {
+            filled = false;
+            for (int z = 0; z < nz - 1; z++)
+            for (int y = 0; y < ny - 1; y++)
+            for (int x = 0; x < nx - 1; x++)
+            {
+                int a = x + nx * (y + ny * z);
+                bool inside = samples[a] < 0;
+                for (int axis = 0; axis < 3; axis++)
+                {
+                    int b = a + stride[axis], c = a + stride[(axis + 1) % 3];
+                    if ((samples[b] < 0) == inside || (samples[c] < 0) == inside) continue;
+                    int d = c + stride[axis];
+                    if ((samples[d] < 0) != inside) continue;
+                    int close = inside ? (samples[b] < samples[c] ? b : c) : (samples[a] < samples[d] ? a : d);
+                    int mirror = close + nx - 1 - 2 * (close % nx);
+                    samples[close] = samples[mirror] = -.08f * step;
+                    filled = true;
+                    inside = samples[a] < 0;
+                }
+            }
+        } while (filled);
     }
 }
