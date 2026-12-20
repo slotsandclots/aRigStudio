@@ -290,6 +290,21 @@ public partial class Editor
             scene.Joints.Add(new(name, bone, new(0, .2f, 0))); bone = name;
         }));
         if (rig.Bones.Count == 0) { Hint("Add a joint, then attach an object to it in Model. Add more joints to form a chain."); return; }
+        foreach (bool left in new[] { true, false })
+        {
+            if (!Hands.Has(rig, left)) continue;
+            Section(Inspector, left ? "Left hand" : "Right hand");
+            var grips = Row();
+            foreach (string grip in Hands.Grips)
+                B(grips, char.ToUpper(grip[0]) + grip[1..], () => Change(() => { Hands.Grip(scene, rig, left, grip); Edited(); }));
+            foreach (string finger in Hands.Fingers)
+            {
+                var joints = Hands.Joints(rig, left, finger);
+                if (joints.Length == 0) continue;
+                Slide(finger, "r/" + joints[0] + "/z", 0, 1, 0, v => Hands.Curl(scene, rig, left, finger, v), Hands.Amount(scene, rig, left, finger));
+            }
+        }
+        if (Hands.Has(rig, true) || Hands.Has(rig, false)) Hint("Pick a grip, or slide a finger from straight (0%) to fully closed (100%).");
         Section(Inspector, "Selected joint");
         Choose(rig.Bones.Select(b => b.Name), bone, v => { bone = v; Refresh(); });
         Hint("Drag a hand or foot to bend the limb. Click a joint for precise rotation. New joints follow the selected joint.");

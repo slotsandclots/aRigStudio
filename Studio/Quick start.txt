@@ -87,6 +87,9 @@ A fitted skeleton has a collarbone joint on each side, named leftShoulder and
 rightShoulder. To raise an arm overhead, turn the collarbone up by about 20
 degrees as well, so the shoulder rises with the arm.
 The starter characters already have their own skeleton and skin weights.
+Mira's hands have finger joints. In Rig, use the Left hand and Right hand
+sections to pick a grip (Open, Relaxed, Fist, Pinch) or slide one finger from
+straight to closed. The other characters do not have finger joints yet.
 
 Animate
 
