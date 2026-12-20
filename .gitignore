@@ -11,3 +11,7 @@ Desktop/
 *.suo
 Legacy-generator-backup.zip
 vendor/vroid-base-female/base_female.zip
+Engine/bin/
+Engine/obj/
+Engine.Tests/bin/
+Engine.Tests/obj/
