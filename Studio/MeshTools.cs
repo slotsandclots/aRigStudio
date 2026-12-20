@@ -100,8 +100,7 @@ public partial class Prop
                     influences[item.A] = influences.GetValueOrDefault(item.A) + w * (1 - item.Blend);
                     influences[item.B] = influences.GetValueOrDefault(item.B) + w * item.Blend;
                 }
-                else foreach (var (joint, share) in item.Shares())
-                    if (share > 0) influences[joint] = influences.GetValueOrDefault(joint) + w * share;
+                else foreach (var (joint, share) in item.ToMix()) influences[joint] = influences.GetValueOrDefault(joint) + w * share;
             }
             if (to == verts.Count) verts.Add(v); else verts[to] = v;
             if (influences == null) return;

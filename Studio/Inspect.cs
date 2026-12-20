@@ -179,12 +179,16 @@ public partial class Editor
                 if (p.Skin is { } skin)
                 {
                     var w = skin.Weights[i];
-                    Hint("This point can follow up to four joints. The first joint gets whatever the others leave over. If the others add up to more than 1, they are scaled down to fit.");
+                    Hint("This point can follow up to four joints. The weights add up to 100%. The first joint gets whatever the other three leave, so a slider stops where the other sliders leave no more room. Lower one to make room for another.");
+                    Hint("First joint (gets the rest)");
                     Choose(skin.Names, skin.Names[w.A], n => Change(() => skin.Weights[i] = skin.Weights[i] with { A = Array.IndexOf(skin.Names, n) }));
+                    Hint("Second joint");
                     Choose(skin.Names, skin.Names[w.B], n => Change(() => skin.Weights[i] = skin.Weights[i] with { B = Array.IndexOf(skin.Names, n) }));
                     Slide("Second joint weight", "", 0, 1, 0, v => skin.Weights[i] = skin.Weights[i].WithShare(1, v), w.Blend);
+                    Hint(w.WeightC > 0 ? "Third joint" : "Third joint (not used while its weight is 0%)");
                     Choose(skin.Names, skin.Names[w.C], n => Change(() => skin.Weights[i] = skin.Weights[i] with { C = Array.IndexOf(skin.Names, n) }));
                     Slide("Third joint weight", "", 0, 1, 0, v => skin.Weights[i] = skin.Weights[i].WithShare(2, v), w.WeightC);
+                    Hint(w.WeightD > 0 ? "Fourth joint" : "Fourth joint (not used while its weight is 0%)");
                     Choose(skin.Names, skin.Names[w.D], n => Change(() => skin.Weights[i] = skin.Weights[i] with { D = Array.IndexOf(skin.Names, n) }));
                     Slide("Fourth joint weight", "", 0, 1, 0, v => skin.Weights[i] = skin.Weights[i].WithShare(3, v), w.WeightD);
                 }

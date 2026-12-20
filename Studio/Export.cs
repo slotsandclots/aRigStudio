@@ -118,19 +118,14 @@ public static class Export
                 for (int i = 0; i < influences.Count; i++)
                 {
                     // Up to four joints per point, which is also the most Unreal and Unity read from
-                    // a glTF file. A joint listed twice is written once, and an unused slot must be 0.
-                    var shares = influences[i].Shares();
-                    for (int a = 0; a < 4; a++)
-                        for (int b = a + 1; b < 4; b++)
-                            if (shares[b].Weight > 0 && shares[b].Joint == shares[a].Joint)
-                            {
-                                shares[a].Weight += shares[b].Weight; shares[b].Weight = 0;
-                            }
-                    for (int k = 0; k < 4; k++)
+                    // a glTF file. Engines want each joint once, the strongest first, shares that add
+                    // up to exactly 1, and joint 0 in an unused slot.
+                    var shares = influences[i].ToMix().Where(x => x.Value > 1e-6f).OrderByDescending(x => x.Value).ToArray();
+                    float total = shares.Sum(x => x.Value);
+                    for (int k = 0; k < shares.Length; k++)
                     {
-                        float share = shares[k].Weight;
-                        joints[i * 4 + k] = (ushort)(share == 0 ? 0 : shares[k].Joint);
-                        weights[i][k] = share;
+                        joints[i * 4 + k] = (ushort)shares[k].Key;
+                        weights[i][k] = shares[k].Value / total;
                     }
                 }
                 int jointAccessor = Buffer(joints, "VEC4", 5123, 34962);

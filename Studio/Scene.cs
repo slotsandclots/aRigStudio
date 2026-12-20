@@ -124,7 +124,8 @@ public record Influence(int A, int B, float Blend,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] float WeightD = 0)
 {
     public const int Most = 4;
-    [JsonIgnore] public float WeightA => Math.Max(0, 1 - Blend - WeightC - WeightD);
+    // Rounding can leave a few billionths; those must not count as a joint still in use.
+    [JsonIgnore] public float WeightA => 1 - Blend - WeightC - WeightD is var rest && rest > 1e-6f ? rest : 0;
     [JsonIgnore] public bool TwoJoints => WeightC == 0 && WeightD == 0;
     // Every joint with its share, A first. A joint can appear twice; unused slots have a share of 0.
     public (int Joint, float Weight)[] Shares() => [(A, WeightA), (B, Blend), (C, WeightC), (D, WeightD)];
@@ -143,17 +144,24 @@ public record Influence(int A, int B, float Blend,
         return new(top[0].Key, b.Key, top.Length == 1 ? 0 : Share(1),
             Share(2) > 0 ? top[2].Key : 0, Share(2), Share(3) > 0 ? top[3].Key : 0, Share(3));
     }
-    // Sets one joint's share (slot 1 is B, 2 is C, 3 is D). If the shares would pass 1, the other
-    // two are scaled down to make room; A keeps the rest.
+    // The joints and their shares as one mix, with a joint that fills two slots counted once.
+    // Code that edits weights can change this and hand it back to From.
+    public Dictionary<int, float> ToMix()
+    {
+        var mix = new Dictionary<int, float>();
+        foreach (var (joint, weight) in Shares())
+            if (weight > 0) mix[joint] = mix.GetValueOrDefault(joint) + weight;
+        return mix;
+    }
+    // The most a slot's share can be raised to (slot 1 is B, 2 is C, 3 is D): what the other two leave.
+    public float Room(int slot) => Math.Clamp(1 - (slot == 1 ? 0 : Blend) - (slot == 2 ? 0 : WeightC) - (slot == 3 ? 0 : WeightD), 0, 1);
+    // Sets one slot's share, up to the room the other two leave. They are never changed, so
+    // lowering one joint is the only way to make room for another; A keeps the rest.
     public Influence WithShare(int slot, float share)
     {
-        share = Math.Clamp(share, 0, 1);
-        float[] w = [Blend, WeightC, WeightD];
-        w[slot - 1] = 0;
-        float others = w.Sum(), room = 1 - share;
-        if (others > room) for (int i = 0; i < 3; i++) w[i] *= others > 0 ? room / others : 0;
-        w[slot - 1] = share;
-        return this with { Blend = w[0], WeightC = w[1], WeightD = w[2] };
+        if (slot is < 1 or > 3) throw new ArgumentOutOfRangeException(nameof(slot));
+        share = float.IsNaN(share) ? 0 : Math.Clamp(share, 0, Room(slot));
+        return slot == 1 ? this with { Blend = share } : slot == 2 ? this with { WeightC = share } : this with { WeightD = share };
     }
 }
 public sealed class Skin

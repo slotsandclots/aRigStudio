@@ -133,14 +133,36 @@ public class WeightTests
         Assert.Equal(new[] { .4f, .3f, .2f, .1f }, weights[..4].Select(w => MathF.Round(w, 4)));
         Assert.Equal(new ushort[] { 2, 0, 0, 0 }, joints[4..8]);
         Assert.Equal(new float[] { 1, 0, 0, 0 }, weights[4..8]);
-        Assert.Equal(new ushort[] { 0, 3, 0, 0 }, joints[8..12]);
-        Assert.Equal(new float[] { 0, 1, 0, 0 }, weights[8..12]);
-        Assert.Equal(new ushort[] { 3, 0, 1, 0 }, joints[12..16]);
-        Assert.Equal(new[] { .75f, 0, .25f, 0 }, weights[12..16]);
-        // What every engine expects: shares add up to 1, an unused slot names joint 0, no joint twice.
+        Assert.Equal(new ushort[] { 3, 0, 0, 0 }, joints[8..12]);
+        Assert.Equal(new float[] { 1, 0, 0, 0 }, weights[8..12]);
+        Assert.Equal(new ushort[] { 3, 1, 0, 0 }, joints[12..16]);
+        Assert.Equal(new[] { .75f, .25f, 0, 0 }, weights[12..16]);
+        Check(joints, weights);
+        // The same on a flat-shaded mesh, which writes its points face by face.
+        mesh.Smooth = false;
+        glb = Export.Glb(scene, rig);
+        gltf = Mesh.GltfJson(glb);
+        attributes = gltf["meshes"]![0]!["primitives"]![0]!["attributes"]!;
+        Check(Accessor<ushort>(glb, gltf, attributes["JOINTS_0"]!.GetValue<int>()), Accessor<float>(glb, gltf, attributes["WEIGHTS_0"]!.GetValue<int>()));
+        // Shares a hand-edited project may hold: a hair over 1 in total, and a leftover too small to matter.
+        mesh.Skin.Weights[0] = new(0, 1, .5f, 2, .30005f, 3, .20005f);
+        mesh.Skin.Weights[1] = new(0, 1, .5f, 2, .3f, 3, .19999997f);
+        Scene.Read(scene.Pack());
+        glb = Export.Glb(scene, rig);
+        gltf = Mesh.GltfJson(glb);
+        attributes = gltf["meshes"]![0]!["primitives"]![0]!["attributes"]!;
+        weights = Accessor<float>(glb, gltf, attributes["WEIGHTS_0"]!.GetValue<int>());
+        Check(Accessor<ushort>(glb, gltf, attributes["JOINTS_0"]!.GetValue<int>()), weights);
+        Assert.Equal(0, weights[7]);
+    }
+
+    // What every engine expects: shares add up to 1 strongest first, an unused slot names joint 0, no joint twice.
+    static void Check(ushort[] joints, float[] weights)
+    {
         for (int i = 0; i < 4; i++)
         {
-            Assert.Equal(1, weights[(i * 4)..(i * 4 + 4)].Sum(), .0001f);
+            Assert.Equal(1, weights[(i * 4)..(i * 4 + 4)].Sum(), .000001f);
+            for (int k = 1; k < 4; k++) Assert.True(weights[i * 4 + k] <= weights[i * 4 + k - 1], "Weights are not strongest first");
             var used = Enumerable.Range(i * 4, 4).Where(k => weights[k] > 0).Select(k => joints[k]).ToArray();
             Assert.Equal(used.Length, used.Distinct().Count());
             Assert.All(Enumerable.Range(i * 4, 4).Where(k => weights[k] == 0), k => Assert.Equal(0, joints[k]));
@@ -178,18 +200,41 @@ public class WeightTests
     }
 
     [Fact]
-    public void ChangingOneShareMakesRoomByShrinkingTheOthers()
+    public void AShareStopsWhereTheOthersLeaveNoRoom()
     {
         var w = new Influence(0, 1, .3f, 2, .2f, 3, .1f);
         Assert.Equal(new Influence(0, 1, .5f, 2, .2f, 3, .1f), w.WithShare(1, .5f));
-        var squeezed = w.WithShare(1, .7f);
-        Assert.True(squeezed.Valid(4));
-        Assert.Equal(.7f, squeezed.Blend);
-        Assert.Equal(.2f, squeezed.WeightC, .0001f);
-        Assert.Equal(.1f, squeezed.WeightD, .0001f);
-        var full = w.WithShare(3, 1);
-        Assert.Equal((0f, 0f, 1f, 0f), (full.Blend, full.WeightC, full.WeightD, full.WeightA));
+        // Asking for more than is free stops at the limit and leaves the other joints alone,
+        // so dragging a slider too far and back loses nothing.
+        var full = w.WithShare(1, 1);
+        Assert.Equal(new Influence(0, 1, .7f, 2, .2f, 3, .1f), full);
+        Assert.Equal(0, full.WeightA);
+        Assert.False(new Skin { Names = ["a", "b", "c", "d"], Weights = [full] }.Uses("a"));
+        Assert.Equal(w, full.WithShare(1, .3f));
+        Assert.Equal(.5f, w.Room(3), .0001f);
         Assert.Equal(0, w.WithShare(2, -5).WeightC);
+        Assert.Equal(0, w.WithShare(2, float.NaN).WeightC);
+        Assert.Throws<ArgumentOutOfRangeException>(() => w.WithShare(0, .5f));
+        Assert.Throws<ArgumentOutOfRangeException>(() => w.WithShare(4, .5f));
+        // A joint that fills two slots counts once in the mix.
+        Assert.Equal(new Dictionary<int, float> { [2] = 1 }, new Influence(2, 2, .5f).ToMix());
+    }
+
+    [Fact]
+    public void ExtrudingCopiesAFourJointWeightAndAnUnusedSlotDoesNotBlockRemovingAJoint()
+    {
+        var (_, mesh, _) = Strip();
+        var skin = mesh.Skin!;
+        for (int i = 0; i < 4; i++) skin.Weights[i] = new(0, 1, .3f, 2, .2f, 3, .1f);
+        mesh.Extrude(0, .1f);
+        mesh.Check();
+        Assert.All(skin.Weights, w => Assert.Equal(skin.Weights[0], w));
+        // Slot D names joint "Three" but gives it no weight: it is not in use and can go.
+        for (int i = 0; i < skin.Weights.Count; i++) skin.Weights[i] = new(0, 1, .3f, 3, .2f, 2, 0);
+        Assert.False(skin.Uses("Three"));
+        skin.Forget("Three");
+        mesh.Check();
+        Assert.All(skin.Weights, w => Assert.Equal(new Influence(0, 1, .3f, 2, .2f, 0, 0), w));
     }
 
     [Fact]
