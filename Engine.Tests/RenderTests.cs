@@ -741,4 +741,36 @@ public class RenderTests : IDisposable
         Assert.True((sampled >>> 24) > 30 && fr < 40 && fg < 40 && fb < 45,
             $"Alpha-aware sampler must keep dark fishnet thread dark without white halo bleed: ARGB=0x{sampled:X8}");
     }
+
+    [Fact]
+    public void Phase3Iter2SilverWhiteHairGetsCoolSlateInteriorOutlinesInsteadOfPitchBlack()
+    {
+        var rig = new Rig("Empty");
+        // Overlapping bright silver-white twin-tail ribbons (#EDF2F8) separated by 14mm.
+        var backSilver = MakeQuad("hair_back", -0.35f, 0.55f, 0.35f, 1.25f, 0.000f, 0xEDF2F8,
+            new MaterialStyle { RenderLayer = 1, ReceiveShadow = false, Outline = true, Rim = 0, HairRing = 0 });
+        var frontSilver = MakeQuad("hair_front", -0.05f, 0.55f, 0.35f, 1.25f, 0.014f, 0xEDF2F8,
+            new MaterialStyle { RenderLayer = 1, ReceiveShadow = false, Outline = true, Rim = 0, HairRing = 0 });
+        rig.Parts.Add(backSilver);
+        rig.Parts.Add(frontSilver);
+
+        var scene = new Scene
+        {
+            Model = "Empty",
+            Render = new RenderSettings { Look = RenderLook.Anime, Outlines = true, OutlineWidth = 1.1f, OutlineColor = 0x14101A }
+        };
+        var painter = new Painter { Spin = 0, Tilt = 0, Grid = false, Center = new(0, 0.9f, 0), Zoom = 1.8f };
+        painter.Draw(scene, rig, 140, 140);
+
+        // Scan interior ribbon overlap edge at y=70, x=55..75: should have cool slate shading (not pitch-black < 80, and cool B >= R).
+        int softSlatePixels = 0, harshBlackPixels = 0;
+        for (int x = 55; x <= 75; x++)
+        {
+            var (r, g, b) = Unpack(painter.Rgb[70 * 140 + x]);
+            if (r < 85 && g < 85 && b < 85) harshBlackPixels++;
+            else if (r < 215 && b >= r) softSlatePixels++;
+        }
+        Assert.Equal(0, harshBlackPixels);
+        Assert.True(softSlatePixels >= 1, $"Expected delicate cool silver-slate interior strand line on silver hair (found {softSlatePixels})");
+    }
 }
