@@ -1,10 +1,10 @@
 namespace Studio;
 
-// Pure-C# post-processing pipeline: 2x SSAA crisp downsampling and strict emissive/specular-peak anime bloom.
+// Pure-C# post-processing pipeline: 2x SSAA, SSAO, creamy background bokeh orbs, DoF,
+// strict emissive bloom + warm analog halation, graphic cel halftone, filmic color grades,
+// edge chromatic aberration, optical vignette, and organic film grain.
 public static class PostProcess
 {
-    // Downsamples a 2x-resolution RGB buffer (srcW = dstW * 2, srcH = dstH * 2) into dstRgb,
-    // plus matching depth and hit buffers so picking/visibility stay exact at output resolution.
     public static void Downsample2x(
         int[] srcRgb, float[] srcDepth, int[] srcHit,
         int srcW, int srcH,
@@ -48,18 +48,236 @@ public static class PostProcess
             for (int y = 0; y < dstH; y++) Row(y);
     }
 
-    // Half-resolution emissive + extreme specular-peak bloom (never blooms white gloves or pale skin!).
-    public static void ApplyBloom(int[] rgb, V[]? emissive, int w, int h, float strength)
+    // Creamy optical background bokeh light orbs painted into the background behind the sharp character.
+    public static void DrawBokehBackground(int[] rgb, int w, int h, LightPreset light)
+    {
+        if (w < 8 || h < 8) return;
+        // Palette harmonized with the active lighting preset.
+        V[] palette = light switch
+        {
+            LightPreset.GoldenHour => [new(1.00f, 0.78f, 0.42f), new(1.00f, 0.62f, 0.36f), new(0.96f, 0.88f, 0.64f), new(0.68f, 0.70f, 0.96f)],
+            LightPreset.BlueHour => [new(0.42f, 0.68f, 1.00f), new(1.00f, 0.74f, 0.42f), new(0.56f, 0.76f, 1.00f), new(0.95f, 0.64f, 0.44f)],
+            LightPreset.Dramatic or LightPreset.Rim => [new(0.38f, 0.82f, 0.96f), new(0.86f, 0.34f, 0.46f), new(0.60f, 0.70f, 0.98f), new(0.94f, 0.80f, 0.56f)],
+            LightPreset.Chiaroscuro => [new(0.92f, 0.76f, 0.52f), new(0.68f, 0.58f, 0.48f), new(0.55f, 0.58f, 0.76f), new(0.84f, 0.64f, 0.46f)],
+            _ => [new(0.84f, 0.82f, 1.00f), new(1.00f, 0.88f, 0.72f), new(0.68f, 0.88f, 1.00f), new(0.96f, 0.78f, 0.90f)]
+        };
+
+        // Deterministic golden-ratio studio orb layout keeping orbs framed softly around the character.
+        const int orbCount = 22;
+        float minDim = MathF.Min(w, h);
+        for (int k = 0; k < orbCount; k++)
+        {
+            float fx = Hash01(k * 17 + 3);
+            float fy = Hash01(k * 31 + 11) * 0.86f + 0.04f;
+            float fr = 0.032f + Hash01(k * 47 + 7) * 0.088f;
+            float cx = fx * w, cy = fy * h;
+            float rad = fr * minDim;
+            float intensity = 0.09f + Hash01(k * 59 + 19) * 0.13f;
+            V tint = palette[k % palette.Length];
+
+            int x0 = Math.Max(0, (int)(cx - rad * 1.25f));
+            int x1 = Math.Min(w - 1, (int)(cx + rad * 1.25f));
+            int y0 = Math.Max(0, (int)(cy - rad * 1.25f));
+            int y1 = Math.Min(h - 1, (int)(cy + rad * 1.25f));
+            float invR = 1f / MathF.Max(1f, rad);
+
+            for (int y = y0; y <= y1; y++)
+            {
+                float dy = (y + 0.5f - cy) * invR;
+                int row = y * w;
+                for (int x = x0; x <= x1; x++)
+                {
+                    float dx = (x + 0.5f - cx) * invR;
+                    float d = MathF.Sqrt(dx * dx + dy * dy);
+                    if (d >= 1.22f) continue;
+                    // Creamy optical aperture disc with delicate outer bokeh ring brighten.
+                    float disc = 1f - AnimeShader.SmoothStep(0.76f, 1.18f, d);
+                    float ring = MathF.Exp(-((d - 0.82f) * (d - 0.82f)) / (0.14f * 0.14f)) * 0.34f;
+                    float a = (disc * 0.82f + ring) * intensity;
+                    if (a <= 0.002f) continue;
+                    V bg = AnimeShader.UnpackRgb(rgb[row + x]);
+                    V col = bg + tint * a * (V.One - bg * 0.35f);
+                    rgb[row + x] = AnimeShader.PackRgb(col);
+                }
+            }
+        }
+    }
+
+    // Fast multi-tap depth-buffer SSAO darkening crevices (under chin, bangs, collarbone, pleats, fingers)
+    // with shadow-tinted occlusion (never muddy black!) + edge-preserving bilateral smooth.
+    public static void ApplySsao(
+        int[] rgb, float[] depth, int[] hit, byte[]? skinMask,
+        int w, int h, float strength, float scale, in AnimeShader.LightRig light)
     {
         strength = Math.Clamp(strength, 0f, 1.5f);
-        if (strength <= 0.001f || w < 4 || h < 4) return;
+        if (strength <= 0.005f || w < 8 || h < 8) return;
+
+        var rawAo = new float[w * h];
+        float r1 = 4.2f * scale;
+        float r2 = 10.5f * scale;
+
+        // 8-tap rotated Poisson offsets (unit circle directions).
+        (float x, float y)[] dirs = [
+            (1.00f, 0.00f), (0.71f, 0.71f), (0.00f, 1.00f), (-0.71f, 0.71f),
+            (-1.00f, 0.00f), (-0.71f, -0.71f), (0.00f, -1.00f), (0.71f, -0.71f)
+        ];
+
+        void ComputeRow(int y)
+        {
+            int row = y * w;
+            for (int x = 0; x < w; x++)
+            {
+                int i = row + x;
+                if (hit[i] == 0) continue;
+                float z0 = depth[i];
+                if (!float.IsFinite(z0)) continue;
+
+                // 4x4 per-pixel angle rotation eliminates directional banding.
+                float ang = (((x & 3) * 4 + (y & 3)) * 0.392699f);
+                float ca = MathF.Cos(ang), sa = MathF.Sin(ang);
+
+                float occ = 0f;
+                for (int k = 0; k < 8; k++)
+                {
+                    float rad = (k & 1) == 0 ? r1 : r2;
+                    float dx = (dirs[k].x * ca - dirs[k].y * sa) * rad;
+                    float dy = (dirs[k].x * sa + dirs[k].y * ca) * rad;
+                    int sx = Math.Clamp(x + (int)MathF.Round(dx), 0, w - 1);
+                    int sy = Math.Clamp(y + (int)MathF.Round(dy), 0, h - 1);
+                    int si = sy * w + sx;
+                    if (hit[si] == 0) continue;
+                    float dz = depth[si] - z0;
+                    // Neighbor is nearer to camera within realistic anatomical crevice radius (0.004m..0.11m).
+                    if (dz > 0.0045f && dz < 0.115f)
+                    {
+                        float rangeFade = 1f - AnimeShader.SmoothStep(0.055f, 0.115f, dz);
+                        float nearWeight = AnimeShader.SmoothStep(0.0045f, 0.022f, dz);
+                        occ += nearWeight * rangeFade;
+                    }
+                }
+                rawAo[i] = Math.Clamp(occ * (1f / 5.2f), 0f, 1f);
+            }
+        }
+
+        if (h >= 200) Parallel.For(0, h, ComputeRow);
+        else for (int y = 0; y < h; y++) ComputeRow(y);
+
+        // Edge-preserving 3x3 bilateral smooth + tinted crevice multiply.
+        V clothAoTint = new(
+            Math.Clamp(light.Ambient.X * 0.54f, 0.28f, 0.65f),
+            Math.Clamp(light.Ambient.Y * 0.52f, 0.26f, 0.63f),
+            Math.Clamp(light.Ambient.Z * 0.66f, 0.34f, 0.76f));
+        V skinAoTint = new(0.76f, 0.48f, 0.52f);
+
+        void ApplyRow(int y)
+        {
+            int row = y * w;
+            for (int x = 1; x < w - 1; x++)
+            {
+                int i = row + x;
+                if (hit[i] == 0) continue;
+                float z0 = depth[i];
+                float sum = rawAo[i] * 2f;
+                float wSum = 2f;
+                for (int dy = -1; dy <= 1; dy++)
+                {
+                    int nr = (y + dy) * w;
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        if (dx == 0 && dy == 0) continue;
+                        int ni = nr + x + dx;
+                        if (hit[ni] == 0 || MathF.Abs(depth[ni] - z0) > 0.025f) continue;
+                        sum += rawAo[ni];
+                        wSum += 1f;
+                    }
+                }
+                float ao = (sum / wSum) * strength * 0.72f;
+                if (ao <= 0.004f) continue;
+
+                V c = AnimeShader.UnpackRgb(rgb[i]);
+                V tint = (skinMask != null && skinMask[i] != 0) ? skinAoTint : clothAoTint;
+                V mult = V.Lerp(V.One, tint, Math.Clamp(ao, 0f, 0.85f));
+                rgb[i] = AnimeShader.PackRgb(c * mult);
+            }
+        }
+
+        if (h >= 200) Parallel.For(1, h - 1, ApplyRow);
+        else for (int y = 1; y < h - 1; y++) ApplyRow(y);
+    }
+
+    // Depth-of-Field blur keeping the character's focal plane razor-sharp while softening background & far depths.
+    public static void ApplyDof(int[] rgb, float[] depth, int[] hit, int w, int h, float strength)
+    {
+        strength = Math.Clamp(strength, 0f, 1f);
+        if (strength <= 0.005f || w < 8 || h < 8) return;
+
+        // Find median foreground depth (focal plane centered on the character).
+        float sumZ = 0f; int cnt = 0;
+        for (int i = 0; i < hit.Length; i += 4)
+        {
+            if (hit[i] != 0 && float.IsFinite(depth[i])) { sumZ += depth[i]; cnt++; }
+        }
+        float focusZ = cnt > 0 ? sumZ / cnt : 0f;
+
+        var src = new int[rgb.Length];
+        Array.Copy(rgb, src, rgb.Length);
+        int maxR = Math.Clamp((int)(MathF.Min(w, h) * 0.012f * strength) + 1, 1, 9);
+
+        void Row(int y)
+        {
+            int row = y * w;
+            for (int x = 0; x < w; x++)
+            {
+                int i = row + x;
+                bool isBg = hit[i] == 0;
+                float coc = isBg
+                    ? maxR
+                    : Math.Clamp((MathF.Abs(depth[i] - focusZ) - 0.14f) * 8.5f * strength * maxR, 0f, maxR * 0.65f);
+                int r = (int)MathF.Round(coc);
+                if (r < 1) continue;
+
+                V acc = default;
+                float wSum = 0f;
+                int step = r > 4 ? 2 : 1;
+                for (int dy = -r; dy <= r; dy += step)
+                {
+                    int sy = Math.Clamp(y + dy, 0, h - 1);
+                    int sr = sy * w;
+                    for (int dx = -r; dx <= r; dx += step)
+                    {
+                        if (dx * dx + dy * dy > r * r + 1) continue;
+                        int sx = Math.Clamp(x + dx, 0, w - 1);
+                        int si = sr + sx;
+                        // Prevent background blur from bleeding the sharp character edge outward into background.
+                        if (isBg && hit[si] != 0) continue;
+                        // Prevent sharp foreground pixels from bleeding background haze inward.
+                        if (!isBg && hit[si] == 0) continue;
+                        acc += AnimeShader.UnpackRgb(src[si]);
+                        wSum += 1f;
+                    }
+                }
+                if (wSum > 0f)
+                    rgb[i] = AnimeShader.PackRgb(acc / wSum);
+            }
+        }
+
+        if (h >= 200) Parallel.For(0, h, Row);
+        else for (int y = 0; y < h; y++) Row(y);
+    }
+
+    // Half-resolution emissive + extreme specular-peak bloom, plus optional warm analog halation fringe.
+    public static void ApplyBloom(int[] rgb, V[]? emissive, int w, int h, float strength, float halation = 0f)
+    {
+        strength = Math.Clamp(strength, 0f, 1.5f);
+        halation = Math.Clamp(halation, 0f, 1.5f);
+        if ((strength <= 0.001f && halation <= 0.001f) || w < 4 || h < 4) return;
 
         int bw = Math.Max(2, w / 2);
         int bh = Math.Max(2, h / 2);
         var bufA = new V[bw * bh];
         var bufB = new V[bw * bh];
+        var halA = halation > 0.001f ? new V[bw * bh] : null;
 
-        // 1. Strict emissive + extreme specular-peak extraction (threshold luma > 0.985 only for non-emissive).
         void ExtractRow(int by)
         {
             int sy0 = Math.Min(h - 1, by * 2);
@@ -69,7 +287,7 @@ public static class PostProcess
             {
                 int sx0 = Math.Min(w - 1, bx * 2);
                 int sx1 = Math.Min(w - 1, sx0 + 1);
-                V sum = default;
+                V sum = default, hSum = default;
                 int[] ids = [sy0 * w + sx0, sy0 * w + sx1, sy1 * w + sx0, sy1 * w + sx1];
                 for (int k = 0; k < 4; k++)
                 {
@@ -86,40 +304,69 @@ public static class PostProcess
                         contribution += c * peak;
                     }
                     sum += contribution;
+
+                    if (halA != null)
+                    {
+                        float hBright = AnimeShader.SmoothStep(0.84f, 1.0f, luma) * 0.45f;
+                        V em = emissive != null ? emissive[idx] * 0.85f : default;
+                        float energy = hBright + (em.X + em.Y + em.Z) * 0.35f;
+                        // Warm crimson-orange analog film halation fringe.
+                        hSum += new V(1.00f, 0.27f, 0.10f) * energy;
+                    }
                 }
                 bufA[dstRow + bx] = sum * 0.25f;
+                if (halA != null) halA[dstRow + bx] = hSum * 0.25f;
             }
         }
 
-        if (bh >= 128)
-            Parallel.For(0, bh, ExtractRow);
-        else
-            for (int y = 0; y < bh; y++) ExtractRow(y);
+        if (bh >= 128) Parallel.For(0, bh, ExtractRow);
+        else for (int y = 0; y < bh; y++) ExtractRow(y);
 
-        // Quick early exit if nothing emissive/peak was found in the frame.
         bool anyGlow = false;
-        for (int i = 0; i < bufA.Length; i++)
+        if (strength > 0.001f)
         {
-            if (bufA[i].X > 0.002f || bufA[i].Y > 0.002f || bufA[i].Z > 0.002f) { anyGlow = true; break; }
+            for (int i = 0; i < bufA.Length; i++)
+                if (bufA[i].X > 0.002f || bufA[i].Y > 0.002f || bufA[i].Z > 0.002f) { anyGlow = true; break; }
         }
-        if (!anyGlow) return;
+        bool anyHal = false;
+        if (halA != null)
+        {
+            for (int i = 0; i < halA.Length; i++)
+                if (halA[i].X > 0.002f) { anyHal = true; break; }
+        }
+        if (!anyGlow && !anyHal) return;
 
-        // 2. Separable Gaussian blur (two stages: tight halo core + wide luminous anime aura).
-        int r1 = Math.Clamp(Math.Min(bw, bh) / 55, 3, 14);
-        var k1 = GaussianKernel(r1, r1 * 0.48f);
-        BlurHorizontal(bufA, bufB, bw, bh, k1, r1);
-        BlurVertical(bufB, bufA, bw, bh, k1, r1);
+        if (anyGlow)
+        {
+            int r1 = Math.Clamp(Math.Min(bw, bh) / 55, 3, 14);
+            var k1 = GaussianKernel(r1, r1 * 0.48f);
+            BlurHorizontal(bufA, bufB, bw, bh, k1, r1);
+            BlurVertical(bufB, bufA, bw, bh, k1, r1);
 
-        int r2 = Math.Clamp(Math.Min(bw, bh) / 28, 5, 22);
-        var k2 = GaussianKernel(r2, r2 * 0.52f);
-        var wide = new V[bw * bh];
-        BlurHorizontal(bufA, bufB, bw, bh, k2, r2);
-        BlurVertical(bufB, wide, bw, bh, k2, r2);
+            int r2 = Math.Clamp(Math.Min(bw, bh) / 28, 5, 22);
+            var k2 = GaussianKernel(r2, r2 * 0.52f);
+            var wide = new V[bw * bh];
+            BlurHorizontal(bufA, bufB, bw, bh, k2, r2);
+            BlurVertical(bufB, wide, bw, bh, k2, r2);
 
-        for (int i = 0; i < bufA.Length; i++)
-            bufA[i] = bufA[i] * 0.65f + wide[i] * 0.60f;
+            for (int i = 0; i < bufA.Length; i++)
+                bufA[i] = (bufA[i] * 0.65f + wide[i] * 0.60f) * strength;
+        }
+        else
+        {
+            Array.Clear(bufA);
+        }
 
-        // 3. Bilinearly upsample and additively composite with gentle highlight shoulder.
+        if (anyHal && halA != null)
+        {
+            int rh = Math.Clamp(Math.Min(bw, bh) / 24, 6, 24);
+            var kh = GaussianKernel(rh, rh * 0.55f);
+            BlurHorizontal(halA, bufB, bw, bh, kh, rh);
+            BlurVertical(bufB, halA, bw, bh, kh, rh);
+            for (int i = 0; i < bufA.Length; i++)
+                bufA[i] += halA[i] * (halation * 0.85f);
+        }
+
         void CompositeRow(int y)
         {
             float fy = Math.Clamp((y + 0.5f) * 0.5f - 0.5f, 0f, bh - 1);
@@ -135,7 +382,7 @@ public static class PostProcess
 
                 V top = V.Lerp(bufA[bRow0 + x0], bufA[bRow0 + x1], tx);
                 V bot = V.Lerp(bufA[bRow1 + x0], bufA[bRow1 + x1], tx);
-                V glow = V.Lerp(top, bot, ty) * strength;
+                V glow = V.Lerp(top, bot, ty);
                 if (glow.X <= 0.001f && glow.Y <= 0.001f && glow.Z <= 0.001f) continue;
 
                 V baseCol = AnimeShader.UnpackRgb(rgb[row + x]);
@@ -147,10 +394,181 @@ public static class PostProcess
             }
         }
 
-        if (h >= 200)
-            Parallel.For(0, h, CompositeRow);
-        else
-            for (int y = 0; y < h; y++) CompositeRow(y);
+        if (h >= 200) Parallel.For(0, h, CompositeRow);
+        else for (int y = 0; y < h; y++) CompositeRow(y);
+    }
+
+    // Combined final filmic/optical pass: Graphic cel halftone dots, Color Grade, Edge Chromatic Aberration,
+    // Optical Vignette, and Organic Film Grain.
+    public static void ApplyFilmAndOptics(int[] rgb, int[] hit, int w, int h, RenderSettings rs)
+    {
+        bool doHalftone = rs.Halftone > 0.005f;
+        bool doGrade = rs.Grade != ColorGrade.Neutral;
+        bool doCA = rs.ChromaticAberration > 0.005f;
+        bool doVignette = rs.Vignette > 0.005f;
+        bool doGrain = rs.Grain > 0.005f;
+        if (!doHalftone && !doGrade && !doCA && !doVignette && !doGrain) return;
+
+        // 1. Edge Chromatic Aberration first (requires clean source snapshot for radial R/B tap).
+        if (doCA)
+        {
+            var src = new int[rgb.Length];
+            Array.Copy(rgb, src, rgb.Length);
+            float caStrength = Math.Clamp(rs.ChromaticAberration, 0f, 1f) * MathF.Max(1.5f, MathF.Min(w, h) * 0.0045f);
+            float cx = w * 0.5f, cy = h * 0.5f;
+            float invRx = 1f / MathF.Max(1f, cx), invRy = 1f / MathF.Max(1f, cy);
+
+            void CaRow(int y)
+            {
+                float ny = (y - cy) * invRy;
+                int row = y * w;
+                for (int x = 0; x < w; x++)
+                {
+                    float nx = (x - cx) * invRx;
+                    float r2 = nx * nx + ny * ny;
+                    if (r2 < 0.08f) continue;
+                    float shift = r2 * caStrength;
+                    int rx = Math.Clamp((int)MathF.Round(x + nx * shift), 0, w - 1);
+                    int ry = Math.Clamp((int)MathF.Round(y + ny * shift), 0, h - 1);
+                    int bx = Math.Clamp((int)MathF.Round(x - nx * shift), 0, w - 1);
+                    int by = Math.Clamp((int)MathF.Round(y - ny * shift), 0, h - 1);
+                    int r = (src[ry * w + rx] >> 16) & 255;
+                    int g = (src[row + x] >> 8) & 255;
+                    int b = src[by * w + bx] & 255;
+                    rgb[row + x] = (r << 16) | (g << 8) | b;
+                }
+            }
+            if (h >= 200) Parallel.For(0, h, CaRow);
+            else for (int y = 0; y < h; y++) CaRow(y);
+        }
+
+        if (!doHalftone && !doGrade && !doVignette && !doGrain) return;
+
+        float halfStrength = Math.Clamp(rs.Halftone, 0f, 1f);
+        float vigStrength = Math.Clamp(rs.Vignette, 0f, 1f);
+        float grainStrength = Math.Clamp(rs.Grain, 0f, 1f);
+        float pitch = MathF.Max(4.5f, MathF.Min(w, h) / 145f);
+        float invPitch = 1f / pitch;
+        float cx2 = w * 0.5f, cy2 = h * 0.5f;
+        float invW = 1f / MathF.Max(1f, cx2), invH = 1f / MathF.Max(1f, cy2);
+
+        void FinalRow(int y)
+        {
+            float ny = (y - cy2) * invH;
+            int row = y * w;
+            for (int x = 0; x < w; x++)
+            {
+                int i = row + x;
+                V c = AnimeShader.UnpackRgb(rgb[i]);
+
+                // 2. Graphic Cel Halftone Shadow Dots (45° rotated comic screen in foreground shadow tones).
+                if (doHalftone && hit[i] != 0)
+                {
+                    float lum = 0.2126f * c.X + 0.7152f * c.Y + 0.0722f * c.Z;
+                    float shadowMask = 1f - AnimeShader.SmoothStep(0.28f, 0.64f, lum);
+                    if (shadowMask > 0.02f)
+                    {
+                        // 45-degree rotated halftone lattice.
+                        float u = (x + y) * 0.707107f * invPitch;
+                        float v = (x - y) * 0.707107f * invPitch;
+                        float fu = u - MathF.Floor(u) - 0.5f;
+                        float fv = v - MathF.Floor(v) - 0.5f;
+                        float dist = MathF.Sqrt(fu * fu + fv * fv);
+                        float dotRad = 0.14f + 0.26f * shadowMask;
+                        float dot = 1f - AnimeShader.SmoothStep(dotRad - 0.06f, dotRad + 0.06f, dist);
+                        c *= 1f - dot * shadowMask * halfStrength * 0.42f;
+                    }
+                }
+
+                // 3. Filmic Color Grading Palettes.
+                if (doGrade)
+                    c = ApplyColorGrade(c, rs.Grade);
+
+                // 4. Optical Vignette.
+                if (doVignette)
+                {
+                    float nx = (x - cx2) * invW;
+                    float d2 = nx * nx + ny * ny;
+                    float vig = 1f - vigStrength * 0.72f * AnimeShader.SmoothStep(0.32f, 1.48f, d2);
+                    c *= vig;
+                }
+
+                // 5. Organic Film Grain (concentrated in midtones so deep blacks & highlights stay crisp).
+                if (doGrain)
+                {
+                    float lum = 0.2126f * c.X + 0.7152f * c.Y + 0.0722f * c.Z;
+                    float midWeight = 4f * lum * (1f - lum);
+                    float nVal = (Hash01(x * 73856093 ^ y * 19349663) - 0.5f) * 2f;
+                    float gAmt = nVal * grainStrength * 0.095f * (0.35f + 0.65f * midWeight);
+                    c += new V(gAmt, gAmt * 0.96f, gAmt * 1.04f);
+                }
+
+                rgb[i] = AnimeShader.PackRgb(c);
+            }
+        }
+
+        if (h >= 200) Parallel.For(0, h, FinalRow);
+        else for (int y = 0; y < h; y++) FinalRow(y);
+    }
+
+    static V ApplyColorGrade(V c, ColorGrade grade)
+    {
+        float lum = 0.2126f * c.X + 0.7152f * c.Y + 0.0722f * c.Z;
+        switch (grade)
+        {
+            case ColorGrade.Portra:
+            {
+                // Warm golden-peach highlights & midtones, softly lifted cool-plum shadow floor.
+                V shadowLift = new V(0.025f, 0.018f, 0.032f) * (1f - AnimeShader.SmoothStep(0f, 0.45f, lum));
+                V warmMid = new(1.04f, 1.01f, 0.94f);
+                V res = c * warmMid + shadowLift;
+                res = V.Lerp(new V(lum), res, 1.06f);
+                return res;
+            }
+            case ColorGrade.Nordic:
+            {
+                // Crisp cool-slate editorial shadows, clean pale-ivory highlights, refined desaturation.
+                V desat = V.Lerp(new V(lum), c, 0.76f);
+                V coolTint = V.Lerp(new V(0.90f, 0.96f, 1.08f), new V(1.00f, 1.01f, 1.03f), AnimeShader.SmoothStep(0.15f, 0.85f, lum));
+                V res = desat * coolTint;
+                return new(SContrast(res.X, 0.14f), SContrast(res.Y, 0.14f), SContrast(res.Z, 0.14f));
+            }
+            case ColorGrade.TealOrange:
+            {
+                // Cinematic split-tone: deep teal shadows, rich warm amber-orange highlights.
+                float hi = AnimeShader.SmoothStep(0.22f, 0.82f, lum);
+                V split = V.Lerp(new V(0.80f, 1.02f, 1.14f), new V(1.10f, 0.99f, 0.86f), hi);
+                V res = c * split;
+                return new(SContrast(res.X, 0.18f), SContrast(res.Y, 0.18f), SContrast(res.Z, 0.18f));
+            }
+            case ColorGrade.Bleach:
+            {
+                // Silver-retention bleach bypass: crisp contrast, ~45% desaturation, cool metallic sheen.
+                V desat = V.Lerp(new V(lum), c, 0.54f);
+                V silver = desat * new V(0.97f, 0.99f, 1.02f);
+                return new(SContrast(silver.X, 0.42f), SContrast(silver.Y, 0.42f), SContrast(silver.Z, 0.42f));
+            }
+            default:
+                return c;
+        }
+    }
+
+    static float SContrast(float x, float amount)
+    {
+        x = Math.Clamp(x, 0f, 1f);
+        float s = x * x * (3f - 2f * x);
+        return float.Lerp(x, s, amount);
+    }
+
+    static float Hash01(int n)
+    {
+        uint u = (uint)n;
+        u = (u ^ 61u) ^ (u >> 16);
+        u *= 9u;
+        u ^= u >> 4;
+        u *= 0x27d4eb2du;
+        u ^= u >> 15;
+        return (u & 0x00ffffffu) * (1f / 16777216f);
     }
 
     static float SoftAdd(float baseVal, float glow)

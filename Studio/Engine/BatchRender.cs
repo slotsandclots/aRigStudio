@@ -3,10 +3,19 @@ using System.Globalization;
 namespace Studio;
 
 // Headless CLI render commands hooked into Session via partial method RunRenderCommand.
-// Supports: look, camera, light, outline, floor, ssaa, bloom, bg, bilinear, and render.
+// Supports: look, camera, lens, light, light-angle, outline, floor, cast-shadow, reflection-blur,
+// ao, sss, bounce, env, ssaa, bilinear, bloom, halation, dof, bokeh-bg, vignette, grain,
+// aberration, halftone, grade, silhouette, bg, and render.
 public sealed partial class Session
 {
     RenderSettings EnsureRender() => Scene.Render ??= new RenderSettings();
+
+    public static float FocalLengthToVerticalFov(float focalMm)
+    {
+        float mm = Math.Clamp(focalMm, 12f, 220f);
+        // 35mm full-frame vertical sensor height = 24mm.
+        return 2f * MathF.Atan(24f / (2f * mm)) * (180f / MathF.PI);
+    }
 
     partial void RunRenderCommand(string[] w, string rest, ref bool handled)
     {
@@ -41,7 +50,7 @@ public sealed partial class Session
                 if (w.Length == 3)
                 {
                     float f = Number(w[2]);
-                    if (f < 10f || f > 90f) throw Problem("Camera FOV goes from 10 to 90 degrees.");
+                    if (f < 6f || f > 95f) throw Problem("Camera FOV goes from 6 to 95 degrees.");
                     fov = f;
                 }
                 Remember();
@@ -53,9 +62,24 @@ public sealed partial class Session
                     : "Camera set to Orthographic.");
                 break;
 
+            case "lens":
+                handled = true;
+                if (w.Length != 2) throw Problem("Write it like this: lens 24mm | lens 50mm | lens 85mm | lens 200mm");
+                string rawMm = w[1].Trim();
+                if (rawMm.EndsWith("mm", StringComparison.OrdinalIgnoreCase)) rawMm = rawMm[..^2];
+                float mm = Number(rawMm);
+                if (mm < 14f || mm > 220f) throw Problem("Lens focal length goes from 14mm to 220mm.");
+                float lensFov = FocalLengthToVerticalFov(mm);
+                Remember();
+                var rLens = EnsureRender();
+                rLens.Camera = CameraMode.Perspective;
+                rLens.Fov = lensFov;
+                Say($"Lens set to {mm.ToString("0.#", CultureInfo.InvariantCulture)}mm (Perspective FOV {lensFov.ToString("0.#", CultureInfo.InvariantCulture)}°).");
+                break;
+
             case "light":
                 handled = true;
-                if (w.Length != 2) throw Problem("Write it like this: light studio|front|rim|dramatic|soft");
+                if (w.Length != 2) throw Problem("Write it like this: light studio|front|rim|dramatic|soft|goldenhour|bluehour|chiaroscuro|overcast");
                 var preset = Simple(w[1]) switch
                 {
                     "studio" => LightPreset.Studio,
@@ -63,11 +87,26 @@ public sealed partial class Session
                     "rim" => LightPreset.Rim,
                     "dramatic" => LightPreset.Dramatic,
                     "soft" => LightPreset.Soft,
-                    _ => throw Problem($"Unknown light preset \"{w[1]}\". Use: studio, front, rim, dramatic, or soft.")
+                    "goldenhour" or "golden" => LightPreset.GoldenHour,
+                    "bluehour" or "blue" => LightPreset.BlueHour,
+                    "chiaroscuro" => LightPreset.Chiaroscuro,
+                    "overcast" => LightPreset.Overcast,
+                    _ => throw Problem($"Unknown light preset \"{w[1]}\". Use: studio, front, rim, dramatic, soft, goldenhour, bluehour, chiaroscuro, or overcast.")
                 };
                 Remember();
                 EnsureRender().Light = preset;
                 Say($"Lighting preset set to {preset}.");
+                break;
+
+            case "light-angle":
+            case "lightangle":
+                handled = true;
+                if (w.Length != 2) throw Problem("Write it like this: light-angle <degrees>");
+                float deg = Number(w[1]);
+                if (deg < -360f || deg > 360f) throw Problem("Light angle goes from -360 to 360 degrees.");
+                Remember();
+                EnsureRender().LightAzimuth = deg;
+                Say($"Light azimuth set to {deg.ToString("0.#", CultureInfo.InvariantCulture)}°.");
                 break;
 
             case "outline":
@@ -119,6 +158,48 @@ public sealed partial class Session
                 Say($"Floor effect set to {mode}.");
                 break;
 
+            case "cast-shadow":
+            case "castshadow":
+                handled = true;
+                if (w.Length != 2) throw Problem("Write it like this: cast-shadow on|off");
+                bool cs = ParseOnOff(w[1], "cast-shadow on|off");
+                Remember();
+                EnsureRender().CastShadow = cs;
+                Say($"Directional cast shadow {(cs ? "on" : "off")}.");
+                break;
+
+            case "reflection-blur":
+            case "reflectionblur":
+                handled = true;
+                if (w.Length != 2) throw Problem("Write it like this: reflection-blur on|off");
+                bool rb = ParseOnOff(w[1], "reflection-blur on|off");
+                Remember();
+                EnsureRender().ReflectionBlur = rb;
+                Say($"Contact-hardening reflection blur {(rb ? "on" : "off")}.");
+                break;
+
+            case "ao":
+            case "ssao":
+                handled = true;
+                SetUnitScalar("SSAO", w, "ao <0..1>", (r, v) => r.Ao = v);
+                break;
+
+            case "sss":
+                handled = true;
+                SetUnitScalar("Subsurface scattering", w, "sss <0..1>", (r, v) => r.Sss = v);
+                break;
+
+            case "bounce":
+                handled = true;
+                SetUnitScalar("Bounce lighting", w, "bounce <0..1>", (r, v) => r.BounceStrength = v);
+                break;
+
+            case "env":
+            case "environment":
+                handled = true;
+                SetUnitScalar("Environment reflection", w, "env <0..1>", (r, v) => r.EnvironmentIntensity = v);
+                break;
+
             case "ssaa":
                 handled = true;
                 if (w.Length != 2) throw Problem("Write it like this: ssaa on|off");
@@ -139,12 +220,74 @@ public sealed partial class Session
 
             case "bloom":
                 handled = true;
-                if (w.Length != 2) throw Problem("Write it like this: bloom <0..1>");
-                float bloom = Number(w[1]);
-                if (bloom < 0f || bloom > 1f) throw Problem("Bloom goes from 0 to 1.");
+                SetUnitScalar("Bloom", w, "bloom <0..1>", (r, v) => r.Bloom = v);
+                break;
+
+            case "halation":
+                handled = true;
+                SetUnitScalar("Halation", w, "halation <0..1>", (r, v) => r.Halation = v);
+                break;
+
+            case "dof":
+                handled = true;
+                SetUnitScalar("Depth of field", w, "dof <0..1>", (r, v) => r.Dof = v);
+                break;
+
+            case "bokeh-bg":
+            case "bokehbg":
+                handled = true;
+                if (w.Length != 2) throw Problem("Write it like this: bokeh-bg on|off");
+                bool bk = ParseOnOff(w[1], "bokeh-bg on|off");
                 Remember();
-                EnsureRender().Bloom = bloom;
-                Say($"Bloom set to {bloom.ToString("0.##", CultureInfo.InvariantCulture)}.");
+                EnsureRender().BokehBackground = bk;
+                Say($"Bokeh background {(bk ? "on" : "off")}.");
+                break;
+
+            case "vignette":
+                handled = true;
+                SetUnitScalar("Vignette", w, "vignette <0..1>", (r, v) => r.Vignette = v);
+                break;
+
+            case "grain":
+                handled = true;
+                SetUnitScalar("Film grain", w, "grain <0..1>", (r, v) => r.Grain = v);
+                break;
+
+            case "aberration":
+            case "chromatic":
+                handled = true;
+                SetUnitScalar("Chromatic aberration", w, "aberration <0..1>", (r, v) => r.ChromaticAberration = v);
+                break;
+
+            case "halftone":
+                handled = true;
+                SetUnitScalar("Cel halftone", w, "halftone <0..1>", (r, v) => r.Halftone = v);
+                break;
+
+            case "grade":
+                handled = true;
+                if (w.Length != 2) throw Problem("Write it like this: grade neutral|portra|nordic|tealorange|bleach");
+                var grade = Simple(w[1]) switch
+                {
+                    "neutral" or "none" or "off" => ColorGrade.Neutral,
+                    "portra" => ColorGrade.Portra,
+                    "nordic" => ColorGrade.Nordic,
+                    "tealorange" or "teal" => ColorGrade.TealOrange,
+                    "bleach" => ColorGrade.Bleach,
+                    _ => throw Problem($"Unknown color grade \"{w[1]}\". Use: neutral, portra, nordic, tealorange, or bleach.")
+                };
+                Remember();
+                EnsureRender().Grade = grade;
+                Say($"Color grade set to {grade}.");
+                break;
+
+            case "silhouette":
+                handled = true;
+                if (w.Length != 2) throw Problem("Write it like this: silhouette on|off");
+                bool sil = ParseOnOff(w[1], "silhouette on|off");
+                Remember();
+                EnsureRender().Silhouette = sil;
+                Say($"Silhouette readability audit {(sil ? "on" : "off")}.");
                 break;
 
             case "bg":
@@ -176,6 +319,16 @@ public sealed partial class Session
         }
     }
 
+    void SetUnitScalar(string label, string[] w, string usage, Action<RenderSettings, float> apply)
+    {
+        if (w.Length != 2) throw Problem("Write it like this: " + usage);
+        float val = Number(w[1]);
+        if (val < 0f || val > 1f) throw Problem($"{label} goes from 0 to 1.");
+        Remember();
+        apply(EnsureRender(), val);
+        Say($"{label} set to {val.ToString("0.##", CultureInfo.InvariantCulture)}.");
+    }
+
     static bool ParseOnOff(string raw, string usage) => Simple(raw) switch
     {
         "on" or "true" or "1" => true,
@@ -193,7 +346,7 @@ public sealed partial class Session
 
     void RunCustomRender(string[] w)
     {
-        if (w.Length < 3) throw Problem("Write it like this: render <view|sheet|bust|back34|feet> <file.png> [w h]");
+        if (w.Length < 3) throw Problem("Write it like this: render <view|sheet|bust|back34|feet|lowangle|silhouette> <file.png> [w h]");
         string viewRaw = Simple(w[1]);
         int outW = 900, outH = 1200, pw = 0, ph = 0;
         bool hasDims = w.Length >= 5
@@ -212,7 +365,7 @@ public sealed partial class Session
             file = string.Join(' ', w.Skip(2));
         }
         if (string.IsNullOrWhiteSpace(file))
-            throw Problem("Write it like this: render <view|sheet|bust|back34|feet> <file.png> [w h]");
+            throw Problem("Write it like this: render <view|sheet|bust|back34|feet|lowangle|silhouette> <file.png> [w h]");
 
         Rig.Update(Scene);
         string dest = PathOf(file);
@@ -227,7 +380,27 @@ public sealed partial class Session
             return;
         }
 
-        if (viewRaw is "bust" or "back34" or "feet")
+        if (viewRaw == "silhouette")
+        {
+            var prevRender = Scene.Render;
+            bool prevSil = prevRender?.Silhouette ?? false;
+            var rs = Scene.Render ??= new RenderSettings();
+            rs.Silhouette = true;
+            try
+            {
+                var pixels = Sheet.Picture(Scene, Rig, "threequarter", outW, outH);
+                Scene.Write(dest, Png.Write(pixels, outW, outH));
+            }
+            finally
+            {
+                if (prevRender == null) Scene.Render = null;
+                else prevRender.Silhouette = prevSil;
+            }
+            Say($"Rendered silhouette audit ({outW}x{outH}) to {file}");
+            return;
+        }
+
+        if (viewRaw is "bust" or "back34" or "feet" or "lowangle")
         {
             var pixels = RenderSpecialView(Scene, Rig, viewRaw, outW, outH);
             Scene.Write(dest, Png.Write(pixels, outW, outH));
@@ -238,9 +411,9 @@ public sealed partial class Session
         string mapped = viewRaw == "3q" ? "threequarter" : viewRaw;
         var stdEntry = Sheet.Views.FirstOrDefault(v => Same(v.Name, mapped));
         if (stdEntry.Name == null)
-            throw Problem($"Unknown render view \"{w[1]}\". Use: sheet, bust, back34, feet, or {string.Join(", ", Sheet.Views.Select(v => v.Name))}.");
+            throw Problem($"Unknown render view \"{w[1]}\". Use: sheet, bust, back34, feet, lowangle, silhouette, or {string.Join(", ", Sheet.Views.Select(v => v.Name))}.");
 
-        bool showFloorSpace = Scene.Render?.FloorReflection == true
+        bool showFloorSpace = (Scene.Render?.FloorReflection == true || Scene.Render?.CastShadow == true)
             && stdEntry.Name is "front" or "left" or "back" or "right" or "threequarter";
         var rgb = showFloorSpace
             ? RenderFullBodyWithFloor(Scene, Rig, stdEntry.Spin, stdEntry.Tilt, outW, outH)
@@ -264,7 +437,6 @@ public sealed partial class Session
             var vp = V.TransformNormal(p - middle, cam);
             cLow = V.Min(cLow, vp); cHigh = V.Max(cHigh, vp);
         }
-        // Leave clean vertical room under y = 0 so glossy floor reflection frames like a showcase turntable.
         float fitted = Math.Min((w - 36) / Math.Max(0.001f, cHigh.X - cLow.X), (h - 36) / Math.Max(0.001f, (cHigh.Y - cLow.Y) * 1.15f));
         V shift = V.TransformNormal(new V((cLow.X + cHigh.X) * 0.5f, (cLow.Y + cHigh.Y) * 0.5f - height * 0.06f, 0), M.Transpose(cam));
 
@@ -280,7 +452,7 @@ public sealed partial class Session
         return canvas.Rgb;
     }
 
-    // Specialized showcase framing views: bust close-up, rear three-quarter, and feet/floor reflection.
+    // Specialized showcase framing views: bust close-up, rear three-quarter, feet/floor reflection, and low-angle hero.
     public static int[] RenderSpecialView(Scene scene, Rig rig, string view, int w, int h)
     {
         var pts = rig.Parts.SelectMany(p => p.World).Concat(rig.Posed.Values.SelectMany(v => v)).ToArray();
@@ -312,11 +484,19 @@ public sealed partial class Session
                 spin = MathF.PI - 0.55f;
                 tilt = 0.13f;
                 focusPts = pts;
-                if (scene.Render?.FloorReflection == true)
+                if (scene.Render?.FloorReflection == true || scene.Render?.CastShadow == true)
                 {
                     padScale = 0.87f;
                     extraShift = new(0, -height * 0.06f, 0);
                 }
+                break;
+
+            case "lowangle":
+                spin = -0.42f;
+                tilt = -0.20f;
+                focusPts = pts;
+                padScale = 0.90f;
+                extraShift = new(0, -height * 0.03f, 0);
                 break;
 
             case "feet":
@@ -325,7 +505,6 @@ public sealed partial class Session
                 float kneeTop = low.Y + height * 0.42f;
                 focusPts = pts.Where(p => p.Y <= kneeTop).ToArray();
                 if (focusPts.Length < 4) focusPts = [new(midX - 0.25f, low.Y, midZ), new(midX + 0.25f, kneeTop, midZ)];
-                // Give breathing room below y=0 so glossy floor reflection and shoes frame cleanly.
                 padScale = 0.84f;
                 extraShift = new(0, -height * 0.07f, 0);
                 break;

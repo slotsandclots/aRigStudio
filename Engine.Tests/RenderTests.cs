@@ -478,4 +478,189 @@ public class RenderTests : IDisposable
         }
         Assert.True(warmOutlineCount > 30, $"Expected warm dark-brown skin ink pixels (R > B), got {warmOutlineCount}");
     }
+
+    [Fact]
+    public void Phase2LightingPresetsAzimuthBounceSssAndEnvWork()
+    {
+        var rig = new Rig("Empty");
+        var sphere = MakeSphere("skin_body", new(0, 0.9f, 0), 0.35f, 0xF5D6C8,
+            new MaterialStyle { Roughness = 0.25f, Specular = 0.2f, Sss = 0.8f, SssColor = 0xE86452, Rim = 0.3f, Outline = false });
+        rig.Parts.Add(sphere);
+
+        var scene = new Scene { Model = "Empty" };
+        var painter = new Painter { Spin = 0, Tilt = 0, Grid = false, Center = new(0, 0.9f, 0), Zoom = 1.6f };
+
+        int[] DrawPreset(LightPreset preset, float az = 0f, float bounce = 0f, float sss = 0f, float env = 0f)
+        {
+            scene.Render = new RenderSettings
+            {
+                Look = RenderLook.Anime, Light = preset, LightAzimuth = az,
+                BounceStrength = bounce, Sss = sss, EnvironmentIntensity = env, Outlines = false
+            };
+            painter.Draw(scene, rig, 120, 120);
+            return painter.Rgb.ToArray();
+        }
+
+        var golden = DrawPreset(LightPreset.GoldenHour);
+        var blue = DrawPreset(LightPreset.BlueHour);
+        var chiaro = DrawPreset(LightPreset.Chiaroscuro);
+        var overcast = DrawPreset(LightPreset.Overcast);
+        var rotated = DrawPreset(LightPreset.GoldenHour, az: 90f);
+
+        Assert.True(golden.Zip(blue).Count(p => p.First != p.Second) > 2500);
+        Assert.True(chiaro.Zip(overcast).Count(p => p.First != p.Second) > 2500);
+        Assert.True(golden.Zip(rotated).Count(p => p.First != p.Second) > 1500);
+
+        var baseImg = DrawPreset(LightPreset.Studio);
+        var withBounce = DrawPreset(LightPreset.Studio, bounce: 0.8f);
+        var withSss = DrawPreset(LightPreset.Studio, sss: 0.85f);
+        var withEnv = DrawPreset(LightPreset.Studio, env: 0.8f);
+        Assert.True(baseImg.Zip(withBounce).Count(p => p.First != p.Second) > 1500);
+        Assert.True(baseImg.Zip(withSss).Count(p => p.First != p.Second) > 1000);
+        Assert.True(baseImg.Zip(withEnv).Count(p => p.First != p.Second) > 1500);
+    }
+
+    [Fact]
+    public void Phase2TactileFinishesClearcoatSheenIridescenceAndAnisotropyDiffer()
+    {
+        var rig = new Rig("Empty");
+        var sphere = MakeSphere("bodysuit", new(0, 0.9f, 0), 0.35f, 0x3A2458,
+            new MaterialStyle { Roughness = 0.55f, Specular = 0.25f, Rim = 0.1f, Outline = false });
+        rig.Parts.Add(sphere);
+
+        var scene = new Scene { Model = "Empty", Render = new RenderSettings { Look = RenderLook.Anime, Outlines = false } };
+        var painter = new Painter { Spin = 0, Tilt = 0, Grid = false, Center = new(0, 0.9f, 0), Zoom = 1.6f };
+
+        int[] Snap() { painter.Draw(scene, rig, 120, 120); return painter.Rgb.ToArray(); }
+
+        var baseline = Snap();
+
+        sphere.Style!.Clearcoat = 0.9f;
+        var clearcoat = Snap();
+        Assert.True(baseline.Zip(clearcoat).Count(p => p.First != p.Second) > 1500);
+
+        sphere.Style.Clearcoat = 0f; sphere.Style.Sheen = 0.8f;
+        var sheen = Snap();
+        Assert.True(baseline.Zip(sheen).Count(p => p.First != p.Second) > 1200);
+
+        sphere.Style.Sheen = 0f; sphere.Style.Iridescence = 0.85f;
+        var irid = Snap();
+        Assert.True(baseline.Zip(irid).Count(p => p.First != p.Second) > 2000);
+
+        sphere.Style.Iridescence = 0f; sphere.Style.Metallic = 0.9f; sphere.Style.Specular = 0.9f;
+        var isoMetal = Snap();
+        sphere.Style.Anisotropy = 0.85f;
+        var anisoMetal = Snap();
+        Assert.True(isoMetal.Zip(anisoMetal).Count(p => p.First != p.Second) > 500);
+    }
+
+    [Fact]
+    public void Phase2SsaoCastShadowReflectionBlurOpticsAndSilhouetteAuditWork()
+    {
+        var rig = new Rig("Mira");
+        var scene = new Scene
+        {
+            Model = "Mira",
+            Render = new RenderSettings
+            {
+                Look = RenderLook.Anime, Camera = CameraMode.Perspective,
+                BackgroundTop = 0x262A36, BackgroundBottom = 0x262A36
+            }
+        };
+        Posing.Rest(scene, rig, true);
+        rig.Update(scene);
+
+        var basePic = Sheet.Picture(scene, rig, "threequarter", 200, 280);
+
+        // SSAO darkens crevices cleanly.
+        scene.Render.Ao = 0.8f;
+        var withAo = Sheet.Picture(scene, rig, "threequarter", 200, 280);
+        Assert.True(basePic.Zip(withAo).Count(p => p.First != p.Second) > 400);
+
+        // Directional cast shadow projects onto floor.
+        scene.Render.Ao = 0f; scene.Render.CastShadow = true;
+        var withCast = Sheet.Picture(scene, rig, "threequarter", 200, 280);
+        Assert.True(basePic.Zip(withCast).Count(p => p.First != p.Second) > 120);
+
+        // Contact-hardening reflection blur alters floor reflection.
+        scene.Render.CastShadow = false; scene.Render.FloorReflection = true;
+        var sharpRefl = Session.RenderSpecialView(scene, rig, "feet", 200, 260);
+        scene.Render.ReflectionBlur = true;
+        var blurRefl = Session.RenderSpecialView(scene, rig, "feet", 200, 260);
+        Assert.True(sharpRefl.Zip(blurRefl).Count(p => p.First != p.Second) > 100);
+
+        // Bokeh BG, DoF, Halation, Vignette, Grain, CA, Halftone, and Color Grades all execute cleanly.
+        scene.Render.FloorReflection = false; scene.Render.ReflectionBlur = false;
+        scene.Render.BokehBackground = true;
+        scene.Render.Dof = 0.6f;
+        scene.Render.Halation = 0.5f;
+        scene.Render.Vignette = 0.5f;
+        scene.Render.Grain = 0.4f;
+        scene.Render.ChromaticAberration = 0.5f;
+        scene.Render.Halftone = 0.5f;
+        scene.Render.Grade = ColorGrade.TealOrange;
+        var fullPost = Sheet.Picture(scene, rig, "threequarter", 200, 280);
+        Assert.True(basePic.Zip(fullPost).Count(p => p.First != p.Second) > 5000);
+
+        // Rule 41 Silhouette Readability Audit produces dark silhouette on light neutral backdrop.
+        scene.Render.Silhouette = true;
+        var sil = Sheet.Picture(scene, rig, "threequarter", 200, 280);
+        int darkSil = sil.Count(c => c == 0x14151E);
+        int lightBg = sil.Count(c => ((c >> 16) & 255) > 210);
+        Assert.True(darkSil > 1500 && lightBg > 10000, $"Expected dark silhouette on light backdrop (sil={darkSil}, bg={lightBg})");
+    }
+
+    [Fact]
+    public void Phase2BatchRenderCliCommandsParseAndRenderLowAngleAndSilhouette()
+    {
+        var session = new Session { Folder = folder };
+        session.Run("new Mira");
+        session.Run("look anime");
+        session.Run("lens 85mm");
+        session.Run("light goldenhour");
+        session.Run("light-angle 35");
+        session.Run("ao 0.6");
+        session.Run("sss 0.7");
+        session.Run("bounce 0.5");
+        session.Run("env 0.45");
+        session.Run("cast-shadow on");
+        session.Run("reflection-blur on");
+        session.Run("dof 0.35");
+        session.Run("bokeh-bg on");
+        session.Run("halation 0.3");
+        session.Run("vignette 0.4");
+        session.Run("grain 0.2");
+        session.Run("aberration 0.25");
+        session.Run("halftone 0.3");
+        session.Run("grade portra");
+        session.Run("silhouette off");
+
+        var rs = session.Scene.Render!;
+        Assert.Equal(CameraMode.Perspective, rs.Camera);
+        Assert.InRange(rs.Fov, 15.5f, 16.5f); // 85mm -> ~16.07° vertical FOV
+        Assert.Equal(LightPreset.GoldenHour, rs.Light);
+        Assert.Equal(35f, rs.LightAzimuth);
+        Assert.Equal(0.6f, rs.Ao);
+        Assert.Equal(0.7f, rs.Sss);
+        Assert.Equal(0.5f, rs.BounceStrength);
+        Assert.Equal(0.45f, rs.EnvironmentIntensity);
+        Assert.True(rs.CastShadow);
+        Assert.True(rs.ReflectionBlur);
+        Assert.Equal(0.35f, rs.Dof);
+        Assert.True(rs.BokehBackground);
+        Assert.Equal(0.3f, rs.Halation);
+        Assert.Equal(0.4f, rs.Vignette);
+        Assert.Equal(0.2f, rs.Grain);
+        Assert.Equal(0.25f, rs.ChromaticAberration);
+        Assert.Equal(0.3f, rs.Halftone);
+        Assert.Equal(ColorGrade.Portra, rs.Grade);
+        Assert.False(rs.Silhouette);
+
+        // Render lowangle & silhouette audit views cleanly without mutating Silhouette flag.
+        session.Run("render lowangle out/lowangle.png 180 240");
+        session.Run("render silhouette out/sil.png 180 240");
+        Assert.False(session.Scene.Render!.Silhouette);
+        Assert.Equal((180, 240), Png.Read(File.ReadAllBytes(Path.Combine(folder, "out", "lowangle.png"))) switch { var p => (p.w, p.h) });
+        Assert.Equal((180, 240), Png.Read(File.ReadAllBytes(Path.Combine(folder, "out", "sil.png"))) switch { var p => (p.w, p.h) });
+    }
 }

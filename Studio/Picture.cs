@@ -171,33 +171,41 @@ public sealed class Painter
         Unit = UnitFor(w, h, Zoom);
         camera = Camera(Spin, Tilt);
         perspectiveActive = rs.Camera == CameraMode.Perspective;
-        float fovRad = Math.Clamp(rs.Fov, 10f, 90f) * (MathF.PI / 180f);
+        float fovRad = Math.Clamp(rs.Fov, 6f, 95f) * (MathF.PI / 180f);
         camDistance = perspectiveActive ? (h * 0.5f) / MathF.Max(1e-4f, Unit * MathF.Tan(fovRad * 0.5f)) : 0f;
+
+        bool needEm = !rs.Silhouette && (rs.Bloom > 0.001f || rs.Halation > 0.001f);
+        bool needExt = !rs.Silhouette && (rs.Look != RenderLook.Classic || rs.Ao > 0.005f);
 
         if (useSsaa)
         {
             int sw = w * 2, sh = h * 2;
-            bool needExt = rs.Look != RenderLook.Classic;
-            bool needEm = rs.Bloom > 0.001f;
             ssaaBuf.Ensure(sw, sh, needExt, needEm);
             DrawCore(s, r, ssaaBuf, rs, 2f);
             PostProcess.Downsample2x(ssaaBuf.Rgb, ssaaBuf.Depth, ssaaBuf.Hit, sw, sh, Rgb, depth, hit, w, h);
-            if (needEm)
+            if (!rs.Silhouette)
             {
-                var finalEm = DownsampleEmissive2x(ssaaBuf.Emissive!, sw, sh, w, h);
-                PostProcess.ApplyBloom(Rgb, finalEm, w, h, rs.Bloom);
+                if (rs.Dof > 0.005f) PostProcess.ApplyDof(Rgb, depth, hit, w, h, rs.Dof);
+                if (needEm)
+                {
+                    var finalEm = DownsampleEmissive2x(ssaaBuf.Emissive!, sw, sh, w, h);
+                    PostProcess.ApplyBloom(Rgb, finalEm, w, h, rs.Bloom, rs.Halation);
+                }
+                PostProcess.ApplyFilmAndOptics(Rgb, hit, w, h, rs);
             }
         }
         else
         {
-            bool needExt = rs.Look != RenderLook.Classic;
-            bool needEm = rs.Bloom > 0.001f;
             mainBuf.Ensure(w, h, needExt, needEm);
-            // Share output arrays directly to avoid an extra full-frame copy when SSAA is off.
             mainBuf.Rgb = Rgb; mainBuf.Depth = depth; mainBuf.Hit = hit;
             DrawCore(s, r, mainBuf, rs, 1f);
-            if (needEm)
-                PostProcess.ApplyBloom(Rgb, mainBuf.Emissive, w, h, rs.Bloom);
+            if (!rs.Silhouette)
+            {
+                if (rs.Dof > 0.005f) PostProcess.ApplyDof(Rgb, depth, hit, w, h, rs.Dof);
+                if (needEm)
+                    PostProcess.ApplyBloom(Rgb, mainBuf.Emissive, w, h, rs.Bloom, rs.Halation);
+                PostProcess.ApplyFilmAndOptics(Rgb, hit, w, h, rs);
+            }
         }
     }
 
@@ -222,17 +230,18 @@ public sealed class Painter
         float unit = UnitFor(w, h, Zoom);
         M cam = camera;
         bool persp = rs.Camera == CameraMode.Perspective;
-        float fovRad = Math.Clamp(rs.Fov, 10f, 90f) * (MathF.PI / 180f);
+        float fovRad = Math.Clamp(rs.Fov, 6f, 95f) * (MathF.PI / 180f);
         float distD = persp ? (h * 0.5f) / MathF.Max(1e-4f, unit * MathF.Tan(fovRad * 0.5f)) : 0f;
         float nearPlane = persp ? MathF.Max(0.03f, distD * 0.04f) : 0f;
 
-        bool classic = rs.Look == RenderLook.Classic;
+        bool classic = rs.Look == RenderLook.Classic || rs.Silhouette;
+        bool hasExt = !rs.Silhouette && (rs.Look != RenderLook.Classic || rs.Ao > 0.005f);
         bool bilinear = rs.Bilinear;
-        var light = AnimeShader.GetLight(rs.Light);
+        var light = AnimeShader.GetLight(rs.Light, rs.LightAzimuth);
 
         Array.Fill(fb.Depth, float.NegativeInfinity);
         Array.Clear(fb.Hit);
-        if (!classic)
+        if (hasExt)
         {
             Array.Clear(fb.Normals);
             Array.Clear(fb.Layer);
@@ -243,8 +252,10 @@ public sealed class Painter
         table.Clear();
         table.Add(("", -1));
 
-        // 0. Background gradient.
+        // 0. Background gradient + optional creamy optical bokeh orbs.
         FillBackground(fb.Rgb, w, h, rs);
+        if (rs.BokehBackground && !rs.Silhouette)
+            PostProcess.DrawBokehBackground(fb.Rgb, w, h, rs.Light);
 
         // Helper for projecting a world point at render resolution.
         V ProjPoint(V world, out V camPos, out float invW)
@@ -272,10 +283,10 @@ public sealed class Painter
             }
         }
 
-        // 1. Floor effects (glossy vertical floor reflection + grounded contact shadow at y = floorY).
-        if (rs.FloorShadow || rs.FloorReflection)
+        // 1. Floor effects (glossy vertical floor reflection + grounded contact shadow + directional cast shadow).
+        if (!rs.Silhouette && (rs.FloorShadow || rs.FloorReflection || rs.CastShadow))
         {
-            DrawFloorEffects(s, r, fb, rs, cam, unit, persp, distD, nearPlane, light);
+            DrawFloorEffects(s, r, fb, rs, cam, unit, persp, distD, nearPlane, light, renderScale);
         }
 
         // Prepare all Rig surfaces once (projected vertices, camera-space positions/normals, styles).
@@ -401,7 +412,7 @@ public sealed class Painter
                             paint?.Uv.Length > 0 ? paint.Uv[ia] : default,
                             paint?.Uv.Length > 0 ? paint.Uv[ib] : default,
                             paint?.Uv.Length > 0 ? paint.Uv[ic] : default,
-                            key, propGroup, AnimeShader.UnpackRgb(baseCol), paint, mat, rs.Look, light,
+                            key, propGroup, AnimeShader.UnpackRgb(baseCol), paint, mat, rs, light,
                             persp, distD, bilinear, false, false, isSel);
                     }
                 }
@@ -431,6 +442,28 @@ public sealed class Painter
         {
             var ps = prepared[sIdx];
             DrawPreparedSurface(fb, ps, rs, light, persp, distD, nearPlane, unit, bilinear, ps.IsBlend, true);
+        }
+
+        // Rule 41 Silhouette Readability Audit mode: solid dark silhouette on clean light neutral backdrop.
+        if (rs.Silhouette)
+        {
+            float invH = h > 1 ? 1f / (h - 1) : 0f;
+            V bgTop = AnimeShader.UnpackRgb(0xECEEF4);
+            V bgBot = AnimeShader.UnpackRgb(0xDCE0EA);
+            for (int y = 0; y < h; y++)
+            {
+                int bgCol = AnimeShader.PackRgb(V.Lerp(bgTop, bgBot, y * invH));
+                int row = y * w;
+                for (int x = 0; x < w; x++)
+                    fb.Rgb[row + x] = fb.Hit[row + x] != 0 ? 0x14151E : bgCol;
+            }
+            return;
+        }
+
+        // 5.5. Screen-Space Ambient Occlusion (crevice darkening before ink outlines).
+        if (rs.Ao > 0.005f)
+        {
+            PostProcess.ApplySsao(fb.Rgb, fb.Depth, fb.Hit, hasExt ? fb.SkinMask : null, w, h, rs.Ao, renderScale, light);
         }
 
         // 6. Pass 5: Outlines & selection highlight.
@@ -503,7 +536,7 @@ public sealed class Painter
     void DrawFloorEffects(
         Scene s, Rig r, FrameBuffers fb, RenderSettings rs,
         M cam, float unit, bool persp, float distD, float nearPlane,
-        in AnimeShader.LightRig light)
+        in AnimeShader.LightRig light, float renderScale)
     {
         int w = fb.W, h = fb.H;
         V camFloorN = V.TransformNormal(V.UnitY, cam);
@@ -555,10 +588,17 @@ public sealed class Painter
         // 1. Glossy vertical mirror reflection (skowt.cc aesthetic) when FloorReflection == true.
         if (rs.FloorReflection && camFloorN.Z < 0.85f)
         {
-            DrawFloorReflection(s, r, fb, rs, cam, unit, persp, distD, nearPlane, light, floorY);
+            DrawFloorReflection(s, r, fb, rs, cam, unit, persp, distD, nearPlane, light, floorY, renderScale);
+        }
+
+        // 1.5. Perspective-grounded directional cast shadow with contact hardening + distance-widening penumbra.
+        if (rs.CastShadow && camFloorN.Z < 0.92f)
+        {
+            DrawCastShadow(s, r, fb, cam, unit, persp, distD, nearPlane, light, floorY, renderScale);
         }
 
         // 2. Grounded soft floor contact shadow on y = floorY.
+        if (!rs.FloorShadow && !rs.FloorReflection) return;
         float stanceRx = Math.Clamp((maxX - minX) * 0.48f, 0.18f, 0.44f);
         float stanceRz = Math.Clamp(MathF.Max(maxZ - minZ, 0.26f) * 0.68f, 0.18f, 0.40f);
 
@@ -672,10 +712,166 @@ public sealed class Painter
         }
     }
 
+    void DrawCastShadow(
+        Scene s, Rig r, FrameBuffers fb,
+        M cam, float unit, bool persp, float distD, float nearPlane,
+        in AnimeShader.LightRig light, float floorY, float renderScale)
+    {
+        int w = fb.W, h = fb.H;
+        // Key light direction transformed back into world space.
+        V worldL = V.TransformNormal(light.KeyDir, M.Transpose(cam));
+        if (worldL.Y < 0.36f) worldL = V.Normalize(new V(worldL.X, 0.36f, worldL.Z));
+        float invLy = 1f / worldL.Y;
+
+        var cov = new byte[w * h];
+        var minH = new float[w * h];
+        Array.Fill(minH, float.MaxValue);
+        int minX = w, maxX = -1, minY = h, maxY = -1;
+
+        void ProjectTri(V v0, V v1, V v2)
+        {
+            float h0 = MathF.Max(0f, v0.Y - floorY);
+            float h1 = MathF.Max(0f, v1.Y - floorY);
+            float h2 = MathF.Max(0f, v2.Y - floorY);
+            V p0 = new(v0.X - worldL.X * h0 * invLy, floorY, v0.Z - worldL.Z * h0 * invLy);
+            V p1 = new(v1.X - worldL.X * h1 * invLy, floorY, v1.Z - worldL.Z * h1 * invLy);
+            V p2 = new(v2.X - worldL.X * h2 * invLy, floorY, v2.Z - worldL.Z * h2 * invLy);
+
+            V c0 = V.TransformNormal(p0 - Center, cam);
+            V c1 = V.TransformNormal(p1 - Center, cam);
+            V c2 = V.TransformNormal(p2 - Center, cam);
+            if (persp && (distD - c0.Z <= nearPlane || distD - c1.Z <= nearPlane || distD - c2.Z <= nearPlane)) return;
+
+            float s0 = persp ? distD / (distD - c0.Z) : 1f;
+            float s1 = persp ? distD / (distD - c1.Z) : 1f;
+            float s2 = persp ? distD / (distD - c2.Z) : 1f;
+            V a = new(w * 0.5f + c0.X * unit * s0, h * 0.5f - c0.Y * unit * s0, c0.Z);
+            V b = new(w * 0.5f + c1.X * unit * s1, h * 0.5f - c1.Y * unit * s1, c1.Z);
+            V c = new(w * 0.5f + c2.X * unit * s2, h * 0.5f - c2.Y * unit * s2, c2.Z);
+
+            V u = b - a, v = c - a;
+            float det = u.X * v.Y - u.Y * v.X;
+            if (Math.Abs(det) < 1e-4f) return;
+
+            int left = Math.Max(0, (int)MathF.Min(a.X, MathF.Min(b.X, c.X)));
+            int right = Math.Min(w - 1, (int)MathF.Max(a.X, MathF.Max(b.X, c.X)));
+            int top = Math.Max(0, (int)MathF.Min(a.Y, MathF.Min(b.Y, c.Y)));
+            int bottom = Math.Min(h - 1, (int)MathF.Max(a.Y, MathF.Max(b.Y, c.Y)));
+            if (left > right || top > bottom) return;
+            if (left < minX) minX = left; if (right > maxX) maxX = right;
+            if (top < minY) minY = top; if (bottom > maxY) maxY = bottom;
+
+            float inv = 1f / det;
+            for (int y = top; y <= bottom; y++)
+            {
+                int row = y * w;
+                for (int x = left; x <= right; x++)
+                {
+                    float dx = x + 0.5f - a.X, dy = y + 0.5f - a.Y;
+                    float j = (dx * v.Y - dy * v.X) * inv, k = (dy * u.X - dx * u.Y) * inv, i0 = 1f - j - k;
+                    if (i0 < -1e-4f || j < -1e-4f || k < -1e-4f) continue;
+                    int addr = row + x;
+                    cov[addr] = 1;
+                    float ch = h0 * i0 + h1 * j + h2 * k;
+                    if (ch < minH[addr]) minH[addr] = ch;
+                }
+            }
+        }
+
+        foreach (var part in r.Parts)
+        {
+            if (part.Alpha == "BLEND" && (part.Style?.Opacity ?? 1f) < 0.4f) continue;
+            var idx = part.Indices;
+            for (int t = 0; t < idx.Length; t += 3)
+                ProjectTri(part.World[idx[t]], part.World[idx[t + 1]], part.World[idx[t + 2]]);
+        }
+        foreach (var p in s.Props)
+        {
+            var pts = r.Posed[p.Id];
+            for (int f = 0; f < p.Faces.Count; f++)
+            {
+                int[] face = p.Faces[f];
+                foreach (var (ia, ib, ic) in Polygon.Triangles(p, f))
+                    ProjectTri(pts[face[ia]], pts[face[ib]], pts[face[ic]]);
+            }
+        }
+
+        if (minX > maxX || minY > maxY) return;
+
+        int pad = Math.Clamp((int)(12 * renderScale), 4, 20);
+        int xStart = Math.Max(0, minX - pad), xEnd = Math.Min(w - 1, maxX + pad);
+        int yStart = Math.Max(0, minY - pad), yEnd = Math.Min(h - 1, maxY + pad);
+
+        // Contact-hardening penumbra gather: razor-dark hairline right at soles (h < 0.06m),
+        // progressively widening soft penumbra blur as caster height above floor increases!
+        void Row(int y)
+        {
+            int row = y * w;
+            for (int x = xStart; x <= xEnd; x++)
+            {
+                int i = row + x;
+                float hLocal = minH[i];
+                if (hLocal == float.MaxValue)
+                {
+                    // Probe nearby caster height so soft penumbra feathers smoothly outside the hard shadow boundary.
+                    int probe = Math.Max(2, (int)(5 * renderScale));
+                    for (int dy = -probe; dy <= probe; dy += probe)
+                    {
+                        int sy = Math.Clamp(y + dy, 0, h - 1);
+                        for (int dx = -probe; dx <= probe; dx += probe)
+                        {
+                            float nh = minH[sy * w + Math.Clamp(x + dx, 0, w - 1)];
+                            if (nh < hLocal) hLocal = nh;
+                        }
+                    }
+                    if (hLocal == float.MaxValue) continue;
+                }
+
+                float shadowVal;
+                float opacity;
+                if (hLocal < 0.055f)
+                {
+                    // Razor-dark contact shadow right beneath shoe soles / heels.
+                    shadowVal = cov[i];
+                    opacity = 0.76f;
+                }
+                else
+                {
+                    int rad = Math.Clamp((int)(hLocal * 5.8f * renderScale), 1, pad);
+                    int step = rad > 4 ? 2 : 1;
+                    float sum = 0f, wSum = 0f;
+                    for (int dy = -rad; dy <= rad; dy += step)
+                    {
+                        int sy = Math.Clamp(y + dy, 0, h - 1);
+                        int sr = sy * w;
+                        for (int dx = -rad; dx <= rad; dx += step)
+                        {
+                            if (dx * dx + dy * dy > rad * rad + 1) continue;
+                            sum += cov[sr + Math.Clamp(x + dx, 0, w - 1)];
+                            wSum += 1f;
+                        }
+                    }
+                    shadowVal = wSum > 0f ? sum / wSum : 0f;
+                    opacity = float.Lerp(0.58f, 0.28f, Math.Clamp(hLocal / 1.45f, 0f, 1f));
+                }
+
+                float occ = shadowVal * opacity;
+                if (occ <= 0.005f) continue;
+
+                V bg = AnimeShader.UnpackRgb(fb.Rgb[i]);
+                V coolShadow = new(1f - occ * 1.04f, 1f - occ * 1.02f, 1f - occ * 0.92f);
+                fb.Rgb[i] = AnimeShader.PackRgb(bg * coolShadow);
+            }
+        }
+
+        if (yEnd - yStart >= 128) Parallel.For(yStart, yEnd + 1, Row);
+        else for (int y = yStart; y <= yEnd; y++) Row(y);
+    }
+
     void DrawFloorReflection(
         Scene s, Rig r, FrameBuffers fb, RenderSettings rs,
         M cam, float unit, bool persp, float distD, float nearPlane,
-        in AnimeShader.LightRig light, float floorY)
+        in AnimeShader.LightRig light, float floorY, float renderScale)
     {
         int w = fb.W, h = fb.H;
         const float maxReflHeight = 0.52f;
@@ -805,7 +1001,7 @@ public sealed class Painter
                         else
                         {
                             V vDir = persp ? V.Normalize(new V(0, 0, distD) - (cPos[ia] * wi + cPos[ib] * wj + cPos[ic] * wk)) : V.UnitZ;
-                            shaded = AnimeShader.ShadePixel(rs.Look, albedo, n, vDir, hasTex ? (uva * wi + uvb * wj + uvc * wk) : default, mat, light, out _);
+                            shaded = AnimeShader.ShadePixel(rs.Look, albedo, n, vDir, hasTex ? (uva * wi + uvb * wj + uvc * wk) : default, mat, light, rs, out _);
                         }
                         reflRgb[addr] = shaded;
                         reflDepth[addr] = z;
@@ -817,9 +1013,11 @@ public sealed class Painter
 
         if (minScreenY > maxScreenY) return;
 
-        // Subtle 3-tap floor gloss softening & height-faded Fresnel composite over background.
+        // Floor gloss softening & height-faded Fresnel composite over background.
+        // When ReflectionBlur == true, contact-hardening keeps soles razor-sharp and blurs progressively with distance!
         int yStart = Math.Max(1, minScreenY);
         int yEnd = Math.Min(h - 2, maxScreenY);
+        bool contactBlur = rs.ReflectionBlur;
         for (int y = yStart; y <= yEnd; y++)
         {
             int row = y * w;
@@ -829,19 +1027,52 @@ public sealed class Painter
                 float hv = reflH[i];
                 if (hv < 0f) continue;
 
-                // Softly average neighboring reflected pixels for a smooth semi-gloss floor sheen.
-                V sum = AnimeShader.UnpackRgb(reflRgb[i]) * 2f;
-                float wSum = 2f;
-                int[] nb = [i - 1, i + 1, i - w, i + w];
-                for (int k = 0; k < 4; k++)
+                V rc;
+                if (contactBlur)
                 {
-                    if (reflH[nb[k]] >= 0f)
+                    int rad = (int)MathF.Floor(Math.Clamp((hv - 0.025f) / maxReflHeight, 0f, 1f) * 6.5f * renderScale);
+                    if (rad <= 0)
                     {
-                        sum += AnimeShader.UnpackRgb(reflRgb[nb[k]]);
-                        wSum += 1f;
+                        rc = AnimeShader.UnpackRgb(reflRgb[i]);
+                    }
+                    else
+                    {
+                        V sum = default;
+                        float wSum = 0f;
+                        int step = rad > 3 ? 2 : 1;
+                        for (int dy = -rad; dy <= rad; dy += step)
+                        {
+                            int sy = Math.Clamp(y + dy, 0, h - 1);
+                            int sr = sy * w;
+                            for (int dx = -rad; dx <= rad; dx += step)
+                            {
+                                int sx = Math.Clamp(x + dx, 0, w - 1);
+                                int si = sr + sx;
+                                if (reflH[si] >= 0f)
+                                {
+                                    sum += AnimeShader.UnpackRgb(reflRgb[si]);
+                                    wSum += 1f;
+                                }
+                            }
+                        }
+                        rc = wSum > 0f ? sum / wSum : AnimeShader.UnpackRgb(reflRgb[i]);
                     }
                 }
-                V rc = sum / wSum;
+                else
+                {
+                    V sum = AnimeShader.UnpackRgb(reflRgb[i]) * 2f;
+                    float wSum = 2f;
+                    int[] nb = [i - 1, i + 1, i - w, i + w];
+                    for (int k = 0; k < 4; k++)
+                    {
+                        if (reflH[nb[k]] >= 0f)
+                        {
+                            sum += AnimeShader.UnpackRgb(reflRgb[nb[k]]);
+                            wSum += 1f;
+                        }
+                    }
+                    rc = sum / wSum;
+                }
                 float t = Math.Clamp(hv / maxReflHeight, 0f, 1f);
                 float fade = (1f - t) * (1f - t);
                 float alpha = 0.27f * fade;
@@ -915,19 +1146,19 @@ public sealed class Painter
                 }
                 for (int k = 1; k + 1 < count; k++)
                 {
-                    if (rs.Look == RenderLook.Classic)
+                    if (rs.Look == RenderLook.Classic || rs.Silhouette)
                         TriangleClassicUv(fb, sp[0], sp[k], sp[k + 1], iw[0], iw[k], iw[k + 1], ps.Key, part.Tint, part,
                             cs[0], cs[k], cs[k + 1], cuv[0], cuv[k], cuv[k + 1], false, true, bilinear, blendMode, ps.Mat.Opacity);
                     else
                         TriangleStyled(fb, sp[0], sp[k], sp[k + 1], cp[0], cp[k], cp[k + 1], iw[0], iw[k], iw[k + 1],
                             cn[0], cn[k], cn[k + 1], cuv[0], cuv[k], cuv[k + 1], ps.Key, ps.PartGroup, ps.TintRgb, part,
-                            ps.Mat, rs.Look, light, true, distD, bilinear, blendMode, overHairMode, false);
+                            ps.Mat, rs, light, true, distD, bilinear, blendMode, overHairMode, false);
                 }
                 return;
             }
         }
 
-        if (rs.Look == RenderLook.Classic)
+        if (rs.Look == RenderLook.Classic || rs.Silhouette)
         {
             TriangleClassic(fb, ps.ScreenPos[ia], ps.ScreenPos[ib], ps.ScreenPos[ic],
                 ps.InvW[ia], ps.InvW[ib], ps.InvW[ic],
@@ -943,7 +1174,7 @@ public sealed class Painter
                 ps.InvW[ia], ps.InvW[ib], ps.InvW[ic],
                 ps.CamNorm[ia], ps.CamNorm[ib], ps.CamNorm[ic],
                 uva, uvb, uvc,
-                ps.Key, ps.PartGroup, ps.TintRgb, part, ps.Mat, rs.Look, light,
+                ps.Key, ps.PartGroup, ps.TintRgb, part, ps.Mat, rs, light,
                 persp, distD, bilinear, blendMode, overHairMode, false);
         }
     }
@@ -956,7 +1187,7 @@ public sealed class Painter
         V na, V nb, V nc,
         Vector2 uva, Vector2 uvb, Vector2 uvc,
         int key, int partGroup, V tintRgb, Surface? part,
-        in AnimeShader.PreparedMaterial mat, RenderLook look, in AnimeShader.LightRig light,
+        in AnimeShader.PreparedMaterial mat, RenderSettings rs, in AnimeShader.LightRig light,
         bool persp, float distD, bool bilinear,
         bool blendMode, bool overHairMode, bool selected)
     {
@@ -1067,7 +1298,7 @@ public sealed class Painter
                     ? V.Normalize(new V(0, 0, distD) - (ca * wi + cb * wj + cc * wk))
                     : V.UnitZ;
 
-                int col = AnimeShader.ShadePixel(look, albedo, n, viewDir, uv, mat, light, out V emOut);
+                int col = AnimeShader.ShadePixel(rs.Look, albedo, n, viewDir, uv, mat, light, rs, out V emOut);
 
                 if (isOverHair)
                 {

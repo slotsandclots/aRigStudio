@@ -2,7 +2,8 @@ using System.Runtime.CompilerServices;
 
 namespace Studio;
 
-// Pure-C# NPR anime & soft-diffuse shading, light presets, bilinear texture sampling,
+// Pure-C# NPR anime & soft-diffuse shading, lighting/IBL presets, tactile material finishes
+// (clearcoat, velvet sheen, iridescence, SSS, anisotropic brushed metal), bilinear sampling,
 // and G-buffer silhouette/interior ink outlines. Zero WPF or external dependencies.
 public static class AnimeShader
 {
@@ -15,8 +16,12 @@ public static class AnimeShader
         public readonly float RimStrength;
         public readonly V Ambient;
         public readonly float ShadowDepth;
+        public readonly V SkyColor;
+        public readonly V BounceColor;
 
-        public LightRig(V keyDir, V keyColor, V rimDir, V rimColor, float rimStrength, V ambient, float shadowDepth)
+        public LightRig(
+            V keyDir, V keyColor, V rimDir, V rimColor, float rimStrength,
+            V ambient, float shadowDepth, V skyColor, V bounceColor)
         {
             KeyDir = V.Normalize(keyDir);
             KeyColor = keyColor;
@@ -25,6 +30,8 @@ public static class AnimeShader
             RimStrength = rimStrength;
             Ambient = ambient;
             ShadowDepth = shadowDepth;
+            SkyColor = skyColor;
+            BounceColor = bounceColor;
         }
     }
 
@@ -46,6 +53,15 @@ public static class AnimeShader
         public readonly bool HasSecondaryRing;
         public readonly V HairRingSecondary;
         public readonly float Opacity;
+        public readonly float Clearcoat;
+        public readonly float ClearcoatRoughness;
+        public readonly float ClearcoatPow;
+        public readonly float Sheen;
+        public readonly V SheenColor;
+        public readonly float Iridescence;
+        public readonly float Sss;
+        public readonly V SssColor;
+        public readonly float Anisotropy;
         public readonly int RenderLayer;
         public readonly float OverHairAlpha;
         public readonly bool Outline;
@@ -70,6 +86,15 @@ public static class AnimeShader
             HasSecondaryRing = style.HairRingSecondary != 0;
             HairRingSecondary = HasSecondaryRing ? UnpackRgb(style.HairRingSecondary) : default;
             Opacity = Math.Clamp(style.Opacity, 0f, 1f);
+            Clearcoat = Math.Clamp(style.Clearcoat, 0f, 1f);
+            ClearcoatRoughness = Math.Clamp(style.ClearcoatRoughness, 0.03f, 0.6f);
+            ClearcoatPow = MathF.Pow(2f, (1f - ClearcoatRoughness) * 9.0f + 2.0f);
+            Sheen = Math.Clamp(style.Sheen, 0f, 1f);
+            SheenColor = UnpackRgb(style.SheenColor);
+            Iridescence = Math.Clamp(style.Iridescence, 0f, 1f);
+            Sss = Math.Clamp(style.Sss, 0f, 1f);
+            SssColor = UnpackRgb(style.SssColor);
+            Anisotropy = Math.Clamp(style.Anisotropy, 0f, 1f);
             RenderLayer = style.RenderLayer;
             OverHairAlpha = Math.Clamp(style.OverHairAlpha, 0f, 1f);
             Outline = style.Outline;
@@ -79,31 +104,68 @@ public static class AnimeShader
         }
     }
 
-    // Balanced studio light rigs: keep lit diffuse below clipping so white silk & porcelain skin
-    // preserve subtle nose/cheek/finger-crease shading while dark materials pop crisply.
-    public static LightRig GetLight(LightPreset preset) => preset switch
+    public static LightRig GetLight(LightPreset preset, float azimuthDeg = 0f)
     {
-        LightPreset.Front => new(
-            new(-0.16f, 0.30f, 0.94f), new(0.99f, 0.98f, 0.97f),
-            new(0.55f, 0.40f, -0.73f), new(0.98f, 0.97f, 1.00f), 0.72f,
-            new(0.95f, 0.93f, 0.95f), 0.83f),
-        LightPreset.Rim => new(
-            new(-0.46f, 0.46f, 0.76f), new(0.96f, 0.95f, 0.98f),
-            new(0.70f, 0.42f, -0.58f), new(0.84f, 0.96f, 1.14f), 1.42f,
-            new(0.87f, 0.88f, 0.95f), 0.70f),
-        LightPreset.Dramatic => new(
-            new(-0.56f, 0.52f, 0.65f), new(1.00f, 0.98f, 0.96f),
-            new(0.72f, 0.38f, -0.58f), new(0.76f, 0.94f, 1.12f), 1.32f,
-            new(0.85f, 0.84f, 0.93f), 0.69f),
-        LightPreset.Soft => new(
-            new(-0.32f, 0.50f, 0.80f), new(0.98f, 0.97f, 0.96f),
-            new(0.54f, 0.44f, -0.71f), new(0.98f, 0.97f, 1.02f), 0.66f,
-            new(0.94f, 0.92f, 0.96f), 0.80f),
-        _ => new( // Studio
-            new(-0.40f, 0.56f, 0.72f), new(0.99f, 0.98f, 0.97f),
-            new(0.65f, 0.35f, -0.67f), new(0.90f, 0.96f, 1.06f), 1.00f,
-            new(0.92f, 0.91f, 0.96f), 0.76f)
-    };
+        var rig = preset switch
+        {
+            LightPreset.Front => new LightRig(
+                new(-0.16f, 0.30f, 0.94f), new(0.99f, 0.98f, 0.97f),
+                new(0.55f, 0.40f, -0.73f), new(0.98f, 0.97f, 1.00f), 0.72f,
+                new(0.95f, 0.93f, 0.95f), 0.83f,
+                new(0.92f, 0.95f, 1.02f), new(0.86f, 0.80f, 0.82f)),
+            LightPreset.Rim => new LightRig(
+                new(-0.46f, 0.46f, 0.76f), new(0.96f, 0.95f, 0.98f),
+                new(0.70f, 0.42f, -0.58f), new(0.84f, 0.96f, 1.14f), 1.42f,
+                new(0.87f, 0.88f, 0.95f), 0.70f,
+                new(0.82f, 0.90f, 1.06f), new(0.68f, 0.66f, 0.78f)),
+            LightPreset.Dramatic => new LightRig(
+                new(-0.56f, 0.52f, 0.65f), new(1.00f, 0.98f, 0.96f),
+                new(0.72f, 0.38f, -0.58f), new(0.76f, 0.94f, 1.12f), 1.32f,
+                new(0.85f, 0.84f, 0.93f), 0.69f,
+                new(0.78f, 0.88f, 1.05f), new(0.64f, 0.56f, 0.68f)),
+            LightPreset.Soft => new LightRig(
+                new(-0.32f, 0.50f, 0.80f), new(0.98f, 0.97f, 0.96f),
+                new(0.54f, 0.44f, -0.71f), new(0.98f, 0.97f, 1.02f), 0.66f,
+                new(0.94f, 0.92f, 0.96f), 0.80f,
+                new(0.94f, 0.95f, 1.03f), new(0.88f, 0.82f, 0.88f)),
+            LightPreset.GoldenHour => new LightRig(
+                new(-0.78f, 0.24f, 0.58f), new(1.06f, 0.87f, 0.66f),
+                new(0.68f, 0.26f, -0.68f), new(1.16f, 0.86f, 0.54f), 1.38f,
+                new(0.76f, 0.80f, 0.98f), 0.72f,
+                new(0.66f, 0.78f, 1.04f), new(0.98f, 0.64f, 0.40f)),
+            LightPreset.BlueHour => new LightRig(
+                new(-0.44f, 0.52f, 0.73f), new(0.76f, 0.88f, 1.06f),
+                new(0.72f, 0.32f, -0.62f), new(1.18f, 0.82f, 0.52f), 1.50f,
+                new(0.62f, 0.70f, 0.96f), 0.64f,
+                new(0.46f, 0.64f, 1.04f), new(0.54f, 0.44f, 0.62f)),
+            LightPreset.Chiaroscuro => new LightRig(
+                new(-0.88f, 0.34f, 0.33f), new(1.04f, 0.98f, 0.91f),
+                new(0.80f, 0.32f, -0.50f), new(0.94f, 0.92f, 1.04f), 1.24f,
+                new(0.48f, 0.46f, 0.58f), 0.46f,
+                new(0.56f, 0.58f, 0.72f), new(0.42f, 0.34f, 0.32f)),
+            LightPreset.Overcast => new LightRig(
+                new(-0.18f, 0.78f, 0.60f), new(0.96f, 0.97f, 0.99f),
+                new(0.45f, 0.55f, -0.70f), new(0.96f, 0.98f, 1.02f), 0.46f,
+                new(0.95f, 0.97f, 1.00f), 0.86f,
+                new(0.96f, 0.98f, 1.02f), new(0.86f, 0.85f, 0.88f)),
+            _ => new LightRig( // Studio
+                new(-0.40f, 0.56f, 0.72f), new(0.99f, 0.98f, 0.97f),
+                new(0.65f, 0.35f, -0.67f), new(0.90f, 0.96f, 1.06f), 1.00f,
+                new(0.92f, 0.91f, 0.96f), 0.76f,
+                new(0.88f, 0.93f, 1.04f), new(0.80f, 0.74f, 0.78f))
+        };
+
+        if (MathF.Abs(azimuthDeg) > 0.001f)
+        {
+            float rad = azimuthDeg * (MathF.PI / 180f);
+            var rot = M.CreateRotationY(rad);
+            return new LightRig(
+                V.TransformNormal(rig.KeyDir, rot), rig.KeyColor,
+                V.TransformNormal(rig.RimDir, rot), rig.RimColor, rig.RimStrength,
+                rig.Ambient, rig.ShadowDepth, rig.SkyColor, rig.BounceColor);
+        }
+        return rig;
+    }
 
     public static MaterialStyle ResolveStyle(Surface part)
     {
@@ -131,6 +193,7 @@ public static class AnimeShader
             style.Roughness = 0.20f;
             style.Specular = 0.95f;
             style.Metallic = 0.88f;
+            style.Anisotropy = 0.65f;
             style.Rim = 0.50f;
         }
         return style;
@@ -162,9 +225,6 @@ public static class AnimeShader
         return t * t * (3f - 2f * t);
     }
 
-    // Filmic soft-shoulder roll-off for non-emissive surfaces: preserves linear richness below 0.82
-    // and smoothly compresses high values into [0.82, 0.968] so porcelain skin & white silk gloves
-    // never blow out to flat #FFFFFF while keeping bright luminous anime color.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     static float FilmicShoulder(float v)
     {
@@ -226,6 +286,48 @@ public static class AnimeShader
         return (int)(rb | ag);
     }
 
+    // Analytic Studio HDRI Environment Reflection: softbox key strip, right fill strip,
+    // clean cyclorama horizon, sky zenith, and ground bounce modulated by roughness.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    static V SampleStudioEnv(V refl, float roughness, in LightRig light)
+    {
+        float r = Math.Clamp(roughness, 0.03f, 1.0f);
+        float blur = r * 0.45f;
+
+        // Sky / floor cyclorama gradient.
+        float up = SmoothStep(-0.22f - blur, 0.35f + blur, refl.Y);
+        V env = V.Lerp(light.BounceColor * 0.48f, light.SkyColor * 0.62f, up);
+
+        // Clean luminous studio horizon band.
+        float horW = 0.16f + r * 0.36f;
+        float horizon = MathF.Exp(-(refl.Y * refl.Y) / (horW * horW));
+        env += light.KeyColor * (horizon * (0.28f * (1f - r * 0.55f)));
+
+        // Overhead studio softbox strip aligned with key hemisphere.
+        float boxTop = SmoothStep(0.38f - blur, 0.56f + blur, refl.Y) * (1f - SmoothStep(0.84f - blur, 0.96f + blur, refl.Y));
+        float boxSide = SmoothStep(-0.78f - blur, -0.52f + blur, refl.X) * (1f - SmoothStep(0.18f - blur, 0.42f + blur, refl.X));
+        float keyBox = boxTop * boxSide * (1.15f * MathF.Pow(1f - r * 0.72f, 1.4f));
+        env += light.KeyColor * keyBox;
+
+        // Secondary vertical rim softbox strip on opposite edge.
+        float fillSide = SmoothStep(0.46f - blur, 0.66f + blur, refl.X) * (1f - SmoothStep(0.88f - blur, 0.98f + blur, refl.X));
+        float fillVert = SmoothStep(-0.35f - blur, -0.10f + blur, refl.Y) * (1f - SmoothStep(0.55f - blur, 0.78f + blur, refl.Y));
+        env += light.RimColor * (fillSide * fillVert * (0.85f * MathF.Pow(1f - r * 0.75f, 1.4f)));
+
+        return env;
+    }
+
+    // Thin-film view-angle pearlescent spectral shimmer (cyan -> violet -> gold).
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    static V IridescenceShift(float ndotv, float ny)
+    {
+        float phase = (1f - ndotv) * 5.2f + ny * 1.35f;
+        return new(
+            0.52f + 0.48f * MathF.Cos(phase),
+            0.52f + 0.48f * MathF.Cos(phase + 2.094395f),
+            0.52f + 0.48f * MathF.Cos(phase + 4.188790f));
+    }
+
     // Computes per-pixel shaded RGB + strict emissive/specular-peak bloom contribution.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int ShadePixel(
@@ -236,12 +338,15 @@ public static class AnimeShader
         Vector2 uv,
         in PreparedMaterial mat,
         in LightRig light,
+        RenderSettings rs,
         out V emissiveOut)
     {
         float ndotl = V.Dot(n, light.KeyDir);
         float ndotv = Math.Clamp(V.Dot(n, viewDir), 0f, 1f);
+        float oneMinusV = 1f - ndotv;
         V color;
         V specBloom = default;
+        float litWeight = 1f;
 
         if (!mat.ReceiveShadow)
         {
@@ -253,48 +358,79 @@ public static class AnimeShader
                 float sp = MathF.Pow(Math.Max(0f, V.Dot(n, half)), mat.SpecPow);
                 color += light.KeyColor * (sp * mat.Specular * 0.42f);
             }
+            if (mat.Iridescence > 0.01f)
+            {
+                V irid = IridescenceShift(ndotv, n.Y);
+                float iridAmt = mat.Iridescence * (0.28f + 0.45f * MathF.Pow(oneMinusV, 1.5f));
+                color = V.Lerp(color, color * (new V(0.65f) + irid * 0.72f), iridAmt);
+            }
         }
         else if (look == RenderLook.Anime)
         {
-            // HoYoverse / ZZZ crisp 2-step cel ramp with warm peach-rose skin shadows & cool cloth shadows.
             float shift = mat.IsSkin ? mat.ShadowShift * 0.45f : mat.ShadowShift;
             float t = ndotl + shift;
             float cel = mat.IsSkin ? SmoothStep(-0.02f, 0.085f, t) : SmoothStep(-0.025f, 0.045f, t);
+            litWeight = cel;
 
             V shadowTint = mat.HasExplicitShadowTint
                 ? mat.ShadowTint
                 : AutoShadowTint(albedo, mat.IsSkin);
 
-            // Deepen warm skin shadow slightly so nose bridge, under-chin, neck & knees sculpt crisply.
             if (mat.IsSkin)
                 shadowTint = new(shadowTint.X * 0.95f, shadowTint.Y * 0.90f, shadowTint.Z * 0.92f);
 
-            float depthScale = Math.Clamp(light.ShadowDepth / 0.76f, 0.80f, 1.10f);
+            float depthScale = Math.Clamp(light.ShadowDepth / 0.76f, 0.60f, 1.12f);
             V effShadowTint = new(
-                Math.Clamp(shadowTint.X * depthScale, 0.30f, 0.95f),
-                Math.Clamp(shadowTint.Y * depthScale, 0.28f, 0.93f),
-                Math.Clamp(shadowTint.Z * depthScale, 0.34f, 0.96f));
+                Math.Clamp(shadowTint.X * depthScale, 0.22f, 0.95f),
+                Math.Clamp(shadowTint.Y * depthScale, 0.20f, 0.93f),
+                Math.Clamp(shadowTint.Z * depthScale, 0.26f, 0.96f));
 
             V shadowCol = albedo * effShadowTint * light.Ambient;
             shadowCol += new V(0.014f, 0.013f, 0.024f) * (1f - cel);
 
-            // Gentle directional modeling across the lit zone so cheeks, nose & white fabrics never flatten.
             float litGrad = 0.94f + 0.075f * Math.Clamp(ndotl, 0f, 1f);
             V litCol = albedo * light.KeyColor * litGrad;
             color = V.Lerp(shadowCol, litCol, cel);
 
-            // Glossy Blinn-Phong / stylized GGX specular & metallic sheen.
-            if (mat.Specular > 0.005f || mat.Metallic > 0.005f)
+            // Hemisphere IBL, ground bounce & core-shadow crescent right at the terminator.
+            if (rs.BounceStrength > 0.005f)
+            {
+                float bStr = Math.Clamp(rs.BounceStrength, 0f, 1.5f);
+                float coreTerm = MathF.Exp(-((ndotl + 0.08f) * (ndotl + 0.08f)) / (0.14f * 0.14f));
+                color *= 1f - 0.18f * bStr * coreTerm;
+
+                float skyUp = Math.Clamp(n.Y * 0.5f + 0.5f, 0f, 1f);
+                float backBounce = SmoothStep(0.05f, -0.55f, ndotl) * 0.65f + SmoothStep(0.15f, -0.75f, n.Y) * 0.55f;
+                color += albedo * light.SkyColor * (skyUp * 0.10f * bStr);
+                color += albedo * light.BounceColor * (backBounce * 0.24f * bStr);
+            }
+
+            // Glossy Blinn-Phong / stylized GGX specular, anisotropic brushed metal & metallic sheen.
+            if (mat.Specular > 0.005f || mat.Metallic > 0.005f || mat.Anisotropy > 0.01f)
             {
                 V half = V.Normalize(light.KeyDir + viewDir);
                 float ndoth = Math.Max(0f, V.Dot(n, half));
                 float rawSpec = MathF.Pow(ndoth, mat.SpecPow);
+
+                if (mat.Anisotropy > 0.01f)
+                {
+                    V tangent = V.Normalize(V.Cross(n, MathF.Abs(n.Y) < 0.95f ? V.UnitY : V.UnitX));
+                    V bitangent = V.Cross(n, tangent);
+                    float th = V.Dot(tangent, half);
+                    float bh = V.Dot(bitangent, half);
+                    float aT = 0.36f;
+                    float aB = MathF.Max(0.055f, mat.Roughness * 0.32f);
+                    float denom = MathF.Max(0.08f, ndoth);
+                    float anisoExp = -((th * th) / (aT * aT) + (bh * bh) / (aB * aB)) / (denom * denom);
+                    float anisoSpec = MathF.Exp(MathF.Max(-20f, anisoExp));
+                    rawSpec = float.Lerp(rawSpec, MathF.Max(rawSpec, anisoSpec), mat.Anisotropy * 0.85f);
+                }
+
                 float stylized = 0.52f * SmoothStep(0.26f, 0.44f, rawSpec) + 0.48f * rawSpec;
                 float specAmt = stylized * mat.Specular * (0.40f + 0.60f * cel);
                 V specCol = V.Lerp(light.KeyColor, albedo * 1.45f + new V(0.12f), mat.Metallic);
                 color += specCol * specAmt;
 
-                // Only crisp intense specular peaks feed a subtle glint into bloom.
                 if (rawSpec > 0.82f && mat.Specular > 0.55f)
                     specBloom = specCol * ((rawSpec - 0.82f) * mat.Specular * 1.4f);
 
@@ -302,21 +438,17 @@ public static class AnimeShader
                 {
                     V refl = 2f * ndotv * n - viewDir;
                     float skyBand = SmoothStep(0.28f, 0.72f, refl.Y) * 0.48f + SmoothStep(-0.6f, -0.1f, refl.Y) * 0.14f;
-                    float metalRim = MathF.Pow(1f - ndotv, 2.0f) * 0.28f;
+                    float metalRim = oneMinusV * oneMinusV * 0.28f;
                     color = V.Lerp(color, albedo * (0.45f + skyBand + metalRim) * light.KeyColor + specCol * (specAmt * 1.15f), mat.Metallic * 0.65f);
                 }
             }
 
-            // Single crisp jagged anime hair angel-ring highlight band.
             if (mat.HairRing > 0.01f)
-            {
                 color += HairRingHighlight(albedo, n, ndotv, cel, mat, true);
-            }
 
-            // Directional Fresnel rim light strongly picking up silhouette edges.
             if (mat.Rim > 0.005f)
             {
-                float fresnel = MathF.Pow(1f - ndotv, 2.9f);
+                float fresnel = MathF.Pow(oneMinusV, 2.9f);
                 float dirGate = Math.Clamp(V.Dot(n, light.RimDir) * 0.62f + 0.56f, 0.18f, 1.0f);
                 float rimBand = SmoothStep(0.20f, 0.48f, fresnel * dirGate);
                 float lum = 0.2126f * albedo.X + 0.7152f * albedo.Y + 0.0722f * albedo.Z;
@@ -325,17 +457,16 @@ public static class AnimeShader
                 color += mat.RimColor * light.RimColor * rimAmt;
             }
         }
-        else // RenderLook.Soft (Blue Archive / Asuna Sketchfab luminous soft anime look)
+        else // RenderLook.Soft
         {
-            // Keep warm rose-peach shadow sculpting clearly legible on nose, chin, clavicle & white silk gloves!
             float halfLambert = ndotl * 0.5f + 0.5f;
             float softRamp = SmoothStep(0.24f, 0.78f, halfLambert + mat.ShadowShift * 0.32f);
+            litWeight = softRamp;
 
             V shadowTint = mat.HasExplicitShadowTint
                 ? mat.ShadowTint
                 : AutoShadowTint(albedo, mat.IsSkin);
 
-            // Preserve rich pastel shadow tint (warm rose on skin, delicate cool-lavender on white silk gloves).
             V softShadowTint = mat.IsSkin
                 ? V.Lerp(shadowTint, new V(0.89f, 0.72f, 0.74f), 0.15f)
                 : V.Lerp(shadowTint, new V(0.86f, 0.85f, 0.94f), 0.18f);
@@ -345,11 +476,37 @@ public static class AnimeShader
             V litCol = albedo * light.KeyColor * litGrad;
             color = V.Lerp(shadowCol, litCol, softRamp);
 
-            if (mat.Specular > 0.005f || mat.Metallic > 0.005f)
+            if (rs.BounceStrength > 0.005f)
+            {
+                float bStr = Math.Clamp(rs.BounceStrength, 0f, 1.5f);
+                float coreTerm = MathF.Exp(-((ndotl + 0.08f) * (ndotl + 0.08f)) / (0.16f * 0.16f));
+                color *= 1f - 0.12f * bStr * coreTerm;
+
+                float skyUp = Math.Clamp(n.Y * 0.5f + 0.5f, 0f, 1f);
+                float backBounce = SmoothStep(0.05f, -0.55f, ndotl) * 0.60f + SmoothStep(0.15f, -0.75f, n.Y) * 0.50f;
+                color += albedo * light.SkyColor * (skyUp * 0.08f * bStr);
+                color += albedo * light.BounceColor * (backBounce * 0.20f * bStr);
+            }
+
+            if (mat.Specular > 0.005f || mat.Metallic > 0.005f || mat.Anisotropy > 0.01f)
             {
                 V half = V.Normalize(light.KeyDir + viewDir);
                 float ndoth = Math.Max(0f, V.Dot(n, half));
                 float rawSpec = MathF.Pow(ndoth, mat.SpecPow * 0.78f);
+
+                if (mat.Anisotropy > 0.01f)
+                {
+                    V tangent = V.Normalize(V.Cross(n, MathF.Abs(n.Y) < 0.95f ? V.UnitY : V.UnitX));
+                    V bitangent = V.Cross(n, tangent);
+                    float th = V.Dot(tangent, half);
+                    float bh = V.Dot(bitangent, half);
+                    float aT = 0.38f;
+                    float aB = MathF.Max(0.06f, mat.Roughness * 0.35f);
+                    float denom = MathF.Max(0.08f, ndoth);
+                    float anisoSpec = MathF.Exp(MathF.Max(-20f, -((th * th) / (aT * aT) + (bh * bh) / (aB * aB)) / (denom * denom)));
+                    rawSpec = float.Lerp(rawSpec, MathF.Max(rawSpec, anisoSpec), mat.Anisotropy * 0.80f);
+                }
+
                 float specAmt = rawSpec * mat.Specular * (0.42f + 0.58f * softRamp) * 0.82f;
                 V specCol = V.Lerp(light.KeyColor, albedo * 1.35f + new V(0.10f), mat.Metallic);
                 color += specCol * specAmt;
@@ -359,13 +516,11 @@ public static class AnimeShader
             }
 
             if (mat.HairRing > 0.01f)
-            {
                 color += HairRingHighlight(albedo, n, ndotv, softRamp, mat, false);
-            }
 
             if (mat.Rim > 0.005f)
             {
-                float fresnel = MathF.Pow(1f - ndotv, 3.2f);
+                float fresnel = MathF.Pow(oneMinusV, 3.2f);
                 float dirGate = Math.Clamp(V.Dot(n, light.RimDir) * 0.5f + 0.6f, 0.25f, 1.0f);
                 float lum = 0.2126f * albedo.X + 0.7152f * albedo.Y + 0.0722f * albedo.Z;
                 float whiteGuard = 1f - 0.65f * SmoothStep(0.62f, 0.95f, lum);
@@ -374,10 +529,72 @@ public static class AnimeShader
             }
         }
 
+        // === Phase 2 Tactile Surface Finishes & Optical IBL ===
+        if (mat.ReceiveShadow)
+        {
+            // 1. Subsurface Scattering (warm crimson-amber translucency at skin terminator & backlit edges).
+            if (rs.Sss > 0.005f && mat.Sss > 0.005f)
+            {
+                float sssW = mat.Sss * Math.Clamp(rs.Sss, 0f, 1.5f);
+                float termScatter = SmoothStep(-0.48f, 0.16f, ndotl) * (1f - SmoothStep(0.02f, 0.52f, ndotl));
+                float backView = MathF.Pow(Math.Clamp(V.Dot(viewDir, -light.KeyDir) * 0.5f + 0.5f, 0f, 1f), 1.6f);
+                float edgeScatter = MathF.Pow(oneMinusV, 2.2f) * (0.45f + 0.55f * backView);
+                color += mat.SssColor * (sssW * (termScatter * 0.26f + edgeScatter * 0.32f));
+            }
+
+            // 2. Analytic Studio HDRI Environment Reflection (honoring Metallic vs Dielectric Fresnel).
+            if (rs.EnvironmentIntensity > 0.005f)
+            {
+                V refl = 2f * ndotv * n - viewDir;
+                V env = SampleStudioEnv(refl, mat.Roughness, light);
+                float f5 = MathF.Pow(oneMinusV, 5f);
+                V f0 = V.Lerp(new V(0.04f), albedo, mat.Metallic);
+                V fresnel = f0 + (V.One - f0) * f5;
+                float glossWeight = (1f - mat.Roughness * 0.78f);
+                color += env * fresnel * (rs.EnvironmentIntensity * (0.35f + 0.65f * glossWeight));
+            }
+
+            // 3. Glazed Clearcoat (sharp clear neutral glass-like specular + studio softbox over pigment).
+            if (mat.Clearcoat > 0.01f)
+            {
+                V half = V.Normalize(light.KeyDir + viewDir);
+                float ccSpec = MathF.Pow(Math.Max(0f, V.Dot(n, half)), mat.ClearcoatPow);
+                float ccFresnel = 0.04f + 0.96f * MathF.Pow(oneMinusV, 4.0f);
+                V refl = 2f * ndotv * n - viewDir;
+                V ccEnv = SampleStudioEnv(refl, mat.ClearcoatRoughness, light);
+                float envBoost = 0.22f + rs.EnvironmentIntensity * 0.45f;
+                V ccContribution = light.KeyColor * (ccSpec * mat.Clearcoat * 0.72f * (0.35f + 0.65f * litWeight))
+                    + ccEnv * (ccFresnel * mat.Clearcoat * envBoost);
+                color += ccContribution;
+                if (ccSpec > 0.85f && mat.Clearcoat > 0.5f)
+                    specBloom += light.KeyColor * ((ccSpec - 0.85f) * mat.Clearcoat * 1.1f);
+            }
+
+            // 4. Velvet / Micro-Fiber Grazing Sheen (inverted-Fresnel soft fabric rim lift).
+            if (mat.Sheen > 0.01f)
+            {
+                float sheenFresnel = MathF.Pow(oneMinusV, 2.3f);
+                float wrapVis = 0.38f + 0.62f * SmoothStep(-0.35f, 0.65f, ndotl);
+                float lum = 0.2126f * albedo.X + 0.7152f * albedo.Y + 0.0722f * albedo.Z;
+                float whiteGuard = 1f - 0.45f * SmoothStep(0.75f, 0.98f, lum);
+                color += mat.SheenColor * (sheenFresnel * wrapVis * mat.Sheen * 0.34f * whiteGuard);
+            }
+
+            // 5. Pearlescent Iridescence (view-angle thin-film cyan/violet/gold spectral shift).
+            if (mat.Iridescence > 0.01f)
+            {
+                V irid = IridescenceShift(ndotv, n.Y);
+                float iridW = mat.Iridescence * (0.20f + 0.62f * MathF.Pow(oneMinusV, 1.6f));
+                color = V.Lerp(color, color * 0.55f + irid * (0.42f + 0.35f * litWeight), iridW);
+            }
+        }
+
         // Apply smooth filmic soft-shoulder to non-emissive surfaces so white gloves & porcelain faces never clip.
         if (mat.Emissive > 0.2f)
         {
             V em = albedo * mat.Emissive;
+            if (mat.Iridescence > 0.01f)
+                em = V.Lerp(em, em * (new V(0.65f) + IridescenceShift(ndotv, n.Y) * 0.75f), mat.Iridescence * 0.55f);
             color += em * 0.85f;
             emissiveOut = em;
         }
@@ -396,19 +613,17 @@ public static class AnimeShader
     static V AutoShadowTint(V albedo, bool isSkin)
     {
         if (isSkin || (albedo.X > albedo.Y && albedo.Y >= albedo.Z * 0.88f && albedo.X > 0.58f && (albedo.X - albedo.Z) < 0.45f))
-            return new(0.86f, 0.63f, 0.66f); // Warm peach-rose anime skin shadow
-        return new(0.68f, 0.67f, 0.81f); // Clean cool-lavender/slate anime shadow for cloth & silk
+            return new(0.86f, 0.63f, 0.66f);
+        return new(0.68f, 0.67f, 0.81f);
     }
 
-    // Single crisp jagged anime angel-ring crown highlight band (eliminates concentric zebra striping).
+    // Single crisp jagged anime angel-ring crown highlight band.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     static V HairRingHighlight(V albedo, V n, float ndotv, float litFactor, in PreparedMaterial mat, bool crisp)
     {
-        // Restrict cleanly to the upper-mid front crown envelope so it never repeats on poles or lower bangs.
         if (n.Z < 0.06f || n.Y < 0.04f || n.Y > 0.72f) return default;
         float envelope = SmoothStep(0.06f, 0.28f, n.Z) * SmoothStep(0.04f, 0.16f, n.Y) * (1f - SmoothStep(0.54f, 0.72f, n.Y));
 
-        // Coherent view-space azimuth across adjacent ribbon locks (no disconnected per-lock UV seams).
         float az = MathF.Atan2(n.X, MathF.Max(0.12f, n.Z));
         float phase = az * 8.5f;
         float zig1 = SawTriangleWave(phase);
@@ -426,7 +641,6 @@ public static class AnimeShader
         V tint1 = V.Lerp(albedo * 1.28f + new V(0.28f), mat.HairRingColor, 0.78f);
         V result = tint1 * (ring1 * mat.HairRing * viewWeight * 0.68f * lumScale);
 
-        // Optional secondary tint hugs the lower fringe of the SAME single band (subtle chromatic accent).
         if (mat.HasSecondaryRing)
         {
             float d2 = MathF.Abs(bandPos - 0.312f);
@@ -436,12 +650,11 @@ public static class AnimeShader
         return result;
     }
 
-    // Asymmetric jagged anime sawtooth-triangle wave in [-1, 1].
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     static float SawTriangleWave(float x)
     {
         float t = x * (1f / MathF.PI);
-        float m = t - MathF.Floor(t * 0.5f) * 2f; // [0, 2)
+        float m = t - MathF.Floor(t * 0.5f) * 2f;
         float tri = m < 0.75f ? (m / 0.75f) : (2f - m) / 1.25f;
         return tri * 2f - 1f;
     }
@@ -537,7 +750,6 @@ public static class AnimeShader
                         int nk = hit[ni];
                         if (nk == 0 || outlineMask[ni] == 0) continue;
 
-                        // 1. Depth discontinuity (jawline over neck, fingers, hair locks over cheeks, thighs).
                         float dz = d0 - depth[ni];
                         if (dz > depthEdgeMin)
                         {
@@ -545,7 +757,6 @@ public static class AnimeShader
                             if (s > interiorEdge) interiorEdge = s;
                         }
 
-                        // 2. Normal crease discontinuity (collarbone, skirt pleats, corset ribs, glove folds).
                         if (d0 >= depth[ni] - 0.008f)
                         {
                             float dot = V.Dot(n0, normals[ni]);
@@ -562,7 +773,6 @@ public static class AnimeShader
                             }
                         }
 
-                        // 3. Part/material seam (bodysuit/corset/skirt/choker/cuff over skin).
                         if (g0 != partGroup[ni] && d0 >= depth[ni] - 0.004f)
                         {
                             if (!(g0 < 0 && partGroup[ni] < 0))
