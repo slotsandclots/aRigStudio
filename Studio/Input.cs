@@ -11,7 +11,7 @@ public partial class Editor
         start = last = e.GetPosition(View); moved = false;
         whole = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
         edit = false; draggedJoint = "";
-        if (mode == "Sculpt" && e.ChangedButton == MouseButton.Left && !Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)
+        if (mode == "Sculpt" && !EditingPortrait && e.ChangedButton == MouseButton.Left && !Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)
             && Current is { } sculpt && View.Pick(start).id == selected)
         {
             BeginStroke(sculpt, start, View.Pick(start).face, whole ? "Smooth" : tool, Keyboard.Modifiers.HasFlag(ModifierKeys.Control));
@@ -28,7 +28,7 @@ public partial class Editor
     }
     void MoveDrag(object sender, MouseEventArgs e)
     {
-        if (mode == "Sculpt") { View.Hover = e.GetPosition(View); View.InvalidateVisual(); }
+        if (mode == "Sculpt" && !EditingPortrait) { View.Hover = e.GetPosition(View); View.InvalidateVisual(); }
         if (!View.IsMouseCaptured) return;
         Point pt = e.GetPosition(View);
         if (!moved && (pt - start).Length < 3) return;

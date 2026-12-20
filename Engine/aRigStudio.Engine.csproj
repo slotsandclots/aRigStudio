@@ -12,6 +12,7 @@
     <AssemblyName>aRigStudio.Engine</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Studio/Portrait.cs;../Studio/PortraitPaint.cs;../Studio/PortraitPng.cs" LinkBase="Studio" />
     <Compile Include="../Studio/Scene.cs;../Studio/Polygon.cs;../Studio/MeshTools.cs;../Studio/Clay.cs;../Studio/Rig.cs;../Studio/Export.cs" LinkBase="Studio" />
     <EmbeddedResource Include="../Studio/Characters/*.glb" LogicalName="%(Filename).glb" />
     <InternalsVisibleTo Include="aRigStudio.Engine.Tests" />

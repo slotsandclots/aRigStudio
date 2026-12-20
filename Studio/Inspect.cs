@@ -27,18 +27,20 @@ public partial class Editor
         Inspector.Children.Add(dock);
         var slider = new Slider { Minimum = lo, Maximum = hi, Value = current ?? scene.Get(key, fallback), IsMoveToPointEnabled = true, Margin = new(2, 0, 2, 2) };
         Inspector.Children.Add(slider);
-        string Label() => slider.Value.ToString(hi > 10 ? "0°" : fallback == 1 || key.StartsWith("f/") || lo == 0 ? "0%" : "0.000", CultureInfo.InvariantCulture);
+        string Label() => slider.Value.ToString(hi > 10 ? "0°" : fallback == 1 || key == "portrait" || key.StartsWith("f/") || lo == 0 ? "0%" : "0.000", CultureInfo.InvariantCulture);
         val.Text = Label();
-        bool changing = false;
+        bool changing = false, recorded = false;
         slider.PreviewMouseLeftButtonDown += (_, e) =>
         {
             if (e.ClickCount == 2) { slider.Value = fallback; e.Handled = true; return; }
-            changing = true; Remember();
+            changing = true; recorded = false;
         };
         slider.PreviewMouseLeftButtonUp += (_, _) => changing = false;
+        slider.LostMouseCapture += (_, _) => changing = false;
         slider.ValueChanged += (_, _) =>
         {
-            if (!changing) Remember();
+            if (!changing || !recorded) Remember();
+            recorded = true;
             float n = (float)slider.Value;
             if (custom != null) custom(n); else scene.Values[key] = n;
             val.Text = Label(); Edited(Scene.Animated(key));
@@ -196,7 +198,7 @@ public partial class Editor
             Hint("Move the skeleton in Rig to bend this mesh. Detaching keeps the current shape.");
             B(Inspector, "Detach from skeleton", () => Change(() =>
             {
-                p.Points = rig.Posed[p.Id].ToList(); p.Skin = null;
+                p.Detach(rig);
             }));
             return;
         }

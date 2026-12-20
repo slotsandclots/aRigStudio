@@ -15,7 +15,7 @@ public partial class Editor
         if (previewDesign != design)
         {
             var draft = design.Create();
-            previewScene.Props = [draft]; previewScene.Colors = new() { { draft.Id, "E0B69C" } };
+            previewScene.Props = [draft]; previewScene.Colors = new() { { draft.Id, "F7CDBB" } };
             previewRig.Update(previewScene); previewDesign = design;
             View.Center = new(0, design.Height / 2, 0);
             View.Zoom = 1.55f / Math.Max(design.Height, (design.Span + .67f) * 2 * design.Scale);
@@ -50,21 +50,40 @@ public partial class Editor
     }
     void AddClay(Prop mesh)
     {
-        Remember(); scene.Props.Add(mesh); scene.Colors[mesh.Id] = "E0B69C";
+        Remember(); scene.Props.Add(mesh); scene.Colors[mesh.Id] = "F7CDBB";
         selected = mesh.Id; ClearFace(); Switch("Sculpt"); View.Spin = -.16f; View.Tilt = .04f; Fit();
         Say("Drag to sculpt. Hold Shift to smooth or Ctrl to reverse a stroke.");
     }
+    bool bodyDetails;
     void NewClay()
     {
-        Section(Inspector, "Create from scratch");
-        Hint("Choose your proportions first. Build creates a single editable body.");
-        Setting("Height", design.Height, 1.25f, 2.15f, v => design = design with { Height = v }, "0.00 m");
-        Setting("Head size", design.Head, .82f, 1.4f, v => design = design with { Head = v });
-        Setting("Build", design.Build, .79f, 1.18f, v => design = design with { Build = v });
-        Setting("Shoulder span", design.Shoulders, .86f, 1.23f, v => design = design with { Shoulders = v });
-        Setting("Leg length", design.Legs, .78f, 1.18f, v => design = design with { Legs = v });
+        Section(Inspector, "Starting proportions");
+        void Template(Figure plan) { design = plan; Inspect(); UpdatePreview(); }
+        var presets = Row();
+        B(presets, "Classic", () => Template(new()));
+        B(presets, "Dancer", () => Template(new(1.76f, .89f, .9f, .92f, 1.12f) { Waist = .91f, Hips = 1.12f, Chest = 1.06f, Arms = .89f, Thighs = 1.09f }));
+        B(presets, "Fighter", () => Template(new(1.87f, .88f, 1.03f, 1.16f, 1.04f) { Chest = 1.14f, Arms = 1.18f, Thighs = 1.14f, Hips = .94f }));
+        var tabs = Row();
+        B(tabs, "Frame", () => { bodyDetails = false; Inspect(); }, !bodyDetails);
+        B(tabs, "Body shape", () => { bodyDetails = true; Inspect(); }, bodyDetails);
+        if (bodyDetails)
+        {
+            Setting("Chest", design.Chest, .8f, 1.2f, v => design = design with { Chest = v });
+            Setting("Waist", design.Waist, .8f, 1.2f, v => design = design with { Waist = v });
+            Setting("Hips", design.Hips, .8f, 1.2f, v => design = design with { Hips = v });
+            Setting("Thighs", design.Thighs, .8f, 1.2f, v => design = design with { Thighs = v });
+            Setting("Arms", design.Arms, .8f, 1.2f, v => design = design with { Arms = v });
+        }
+        else
+        {
+            Setting("Height", design.Height, 1.25f, 2.15f, v => design = design with { Height = v }, "0.00 m");
+            Setting("Head size", design.Head, .82f, 1.4f, v => design = design with { Head = v });
+            Setting("Build", design.Build, .79f, 1.18f, v => design = design with { Build = v });
+            Setting("Shoulder span", design.Shoulders, .86f, 1.23f, v => design = design with { Shoulders = v });
+            Setting("Leg length", design.Legs, .78f, 1.18f, v => design = design with { Legs = v });
+        }
         B(Inspector, "Build figure", () => AddClay(design.Create()), true);
-        B(Inspector, "Reset proportions", () => { design = new(); Inspect(); UpdatePreview(); });
+        Hint("Set proportions before building. Then use Edit face or sculpt by hand.");
         Section(Inspector, "Other starting shapes");
         var row = Row();
         B(row, "Head study", () => AddClay(design.Create(true)));
@@ -95,6 +114,9 @@ public partial class Editor
             }
             return;
         }
+        if (EditingPortrait) { PortraitPanel(p); return; }
+        if (p.Portrait != null || p.Blueprint != null)
+            B(Inspector, "Edit face", () => OpenPortrait(p), true);
         Section(Inspector, p.Name + "   /   " + p.Points.Count.ToString("N0") + " points");
         if (p.Skin != null) Hint("Rest pose • Sculpting changes the mesh for every frame. Rig shows the animated pose.");
         var row = Row();
@@ -134,9 +156,20 @@ public partial class Editor
     }
     void FocusHead(Prop p)
     {
-        var bp = p.Blueprint!;
-        View.Center = V.Transform(new V(0, bp.Skull * bp.Scale, 0), p.Skin == null ? rig.World[p.Id] : M.Identity);
-        View.Zoom = 4.5f / (bp.Head * bp.Scale); View.Spin = View.Tilt = 0; Draw();
+        var bp = p.Blueprint;
+        var mat = p.Skin == null ? rig.World[p.Id] : M.Identity;
+        var center = bp == null ? V.Zero : new V(0, bp.Skull * bp.Scale, 0);
+        if (p.FaceAnchors is { } anchors)
+        {
+            V sum = default; int count = 0;
+            for (int i = 0; i < anchors.Count; i++)
+                if (anchors[i].Y >= -.16f) { sum += p.Points[i]; count++; }
+            if (count > 0) center = sum / count;
+        }
+        View.Center = V.Transform(center, mat);
+        float scale = Math.Max(.01f, V.TransformNormal(V.UnitY, mat).Length());
+        View.Zoom = 4.65f / ((bp == null ? 1 : bp.Head * bp.Scale) * scale);
+        View.Spin = View.Tilt = 0; Draw();
     }
     void BeginStroke(Prop p, Point pt, int face, string brush, bool inverse)
     {

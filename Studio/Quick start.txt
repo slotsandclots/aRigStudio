@@ -9,11 +9,27 @@ Use Ctrl+Z to undo, Ctrl+Y to redo and Ctrl+S to save an editable .arig file.
 
 Your first character
 
-Click Create from scratch at bottom left. Adjust height, head size, build,
-shoulders and leg length. Click Build figure to turn those settings into
-one continuous mesh. Alternatively start with a detailed head or a clay ball.
+Click Create from scratch at bottom left. Start from Classic, Dancer or Fighter.
+Use Frame for height, head size, build, shoulders and leg length. Body shape
+adjusts chest, waist, hips, thighs and arms. Set these before clicking Build
+figure. You can also start with Head study or Clay ball.
 Create from scratch starts a new scene. To keep your current scene and work
 on an existing shape, choose its name in the left panel and click Sculpt.
+
+Design the face
+
+Select a generated figure or head study and click Sculpt, then Edit face.
+Drag to turn the head. Use Front, ¾ and Side to check the shape. Shape changes
+the actual jaw, cheeks, chin, nose and lips. Eyes adjusts the lids, spacing,
+tilt, iris size, lashes and brows. Color sets the iris color, pupil and blush.
+Mouth adjusts the width, smile and opening. Double-click a slider to reset it.
+
+The eyes, brows and expression are painted onto the surface and follow it
+when you sculpt and pose. They stay the same throughout the animation.
+Hide details gives you plain clay and leaves the paint out of GLB exports.
+Show details brings it back. Click Brushes to return to hand sculpting.
+
+Sculpt the surface
 
 In Sculpt, drag on the surface to build up clay, carve grooves, grab a patch,
 smooth, pinch or flatten. Adjust radius and strength on the right. Hold Shift
