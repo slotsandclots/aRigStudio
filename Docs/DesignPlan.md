@@ -28,6 +28,26 @@ Noble's photo and Sketchfab link are a quality bar, not something to copy. A cha
 7. **Soft secondary motion** for hair, cloth and accessories.
 8. **Accessories that follow a body part**, such as an item floating above the head.
 
+## Visual target (added Dec 20 at Noble's request)
+
+Noble shared a video review of the character models from the game Silver Palace (2AM, "Silver Palace's 3D Models are Diabolical", Dec 14, 2026) and asked that its ideas and its overall visual output go into this plan. As with every reference, we learn the techniques and the quality level; we never copy those characters or use their model files.
+
+**The overall look we are aiming for:**
+
+- **Two looks, one character.** Every character renders in two styles the user can switch between: the **soft painted look** from the video (shading closer to realistic, gentle gradients, painted detail in textures) and the **classic two-tone anime look** (flat light and shadow bands with ink outlines). Both must survive export to Unreal and Unity.
+- **Muted base, bright accents.** Default palettes use less saturated, slightly shadowy base colours, so eyes, trims and accent colours stand out.
+- **Detail you can see from every side.** Decorations are built as real 3D shapes rather than painted flat; topology is clean even where it is complex. The best models in the video reach about 250,000 points, so the viewport and export must handle that.
+- **Every character looks different.** Faces and bodies vary in shape, not only in colour (see the face-profile and iris sliders below).
+- **No leftovers.** Hidden body parts under shoes and clothes are removed cleanly, and no baked shadows are left behind where a garment used to be.
+
+**Techniques from the video, by milestone:**
+
+- **Eyes (M6):** a clear outer shell over an iris that curves inward, so the eyes seem to follow the camera; painted irises with streaks of several colours; several highlight spots; real lashes on the upper and lower lids; eyeshadow shaped around the lashes; pupil shape options (round, slit and others); makeup layers such as glitter.
+- **Faces and bodies (M4, M6):** a **side-profile slider** for how far the nose and upper lip stick out, an **iris size** slider, and wide body-proportion ranges, so characters differ in silhouette.
+- **Hair (M7):** hair built as big shapes that fan out into clustered strand groups, braids, a strand texture, and **two shine bands in different colours that move as the view turns**.
+- **Clothing (M8):** modeled ornaments, ruffles and bunching, layered collars, half gloves, hats, lace straps that wrap around the ankle, see-through veils and coat tails, see-through fabric that lets skin tone show, worn and torn fabric, segmented armour pieces, and small, deliberate left-right differences.
+- **Detail level (M3):** drawing moves to the graphics card so a 250,000-point character stays smooth.
+
 ## Where things stand
 
 **What Codex's C# editor has** (`Studio/`):
@@ -70,16 +90,19 @@ Moved up from last place, because it is the biggest unknown and the whole point 
 - A short, written **import test** for each engine: skeleton, weights, face shapes, materials, animation. Noble runs the Unreal one on their PC, in the same Unreal version their Last Stop Motel project uses; the cloud can only check the file itself.
 - **Done when:** Mira exported with the Unreal profile imports into Unreal with no fix-ups and plays the wave animation, and the same holds for Unity.
 
-### M3. The anime look, everywhere
-- In the viewport: smooth shading, a perspective camera option, two or three tone bands for light and shadow, a soft rim light and an ink outline. Move drawing to the graphics card if the CPU renderer can't keep a full character smooth; keep the CPU path for tests and turnaround pictures.
-- **On export:** ship a ready-made anime material setup for Unreal and one for Unity (shading bands, outline, rim) with instructions, so the character looks the same in the game.
-- **Done when:** a turnaround sheet from aRigStudio and a screenshot from Unreal look alike side by side.
+### M3. The visual target, everywhere
+- Draw on the graphics card, so a 250,000-point character stays smooth; keep the CPU path for tests and turnaround pictures. Smooth shading and a perspective camera option.
+- **Two looks** with a switch: the soft painted look (gentle gradients, soft shadow colour, rim light) and the two-tone anime look (light and shadow bands, ink outline).
+- **Muted-base palettes** with accent colours as the default colour sets.
+- **On export:** ship ready-made material setups for both looks for Unreal and for Unity, with instructions, so the character looks the same in the game.
+- **Done when:** turnaround sheets in both looks from aRigStudio and screenshots from Unreal look alike side by side.
 
 ### M4. A character creator, the VRoid way
 This is the heart of goal 1. Characters come from settings, not from sculpting by hand.
 - Port the **recipe generator** to C#: read `characters/*.json`-style recipes and build body proportions, face colours, hair, outfit layers and accessories on the CC0 base.
 - New characters can be made from recipes; the three embedded characters stay as they are so old projects still open.
 - Every recipe setting has a slider in the editor and a line in the M1 text file.
+- Shape sliders that make characters differ in silhouette: side profile (nose and upper lip), iris size, and wide body-proportion ranges.
 - **Hide body skin under clothes** so it can't poke through.
 - **Done when:** a brand-new original character can be generated from a recipe, tweaked with sliders, and exported, all in C#.
 
@@ -91,20 +114,22 @@ This is the heart of goal 1. Characters come from settings, not from sculpting b
 ### M6. Faces
 - A face-shape editor: sculpt a change, save it as a named face shape, preview it with a slider.
 - Every new head gets a standard set: blink (each eye), smile, open mouth, the five mouth vowels, angry and sad brows, blush.
-- Layered eye parts with a "look at" control.
+- **Layered eyes:** a clear outer shell over an inward-curved iris, painted multi-colour irises, several highlights, pupil shape options, modeled upper and lower lashes, eyeshadow shaped around the lashes, and makeup layers. A "look at" control.
 - **Done when:** a recipe character blinks, smiles and talks through vowel shapes, and the shapes export with their names.
 
 ### M7. Hair
 - Replace the "helmet" with **free-standing locks**: each lock is a tapered ribbon along a curve with width, thickness, taper, twist and curl. Bangs, sides and back come from recipe settings first (as the old generator did), with a draw-a-curve tool to refine single locks.
-- Mirrored copies, a glossy highlight band, and one-click hair bones down each lock.
+- Locks grouped into big shapes that fan out into strand clusters, plus braids and a strand texture.
+- Mirrored copies, **two shine bands in different colours that move with the view**, and one-click hair bones down each lock.
 - **Done when:** a recipe can produce long, layered, curling hair that reads as separate locks from every side of the turnaround.
 
 ### M8. Clothing, costumes and accessories
 - Outfit layers from recipes (top, bottom, jacket, socks, shoes, straps), plus refinement tools: lift an area of the body into a garment, draw a strap along the body, add a loose cloth sheet that can be pinned to a hand.
-- Materials for cloth: double-sided, see-through, see-through patterns, soft sheen.
+- Detail pieces: modeled ornaments, ruffles and bunching, layered collars, half gloves, hats, lace straps, segmented armour, and small left-right differences.
+- Materials for cloth: double-sided, see-through (including fabric that lets skin tone show), see-through patterns, cut-out veils and coat tails, worn and torn edges, soft sheen.
 - **Accessories that follow a bone**, including ones that float above the head.
 - Costume test set for original adult characters: everyday outfit, a layered fantasy outfit, and the bunny costume from goal 8.
-- **Done when:** each costume in the test set can be built from a recipe and survives a turnaround and an arm-overhead pose without skin showing through.
+- **Done when:** each costume in the test set can be built from a recipe and survives a turnaround and an arm-overhead pose without skin showing through, and no hidden body parts or leftover shadows show.
 
 ### M9. Soft motion
 - **Spring bones** for hair, cloth and accessories: stiffness, drag and gravity per chain, with collision spheres on head and body.
@@ -125,6 +150,7 @@ This is the heart of goal 1. Characters come from settings, not from sculpting b
 ## Decisions from Noble
 
 - **Dec 19:** Wren becomes a fourth built-in starter character, next to Mira, Nova and Aria.
+- **Dec 19:** add the Silver Palace video's ideas and its overall visual output to the plan (see "Visual target").
 
 ## Rules for the team
 
