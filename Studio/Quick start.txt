@@ -49,7 +49,10 @@ Using the included characters
 
 Choose a starter at bottom left. This starts a new scene. Each scene supports
 one built-in character plus additional meshes. Mira has the most face controls.
+Wren is the newest starter. She wears trousers, so she has no skirt sliders,
+and she has no facial expressions or separate fingers yet.
 In Character, scroll for proportions, hair, skirt and facial expressions.
+Chest, Waist and Hips reshape the body and the clothes on it together.
 Double-click a slider to reset it. In Materials, click a surface, then pick a
 swatch. White removes a texture tint. Colours multiply the existing texture.
 
@@ -98,14 +101,18 @@ Use Save As after recovery. Keep your own backups of important projects.
 
 Export GLB writes the scene with textures, skeletons, facial shapes and motion
 where available. It is a separate file for use in other tools. Reopen .arig
-to continue editing. Try a small export in your game engine before production.
-Engine-specific materials and skeleton retargeting may need additional setup.
+to continue editing. In the save window, "Save as type" asks where the file
+is going: Unreal Engine, Unity, or Blender and other tools. The character is
+the same in all three. Only the bone names change, to follow each engine's
+naming. Try a small export in your game engine before production.
+Engine-specific materials may need additional setup. Using an engine's own
+animations still needs its retargeting step (Unreal) or a Humanoid setup (Unity).
 
 Preview limits
 
 This version has polygon editing, one animation clip and a software
 viewport. The new body is a mannequin with simplified hands and feet.
-The three included textured characters use preset controls instead of brushes.
+The four included characters use preset controls instead of brushes.
 There is no UV editor, texture painting, cloth
 simulation, FBX support or general GLB import. Large scenes may run slowly.
 Automatic joint weights are a starting point. Extreme poses can distort a

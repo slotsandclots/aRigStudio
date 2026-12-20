@@ -83,6 +83,10 @@ public partial class Editor
         LoadScene(Scene.Read(File.ReadAllText("checks/Figure.arig")), null);
         require(Current!.Skin!.Weights.Count == Current.Points.Count, "Skin weight mismatch");
         Scene.Write("checks/Figure.glb", Export.Glb(scene, rig));
+        foreach (var profile in new[] { ExportProfiles.Unity, ExportProfiles.Unreal })
+            Scene.Write($"checks/Figure-{profile.Id}.glb", Export.Glb(scene, rig, profile));
+        var layout = Sheet.Turnaround(scene, rig, 540);
+        Scene.Write("checks/Figure-views.png", Png.Write(layout.rgb, layout.w, layout.h));
         scene.RemoveKey(24); scene.Seek(0);
         require(scene.Rotation("leftLowerArm") == Quaternion.Identity, "Removed pose retained");
         scene.Values["r/leftUpperLeg/x"] = 45; rig.Update(scene);

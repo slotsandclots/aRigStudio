@@ -23,12 +23,18 @@ public sealed class Scene
     public Dictionary<string, float>? BeforePose { get; set; }
     public string Clip { get; set; } = "Take 01";
     public const int Fps = 24;
+    // The built-in characters, in the order the editor lists them. A project stores one of these
+    // names (or "Empty"), so only ever add to this list: removing or renaming a name stops old
+    // projects from opening.
+    public static readonly string[] Starters = ["Mira", "Nova", "Aria", "Wren"];
+    // Wren wears trousers, so the skirt length and flare settings do not apply to her.
+    public static bool HasSkirt(string model) => model != "Wren";
     public static readonly JsonSerializerOptions Options = new() { IncludeFields = true };
     public string Pack() => JsonSerializer.Serialize(this, Options);
     public static Scene Read(string json)
     {
         var s = JsonSerializer.Deserialize<Scene>(json, Options) ?? throw new InvalidDataException();
-        if (s.Format != 1 || s.Model is not ("Mira" or "Nova" or "Aria" or "Empty") ||
+        if (s.Format != 1 || (s.Model != "Empty" && !Starters.Contains(s.Model)) ||
             s.End is < 1 or > 2400 || s.Keys.Any(k => k.Key < 0 || k.Key > s.End || k.Value == null || k.Value.Keys.Any(key => !Animated(key))))
             throw new InvalidDataException("Unsupported project version, model or timeline.");
         foreach (var p in s.Props) p.Check();

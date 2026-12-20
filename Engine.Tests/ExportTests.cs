@@ -24,7 +24,7 @@ public class ExportTests
     }
 
     [Theory]
-    [InlineData("Mira"), InlineData("Nova"), InlineData("Aria")]
+    [InlineData("Mira"), InlineData("Nova"), InlineData("Aria"), InlineData("Wren")]
     public void AnimatedCharacterExportsValidGlb(string model)
     {
         var scene = new Scene { Model = model };

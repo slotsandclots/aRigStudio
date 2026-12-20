@@ -28,8 +28,11 @@ public class PortraitExportTests
         rig.Update(scene);
         var portrait = p.PortraitSurface(0xCFA681)!;
         Assert.NotNull(portrait);
-        byte[] glb = Export.Glb(scene, rig);
+        var profile = headOnly ? ExportProfiles.Neutral : smooth ? ExportProfiles.Unreal : ExportProfiles.Unity;
+        byte[] glb = Export.Glb(scene, rig, profile);
         var g = Mesh.GltfJson(glb);
+        if (!headOnly)
+            Assert.Contains(g["nodes"]!.AsArray(), n => n!["name"]!.ToString() == profile.Name("leftUpperLeg"));
         int bin = 28 + BitConverter.ToInt32(glb, 12);
         Assert.Equal(0, glb.Length % 4);
         foreach (var view in g["bufferViews"]!.AsArray())
@@ -49,7 +52,9 @@ public class PortraitExportTests
         var tex = g["textures"]![Rig.Index(mat["baseColorTexture"]!["index"])]!;
         var image = g["images"]![Rig.Index(tex["source"])]!;
         Assert.Equal("image/png", image["mimeType"]!.ToString());
-        Assert.Equal(PortraitPng.Encode(portrait), View(image["bufferView"]).ToArray());
+        var (pixels, width, height) = Png.Read(View(image["bufferView"]));
+        Assert.Equal((portrait.W, portrait.H), (width, height));
+        Assert.True(pixels.Select(value => value & 0xffffff).SequenceEqual(portrait.Pixels!));
         Assert.Null(g["meshes"]![1]!["primitives"]![0]!["attributes"]!["TEXCOORD_0"]);
 
         var indices = Read<int>(prim["indices"]);

@@ -38,10 +38,10 @@ used for general look only.
 
 - **Import OBJ**: choose `wren.obj`. It comes in as one mesh. Add or pick joints in Rig and bind with
   automatic weights to test the editor's own binding.
-- **As a pre-rigged character**: `wren.glb` already has its skeleton and weights. The editor's GLB
-  reader only loads the embedded characters, so adding Wren as a fourth starter needs a small code
-  change (embedding the file and listing it). That is left to the programmers; the existing three
-  characters are not touched.
+- **As a built-in starter**: Wren is the fourth starter character in the editor, next to Mira, Nova
+  and Aria. The editor embeds its own copy, `Studio/Characters/wren.glb`. After rebuilding Wren, copy
+  the new `wren.glb` over that file so the editor picks it up, and keep the 23 standard joint names
+  (extra joints such as fingers can be added after them).
 - **Game engines**: `wren.glb` imports as a standard skinned glTF in Unity (glTFast or UniGLTF), Unreal
   (glTF importer) and Blender.
 

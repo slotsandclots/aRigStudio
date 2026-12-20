@@ -1,0 +1,13 @@
+# Chest, waist and hips on two characters, with a sheet of each to compare.
+new Mira
+sheet shape-mira-before.png
+set chest 1.2
+set waist 0.9
+set hips 1.15
+sheet shape-mira-after.png
+
+new Wren
+set chest 0.9
+set waist 0.9
+set hips 1.1
+sheet shape-wren-after.png

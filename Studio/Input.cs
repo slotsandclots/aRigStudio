@@ -119,57 +119,8 @@ public partial class Editor
         else if (mode == "Materials") { material = item.id; Refresh(); }
         else Say("Choose Materials to tint a surface or Model to edit a mesh.");
     }
-    // Rotate around the joint in its parent's coordinate system. A hand or foot also
-    // drives the upper limb, so a drag can fold the elbow or knee without stretching.
-    void DragJoint(string name, V target)
-    {
-        var end = rig.Bones.First(j => j.Name == name);
-        if (end.Parent == "")
-        {
-            var t = target - end.Offset;
-            for (int i = 0; i < 3; i++) scene.Values["t/" + name + "/" + "xyz"[i]] = t[i];
-            return;
-        }
-        var middle = rig.Bones.First(j => j.Name == end.Parent);
-        if ((name.EndsWith("Hand") || name.EndsWith("Foot")) && middle.Parent != "")
-        {
-            var upper = rig.Bones.First(j => j.Name == middle.Parent);
-            V a = rig.World[upper.Name].Translation, b = rig.World[middle.Name].Translation, c = rig.World[name].Translation;
-            float l = V.Distance(a, b), r = V.Distance(b, c);
-            if (V.DistanceSquared(a, target) < 1e-8f || Math.Min(l, r) < .0001f) return;
-            V axis = V.Normalize(target - a);
-            float d = Math.Clamp(V.Distance(a, target), Math.Abs(l - r) + .00001f, l + r);
-            float x = (l * l - r * r + d * d) / (2 * d);
-            V bend = b - a - axis * V.Dot(b - a, axis);
-            if (bend.LengthSquared() < .000001f)
-            {
-                V pole = name.EndsWith("Foot") ? V.UnitZ : -V.UnitY;
-                bend = pole - axis * V.Dot(pole, axis);
-                if (bend.LengthSquared() < .000001f) bend = V.Cross(axis, V.UnitX);
-            }
-            V elbow = a + x * axis + V.Normalize(bend) * MathF.Sqrt(MathF.Max(0, l * l - x * x));
-            Aim(upper, b, elbow);
-            rig.Update(scene);
-            target = a + d * axis;
-        }
-        Aim(middle, rig.World[name].Translation, target);
-    }
-    void Aim(Joint pivot, V from, V to)
-    {
-        V center = rig.World[pivot.Name].Translation;
-        if (!M.Invert(rig.Parent(pivot.Parent), out var inverse)) return;
-        V a = V.TransformNormal(from - center, inverse), b = V.TransformNormal(to - center, inverse);
-        if (Math.Min(a.LengthSquared(), b.LengthSquared()) < 1e-10f) return;
-        a = V.Normalize(a); b = V.Normalize(b);
-        var turn = new Quaternion(V.Cross(a, b), 1 + V.Dot(a, b));
-        if (turn.LengthSquared() < 1e-9f) return;
-        var m = M.CreateFromQuaternion(Quaternion.Normalize(turn * scene.Rotation(pivot.Name)));
-        float pitch = MathF.Asin(Math.Clamp(-m.M32, -1, 1));
-        float yaw = MathF.Atan2(m.M31, m.M33), roll = MathF.Atan2(m.M12, m.M22);
-        if (Math.Abs(m.M32) > .999999f) { yaw = MathF.Atan2(-m.M13, m.M11); roll = 0; }
-        var angles = new V(pitch, yaw, roll) * (180 / MathF.PI);
-        for (int i = 0; i < 3; i++) scene.Values["r/" + pivot.Name + "/" + "xyz"[i]] = angles[i];
-    }
+    // The reach itself lives in Batch.cs so the no-mouse mode poses limbs the same way.
+    void DragJoint(string name, V target) => Posing.Reach(scene, rig, name, target);
     void Shortcuts(object sender, KeyEventArgs e)
     {
         if (Keyboard.FocusedElement is TextBox) return;

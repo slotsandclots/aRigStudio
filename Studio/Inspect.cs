@@ -91,11 +91,17 @@ public partial class Editor
         Body("Arm length", ["leftUpperArm", "rightUpperArm"], "x", .75f, 1.25f);
         Body("Leg width", ["leftUpperLeg", "rightUpperLeg"], "xz", .75f, 1.25f);
         Body("Hand size", ["leftHand", "rightHand"], "xyz", .7f, 1.4f);
+        Slide("Chest", "chest", .85f, 1.3f, 1);
+        Slide("Waist", "waist", .8f, 1.2f, 1);
+        Slide("Hips", "hips", .85f, 1.3f, 1);
         Section(Inspector, "Hair & clothing");
         Slide("Hair length", "hairLength", .6f, 2.1f, 1);
         Slide("Hair volume", "hairWidth", .97f, 1.22f, 1);
-        Slide("Skirt length", "skirtLength", .85f, 1.75f, 1);
-        Slide("Skirt flare", "skirtFlare", .9f, 1.45f, 1);
+        if (Scene.HasSkirt(scene.Model))
+        {
+            Slide("Skirt length", "skirtLength", .85f, 1.75f, 1);
+            Slide("Skirt flare", "skirtFlare", .9f, 1.45f, 1);
+        }
         B(Inspector, "Reset styling", () => Change(() =>
         {
             foreach (var k in new[] { "hairLength", "hairWidth", "skirtLength", "skirtFlare" }) scene.Values.Remove(k);
@@ -117,7 +123,7 @@ public partial class Editor
         }
         Section(Inspector, "Appearance");
         Hint("Click hair, clothing or skin in the viewport to adjust its tint.");
-        B(Inspector, "Reset proportions", () => Change(() => { foreach (var b in rig.Base) foreach (char a in "xyz") scene.Values.Remove("s/" + b.Name + "/" + a); }));
+        B(Inspector, "Reset proportions", () => Change(() => { foreach (var b in rig.Base) foreach (char a in "xyz") scene.Values.Remove("s/" + b.Name + "/" + a); foreach (var k in new[] { "chest", "waist", "hips" }) scene.Values.Remove(k); }));
     }
     void Add(Prop p, bool imported = false)
     {
@@ -289,8 +295,7 @@ public partial class Editor
     }
     void Preset(bool t) => Change(() =>
     {
-        foreach (var j in rig.Base) foreach (char a in "xyz") scene.Values.Remove("r/" + j.Name + "/" + a);
-        if (!t) { scene.Values["r/leftUpperArm/z"] = -65; scene.Values["r/rightUpperArm/z"] = 65; }
+        Posing.Rest(scene, rig, !t);
         Edited();
     });
 }

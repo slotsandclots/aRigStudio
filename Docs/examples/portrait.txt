@@ -1,0 +1,9 @@
+# Start a new figure and give it a face.
+figure height 1.76 head 95% waist 0.92 hips 1.1 legs 1.08
+shape jaw -0.35 cheeks 0.2 chin 0.1 nose 0.25
+paint color #357ED6 eyeWidth 1.05 arch 0.4 smile 0.6 part 0.2
+fit
+turn head 0 20 0
+picture face portrait.png
+save portrait.arig
+export portrait.glb
