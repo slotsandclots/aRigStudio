@@ -13,6 +13,8 @@ public sealed class Surface
     public bool LinearClamp;
     public string Alpha = "OPAQUE";
     public float Cutoff = .5f;
+    public MaterialStyle? Style;
+    public string MaterialGroup = "";
     public V[] Vertices = [], Normals = [], World = [], Directions = [];
     public V[] Original = [], OriginalNormals = [];
     public int PositionAccessor, NormalAccessor;
@@ -99,6 +101,9 @@ public sealed partial class Rig
     public List<Joint> Base = [];
     public List<Joint> Bones = [];
     public string[] Expressions = [];
+    public bool Procedural;
+    public List<SpringChain> Springs = [];
+    public List<SpringCollider> Colliders = [];
     public Dictionary<string, M> World = [];
     public Dictionary<string, V[]> Posed = [];
     // Where each built-in joint sits before any posing.
@@ -205,6 +210,30 @@ public sealed partial class Rig
         for (int k = 0; k < s.Weights.Length; k++)
             if (s.Weights[k] != 0 && s.Bones[k] < counted.Length && counted[s.Bones[k]]) share[k / 4] += s.Weights[k];
         return share;
+    }
+    public void InitProceduralShares()
+    {
+        World.Clear();
+        Rest.Clear();
+        var bind = new List<M>(Base.Count);
+        foreach (var bone in Base)
+        {
+            var mat = M.CreateTranslation(bone.Offset) * Parent(bone.Parent);
+            World[bone.Name] = mat;
+            Rest[bone.Name] = mat.Translation;
+            M.Invert(mat, out var inv);
+            bind.Add(inv);
+        }
+        Inverse = bind.ToArray();
+        foreach (var s in Parts)
+        {
+            s.World = new V[s.Vertices.Length];
+            s.Directions = new V[s.Vertices.Length];
+            s.Original = s.Vertices.ToArray();
+            s.OriginalNormals = s.Normals.ToArray();
+            s.Torso = Share(s, ["hips", "spine", "chest", "upperChest"]);
+            s.Seat = Share(s, ["hips", "spine", "leftUpperLeg", "rightUpperLeg"]);
+        }
     }
     public void Style(Scene s)
     {

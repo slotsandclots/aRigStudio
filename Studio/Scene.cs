@@ -26,6 +26,14 @@ public sealed class Scene
     public bool Pending { get; set; }
     public Dictionary<string, float>? BeforePose { get; set; }
     public string Clip { get; set; } = "Take 01";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RenderSettings? Render { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Recipe { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<SpringChain>? Springs { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<SpringCollider>? Colliders { get; set; }
     public const int Fps = 24;
     // The built-in characters, in the order the editor lists them. A project stores one of these
     // names (or "Empty"), so only ever add to this list: removing or renaming a name stops old

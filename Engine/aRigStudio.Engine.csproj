@@ -14,6 +14,7 @@
   <ItemGroup>
     <Compile Include="../Studio/Portrait.cs;../Studio/PortraitPaint.cs" LinkBase="Studio" />
     <Compile Include="../Studio/Scene.cs;../Studio/Polygon.cs;../Studio/MeshTools.cs;../Studio/Clay.cs;../Studio/Rig.cs;../Studio/Export.cs;../Studio/ExportProfiles.cs;../Studio/Picture.cs;../Studio/Batch.cs" LinkBase="Studio" />
+    <Compile Include="../Studio/Engine/**/*.cs" LinkBase="Studio/Engine" />
     <EmbeddedResource Include="../Studio/Characters/*.glb" LogicalName="%(Filename).glb" />
     <InternalsVisibleTo Include="aRigStudio.Engine.Tests" />
   </ItemGroup>

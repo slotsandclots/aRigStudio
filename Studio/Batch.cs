@@ -214,7 +214,7 @@ static class Letters
 
 // The no-mouse mode: carries out a list of plain instructions, one per line, on a project.
 // Docs/NoMouseMode.md describes every instruction.
-public sealed class Session
+public sealed partial class Session
 {
     public Scene Scene = new() { Model = "Empty" };
     public Rig Rig = new("Empty");
@@ -244,35 +244,46 @@ public sealed class Session
         ("skirtFlare", "skirtFlare", .9f, 1.45f)
     ];
     public static IEnumerable<string> Settings => Proportions.Select(p => p.Name).Concat(Styling.Select(s => s.Name));
-    static string Simple(string s) => s.Replace("-", "").Replace("_", "").Replace(" ", "").ToLowerInvariant();
-    static bool Same(string a, string b) => Simple(a) == Simple(b);
-    static InvalidOperationException Problem(string message) => new(message);
-    static float Number(string word)
+    internal static string Simple(string s) => s.Replace("-", "").Replace("_", "").Replace(" ", "").ToLowerInvariant();
+    internal static bool Same(string a, string b) => Simple(a) == Simple(b);
+    internal static InvalidOperationException Problem(string message) => new(message);
+    internal static float Number(string word)
     {
         if (!float.TryParse(word.TrimEnd('%'), NumberStyles.Float, Plain, out float v) || !float.IsFinite(v)) throw Problem($"\"{word}\" is not a number.");
         return word.EndsWith('%') ? v / 100 : v;
     }
-    void Say(string message) => Log.Add(message);
-    string PathOf(string name) => Path.GetFullPath(Path.Combine(Folder, name));
-    void Remember() => undo.Push(Scene.Pack());
-    void Load(Scene next)
+    internal void Say(string message) => Log.Add(message);
+    internal string PathOf(string name) => Path.GetFullPath(Path.Combine(Folder, name));
+    internal void Remember() => undo.Push(Scene.Pack());
+    internal void LoadRig(Scene next, Rig rig)
     {
-        var rig = new Rig(next.Model);
         rig.Update(next);
         Scene = next; Rig = rig;
     }
+    partial void LoadRecipe(Scene next, ref Rig? built);
+    partial void RunRenderCommand(string[] w, string rest, ref bool handled);
+    partial void RunRecipeCommand(string[] w, string rest, ref bool handled);
+    partial void RunRigCommand(string[] w, string rest, ref bool handled);
+    void Load(Scene next)
+    {
+        Rig? rig = null;
+        if (next.Recipe != null) LoadRecipe(next, ref rig);
+        rig ??= new Rig(next.Model);
+        LoadRig(next, rig);
+    }
     // A pose change is recorded at the current frame when the project already has an animation,
     // as the editor does with Auto key on.
-    void Posed()
+    internal void Posed()
     {
         if (Scene.Keys.Count > 0) Scene.Key(Scene.Playhead);
         Rig.Update(Scene);
     }
-    void NeedCharacter(string what)
+    internal void NeedCharacter(string what)
     {
-        if (Scene.Model == "Empty") throw Problem($"{what} needs a built-in character. Start with: new Mira");
+        if (Scene.Model == "Empty" && Scene.Recipe == null && Rig.Base.Count == 0)
+            throw Problem($"{what} needs a built-in character. Start with: new Mira");
     }
-    string Joint(string word) => Rig.Bones.FirstOrDefault(b => Same(b.Name, word))?.Name
+    internal string Joint(string word) => Rig.Bones.FirstOrDefault(b => Same(b.Name, word))?.Name
         ?? throw Problem($"There is no joint called \"{word}\". Joints: {string.Join(", ", Rig.Bones.Select(b => b.Name))}.");
 
     public void RunFile(string path)
@@ -363,10 +374,18 @@ public sealed class Session
                 Count(1, 1, "pose relax   (or: pose t)");
                 NeedCharacter("pose");
                 bool relaxed = Same(w[1], "relax") || Same(w[1], "relaxed");
-                if (!relaxed && !Same(w[1], "t") && !Same(w[1], "tpose")) throw Problem("Use: pose relax   or   pose t");
-                Remember(); Posing.Rest(Scene, Rig, relaxed); Posed();
-                Say(relaxed ? "Arms lowered, everything else straight." : "T-pose.");
-                break;
+                if (relaxed || Same(w[1], "t") || Same(w[1], "tpose"))
+                {
+                    Remember(); Posing.Rest(Scene, Rig, relaxed); Posed();
+                    Say(relaxed ? "Arms lowered, everything else straight." : "T-pose.");
+                    break;
+                }
+                {
+                    bool handledPose = false;
+                    RunRigCommand(w, rest, ref handledPose);
+                    if (handledPose) break;
+                }
+                throw Problem("Use: pose relax   or   pose t");
             case "wave":
                 Count(0, 0, "wave");
                 NeedCharacter("wave");
@@ -396,7 +415,7 @@ public sealed class Session
                 string back = "";
                 for (int i = 0; i < steps; i++) back = undo.Pop();
                 var earlier = Scene.Read(back);
-                if (earlier.Model == Scene.Model) { Scene = earlier; Rig.Update(Scene); } else Load(earlier);
+                if (earlier.Model == Scene.Model && earlier.Recipe == Scene.Recipe) { Scene = earlier; Rig.Update(Scene); } else Load(earlier);
                 Say(steps == 1 ? "Undid the last change." : $"Undid the last {steps} changes.");
                 break;
             case "save":
@@ -444,6 +463,13 @@ public sealed class Session
                 Describe();
                 break;
             default:
+                {
+                    bool handled = false;
+                    RunRenderCommand(w, rest, ref handled);
+                    if (!handled) RunRecipeCommand(w, rest, ref handled);
+                    if (!handled) RunRigCommand(w, rest, ref handled);
+                    if (handled) break;
+                }
                 throw Problem($"Unknown instruction \"{w[0]}\". Instructions: new, open, figure, fit, shape, paint, set, reset, color, face, turn, reach, pose, wave, frame, key, undo, save, export, sheet, picture, list.");
         }
     }
