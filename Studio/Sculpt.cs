@@ -1,0 +1,229 @@
+namespace Studio;
+
+public partial class Editor
+{
+    Figure design = new();
+    Figure? previewDesign;
+    readonly Scene previewScene = new() { Model = "Empty" };
+    readonly Rig previewRig = new("Empty");
+    bool Previewing => mode == "Sculpt" && scene.Model == "Empty" && scene.Props.Count == 0;
+    readonly DispatcherTimer previewTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
+    void UpdatePreview()
+    {
+        previewTimer.Stop();
+        if (!Previewing) return;
+        if (previewDesign != design)
+        {
+            var draft = design.Create();
+            previewScene.Props = [draft]; previewScene.Colors = new() { { draft.Id, "E0B69C" } };
+            previewRig.Update(previewScene); previewDesign = design;
+            View.Center = new(0, design.Height / 2, 0);
+            View.Zoom = 1.55f / Math.Max(design.Height, (design.Span + .67f) * 2 * design.Scale);
+        }
+        View.Sculpting = false;
+        View.Render(previewScene, previewRig);
+    }
+    string tool = "Clay";
+    bool symmetry = true;
+    float size = 48, power = .38f;
+    Stroke? stroke;
+    double strokeTravel;
+    sealed record Stroke(Prop Mesh, List<int>[] Links, V Center, int Face, string Brush, bool Inverted, V[] Initial);
+    void Setting(string label, float current, float min, float max, Action<float> set, string format = "0%")
+    {
+        var row = new DockPanel { Margin = new(1, 6, 1, 0) };
+        var number = Text(row, current.ToString(format), Mint); DockPanel.SetDock(number, Dock.Right); Text(row, label);
+        Inspector.Children.Add(row);
+        var s = new Slider { Minimum = min, Maximum = max, Value = current, IsMoveToPointEnabled = true, Margin = new(3, 1, 3, 3) };
+        s.ValueChanged += (_, _) =>
+        {
+            number.Text = s.Value.ToString(format); set((float)s.Value);
+            if (Previewing) { previewTimer.Stop(); previewTimer.Start(); }
+        };
+        Inspector.Children.Add(s);
+    }
+    void StartFigure()
+    {
+        if (!Leave()) return;
+        LoadScene(new() { Model = "Empty" }, null);
+        Switch("Sculpt");
+    }
+    void AddClay(Prop mesh)
+    {
+        Remember(); scene.Props.Add(mesh); scene.Colors[mesh.Id] = "E0B69C";
+        selected = mesh.Id; ClearFace(); Switch("Sculpt"); View.Spin = -.16f; View.Tilt = .04f; Fit();
+        Say("Drag to sculpt. Hold Shift to smooth or Ctrl to reverse a stroke.");
+    }
+    void NewClay()
+    {
+        Section(Inspector, "Create from scratch");
+        Hint("Choose your proportions first. Build creates a single editable body.");
+        Setting("Height", design.Height, 1.25f, 2.15f, v => design = design with { Height = v }, "0.00 m");
+        Setting("Head size", design.Head, .82f, 1.4f, v => design = design with { Head = v });
+        Setting("Build", design.Build, .79f, 1.18f, v => design = design with { Build = v });
+        Setting("Shoulder span", design.Shoulders, .86f, 1.23f, v => design = design with { Shoulders = v });
+        Setting("Leg length", design.Legs, .78f, 1.18f, v => design = design with { Legs = v });
+        B(Inspector, "Build figure", () => AddClay(design.Create()), true);
+        B(Inspector, "Reset proportions", () => { design = new(); Inspect(); UpdatePreview(); });
+        Section(Inspector, "Other starting shapes");
+        var row = Row();
+        B(row, "Head study", () => AddClay(design.Create(true)));
+        B(row, "Clay ball", () => { var p = Prop.Primitive("Sphere"); p.Subdivide(); p.Subdivide(); AddClay(p); });
+    }
+    void RigFigure()
+    {
+        if (Current is not { Blueprint: { } plan, Skin: null } p || scene.Joints.Count > 0 || rig.Base.Count > 0) return;
+        if (p.Parent != "" || scene.Scale(p.Id) != V.One || scene.Move(p.Id) != V.Zero || scene.Rotation(p.Id) != Quaternion.Identity ||
+           scene.Keys.Values.Any(k => k.Keys.Any(n => n.Contains(p.Id))))
+        {
+            Say("Reset the figure's position, rotation and scale before adding its skeleton."); return;
+        }
+        Remember();
+        scene.Joints = plan.Skeleton(); rig.Update(scene);
+        p.Skin = plan.Bind(p, rig);
+        bone = "head"; Switch("Rig"); Say("Drag a wrist or ankle. Sculpt returns this figure to its resting pose for editing.");
+    }
+    void SculptPanel()
+    {
+        if (Current is not { } p)
+        {
+            if (scene.Model == "Empty") NewClay();
+            else
+            {
+                Section(Inspector, "New sculpture"); Hint("The built-in models use their own character controls. Start a new figure, or add a mesh in Model.");
+                B(Inspector, "Create from scratch", StartFigure, true);
+            }
+            return;
+        }
+        Section(Inspector, p.Name + "   /   " + p.Points.Count.ToString("N0") + " points");
+        if (p.Skin != null) Hint("Rest pose • Sculpting changes the mesh for every frame. Rig shows the animated pose.");
+        var row = Row();
+        foreach (string label in new[] { "Clay", "Carve", "Grab", "Smooth", "Pinch", "Flatten" })
+            B(row, label, () => { tool = label; Inspect(); }, tool == label);
+        Hint(tool switch
+        {
+            "Clay" => "Build volume along the surface.",
+            "Carve" => "Press a groove into the surface.",
+            "Grab" => "Pull a patch in the direction you drag.",
+            "Smooth" => "Soften bumps and sharp transitions.",
+            "Pinch" => "Draw nearby points into a ridge.",
+            _ => "Level a patch against the surface plane."
+        });
+        Setting("Brush radius", size, 6, 180, v => { size = v; View.Radius = v; View.InvalidateVisual(); }, "0 px");
+        Setting("Strength", power, .02f, 1, v => power = v);
+        B(Inspector, symmetry ? "Mirror X   •   On" : "Mirror X   •   Off", () => { symmetry = !symmetry; Refresh(); }, symmetry);
+        Hint("Shift smooths. Ctrl reverses clay, carve and pinch. Alt + drag or drag empty space to orbit.");
+        Section(Inspector, "Surface");
+        row = Row();
+        B(row, "Subdivide", () => Change(() => { p.Subdivide(); ClearFace(); }));
+        B(row, p.Smooth ? "Smooth shading" : "Flat shading", () => Change(() => p.Smooth = !p.Smooth), p.Smooth);
+        B(row, "Frame mesh", () => FocusMesh(p));
+        B(row, "Tint", () => { material = p.Id; Switch("Materials"); });
+        if (p.Blueprint != null && p.Skin == null && rig.Bones.Count == 0)
+            B(Inspector, "Add fitted skeleton", RigFigure, true);
+        if (p.Blueprint != null) B(Inspector, "Focus head", () => FocusHead(p));
+        Hint("Subdivide for smaller details. Each stroke is one undo step.");
+    }
+    void FocusMesh(Prop p)
+    {
+        var points = rig.Posed[p.Id];
+        V min = points.Aggregate(V.Min), max = points.Aggregate(V.Max);
+        View.Center = (min + max) * .5f;
+        View.Zoom = Math.Clamp(1.62f / Math.Max(.001f, Math.Max(max.Y - min.Y, Math.Max(max.Z - min.Z, max.X - min.X))), .003f, 150);
+        Draw();
+    }
+    void FocusHead(Prop p)
+    {
+        var bp = p.Blueprint!;
+        View.Center = V.Transform(new V(0, bp.Skull * bp.Scale, 0), p.Skin == null ? rig.World[p.Id] : M.Identity);
+        View.Zoom = 4.5f / (bp.Head * bp.Scale); View.Spin = View.Tilt = 0; Draw();
+    }
+    void BeginStroke(Prop p, Point pt, int face, string brush, bool inverse)
+    {
+        Remember();
+        strokeTravel = 0;
+        p.Pairs();
+        stroke = new(p, p.Neighbors(), View.SurfaceAt(pt), face, brush, inverse, p.Points.ToArray());
+        if (brush != "Grab") Stamp(stroke, pt, V.Zero);
+    }
+    static V Reflect(V v) => new(-v.X, v.Y, v.Z);
+    void ContinueStroke(Stroke s, Point from, Point to)
+    {
+        if (s.Brush == "Grab")
+        {
+            Stamp(s, to, View.Unproject((float)(to.X - start.X), (float)(to.Y - start.Y))); return;
+        }
+        double length = (to - from).Length;
+        double spacing = Math.Max(2, size * .23);
+        if (length == 0) return;
+        bool applied = false;
+        for (double at = spacing - strokeTravel; at <= length; at += spacing)
+        {
+            var pt = from + (to - from) * (at / length);
+            Stamp(s, pt, default, false);
+            applied = true;
+        }
+        strokeTravel = (strokeTravel + length) % spacing;
+        if (applied) Draw(true);
+    }
+    void Stamp(Stroke s, Point pt, V motion, bool redraw = true)
+    {
+        var p = s.Mesh; bool grab = s.Brush == "Grab";
+        var hit = View.Pick(pt);
+        if (!grab && hit.id != p.Id) return;
+        int face = grab ? s.Face : hit.face;
+        V center = grab ? s.Center : View.SurfaceAt(pt);
+        var matrix = p.Skin == null ? rig.World[p.Id] : M.Identity;
+        if (!M.Invert(matrix, out var inv)) return;
+        float radius = size / View.Unit;
+        V[] source = grab ? s.Initial : p.Points.ToArray();
+        V[] world = source.Select(v => V.Transform(v, matrix)).ToArray();
+        V[] normals = p.Normals(world);
+        V plane = p.Normal(face, world);
+        var seen = new HashSet<int>();
+        var queue = new Queue<int>(p.Faces[face]);
+        var changes = new Dictionary<int, (V delta, float strength)>();
+        // Walk adjacent vertices from the visible face. Disconnected shells and the
+        // far side of a limb stay out of the brush even if they overlap on screen.
+        while (queue.TryDequeue(out int i))
+        {
+            if (!seen.Add(i)) continue;
+            V offset = world[i] - center;
+            float t = offset.Length() / radius;
+            if (t >= 1 || V.Dot(normals[i], plane) < -.05f || (!grab && !View.Visible(world[i], .004f + 2 / View.Unit))) continue;
+            foreach (int j in s.Links[i]) if (!seen.Contains(j)) queue.Enqueue(j);
+            float weight = (1 - t * t) * (1 - t * t);
+            float amount = power * weight;
+            float sign = s.Inverted ? -1 : 1;
+            V delta = s.Brush switch
+            {
+                "Grab" => motion * (Math.Min(1, power * 2.5f) * weight),
+                "Smooth" => (s.Links[i].Aggregate(V.Zero, (v, j) => v + world[j]) / s.Links[i].Count - world[i]) * amount,
+                "Flatten" => -plane * V.Dot(offset, plane) * amount,
+                "Pinch" => (plane * V.Dot(offset, plane) - offset) * (.28f * amount * sign),
+                _ => normals[i] * (radius * .11f * amount * sign * (s.Brush == "Carve" ? -1 : 1))
+            };
+            if (TryMovePoint(matrix, source[i], delta, out var next)) changes[i] = (next - source[i], weight);
+        }
+        if (changes.Count == 0) { Say("No points under the brush. Increase the radius or subdivide the mesh."); return; }
+        // Update each pair once, including the middle where the brushes overlap.
+        if (symmetry)
+        {
+            var partners = p.Pairs();
+            bool unmatched = false;
+            foreach (var (i, change) in changes.ToArray())
+            {
+                int mirror = partners[i];
+                if (mirror < 0) { unmatched = true; continue; }
+                if (mirror == i) { changes[i] = (change.delta with { X = 0 }, change.strength); continue; }
+                if (!changes.TryGetValue(mirror, out var other) || change.strength > other.strength ||
+                   (change.strength == other.strength && source[i].X > 0))
+                    changes[mirror] = (Reflect(change.delta), change.strength);
+            }
+            if (unmatched) Say("Some points have no matching partner. Only the brushed side changed there.");
+        }
+        foreach (var (i, value) in changes) p.Points[i] = source[i] + value.delta;
+        p.Smooth = true;
+        if (redraw) Draw(true);
+    }
+}

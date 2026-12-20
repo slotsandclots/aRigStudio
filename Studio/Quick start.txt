@@ -1,0 +1,99 @@
+aRigStudio   |   Windows preview
+
+Start here
+
+Double-click aRigStudio.exe. The characters are built in. You can work offline.
+To see Mira move, choose Animate, click Load wave example and press Space.
+Pause, choose Rig and drag a wrist. Press Space to watch your edit play back.
+Use Ctrl+Z to undo, Ctrl+Y to redo and Ctrl+S to save an editable .arig file.
+
+Your first character
+
+Click Create from scratch at bottom left. Adjust height, head size, build,
+shoulders and leg length. Click Build figure to turn those settings into
+one continuous mesh. Alternatively start with a detailed head or a clay ball.
+Create from scratch starts a new scene. To keep your current scene and work
+on an existing shape, choose its name in the left panel and click Sculpt.
+
+In Sculpt, drag on the surface to build up clay, carve grooves, grab a patch,
+smooth, pinch or flatten. Adjust radius and strength on the right. Hold Shift
+to smooth. Ctrl reverses clay, carve and pinch. Alt + drag or drag the empty
+background to orbit. Right-drag pans. Use Focus head to work on facial forms.
+Mirror X applies the same stroke to paired points across the local centre.
+Turn it off for asymmetric detail. Unmatched points only change on one side.
+Use Subdivide to add detail and round the surface. This increases file size.
+
+When the figure is ready, click Add fitted skeleton. Drag a wrist or ankle
+in Rig. The skeleton fits the original proportions, so extreme reshaping may
+need manual weight adjustments. Sculpt shows the selected bound mesh at rest
+and edits its underlying shape across all frames. Use Rig to inspect the pose.
+Try opening Examples/Figure.arig to inspect a sculpted and rigged example.
+
+Using the included characters
+
+Choose a starter at bottom left. This starts a new scene. Each scene supports
+one built-in character plus additional meshes. Mira has the most face controls.
+In Character, scroll for proportions, hair, skirt and facial expressions.
+Double-click a slider to reset it. In Materials, click a surface, then pick a
+swatch. White removes a texture tint. Colours multiply the existing texture.
+
+Getting around
+
+Drag empty space to orbit. Right-drag to pan. Roll the mouse wheel to zoom.
+F fits the scene. Face brings the character closer. Grid and Wire toggle guides.
+If the model disappears after moving the camera, click Fit.
+
+Build a prop
+
+Choose Empty studio, then Cube. Use Fit for a close view. Click one side and
+choose Extrude to pull it out or Inset to create a smaller face inside it.
+Choose Reshape mesh and drag a selected face or its corners. Orbit view locks
+the shape while you move the camera. Hold Shift and drag to move a free object.
+Scroll down in Model for position, rotation and size. Distances are in metres.
+Import OBJ reads geometry only. Materials, textures and rigs are not imported.
+Use clean simple faces. Self-crossing outlines can give unexpected results.
+
+Rig your own mesh
+
+In Rig, add a joint. Add another to make a chain. Position them with the
+offset sliders. Select your object on the left. In Model, choose a bone to
+attach a rigid object to it, or bind with automatic weights for bending.
+Binding captures the CURRENT pose. Do this before animating whenever possible.
+To refine a bend, click a face and then a corner. Pick its two joints and
+adjust the second joint's weight. Use Rig to test your changes.
+The starter characters already have their own skeleton and skin weights.
+
+Animate
+
+Press I to save the first pose. Click another time, then move a joint, change
+an expression or move an object. With Auto key on, the new pose is recorded.
+With Auto key off, press I for each pose. Each key stores the whole pose.
+Drag gold diamonds to change timing. Copy and Paste reuse a pose at a new frame.
+Arrow keys step through frames. Space plays and pauses. The timeline uses
+24 frames per second. One project holds one clip. Save As makes a separate take.
+Size, geometry, skin weights and material edits apply to the entire clip.
+
+Keep your work
+
+Use Save for the editable .arig project. Use Browse autosaves to recover one
+of the last three snapshots for a session. The app takes a snapshot every
+45 seconds while there are unsaved changes. Sort by date to find recent copies.
+Use Save As after recovery. Keep your own backups of important projects.
+
+Export GLB writes the scene with textures, skeletons, facial shapes and motion
+where available. It is a separate file for use in other tools. Reopen .arig
+to continue editing. Try a small export in your game engine before production.
+Engine-specific materials and skeleton retargeting may need additional setup.
+
+Preview limits
+
+This version has polygon editing, one animation clip and a software
+viewport. The new body is a mannequin with simplified hands and feet.
+The three included textured characters use preset controls instead of brushes.
+There is no UV editor, texture painting, cloth
+simulation, FBX support or general GLB import. Large scenes may run slowly.
+Automatic joint weights are a starting point. Extreme poses can distort a
+mesh, and hair or clothing can intersect the character.
+
+The Mira base is from the CC0 VRoid Project base, as described in the
+included Characters license note.

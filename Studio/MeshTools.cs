@@ -1,0 +1,162 @@
+namespace Studio;
+
+public partial class Prop
+{
+    public bool Smooth { get; set; }
+    public int[]? Partners { get; set; }
+    public int[] Pairs()
+    {
+        if (Partners?.Length == Points.Count) return Partners;
+        // Establish point identities before any asymmetric edits and save them with the mesh.
+        float epsilon = Math.Max(1e-7f, (Points.Aggregate(V.Max) - Points.Aggregate(V.Min)).Length() * 1e-5f);
+        (int, int, int) Cell(V v) => ((int)MathF.Round(v.X / epsilon), (int)MathF.Round(v.Y / epsilon), (int)MathF.Round(v.Z / epsilon));
+        var map = new Dictionary<(int, int, int), int>();
+        for (int i = 0; i < Points.Count; i++) map[Cell(Points[i])] = i;
+        Partners = new int[Points.Count]; Array.Fill(Partners, -1);
+        for (int i = 0; i < Points.Count; i++)
+        {
+            V p = Points[i]; var (x, y, z) = Cell(new V(-p.X, p.Y, p.Z));
+            if (Partners[i] >= 0) continue;
+            float best = epsilon * epsilon; int match = -1;
+            for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) for (int c = -1; c <= 1; c++)
+            {
+                if (!map.TryGetValue((x + a, y + b, z + c), out int j) || Partners[j] >= 0) continue;
+                float d = V.DistanceSquared(Points[j], new V(-p.X, p.Y, p.Z));
+                if (d < best) { match = j; best = d; }
+            }
+            if (match >= 0) { Partners[i] = match; Partners[match] = i; }
+        }
+        return Partners;
+    }
+    public Figure? Blueprint { get; set; }
+    public V[] Normals(IReadOnlyList<V> points)
+    {
+        var result = new V[points.Count];
+        foreach (var face in Faces)
+        {
+            V n = default, origin = points[face[0]];
+            for (int j = 2; j < face.Length; j++)
+                n += V.Cross(points[face[j - 1]] - origin, points[face[j]] - origin);
+            foreach (int i in face) result[i] += n;
+        }
+        for (int i = 0; i < result.Length; i++) result[i] = result[i].LengthSquared() > 1e-18f ? V.Normalize(result[i]) : V.UnitY;
+        return result;
+    }
+
+    public List<int>[] Neighbors()
+    {
+        var rows = Enumerable.Range(0, Points.Count).Select(_ => new List<int>(6)).ToArray();
+        foreach (var face in Faces) for (int j = 0; j < face.Length; j++)
+        {
+            int a = face[j], b = face[(j + 1) % face.Length];
+            if (!rows[a].Contains(b)) rows[a].Add(b);
+            if (!rows[b].Contains(a)) rows[b].Add(a);
+        }
+        return rows;
+    }
+
+    // Catmull-Clark with shared edge points, separate boundary rule, and the same
+    // interpolation for joint weights as for the positions.
+    public void Subdivide()
+    {
+        var prepared = new List<int[]>();
+        for (int i = 0; i < Faces.Count; i++)
+        {
+            var f = Faces[i]; var n = Normal(i);
+            bool convex = true;
+            for (int j = 0; j < f.Length; j++)
+            {
+                var a = Points[f[j]]; var b = Points[f[(j + 1) % f.Length]]; var c = Points[f[(j + 2) % f.Length]];
+                if (V.Dot(n, V.Cross(b - a, c - b)) < 0) { convex = false; break; }
+            }
+            if (convex) prepared.Add(f);
+            else foreach (var (a, b, c) in Polygon.Triangles(this, i)) prepared.Add([f[a], f[b], f[c]]);
+        }
+        var original = Faces;
+        Faces = prepared;
+        try { Refine(); } catch { Faces = original; throw; }
+    }
+    void Refine()
+    {
+        if (Faces.Sum(f => (long)f.Length) > 85000) throw new InvalidOperationException("This mesh is already dense. Use a smaller study for fine detail.");
+        var verts = new List<V>(Points);
+        var weights = Skin == null ? null : new List<Influence>(Skin.Weights);
+        var faces = new List<int[]>();
+        var around = Enumerable.Range(0, Points.Count).Select(_ => new List<int>()).ToArray();
+        var adjacent = Neighbors();
+        var edges = new Dictionary<(int, int), List<int>>();
+        (int, int) Pair(int i, int j) => i < j ? (i, j) : (j, i);
+        void Blend(int to, List<(int id, float w)> terms)
+        {
+            var influences = Skin == null ? null : new Dictionary<int, float>();
+            V v = default;
+            foreach (var (id, w) in terms)
+            {
+                v += Points[id] * w;
+                if (influences == null) continue;
+                var item = Skin!.Weights[id];
+                influences[item.A] = influences.GetValueOrDefault(item.A) + w * (1 - item.Blend);
+                influences[item.B] = influences.GetValueOrDefault(item.B) + w * item.Blend;
+            }
+            if (to == verts.Count) verts.Add(v); else verts[to] = v;
+            if (influences == null) return;
+            var top = influences.OrderByDescending(t => t.Value).Take(2).ToArray();
+            var value = new Influence(top[0].Key, top[^1].Key, top.Length == 1 ? 0 : top[1].Value / (top[0].Value + top[1].Value));
+            if (to == weights!.Count) weights.Add(value); else weights[to] = value;
+        }
+        for (int fi = 0; fi < Faces.Count; fi++)
+        {
+            var f = Faces[fi];
+            Blend(verts.Count, f.Select(i => (i, 1f / f.Length)).ToList());
+            for (int j = 0; j < f.Length; j++)
+            {
+                int i = f[j]; around[i].Add(fi);
+                var pair = Pair(i, f[(j + 1) % f.Length]);
+                if (!edges.TryGetValue(pair, out var fs)) edges[pair] = fs = [];
+                fs.Add(fi);
+            }
+        }
+        var mids = new Dictionary<(int, int), int>();
+        foreach (var (pair, fs) in edges)
+        {
+            var (a, b) = pair;
+            if (fs.Count > 2 || a == b) throw new InvalidOperationException("Fix overlapping edges before subdivision.");
+            float w = fs.Count == 2 ? .25f : .5f;
+            List<(int, float)> terms = [(a, w), (b, w)];
+            if (fs.Count == 2) foreach (int fi in fs) foreach (int j in Faces[fi]) terms.Add((j, .25f / Faces[fi].Length));
+            mids[pair] = verts.Count; Blend(verts.Count, terms);
+        }
+        for (int i = 0; i < Points.Count; i++)
+        {
+            var ns = adjacent[i]; int n = ns.Count;
+            var boundary = ns.Where(j => edges[Pair(i, j)].Count == 1).ToArray();
+            if (boundary.Length == 2) Blend(i, [(i, .75f), (boundary[0], .125f), (boundary[1], .125f)]);
+            else if (boundary.Length == 0 && n >= 3 && around[i].Count == n)
+            {
+                List<(int, float)> terms = [(i, (n - 2f) / n)];
+                foreach (int j in ns) terms.Add((j, 1f / (n * n)));
+                foreach (int fi in around[i]) foreach (int j in Faces[fi]) terms.Add((j, 1f / (n * n * Faces[fi].Length)));
+                Blend(i, terms);
+            }
+        }
+        for (int fi = 0; fi < Faces.Count; fi++)
+        {
+            var f = Faces[fi];
+            for (int k = 0; k < f.Length; k++)
+                faces.Add([f[k], mids[Pair(f[k], f[(k + 1) % f.Length])], Points.Count + fi, mids[Pair(f[k], f[(k + f.Length - 1) % f.Length])]]);
+        }
+        var old = Pairs();
+        var paired = new int[verts.Count]; Array.Fill(paired, -1); old.CopyTo(paired, 0);
+        for (int fi = 0; fi < Faces.Count; fi++)
+        {
+            var other = Faces[fi].Select(j => old[j]).ToArray();
+            if (other.Contains(-1)) continue;
+            int mirror = around[other[0]].FindIndex(k => Faces[k].Length == other.Length && other.All(j => Faces[k].Contains(j)));
+            if (mirror >= 0) paired[Points.Count + fi] = Points.Count + around[other[0]][mirror];
+        }
+        foreach (var ((a, b), mid) in mids)
+            paired[mid] = mids.GetValueOrDefault(Pair(old[a], old[b]), -1);
+        Points = verts; Faces = faces; Smooth = true; Partners = paired;
+        if (Skin != null) Skin.Weights = weights!;
+    }
+}

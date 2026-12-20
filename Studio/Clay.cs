@@ -1,0 +1,184 @@
+namespace Studio;
+
+// Sample a smooth union of simple volumes. A vertex in each intersected grid cell
+// and a quad around each crossing edge form one editable surface, including seams.
+public sealed record Figure(float Height = 1.72f, float Head = 1, float Build = 1, float Shoulders = 1, float Legs = 1)
+{
+    public float Hip => .89f * Legs;
+    public float Bust => Hip + .39f;
+    public float Span => .192f * Shoulders;
+    public float Skull => Bust + .125f + .147f * Head;
+    public float Scale => Height / (Skull + .161f * Head);
+    static float Join(float a, float b, float r)
+    {
+        float t = Math.Max(r - Math.Abs(a - b), 0);
+        return Math.Min(a, b) - t * t / (4 * r);
+    }
+    static float Orb(V p, float x, float y, float z, float w, float h, float d)
+    {
+        V u = (p - new V(x, y, z)) / new V(w, h, d);
+        return (u.Length() - 1) * Math.Min(w, Math.Min(h, d));
+    }
+    static float Limb(V p, V a, V b, float ra, float rb)
+    {
+        V direction = b - a;
+        float t = Math.Clamp(V.Dot(p - a, direction) / direction.LengthSquared(), 0, 1);
+        return V.Distance(p, a + direction * t) - float.Lerp(ra, rb, t);
+    }
+    static float HeadShape(V p)
+    {
+        p.X = Math.Abs(p.X);
+        float d = Orb(p, 0, .023f, -.012f, .133f, .139f, .132f);
+        d = Join(d, Orb(p, 0, -.045f, .024f, .113f, .115f, .103f), .029f);
+        d = Join(d, Orb(p, 0, -.117f, .052f, .069f, .049f, .061f), .019f);
+        d = Join(d, Orb(p, .128f, -.022f, -.002f, .021f, .042f, .025f), .01f);
+        d = Join(d, Orb(p, 0, -.039f, .119f, .018f, .045f, .022f), .012f);
+        d = Join(d, Orb(p, 0, -.059f, .132f, .022f, .018f, .022f), .01f);
+        d = Join(d, Orb(p, .052f, .023f, .098f, .054f, .023f, .023f), .017f);
+        d = -Join(-d, Orb(p, .052f, -.012f, .127f, .043f, .028f, .031f), .011f);
+        d = Join(d, Orb(p, 0, -.093f, .121f, .043f, .016f, .013f), .007f);
+        return -Join(-d, Orb(p, 0, -.091f, .136f, .041f, .005f, .012f), .004f);
+    }
+    float Body(V p)
+    {
+        p.X = Math.Abs(p.X);
+        float h = Hip, y = Bust, b = Build, s = Span;
+        float d = HeadShape((p - new V(0, Skull, 0)) / Head) * Head;
+        d = Join(d, Limb(p, new(0, y + .015f, 0), new(0, Skull - .087f * Head, -.012f), .077f * b, .061f), .035f);
+        d = Join(d, Orb(p, 0, y - .079f, 0, .17f * b, .191f, .108f * b), .045f);
+        d = Join(d, Orb(p, 0, h + .145f, 0, .123f * b, .191f, .089f * b), .038f);
+        d = Join(d, Orb(p, 0, h + .006f, -.01f, .168f * b, .127f, .111f * b), .035f);
+        d = Join(d, Limb(p, new(.046f, y, .002f), new(s, y - .017f, 0), .079f * b, .066f * b), .036f);
+        d = Join(d, Limb(p, new(s, y - .017f, 0), new(s + .27f, y - .018f, 0), .063f * b, .042f * b), .029f);
+        d = Join(d, Limb(p, new(s + .266f, y - .018f, 0), new(s + .514f, y - .018f, .006f), .045f * b, .026f * b), .02f);
+        d = Join(d, Orb(p, s + .579f, y - .018f, .004f, .088f, .026f, .051f), .016f);
+        d = Join(d, Limb(p, new(s + .55f, y - .022f, .031f), new(s + .595f, y - .034f, .069f), .02f, .014f), .01f);
+        float x = .097f * b, k = .51f * h;
+        d = Join(d, Limb(p, new(x, h - .015f, -.007f), new(x + .012f, k, .016f), .082f * b, .052f * b), .032f);
+        d = Join(d, Limb(p, new(x + .012f, k, .016f), new(x + .018f, .085f, 0), .051f * b, .033f * b), .024f);
+        d = Join(d, Orb(p, x + .015f, k - .131f, -.013f, .055f * b, .124f, .057f * b), .02f);
+        return Join(d, Orb(p, x + .018f, .049f, .052f, .056f * b, .049f, .123f), .024f);
+    }
+    public Prop Create(bool headOnly = false)
+    {
+        var p = headOnly ? SurfaceNet.Make(.21f, -.2f, .2f, .21f, .005f, HeadShape) :
+            SurfaceNet.Make(1.01f, -.05f, Skull + .161f * Head + .046f, .26f, .016f, Body);
+        p.Name = headOnly ? "Head study" : "Figure";
+        if (!headOnly)
+        {
+            p.Points = p.Points.Select(v => v * Scale).ToList();
+            p.Blueprint = this;
+        }
+        p.Smooth = true;
+        return p;
+    }
+    public List<Joint> Skeleton()
+    {
+        var joints = new List<Joint>();
+        var pos = new Dictionary<string, V> { { "", default } };
+        void Add(string n, string parent, V v)
+        {
+            joints.Add(new(n, parent, (v - pos[parent]) * Scale)); pos[n] = v;
+        }
+        Add("root", "", default); Add("hips", "root", new(0, Hip, 0));
+        Add("spine", "hips", new(0, Hip + .13f, 0)); Add("chest", "spine", new(0, Bust - .12f, 0));
+        Add("neck", "chest", new(0, Bust + .055f, 0)); Add("head", "neck", new(0, Skull - .1f * Head, 0));
+        foreach (int sign in new[] { 1, -1 })
+        {
+            string side = sign == 1 ? "left" : "right";
+            float y = Bust - .018f, x = .097f * Build;
+            Add(side + "UpperArm", "chest", new(sign * Span, y, 0));
+            Add(side + "LowerArm", side + "UpperArm", new(sign * (Span + .27f), y, 0));
+            Add(side + "Hand", side + "LowerArm", new(sign * (Span + .514f), y, .006f));
+            Add(side + "UpperLeg", "hips", new(sign * x, Hip, 0));
+            Add(side + "LowerLeg", side + "UpperLeg", new(sign * (x + .012f), .51f * Hip, .016f));
+            Add(side + "Foot", side + "LowerLeg", new(sign * (x + .018f), .085f, 0));
+        }
+        return joints;
+    }
+    public Skin Bind(Prop p, Rig rig)
+    {
+        var skin = Skin.Bind(p, rig);
+        // Blend at the anatomical hinge, keeping the shafts of limbs rigid.
+        for (int i = 0; i < p.Points.Count; i++)
+        {
+            var v = p.Points[i] / Scale;
+            string side = v.X >= 0 ? "left" : "right";
+            float x = Math.Abs(v.X), y = v.Y;
+            Influence Mix(string a, string b, float t, float radius)
+            {
+                float u = Math.Clamp(.5f + .5f * t / radius, 0, 1);
+                return new(Array.IndexOf(skin.Names, a), Array.IndexOf(skin.Names, b), u * u * (3 - 2 * u));
+            }
+            skin.Weights[i] = x > Span - .075f && Math.Abs(y - Bust + .018f) < .104f ?
+                x > Span + .4f ? Mix(side + "LowerArm", side + "Hand", x - Span - .514f, .042f) :
+                x > Span + .14f ? Mix(side + "UpperArm", side + "LowerArm", x - Span - .27f, .075f) :
+                Mix("chest", side + "UpperArm", x - Span, .079f) :
+                y < .23f ? Mix(side + "Foot", side + "LowerLeg", y - .085f, .047f) :
+                y < .75f * Hip ? Mix(side + "LowerLeg", side + "UpperLeg", y - .51f * Hip, .087f) :
+                y < Hip + .05f ? HipWeight() :
+                y < Hip + .19f ? Mix("hips", "spine", y - Hip - .13f, .08f) :
+                y < Bust ? Mix("spine", "chest", y - Bust + .12f, .083f) :
+                y < Bust + .10f ? Mix("chest", "neck", y - Bust - .055f, .05f) :
+                Mix("neck", "head", y - Skull + .1f * Head, .06f);
+            Influence HipWeight()
+            {
+                float u = Math.Clamp(x / (.105f * Build), 0, 1);
+                float drop = .148f * (1 - u * u * (3 - 2 * u));
+                return Mix(side + "UpperLeg", "hips", y - Hip + .035f + drop, .084f);
+            }
+        }
+        return skin;
+    }
+}
+
+static class SurfaceNet
+{
+    public static Prop Make(float width, float low, float high, float depth, float step, Func<V, float> field)
+    {
+        int nx = 2 * (int)Math.Ceiling(width / step) + 2, ny = (int)Math.Ceiling((high - low) / step) + 1, nz = 2 * (int)Math.Ceiling(depth / step) + 2;
+        int layer = nx * ny;
+        var values = new float[layer * nz];
+        var cells = new int[values.Length]; Array.Fill(cells, -1);
+        V PointAt(int x, int y, int z) => new((x - (nx - 1) * .5f) * step, low + y * step, (z - (nz - 1) * .5f) * step);
+        Parallel.For(0, nz, z =>
+        {
+            for (int y = 0; y < ny; y++) for (int x = 0; x < nx; x++) values[x + y * nx + z * layer] = field(PointAt(x, y, z));
+        });
+        var mesh = new Prop();
+        int[] stride = [1, nx, layer];
+        V[] directions = [V.UnitX, V.UnitY, V.UnitZ];
+        int[] corner = [0, 1, nx, nx + 1, layer, layer + 1, layer + nx, layer + nx + 1];
+        for (int z = 0; z < nz - 1; z++) for (int y = 0; y < ny - 1; y++) for (int x = 0; x < nx - 1; x++)
+        {
+            int at = x + nx * y + layer * z;
+            bool inside = values[at] < 0, active = false;
+            for (int i = 1; i < 8; i++) if ((values[at + corner[i]] < 0) != inside) { active = true; break; }
+            if (!active) continue;
+            V sum = default; int count = 0;
+            for (int axis = 0; axis < 3; axis++)
+            {
+                for (int i = 0; i < 8; i++)
+                {
+                    if ((i & (1 << axis)) != 0) continue;
+                    int j = at + corner[i];
+                    float a = values[j], b = values[j + stride[axis]];
+                    if ((a < 0) == (b < 0)) continue;
+                    sum += PointAt(x + (i & 1), y + ((i >> 1) & 1), z + (i >> 2)) + directions[axis] * (step * a / (a - b));
+                    count++;
+                }
+            }
+            cells[at] = mesh.Points.Count; mesh.Points.Add(sum / count);
+            for (int axis = 0; axis < 3; axis++)
+            {
+                if ((values[at + stride[axis]] < 0) == inside) continue;
+                int u = stride[(axis + 1) % 3], v = stride[(axis + 2) % 3];
+                int[] face = [cells[at], cells[at - u], cells[at - u - v], cells[at - v]];
+                if (!inside) Array.Reverse(face);
+                mesh.Faces.Add(face);
+            }
+        }
+        mesh.Check();
+        return mesh;
+    }
+}

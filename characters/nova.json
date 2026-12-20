@@ -1,0 +1,215 @@
+{
+  "name": "nova",
+  "height": 1.7,
+  "headsTall": 9.2,
+  "legLength": 0.545,
+  "heel": 0.045,
+  "shoulderWidth": 0.083,
+  "body": {
+    "skin": "#ffe6d6",
+    "bust": 0.7,
+    "hipWidth": 0.097,
+    "waistWidth": 0.047,
+    "chestWidth": 0.07,
+    "depth": 0.05
+  },
+  "head": {
+    "width": 0.9,
+    "depth": 1,
+    "jaw": 0.52,
+    "chin": 0.44
+  },
+  "face": {
+    "eyes": {
+      "y": -0.12,
+      "spacing": 0.39,
+      "width": 0.165,
+      "height": 0.092,
+      "tilt": 0.2,
+      "color": "#2fb3a6",
+      "irisSize": 1.1
+    },
+    "brows": {
+      "height": 0.45,
+      "arch": 0.05,
+      "tilt": 0.12,
+      "thick": 0.6
+    },
+    "mouth": {
+      "y": -0.63,
+      "width": 0.085,
+      "smile": 0.1
+    },
+    "blush": 0.5,
+    "lash": 0.75
+  },
+  "hair": {
+    "color": "#e6e1f2",
+    "shadow": 0.72,
+    "volume": 0.06,
+    "seed": 11,
+    "bangs": {
+      "count": 6,
+      "spread": 60,
+      "tip": 12,
+      "width": 0.062,
+      "sideDrop": 20,
+      "hang": 0.02,
+      "part": -14,
+      "vary": 8,
+      "thick": 0.016
+    },
+    "sides": {
+      "count": 2,
+      "length": 0.26,
+      "width": 0.055,
+      "curl": 0.5,
+      "thick": 0.018
+    },
+    "back": {
+      "count": 11,
+      "length": 0.2,
+      "width": 0.07,
+      "curl": 0.9,
+      "innerLength": 1.25,
+      "thick": 0.02,
+      "vary": 0.35
+    },
+    "tip": "#7fd8d0",
+    "gloss": 0.5,
+    "flyaways": 7,
+    "band": "#23242e"
+  },
+  "outfit": {
+    "top": {
+      "color": "#3a3d52",
+      "sleeve": 0,
+      "hem": 0.52,
+      "neck": 0.86,
+      "flare": 0.001,
+      "trim": "#35d0c0",
+      "straps": "#23242e",
+      "collar": "#f4f4f8",
+      "pattern": {
+        "type": "stripes",
+        "count": 22,
+        "width": 0.22,
+        "color": "#4c5070"
+      },
+      "stitch": "#9fe8e0",
+      "folds": 0.35
+    },
+    "bottom": {
+      "type": "skirt",
+      "color": "#f4f4f8",
+      "length": 0.15,
+      "flare": 0.4,
+      "pleats": 20,
+      "pleatDepth": 0.1,
+      "trim": "#35d0c0",
+      "waistband": "#23242e",
+      "underColor": "#23242e",
+      "over": {
+        "color": "#3a3d52",
+        "length": 0.105,
+        "flare": 0.5,
+        "zigzag": 0.16,
+        "pleatDepth": 0.04,
+        "stitch": "#9fe8e0"
+      },
+      "lining": "#35d0c0",
+      "tails": {
+        "color": "#f4f4f8",
+        "length": 0.34,
+        "flare": 0.3,
+        "arc": [
+          160,
+          380
+        ],
+        "pleats": 6,
+        "pleatDepth": 0.05,
+        "zigzag": 0.1,
+        "trim": "#35d0c0",
+        "lining": "#3a3d52",
+        "stitch": "#9aa0b8"
+      }
+    },
+    "socks": {
+      "color": "#3a3d52",
+      "height": 0.1,
+      "trim": "#35d0c0",
+      "pattern": {
+        "type": "stripes",
+        "dir": "h",
+        "count": 9,
+        "width": 0.25,
+        "color": "#4c5070"
+      },
+      "heightLeft": 0.42,
+      "heightRight": 0.1
+    },
+    "shoes": {
+      "color": "#3a3d52",
+      "sole": "#23242e"
+    },
+    "jacket": {
+      "color": "#f4f4f8",
+      "hem": 0.66,
+      "sleeve": 0.93,
+      "gap": 30,
+      "trim": "#35d0c0",
+      "folds": 0.5,
+      "stitch": "#9aa0b8"
+    }
+  },
+  "accessories": [
+    {
+      "on": "neck",
+      "at": 0.5,
+      "width": 0.012,
+      "thickness": 0.004,
+      "color": "#23242e"
+    },
+    {
+      "on": "torso",
+      "at": 0.4,
+      "width": 0.024,
+      "thickness": 0.02,
+      "color": "#23242e",
+      "studs": 14,
+      "studColor": "#e9c46a",
+      "buckle": "#e9c46a"
+    },
+    {
+      "on": "leg",
+      "side": "left",
+      "at": 0.22,
+      "width": 0.014,
+      "thickness": 0.004,
+      "color": "#23242e"
+    },
+    {
+      "on": "leg",
+      "side": "left",
+      "at": 0.255,
+      "width": 0.006,
+      "thickness": 0.004,
+      "color": "#e9c46a"
+    },
+    {
+      "on": "leg",
+      "side": "right",
+      "at": 0.3,
+      "width": 0.02,
+      "thickness": 0.004,
+      "color": "#23242e"
+    },
+    {
+      "on": "leg",
+      "at": 0.985,
+      "width": 0.012,
+      "thickness": 0.01,
+      "color": "#35d0c0"
+    }
+  ]
+}

@@ -1,0 +1,294 @@
+using System.Globalization;
+namespace Studio;
+
+public partial class Editor
+{
+    WrapPanel Row() { var row = new WrapPanel(); Inspector.Children.Add(row); return row; }
+    void Field(string value, Action<string> apply)
+    {
+        var box = new TextBox { Text = value };
+        var row = new DockPanel();
+        var ok = B(row, "Apply", () => { if (!string.IsNullOrWhiteSpace(box.Text)) apply(box.Text.Trim()); });
+        DockPanel.SetDock(ok, Dock.Right);
+        box.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Safe(() => apply(box.Text.Trim())); } };
+        row.Children.Add(box); Inspector.Children.Add(row);
+    }
+    void Choose(IEnumerable<string> items, string selectedItem, Action<string> set)
+    {
+        var box = new ComboBox { ItemsSource = items.ToArray(), SelectedItem = selectedItem, Margin = new(2, 2, 2, 8), Padding = new(7, 6, 7, 6), MaxDropDownHeight = 320 };
+        box.SelectionChanged += (_, _) => { if (box.SelectedItem is string v) Safe(() => set(v)); };
+        Inspector.Children.Add(box);
+    }
+    void Slide(string title, string key, float lo, float hi, float fallback = 0, Action<float>? custom = null, float? current = null)
+    {
+        var dock = new DockPanel { Margin = new(1, 5, 1, 0) };
+        var val = Text(dock, "", Mint); DockPanel.SetDock(val, Dock.Right);
+        val.FontFamily = new("Consolas"); Text(dock, title);
+        Inspector.Children.Add(dock);
+        var slider = new Slider { Minimum = lo, Maximum = hi, Value = current ?? scene.Get(key, fallback), IsMoveToPointEnabled = true, Margin = new(2, 0, 2, 2) };
+        Inspector.Children.Add(slider);
+        string Label() => slider.Value.ToString(hi > 10 ? "0°" : fallback == 1 || key.StartsWith("f/") || lo == 0 ? "0%" : "0.000", CultureInfo.InvariantCulture);
+        val.Text = Label();
+        bool changing = false;
+        slider.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            if (e.ClickCount == 2) { slider.Value = fallback; e.Handled = true; return; }
+            changing = true; Remember();
+        };
+        slider.PreviewMouseLeftButtonUp += (_, _) => changing = false;
+        slider.ValueChanged += (_, _) =>
+        {
+            if (!changing) Remember();
+            float n = (float)slider.Value;
+            if (custom != null) custom(n); else scene.Values[key] = n;
+            val.Text = Label(); Edited(Scene.Animated(key));
+        };
+    }
+    void Axes(string name, string group, string id, float lo, float hi, float fallback = 0)
+    {
+        Section(Inspector, name);
+        foreach (char axis in "xyz") Slide(char.ToUpper(axis).ToString(), group + "/" + id + "/" + axis, lo, hi, fallback);
+    }
+    void Edited(bool pose = true)
+    {
+        if (!dirty) { dirty = true; TitleBar(); }
+        if (pose && scene.Keys.Count > 0)
+        {
+            if (scene.AutoKey) scene.Key(frame);
+            else scene.Pending = true;
+            Timeline();
+        }
+        Draw(true);
+    }
+    void Inspect()
+    {
+        Inspector.Children.Clear();
+        Heading.Text = mode switch { "Character" => "Character studio", "Model" => "Mesh tools", "Materials" => "Material tint", "Rig" => "Skeleton & pose", _ => "Animation clip" };
+        switch (mode)
+        {
+            case "Sculpt": Heading.Text = Current == null ? "New sculpture" : "Sculpt"; SculptPanel(); break;
+            case "Character": Character(); break;
+            case "Model": Model(); break;
+            case "Materials": Materials(); break;
+            case "Rig": Skeleton(); break;
+            default: AnimationPanel(); break;
+        }
+    }
+    void Character()
+    {
+        if (scene.Model == "Empty") { Section(Inspector, "Custom character"); Hint("Shape your figure in Sculpt. Pose it in Rig."); B(Inspector, "Open Sculpt", () => Switch("Sculpt"), true); return; }
+        Section(Inspector, scene.Model + "   /   Proportions");
+        void Body(string title, string[] names, string axes, float low, float high)
+        {
+            var keys = names.SelectMany(n => axes.Select(a => "s/" + n + "/" + a)).ToArray();
+            Slide(title, keys[0], low, high, 1, v => { foreach (var k in keys) scene.Values[k] = v; });
+        }
+        Body("Height", ["root"], "y", .75f, 1.25f);
+        Body("Build", ["root"], "xz", .7f, 1.35f);
+        Body("Head size", ["head"], "xyz", .75f, 1.3f);
+        Body("Arm length", ["leftUpperArm", "rightUpperArm"], "x", .75f, 1.25f);
+        Body("Leg width", ["leftUpperLeg", "rightUpperLeg"], "xz", .75f, 1.25f);
+        Body("Hand size", ["leftHand", "rightHand"], "xyz", .7f, 1.4f);
+        Section(Inspector, "Hair & clothing");
+        Slide("Hair length", "hairLength", .6f, 2.1f, 1);
+        Slide("Hair volume", "hairWidth", .97f, 1.22f, 1);
+        Slide("Skirt length", "skirtLength", .85f, 1.75f, 1);
+        Slide("Skirt flare", "skirtFlare", .9f, 1.45f, 1);
+        B(Inspector, "Reset styling", () => Change(() =>
+        {
+            foreach (var k in new[] { "hairLength", "hairWidth", "skirtLength", "skirtFlare" }) scene.Values.Remove(k);
+        }));
+        if (rig.Expressions.Length > 0)
+        {
+            Section(Inspector, "Facial expressions");
+            var row = Row();
+            foreach (string key in new[] { "Joy", "Angry", "Sorrow", "Fun" }) B(row, key, () => Change(() =>
+            {
+                foreach (string name in rig.Expressions.Where(n => n.StartsWith("ALL_"))) scene.Values["f/" + name] = 0;
+                expression = "ALL_" + key; scene.Values["f/" + expression] = 1; Edited();
+            }));
+            string Friendly(string n) => Pretty(n.Replace("ALL_", "Face ").Replace("EYE_", "Eye ").Replace("MTH_", "Mouth ").Replace("BRW_", "Brow "));
+            Choose(rig.Expressions.Select(Friendly), Friendly(expression), v => { expression = rig.Expressions.First(n => Friendly(n) == v); Inspect(); });
+            Slide("Strength", "f/" + expression, 0, 1);
+            Slide("Blink", "f/EYE_Close", 0, 1); Slide("Mouth open", "f/MTH_A", 0, 1);
+            B(Inspector, "Clear expression", () => Change(() => { foreach (var n in rig.Expressions) scene.Values.Remove("f/" + n); Edited(); }));
+        }
+        Section(Inspector, "Appearance");
+        Hint("Click hair, clothing or skin in the viewport to adjust its tint.");
+        B(Inspector, "Reset proportions", () => Change(() => { foreach (var b in rig.Base) foreach (char a in "xyz") scene.Values.Remove("s/" + b.Name + "/" + a); }));
+    }
+    void Add(Prop p, bool imported = false)
+    {
+        Remember(); scene.Props.Add(p); selected = p.Id; ClearFace();
+        if (!imported)
+        {
+            foreach (var d in scene.Keys.Values.Append(scene.Values))
+            {
+                d["t/" + p.Id + "/y"] = scene.Model == "Empty" ? 0 : .85f;
+                d["t/" + p.Id + "/x"] = scene.Model == "Empty" ? 0 : .55f;
+            }
+        }
+        Switch("Model"); Say("Click a face to select it. Drag the selected face or one of its corner points to reshape it.");
+    }
+    void Model()
+    {
+        if (scene.Model == "Empty" && scene.Props.Count == 0) B(Inspector, "Create from scratch", () => Switch("Sculpt"), true);
+        Section(Inspector, "Add mesh");
+        var row = Row();
+        foreach (var n in new[] { "Cube", "Sphere", "Cylinder", "Cone", "Plane" }) B(row, n, () => Add(Prop.Primitive(n)));
+        if (Current is not { } p) { Hint("Add a shape or import an OBJ file. Click a face to edit it."); return; }
+        row = Row();
+        B(row, "Orbit view", () => { reshape = false; Refresh(); }, !reshape);
+        B(row, "Reshape mesh", () => { reshape = true; Refresh(); }, reshape);
+        Section(Inspector, "Object");
+        Field(p.Name, v => Change(() => p.Name = v));
+        row = Row();
+        B(row, "Duplicate", () => Change(() =>
+        {
+            var copy = JsonSerializer.Deserialize<Prop>(JsonSerializer.Serialize(p, Scene.Options), Scene.Options)!;
+            copy.Id = Guid.NewGuid().ToString("N"); copy.Name += " copy"; scene.Props.Add(copy);
+            foreach (var d in scene.Keys.Values.Append(scene.Values))
+            {
+                foreach (var kv in d.Where(k => k.Key.Contains(p.Id)).ToArray()) d[kv.Key.Replace(p.Id, copy.Id)] = kv.Value;
+                if (p.Skin == null) d["t/" + copy.Id + "/x"] = d.GetValueOrDefault("t/" + p.Id + "/x") + .22f;
+            }
+            if (copy.Skin != null) copy.Points = copy.Points.Select(v => v + V.UnitX * .22f).ToList();
+            if (scene.Colors.TryGetValue(p.Id, out var c)) scene.Colors[copy.Id] = c;
+            selected = copy.Id; ClearFace();
+        }));
+        B(row, "Tint", () => { material = p.Id; Switch("Materials"); });
+        B(row, "Sculpt", () => Switch("Sculpt"));
+        B(row, "Delete", () => Change(() => { scene.Props.Remove(p); scene.Drop(p.Id); ClearFace(); }));
+        if (View.Face >= 0)
+        {
+            Section(Inspector, $"Face {View.Face + 1}    /    {p.Faces.Count}");
+            Hint(reshape ? "Drag the face or a corner to reshape the mesh." : "Choose Reshape mesh to drag corners or faces.");
+            row = Row();
+            B(row, "Extrude", () => Change(() => { p.Extrude(View.Face, .075f); View.Vertex = -1; }), true);
+            B(row, "Inset", () => Change(() => { p.Extrude(View.Face, 0, .25f); View.Vertex = -1; }));
+            B(row, "Flip", () => Change(() => Array.Reverse(p.Faces[View.Face])));
+            if (p.Faces.Count > 1) B(row, "Remove face", () => Change(() => { p.Faces.RemoveAt(View.Face); ClearFace(); }));
+            B(row, "Deselect", () => { ClearFace(); Refresh(); });
+            if (View.Vertex >= 0)
+            {
+                int i = View.Vertex;
+                Section(Inspector, "Vertex " + (i + 1));
+                if (p.Skin is { } skin)
+                {
+                    var w = skin.Weights[i];
+                    Hint("Blend between two joints. Zero gives the first joint full control.");
+                    Choose(skin.Names, skin.Names[w.A], n => Change(() => skin.Weights[i] = skin.Weights[i] with { A = Array.IndexOf(skin.Names, n) }));
+                    Choose(skin.Names, skin.Names[w.B], n => Change(() => skin.Weights[i] = skin.Weights[i] with { B = Array.IndexOf(skin.Names, n) }));
+                    Slide("Second joint weight", "", 0, 1, 0, v => skin.Weights[i] = skin.Weights[i] with { Blend = v }, w.Blend);
+                }
+                for (int k = 0; k < 3; k++)
+                {
+                    int a = k;
+                    Slide("XYZ"[a].ToString(), "", Math.Min(-2, p.Points[i][a]), Math.Max(2, p.Points[i][a]), 0,
+                        v => { var pt = p.Points[i]; pt[a] = v; p.Points[i] = pt; }, p.Points[i][a]);
+                }
+            }
+        }
+        else Hint(p.Skin == null ? "Click a face to extrude or inset it. Shift + drag moves the object." : "Select a face, then click a corner to edit its joint weights.");
+        if (p.Skin != null)
+        {
+            Section(Inspector, "Skin binding");
+            Hint("Move the skeleton in Rig to bend this mesh. Detaching keeps the current shape.");
+            B(Inspector, "Detach from skeleton", () => Change(() =>
+            {
+                p.Points = rig.Posed[p.Id].ToList(); p.Skin = null;
+            }));
+            return;
+        }
+        if (rig.Bones.Count > 0)
+        {
+            Section(Inspector, "Bind to skeleton");
+            Hint("Use the current pose and the two nearest joints for each vertex. This replaces object transforms and their keys.");
+            bool Confirm() => !scene.Keys.Values.Any(d => d.Keys.Any(k => k.Contains(p.Id))) ||
+                MessageBox.Show(this, "Replace this object's animated transforms with its new binding?", "Replace animation", MessageBoxButton.YesNo) == MessageBoxResult.Yes;
+            B(Inspector, "Bind with automatic weights", () =>
+            {
+                if (Confirm()) Change(() =>
+                {
+                    p.Skin = Skin.Bind(p, rig);
+                    p.Parent = "";
+                    foreach (var d in scene.Keys.Values.Append(scene.Values))
+                        foreach (string k in d.Keys.Where(k => k.Contains(p.Id)).ToArray()) d.Remove(k);
+                });
+            });
+            Section(Inspector, "Attach to bone");
+            Choose(rig.Bones.Select(b => b.Name).Prepend("World"), p.Parent == "" ? "World" : p.Parent, v =>
+            {
+                if (!Confirm()) { Inspect(); return; }
+                Change(() =>
+                {
+                    p.Parent = v == "World" ? "" : v;
+                    foreach (var d in scene.Keys.Values.Append(scene.Values)) foreach (char a in "xyz") d.Remove("t/" + p.Id + "/" + a);
+                });
+            });
+            Hint("Attaching snaps the pivot to the joint and clears position keys.");
+        }
+        Axes("Position   /   metres", "t", p.Id, -3, 3);
+        Axes("Rotation", "r", p.Id, -180, 180);
+        Axes("Scale", "s", p.Id, .01f, 5, 1);
+    }
+    void Materials()
+    {
+        Section(Inspector, "Surface");
+        var entries = rig.Parts.Select(x => (id: x.Name, label: Pretty(x.Name))).Concat(scene.Props.Select((p, i) => (id: p.Id, label: $"{i + 1}  ·  {p.Name}"))).ToArray();
+        if (entries.Length == 0) { Hint("Add a mesh in Model first."); return; }
+        Choose(entries.Select(k => k.label), entries.First(k => k.id == material).label, v => { material = entries.First(k => k.label == v).id; Refresh(); });
+        var part = rig.Parts.Find(p => p.Name == material);
+        string hex = scene.Colors.GetValueOrDefault(material, (part?.Color ?? 0x94B8EB).ToString("X6"));
+        Inspector.Children.Add(new Border { Height = 58, Background = Ink(hex), CornerRadius = new(6), Margin = new(2, 6, 2, 10) });
+        void Set(string v)
+        {
+            string c = v.TrimStart('#');
+            if (c.Length != 6 || !c.All(Uri.IsHexDigit)) throw new FormatException("Use six digits, such as #63DFC8.");
+            Change(() => scene.Colors[material] = c);
+        }
+        Field("#" + hex, Set);
+        Section(Inspector, "Palette");
+        var row = Row();
+        foreach (string c in "FFFFFF C7CEDB 919BB2 575E73 282D3F 15151E FFDABF F7AC87 D28465 A75449 845040 50362F FFC0DB EF8098 DC4759 AF334C 873C71 643C77 FCE393 F9B255 E2803D B2DD8C 55B997 287875 A8F6EB 68CEE6 6C96F3 455CC4 B593FF 7250C7".Split(' '))
+        {
+            var btn = B(row, "", () => Set(c), false, "#" + c); btn.Background = Ink(c); btn.Width = 36; btn.Height = 32;
+        }
+        B(Inspector, "Restore original", () => Change(() => scene.Colors.Remove(material)));
+        Hint("Textured surfaces keep their original pattern. White removes the tint.");
+    }
+    void Skeleton()
+    {
+        Section(Inspector, "Pose tools");
+        var row = Row();
+        if (rig.Base.Count > 0)
+        {
+            B(row, "Relax", () => Preset(false)); B(row, "T-pose", () => Preset(true));
+        }
+        B(row, "+ Joint", () => Change(() =>
+        {
+            int i = 1; while (rig.World.ContainsKey("Joint " + i)) i++;
+            string name = "Joint " + i;
+            scene.Joints.Add(new(name, bone, new(0, .2f, 0))); bone = name;
+        }));
+        if (rig.Bones.Count == 0) { Hint("Add a joint, then attach an object to it in Model. Add more joints to form a chain."); return; }
+        Section(Inspector, "Selected joint");
+        Choose(rig.Bones.Select(b => b.Name), bone, v => { bone = v; Refresh(); });
+        Hint("Drag a hand or foot to bend the limb. Click a joint for precise rotation. New joints follow the selected joint.");
+        Axes("Rotation", "r", bone, -180, 180);
+        B(Inspector, "Reset joint", () => Change(() => { foreach (char a in "xyz") { scene.Values.Remove("r/" + bone + "/" + a); scene.Values.Remove("t/" + bone + "/" + a); } Edited(); }));
+        Axes("Joint offset   /   metres", "t", bone, -1, 1);
+        if (scene.Joints.Any(j => j.Name == bone) && !scene.Joints.Any(j => j.Parent == bone) && !scene.Props.Any(p => p.Parent == bone || p.Skin?.Uses(bone) == true))
+            B(Inspector, "Remove joint", () => Change(() =>
+            {
+                foreach (var p in scene.Props) p.Skin?.Forget(bone);
+                scene.Joints.RemoveAll(j => j.Name == bone); scene.Drop(bone); bone = "";
+            }));
+    }
+    void Preset(bool t) => Change(() =>
+    {
+        foreach (var j in rig.Base) foreach (char a in "xyz") scene.Values.Remove("r/" + j.Name + "/" + a);
+        if (!t) { scene.Values["r/leftUpperArm/z"] = -65; scene.Values["r/rightUpperArm/z"] = 65; }
+        Edited();
+    });
+}

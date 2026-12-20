@@ -1,0 +1,127 @@
+using System.Windows.Media.Imaging;
+
+namespace Studio;
+
+public static class Program
+{
+    [STAThread]
+    public static int Main(string[] args)
+    {
+        bool check = args.Contains("--check");
+        try
+        {
+            var app = new Application();
+            var window = new Editor(check);
+            if (check) { window.Check(); return 0; }
+            window.WindowState = WindowState.Maximized;
+            return app.Run(window);
+        }
+        catch (Exception e)
+        {
+            if (check) File.WriteAllText("checks/error.txt", e.ToString());
+            else MessageBox.Show(e.ToString(), "aRigStudio");
+            return 1;
+        }
+    }
+}
+public partial class Editor
+{
+    public void Check()
+    {
+        Directory.CreateDirectory("checks");
+        File.WriteAllText("checks/result.txt", "RUNNING");
+        File.WriteAllText("checks/error.txt", "");
+        void Require(bool condition, string message)
+        {
+            if (!condition) throw new InvalidOperationException(message);
+        }
+        var folded = M.Lerp(M.Identity, M.CreateRotationZ(MathF.PI), .5f);
+        Require(!TryMovePoint(folded, V.Zero, new(.01f, 0, 0), out _), "Unsafe inverted skin edit");
+        var polygon = new Prop { Points = [new(0, 0, 0), new(3, 0, 0), new(3, 3, 0), new(2, 3, 0), new(2, 1, 0), new(1, 1, 0), new(1, 3, 0), new(0, 3, 0)], Faces = [[0, 1, 2, 3, 4, 5, 6, 7]] };
+        var outline = polygon.Points;
+        var area = Polygon.Triangles(polygon, 0).Sum(t => V.Cross(outline[t.b] - outline[t.a], outline[t.c] - outline[t.a]).Length() * .5f);
+        Require(Math.Abs(area - 7) < .001f, "Concave polygon area");
+        polygon.Subdivide();
+        // The boundary smoothing rule rounds the two inside corners by 1/8.
+        Require(polygon.Faces.Count == 18 && !polygon.Points.Any(v => v.X > 1.1251f && v.X < 1.8749f && v.Y > 1.01f)
+            && Enumerable.Range(0, polygon.Faces.Count).All(i => polygon.Normal(i).Z > 0), "Overlapping concave subdivision");
+        try { Scene.Read("""{"Keys":{"1":null}}"""); throw new Exception("Malformed key accepted"); } catch (InvalidDataException) { }
+        void Capture(string name)
+        {
+            var root = (FrameworkElement)Content;
+            root.Measure(new Size(1440, 900)); root.Arrange(new Rect(0, 0, 1440, 900)); root.UpdateLayout(); Draw(true); root.UpdateLayout();
+            var target = new RenderTargetBitmap(1440, 900, 96, 96, PixelFormats.Pbgra32);
+            target.Render(root);
+            var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(target));
+            using var fileStream = File.Create("checks/" + name + ".png"); png.Save(fileStream);
+        }
+        Capture("home");
+        Require(rig.Bones.Count == 55 && rig.Expressions.Length == 56, "Mira skeleton");
+        CloseUp(); Capture("portrait");
+        Camera(0, .1f); Switch("Rig"); Capture("rig");
+        var target = rig.World["leftHand"].Translation + new V(.08f, .20f, 0);
+        DragJoint("leftHand", target); rig.Update(scene);
+        Require(V.Distance(target, rig.World["leftHand"].Translation) < .008f, "Dragging a hand did not reach target");
+        foreach (string model in new[] { "Aria", "Nova", "Mira" })
+        {
+            LoadScene(new() { Model = model }, null);
+            float previous = rig.Parts.First(p => p.Name == "hair").Vertices.Min(v => v.Y);
+            scene.Values["hairLength"] = 1.5f; scene.Values["skirtFlare"] = 1.15f;
+            Wave(); Go(14); var first = rig.World["rightHand"].Translation;
+            Require(rig.Parts.First(p => p.Name == "hair").Vertices.Min(v => v.Y) < previous - .025f, "Unchanged hair");
+            Go(19); Require(V.Distance(first, rig.World["rightHand"].Translation) > .01f, "Bone interpolation");
+            Edited(false); Require(!scene.Keys.ContainsKey(19), "Unintended key while styling");
+            scene.AutoKey = false; Remember();
+            scene.Values["r/head/x"] = 42;
+            Edited(); Require(scene.Pending && !scene.Keys.ContainsKey(19), "Manual key mode");
+            scene = Scene.Read(scene.Pack());
+            scene.DiscardPose(); scene.Seek(23);
+            Require(scene.Get("r/head/x") == 0 && scene.Get("hairLength") == 1.5f, "Discarded manual rotation survived");
+            scene.AutoKey = true;
+            var p = Prop.Primitive("Cone"); p.Parent = "leftHand";
+            scene.Props.Add(p); scene.Colors["hair"] = "BBDDEE";
+            scene.Save("checks/" + model + ".arig");
+            var read = Scene.Read(File.ReadAllText("checks/" + model + ".arig"));
+            Require(read.Pack() == scene.Pack(), "Project round trip");
+            Scene.Write("checks/" + model + ".glb", Export.Glb(read, rig));
+        }
+        LoadScene(new() { Model = "Empty" }, null);
+        Add(Prop.Primitive("Cube")); ClearFace(); View.Face = 1;
+        Change(() => Current!.Extrude(1, .22f, .35f));
+        History(undo, redo); Require(Current!.Faces.Count == 6, "Undo");
+        History(redo, undo); Require(Current!.Faces.Count == 10, "Redo");
+        scene.Joints.Add(new("Pivot", "", default)); Current!.Parent = "Pivot";
+        scene.Key(0); scene.Values["r/Pivot/y"] = 90; scene.Key(72); Go(36);
+        Require(scene.Get("r/Pivot/y") == 45, "Pose interpolation");
+        foreach (string shape in new[] { "Cylinder", "Cone", "Plane", "Sphere" })
+        {
+            var p = Prop.Primitive(shape); scene.Props.Add(p); scene.Values["t/" + p.Id + "/x"] = scene.Props.Count * .45f;
+        }
+        Refresh(); Fit(); Capture("model");
+        var shapes = Export.Glb(scene, rig);
+        var gltf = JsonNode.Parse(shapes.AsSpan(20, BitConverter.ToInt32(shapes, 12)))!;
+        foreach (var p in scene.Props.Skip(1))
+        {
+            var node = gltf["nodes"]!.AsArray().First(n => n!["name"]!.ToString() == p.Name)!;
+            Require(Math.Abs(node["translation"]![0]!.GetValue<float>() - scene.Move(p.Id).X) < .0001f, "Lost placement of " + p.Name);
+        }
+        Scene.Write("checks/Shapes.glb", shapes);
+        LoadScene(new() { Model = "Empty" }, null);
+        scene.Joints.Add(new("Base", "", new(0, -.18f, 0)));
+        scene.Joints.Add(new("Tip", "Base", new(0, .3f, 0)));
+        Add(Prop.Primitive("Cylinder")); var mesh = Current!;
+        mesh.Skin = Skin.Bind(mesh, rig); rig.Update(scene);
+        Require(rig.Posed[mesh.Id].Zip(mesh.Points).All(v => V.Distance(v.First, v.Second) < .00001f), "Bind pose changed");
+        scene.Key(0); scene.Values["r/Tip/z"] = 60; scene.Key(24); Go(24);
+        Require(V.Distance(mesh.Points[^1], rig.Posed[mesh.Id][^1]) > .05f, "Custom skin did not bend");
+        var restored = Scene.Read(scene.Pack()); rig.Update(restored);
+        Require(V.Distance(mesh.Points[^1], rig.Posed[mesh.Id][^1]) > .05f, "Lost skin on save");
+        Scene.Write("checks/Bound.glb", Export.Glb(restored, rig));
+        LoadScene(new() { Model = "Mira" }, null); Wave(); Go(24); Switch("Animate"); Capture("wave");
+        Scene.Write("checks/Wave.glb", Export.Glb(scene, rig));
+        scene.Save("checks/Wave.arig");
+        Capture("final");
+        CheckClay(Capture, Require);
+        File.WriteAllText("checks/result.txt", "PASS");
+    }
+}

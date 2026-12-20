@@ -1,0 +1,35 @@
+# aRigStudio desktop
+
+The Windows app uses C# and WPF on .NET 10. The three bundled GLBs in Characters are a fixed snapshot of the retired generator's neutral output. Keep those assets with the source. Replacing them can change existing projects because .arig stores model names and edits. New figures and studies are generated locally in C# and saved as geometry in the project.
+
+## Build
+
+From the repository root on Windows x64, install the .NET 10 SDK and run
+
+```powershell
+dotnet publish Studio/aRigStudio.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o Desktop
+```
+
+The executable includes the runtime and character assets. Keep the quick start and base license note alongside it when sharing internally. The first build needs access to the Microsoft runtime packs.
+
+## Regression checks
+
+From the Studio directory run the following with no other test instance active. The test writes to checks in its working directory.
+
+```powershell
+Start-Process -FilePath ..\Desktop\aRigStudio.exe -ArgumentList '--check' -WindowStyle Hidden -Wait
+Get-Content checks/result.txt
+```
+
+Confirm result.txt has a fresh timestamp. Failures write error.txt. Check the GLBs with a glTF 2.0 validator as a separate step. Test fixtures cover save/load, binding, undo/redo, keyframing, styling, custom rigs, concave faces, hand dragging, manual pose discard and object placement. The rendered PNGs are for visual review. These tests do not certify compatibility with a specific game engine.
+
+## Code map
+
+- Scene.cs, Polygon.cs and Rig.cs hold projects, geometry, joints and skinning.
+- Clay.cs builds the figure and fitted skeleton. MeshTools.cs handles subdivision and mirrored pairs. Sculpt.cs implements the workspace and brushes. ClayTests.cs checks geometry and motion.
+- Viewport.cs renders the editor using a CPU rasterizer with depth and picking buffers.
+- Window.xaml, Editor.cs, Input.cs and Inspect.cs implement the desktop editor.
+- Timeline.cs handles playback and key editing. Export.cs writes glTF 2.0 binary scenes.
+- Program.cs contains startup and the test harness.
+
+Coordinates use metres, Y up, with a front-facing character looking along +Z. The GLB reader is specific to the embedded models. Mesh import currently supports OBJ geometry only. The GLB exporter retains the original materials and uses sampled local rotations, translations and facial weights at 24 frames per second.

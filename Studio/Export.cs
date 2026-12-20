@@ -1,0 +1,214 @@
+using System.Runtime.InteropServices;
+using System.Text;
+namespace Studio;
+
+public static class Export
+{
+    static JsonNode J(object value) => JsonSerializer.SerializeToNode(value)!;
+    static float[] XYZ(V v) => [v.X, v.Y, v.Z];
+    static float[] XYZW(Quaternion q) => [q.X, q.Y, q.Z, q.W];
+    static float[] Linear(string color)
+    {
+        float Channel(int i)
+        {
+            float c = Convert.ToByte(color.Substring(i, 2), 16) / 255f;
+            return c < .04045f ? c / 12.92f : MathF.Pow((c + .055f) / 1.055f, 2.4f);
+        }
+        return [Channel(0), Channel(2), Channel(4), 1];
+    }
+    public static byte[] Glb(Scene original, Rig rig)
+    {
+        if (original.Model == "Empty" && original.Props.Count == 0) throw new InvalidOperationException("Add a mesh to export first.");
+        var s = Scene.Read(original.Pack());
+        var g = rig.Source.DeepClone();
+        var nodes = g["nodes"]!.AsArray();
+        var roots = g["scenes"]![0]!["nodes"]!.AsArray();
+        var materials = g["materials"]!.AsArray();
+        var meshes = g["meshes"]!.AsArray();
+        var views = g["bufferViews"]!.AsArray();
+        var accessors = g["accessors"]!.AsArray();
+        using var bin = new MemoryStream();
+        bin.Write(rig.Bin);
+        rig.Style(s);
+        foreach (var part in rig.Parts.Where(p => p.Styled))
+        {
+            void Overwrite(int index, V[] values, bool bounds)
+            {
+                var a = accessors[index]!;
+                var view = views[Rig.Index(a["bufferView"])]!;
+                var bytes = MemoryMarshal.AsBytes(values.AsSpan());
+                if (bytes.Length != Rig.Index(view["byteLength"])) throw new InvalidDataException("Mesh size changed.");
+                bin.Position = Rig.Index(view["byteOffset"]);
+                bin.Write(bytes);
+                if (bounds)
+                {
+                    a["min"] = J(XYZ(values.Aggregate(V.Min)));
+                    a["max"] = J(XYZ(values.Aggregate(V.Max)));
+                }
+            }
+            Overwrite(part.PositionAccessor, part.Vertices, true);
+            Overwrite(part.NormalAccessor, part.Normals, false);
+        }
+        bin.Position = bin.Length;
+        int Buffer<T>(T[] data, string type, int component, int target = 0, float[]? min = null, float[]? max = null) where T : struct
+        {
+            var bytes = MemoryMarshal.AsBytes(data.AsSpan());
+            var view = J(new { buffer = 0, byteOffset = bin.Length, byteLength = bytes.Length });
+            if (target != 0) view["target"] = target;
+            var a = J(new { bufferView = views.Count, type, componentType = component, count = data.Length });
+            if (min != null) { a["min"] = J(min); a["max"] = J(max!); }
+            views.Add(view); accessors.Add(a); bin.Write(bytes);
+            return accessors.Count - 1;
+        }
+        foreach (var mat in materials)
+            if (s.Colors.TryGetValue(mat!["name"]!.ToString(), out string? color))
+                mat["pbrMetallicRoughness"]!["baseColorFactor"] = J(Linear(color));
+        var ids = rig.Base.Select((b, i) => (b.Name, i)).ToDictionary(x => x.Name, x => x.i);
+        void Add(string id, string name, string parent)
+        {
+            ids.Add(id, nodes.Count);
+            if (parent == "") roots.Add(nodes.Count);
+            else (nodes[ids[parent]]!["children"] ??= new JsonArray()).AsArray().Add(nodes.Count);
+            nodes.Add(J(new { name }));
+        }
+        foreach (var j in s.Joints) Add(j.Name, j.Name, j.Parent);
+        var bound = new HashSet<string>();
+        foreach (var p in s.Props)
+        {
+            Add(p.Id, p.Name, p.Parent);
+            var influences = new List<Influence>();
+            var pos = new List<V>(); var normals = new List<V>(); var indices = new List<int>();
+            V low = new(float.MaxValue), high = new(float.MinValue);
+            if (p.Smooth)
+            {
+                pos.AddRange(p.Points); normals.AddRange(p.Normals(p.Points));
+                if (p.Skin != null) influences.AddRange(p.Skin.Weights);
+                low = pos.Aggregate(V.Min); high = pos.Aggregate(V.Max);
+            }
+            for (int i = 0; i < p.Faces.Count; i++)
+            {
+                var f = p.Faces[i]; int start = pos.Count;
+                if (p.Smooth)
+                {
+                    foreach (var (a, b, c) in Polygon.Triangles(p, i)) indices.AddRange([f[a], f[b], f[c]]);
+                    continue;
+                }
+                var n = p.Normal(i);
+                foreach (int j in f)
+                {
+                    var v = p.Points[j]; pos.Add(v); normals.Add(n);
+                    if (p.Skin != null) influences.Add(p.Skin.Weights[j]);
+                    low = V.Min(v, low); high = V.Max(v, high);
+                }
+                foreach (var (a, b, c) in Polygon.Triangles(p, i)) indices.AddRange([start + a, start + b, start + c]);
+            }
+            int position = Buffer(pos.ToArray(), "VEC3", 5126, 34962, XYZ(low), XYZ(high));
+            int normal = Buffer(normals.ToArray(), "VEC3", 5126, 34962);
+            int index = Buffer(indices.ToArray(), "SCALAR", 5125, 34963);
+            var primitive = J(new { attributes = new { POSITION = position, NORMAL = normal }, indices = index, material = materials.Count });
+            if (p.Skin is { } skin)
+            {
+                bound.Add(p.Id);
+                var skins = (g["skins"] ??= new JsonArray()).AsArray();
+                nodes[ids[p.Id]]!["skin"] = skins.Count;
+                int inverse = Buffer(skin.Inverse, "MAT4", 5126);
+                skins.Add(J(new { joints = skin.Names.Select(n => ids[n]).ToArray(), inverseBindMatrices = inverse }));
+                var joints = new ushort[influences.Count * 4];
+                var weights = new Vector4[influences.Count];
+                for (int i = 0; i < influences.Count; i++)
+                {
+                    var w = influences[i];
+                    float amount = w.A == w.B ? 0 : w.Blend;
+                    joints[i * 4] = (ushort)(amount == 1 ? 0 : w.A);
+                    joints[i * 4 + 1] = (ushort)(amount == 0 ? 0 : w.B);
+                    weights[i] = new(1 - amount, amount, 0, 0);
+                }
+                int jointAccessor = Buffer(joints, "VEC4", 5123, 34962);
+                accessors[jointAccessor]!["count"] = influences.Count;
+                primitive["attributes"]!["JOINTS_0"] = jointAccessor;
+                primitive["attributes"]!["WEIGHTS_0"] = Buffer(weights, "VEC4", 5126, 34962);
+            }
+            materials.Add(J(new
+            {
+                name = p.Name,
+                doubleSided = true,
+                pbrMetallicRoughness = new
+                {
+                    baseColorFactor = Linear(s.Colors.GetValueOrDefault(p.Id, "94B8EB")),
+                    metallicFactor = 0,
+                    roughnessFactor = .75
+                }
+            }));
+            nodes[ids[p.Id]]!["mesh"] = meshes.Count;
+            meshes.Add(J(new { name = p.Name, primitives = new[] { primitive } }));
+        }
+        // Sample at the editor's frame rate so Euler turns and facial curves play consistently.
+        var origins = rig.Base.Concat(s.Joints).ToDictionary(x => x.Name, x => x.Offset);
+        var times = Enumerable.Range(0, s.End + 1).Select(i => (float)i / Scene.Fps).ToArray();
+        var tracks = new List<Dictionary<string, float>>();
+        var animated = s.Tracks();
+        if (s.Keys.Count > 0) foreach (int i in Enumerable.Range(0, times.Length))
+        {
+            s.Seek(i, animated); tracks.Add(new(s.Values));
+        }
+        var channels = new JsonArray(); var samplers = new JsonArray();
+        int input = -1;
+        void Channel(int node, string path, Func<float[]> read)
+        {
+            if (tracks.Count == 0) return;
+            var values = new List<float>();
+            float[]? first = null;
+            bool changes = false;
+            foreach (var track in tracks)
+            {
+                s.Values = track;
+                var v = read();
+                first ??= v;
+                if (!first.SequenceEqual(v)) changes = true;
+                values.AddRange(v);
+            }
+            s.Values = tracks[0];
+            if (!changes) return;
+            if (input < 0) input = Buffer(times, "SCALAR", 5126, 0, [0], [times[^1]]);
+            var type = path == "weights" ? "SCALAR" : path == "rotation" ? "VEC4" : "VEC3";
+            int output = Buffer(values.ToArray(), type, 5126);
+            accessors[output]!["count"] = path == "weights" ? values.Count : times.Length;
+            channels.Add(J(new { sampler = samplers.Count, target = new { node, path } }));
+            samplers.Add(J(new { input, output, interpolation = "LINEAR" }));
+        }
+        if (tracks.Count > 0) s.Values = tracks[0];
+        foreach (var (id, i) in ids)
+        {
+            if (bound.Contains(id)) continue;
+            float[] Position() => XYZ(origins.GetValueOrDefault(id) + s.Move(id));
+            float[] Rotation() => XYZW(s.Rotation(id));
+            nodes[i]!["translation"] = J(Position());
+            nodes[i]!["rotation"] = J(Rotation());
+            nodes[i]!["scale"] = J(XYZ(s.Scale(id)));
+            Channel(i, "translation", Position);
+            Channel(i, "rotation", Rotation);
+        }
+        if (rig.Expressions.Length > 0)
+        {
+            int face = rig.Base.Count + 1;
+            meshes[1]!["weights"] = J(rig.Face(s));
+            Channel(face, "weights", () => rig.Face(s));
+        }
+        if (channels.Count > 0) g["animations"] = new JsonArray(new JsonObject
+        {
+            ["name"] = s.Clip,
+            ["channels"] = channels,
+            ["samplers"] = samplers
+        });
+        g["buffers"]![0]!["byteLength"] = bin.Length;
+        var json = Encoding.UTF8.GetBytes(g.ToJsonString());
+        int padded = (json.Length + 3) & ~3;
+        using var result = new MemoryStream();
+        using var writer = new BinaryWriter(result);
+        writer.Write(0x46546c67); writer.Write(2); writer.Write(28 + padded + (int)bin.Length);
+        writer.Write(padded); writer.Write(0x4e4f534a); writer.Write(json);
+        for (int i = json.Length; i < padded; i++) writer.Write((byte)32);
+        writer.Write((int)bin.Length); writer.Write(0x004e4942); bin.WriteTo(result);
+        return result.ToArray();
+    }
+}

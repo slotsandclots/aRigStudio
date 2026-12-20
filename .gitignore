@@ -1,0 +1,13 @@
+node_modules/
+output/
+exports/
+Studio/bin/
+Studio/obj/
+Studio/checks/
+Desktop/
+.claude/
+.vs/
+*.user
+*.suo
+Legacy-generator-backup.zip
+vendor/vroid-base-female/base_female.zip

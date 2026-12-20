@@ -1,0 +1,90 @@
+namespace Studio;
+
+public partial class Editor
+{
+    void CheckClay(Action<string> capture, Action<bool, string> require)
+    {
+        void Watertight(Prop p)
+        {
+            var edges = new Dictionary<(int, int), int>();
+            foreach (var f in p.Faces) for (int j = 0; j < f.Length; j++)
+            {
+                int a = f[j], b = f[(j + 1) % f.Length]; var key = (Math.Min(a, b), Math.Max(a, b));
+                edges[key] = edges.GetValueOrDefault(key) + 1;
+            }
+            require(edges.All(e => e.Value == 2), p.Name + " boundary or nonmanifold edges " + edges.Count(e => e.Value != 2));
+            var links = p.Neighbors(); var seen = new HashSet<int>(); var queue = new Queue<int>(); queue.Enqueue(0);
+            while (queue.TryDequeue(out int i))
+            {
+                if (!seen.Add(i)) continue;
+                foreach (int j in links[i]) queue.Enqueue(j);
+            }
+            require(seen.Count == p.Points.Count, "Disconnected shape");
+        }
+        LoadScene(new() { Model = "Empty" }, null); Switch("Sculpt"); capture("builder");
+        require(previewScene.Props.Count == 1 && scene.Props.Count == 0, "Preview changed scene");
+        AddClay(design.Create()); Camera(0, 0); capture("sculpt");
+        Watertight(Current!);
+        var prior = Current!.Points.ToArray();
+        V projected = View.Project(new V(.074f, 1.23f, 0));
+        Point pt = new(projected.X, projected.Y); View.Hover = pt;
+        size = 25;
+        foreach (var brush in new[] { "Clay", "Carve", "Smooth", "Pinch", "Flatten", "Grab" })
+        {
+            var p = Current!;
+            BeginStroke(p, pt, View.Pick(pt).face, brush, false);
+            if (brush == "Grab") Stamp(stroke!, pt, new V(.02f, .01f, 0));
+            stroke = null;
+            var changed = Enumerable.Range(0, prior.Length).Where(i => p.Points[i] != prior[i]).ToArray();
+            require(changed.Length > 0 && changed.All(i => prior[i].Z > 0), brush + " affected back or missed chest");
+            require(changed.Any(i => prior[i].X < 0) && changed.Any(i => prior[i].X > 0), brush + " mirror");
+            History(undo, redo);
+            require(Current!.Points.SequenceEqual(prior), brush + " undo");
+        }
+        History(redo, undo); View.Hover = null;
+        var initialStroke = Current!.Points.ToArray();
+        void DrawPath(int parts)
+        {
+            BeginStroke(Current!, pt, View.Pick(pt).face, "Clay", false);
+            for (int i = 0; i < parts; i++)
+                ContinueStroke(stroke!, new Point(pt.X, pt.Y + 24d * i / parts), new Point(pt.X, pt.Y + 24d * (i + 1) / parts));
+            stroke = null;
+        }
+        DrawPath(1); var fast = Current.Points.ToArray(); History(undo, redo);
+        DrawPath(8); var slow = Current!.Points.ToArray(); History(undo, redo);
+        require(Current!.Points.SequenceEqual(initialStroke) && fast.Zip(slow).Max(v => V.Distance(v.First, v.Second)) < .003f, "Stroke spacing");
+        var partners = Current!.Pairs();
+        require(partners.All(i => i >= 0), "Missing symmetry pair");
+        int cheek = Array.FindIndex(prior, v => v.X > .04f && v.Y > 1.5f);
+        int other = partners[cheek];
+        Current.Points[cheek] += new V(.01f, 0, 0);
+        require(Scene.Read(scene.Pack()).Props[0].Pairs()[cheek] == other, "Lost asymmetric pairing");
+        Current.Points[cheek] = prior[cheek];
+        RigFigure(); require(rig.Bones.Count == 18 && Current!.Skin != null, "Fitted skeleton");
+        scene.Key(0); DragJoint("leftHand", rig.World["leftHand"].Translation + new V(-.19f, .21f, .03f)); scene.Key(24);
+        scene.Seek(24); Refresh(); capture("fitted");
+        var keys = JsonSerializer.Serialize(scene.Keys);
+        Switch("Sculpt"); Current!.Subdivide(); Refresh();
+        Watertight(Current!); Current!.Check();
+        require(keys == JsonSerializer.Serialize(scene.Keys), "Subdivision changed motion");
+        scene.Save("checks/Figure.arig");
+        LoadScene(Scene.Read(File.ReadAllText("checks/Figure.arig")), null);
+        require(Current!.Skin!.Weights.Count == Current.Points.Count, "Skin weight mismatch");
+        Scene.Write("checks/Figure.glb", Export.Glb(scene, rig));
+        scene.RemoveKey(24); scene.Seek(0);
+        require(scene.Rotation("leftLowerArm") == Quaternion.Identity, "Removed pose retained");
+        scene.Values["r/leftUpperLeg/x"] = 45; rig.Update(scene);
+        var bent = rig.Posed[Current.Id]; var original = Current.Points;
+        int stretched = 0;
+        foreach (var f in Current.Faces) for (int i = 0; i < f.Length; i++)
+        {
+            int a = f[i], b = f[(i + 1) % f.Length];
+            if (V.Distance(bent[a], bent[b]) > 3 * V.Distance(original[a], original[b])) stretched++;
+        }
+        require(stretched == 0, "Overstretched leg edges " + stretched);
+        LoadScene(new() { Model = "Empty" }, null); AddClay(design.Create(true)); capture("study"); Watertight(Current!);
+        foreach (var bp in new[] { new Figure(1.25f, .82f, .79f, .86f, .78f), new Figure(2.15f, 1.4f, 1.18f, 1.23f, 1.18f) })
+            Watertight(bp.Create());
+        var ball = Prop.Primitive("Sphere"); ball.Subdivide(); ball.Subdivide(); Watertight(ball);
+    }
+}

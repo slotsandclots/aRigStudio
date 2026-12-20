@@ -1,0 +1,28 @@
+{
+  "name": "aria",
+  "height": 1.56,
+  "headsTall": 6.2,
+  "legLength": 0.49,
+  "shoulderWidth": 0.086,
+  "body": { "skin": "#ffe3d0", "bust": 0.4, "hipWidth": 0.092, "waistWidth": 0.066, "chestWidth": 0.08 },
+  "head": { "width": 1.0, "depth": 1.0, "jaw": 0.35, "chin": 0.42 },
+  "face": {
+    "eyes": { "y": -0.14, "spacing": 0.42, "width": 0.19, "height": 0.2, "tilt": 0.08, "color": "#3b7dd8" },
+    "brows": { "height": 0.36, "arch": 0.1 },
+    "mouth": { "y": -0.62, "width": 0.11, "smile": 0.12 }
+  },
+  "hair": {
+    "color": "#f0a3bd",
+    "volume": 0.07,
+    "seed": 7,
+    "bangs": { "count": 7, "spread": 58, "tip": 6, "width": 0.05 },
+    "sides": { "count": 2, "length": 0.18, "width": 0.05 },
+    "back": { "count": 9, "length": 0.3, "width": 0.06 }
+  },
+  "outfit": {
+    "top": { "color": "#ffffff", "sleeve": 0.25 },
+    "bottom": { "type": "skirt", "color": "#3a4a7a", "length": 0.2, "flare": 0.4 },
+    "socks": { "color": "#ffffff", "height": 0.12 },
+    "shoes": { "color": "#5a3a2a" }
+  }
+}

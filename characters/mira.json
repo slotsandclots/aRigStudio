@@ -1,0 +1,117 @@
+{
+  "name": "mira",
+  "base": "vroid-female",
+  "body": {
+    "height": 1.64,
+    "head": 0.9,
+    "legLength": 1.1,
+    "legThickness": 0.97,
+    "waist": 0.94,
+    "bust": 1.05,
+    "shoulders": 0.97
+  },
+  "face": {
+    "eyes": {
+      "color": "#3aa0c8"
+    },
+    "browColor": "#5a4a66"
+  },
+  "hair": {
+    "color": "#f0b7c4",
+    "shadow": 0.72,
+    "volume": 0.06,
+    "seed": 11,
+    "bangs": {
+      "count": 7,
+      "spread": 60,
+      "tip": 16,
+      "width": 0.045,
+      "sideDrop": 14,
+      "hang": 0.012,
+      "part": -14,
+      "vary": 8,
+      "thick": 0.012
+    },
+    "sides": {
+      "count": 2,
+      "length": 0.26,
+      "width": 0.055,
+      "curl": 0.5,
+      "thick": 0.018
+    },
+    "back": {
+      "count": 11,
+      "length": 0.2,
+      "width": 0.07,
+      "curl": 0.9,
+      "innerLength": 1.25,
+      "thick": 0.02,
+      "vary": 0.35
+    },
+    "tip": "#b46a9a",
+    "gloss": 0.5,
+    "flyaways": 7,
+    "band": null
+  },
+  "outfit": {
+    "top": {
+      "color": "#f6f3ee",
+      "sleeve": 0,
+      "hem": 0.42,
+      "neck": 0.97,
+      "flare": 0.004,
+      "trim": "#2f3550",
+      "collar": "#2f3550",
+      "folds": 0.35,
+      "collarHeight": 0.018
+    },
+    "bottom": {
+      "type": "skirt",
+      "color": "#2f3550",
+      "length": 0.17,
+      "flare": 0.45,
+      "pleats": 18,
+      "pleatDepth": 0.1,
+      "trim": "#e86a7a",
+      "waistband": "#23242e",
+      "underColor": "#23242e",
+      "waist": 0.44
+    },
+    "jacket": {
+      "color": "#e86a7a",
+      "hem": 0.6,
+      "sleeve": 0.9,
+      "gap": 34,
+      "trim": "#f6f3ee",
+      "folds": 0.4
+    },
+    "socks": {
+      "color": "#f6f3ee",
+      "height": 0.2,
+      "trim": "#e86a7a"
+    },
+    "shoes": {
+      "color": "#2f3550",
+      "sole": "#f6f3ee",
+      "shaft": 0.06,
+      "trim": "#e86a7a"
+    }
+  },
+  "accessories": [
+    {
+      "on": "neck",
+      "at": 0.5,
+      "width": 0.012,
+      "thickness": 0.004,
+      "color": "#23242e"
+    },
+    {
+      "on": "torso",
+      "at": 0.42,
+      "width": 0.022,
+      "thickness": 0.012,
+      "color": "#23242e",
+      "buckle": "#e9c46a"
+    }
+  ]
+}

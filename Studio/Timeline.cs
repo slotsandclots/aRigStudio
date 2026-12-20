@@ -1,0 +1,172 @@
+using System.Diagnostics;
+using System.Windows.Shapes;
+namespace Studio;
+
+public partial class Editor
+{
+    readonly DispatcherTimer timer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(15) };
+    readonly Stopwatch clock = new();
+    int origin;
+    bool playing;
+    Button play = null!;
+    Button auto = null!;
+    Dictionary<string, float>? copied;
+    int? movingKey;
+    double keyStart;
+    bool Settle()
+    {
+        if (!scene.Pending) return true;
+        var answer = MessageBox.Show(this, "Save the current pose as a key? Choose No to discard the unrecorded pose.", "Unrecorded pose", MessageBoxButton.YesNoCancel);
+        if (answer == MessageBoxResult.Cancel) return false;
+        if (answer == MessageBoxResult.Yes) Insert();
+        else Change(scene.DiscardPose);
+        return true;
+    }
+    readonly Border cursor = new() { Width = 2, Background = Mint };
+    void Controls()
+    {
+        B(Transport, "|◀", () => Go(0)); play = B(Transport, "▶", Play, true, "Play or pause   Space"); B(Transport, "▶|", () => Go(scene.End));
+        B(Keys, "◆   Add key", Insert, true, "Save this pose   I");
+        B(Keys, "Remove", () => { if (Settle() && scene.Keys.ContainsKey(frame)) Change(() => scene.RemoveKey(frame)); });
+        auto = B(Keys, "Auto key", () => { if (Settle()) Change(() => scene.AutoKey = !scene.AutoKey); });
+        B(Keys, "Copy", () => { copied = scene.Values.Where(k => Scene.Animated(k.Key)).ToDictionary(); Say("Pose copied. Choose a frame and press Paste."); });
+        B(Keys, "Paste", () =>
+        {
+            if (copied == null) { Say("Copy a pose first."); return; }
+            if (Settle()) Change(() => { foreach (var k in scene.Tracks()) scene.Values.Remove(k); scene.Keys[frame] = new(copied); scene.Seek(frame); });
+        });
+        B(Keys, "‹", () => Go(scene.Keys.Keys.LastOrDefault(i => i < frame, 0)), false, "Previous key");
+        B(Keys, "›", () => Go(scene.Keys.Keys.FirstOrDefault(i => i > frame, scene.End)), false, "Next key");
+        Ruler.SizeChanged += (_, _) => Timeline();
+        int At(MouseEventArgs e)
+        {
+            float fraction = (float)((e.GetPosition(Ruler).X - 14) / Math.Max(1, Ruler.ActualWidth - 28));
+            return Math.Clamp((int)MathF.Round(fraction * scene.End), 0, scene.End);
+        }
+        Ruler.MouseLeftButtonDown += (_, e) =>
+        {
+            if (!Settle()) return;
+            var pt = e.GetPosition(Ruler);
+            keyStart = pt.X;
+            var key = scene.Keys.Keys.OrderBy(t => Math.Abs(X(t) - pt.X)).FirstOrDefault(-1);
+            movingKey = key >= 0 && Math.Abs(X(key) - pt.X) < 8 && Math.Abs(pt.Y - 41) < 10 ? key : null;
+            Ruler.CaptureMouse(); Go(movingKey ?? At(e));
+        };
+        Ruler.MouseMove += (_, e) =>
+        {
+            if (!Ruler.IsMouseCaptured) return;
+            if (movingKey != null)
+            {
+                if (Math.Abs(e.GetPosition(Ruler).X - keyStart) < 5) { TimeIndicator(); return; }
+                Canvas.SetLeft(cursor, X(At(e)) - 1); Say("Move key to frame " + At(e));
+            }
+            else Go(At(e));
+        };
+        Ruler.MouseLeftButtonUp += (_, e) =>
+        {
+            Ruler.ReleaseMouseCapture(); int dest = At(e);
+            if (movingKey is int source && source != dest && Math.Abs(e.GetPosition(Ruler).X - keyStart) >= 5)
+            {
+                if (scene.Keys.ContainsKey(dest)) { Say("That frame already has a key."); TimeIndicator(); }
+                else Change(() => { scene.Keys[dest] = scene.Keys[source]; scene.Keys.Remove(source); scene.Seek(dest); });
+            }
+            movingKey = null;
+            TimeIndicator();
+        };
+        timer.Tick += (_, _) =>
+        {
+            int t = (origin + (int)(clock.Elapsed.TotalSeconds * Scene.Fps)) % scene.End;
+            if (t != frame) { frame = t; scene.Seek(t); Draw(true); TimeIndicator(); }
+        };
+    }
+    void Insert()
+    {
+        Change(() => scene.Key(frame));
+        Say("Pose saved at frame " + frame + ". Drag a gold diamond to move a key.");
+    }
+    void Stop()
+    {
+        if (!playing) return;
+        timer.Stop(); playing = false; play.Content = "▶"; Inspect();
+    }
+    void Play()
+    {
+        if (playing) { Stop(); return; }
+        if (!Settle()) return;
+        if (scene.Keys.Count < 2) { Say("Add two different poses at different frames, or try the Wave clip in Animate."); return; }
+        if (mode == "Sculpt") Switch("Animate");
+        origin = frame; clock.Restart(); timer.Start(); playing = true; play.Content = "Ⅱ";
+    }
+    void Go(int value)
+    {
+        Stop(); if (!Settle()) return;
+        frame = Math.Clamp(value, 0, scene.End); scene.Seek(frame); Draw(true); TimeIndicator(); Inspect();
+    }
+    double X(double t) => 14 + t / scene.End * Math.Max(1, Ruler.ActualWidth - 28);
+    void TimeIndicator()
+    {
+        Counter.Text = $"{frame:000} / {scene.End:000}";
+        Canvas.SetLeft(cursor, X(frame) - 1);
+    }
+    void Timeline()
+    {
+        ClipTitle.Text = scene.Clip;
+        auto.Content = scene.AutoKey ? "Auto key on" : "Auto key off";
+        auto.Background = scene.AutoKey ? Ink("F5B65E") : Ink("353C4D");
+        auto.Foreground = scene.AutoKey ? Dark : Brushes.White;
+        if (scene.Pending) ClipTitle.Text += "  •  Unsaved pose";
+        KeyInfo.Text = $"{scene.Keys.Count} keys   ·   {scene.End / 24f:0.##} s";
+        Ruler.Children.Clear();
+        int step = 1; while (X(step) - X(0) < 42 && step < scene.End) step *= 2;
+        void Mark(UIElement element, double x, double y)
+        {
+            Canvas.SetLeft(element, x); Canvas.SetTop(element, y); Ruler.Children.Add(element);
+        }
+        for (int i = 0; i <= scene.End; i += step)
+        {
+            Mark(new TextBlock { Text = i.ToString(), FontSize = 11, Foreground = Dim }, X(i) - 4, 3);
+            Mark(new Border { Background = Ink("323745"), Height = 40, Width = 1 }, X(i), 23);
+        }
+        foreach (int i in scene.Keys.Keys)
+            Mark(new Rectangle { Width = 10, Height = 10, Fill = Ink("F5B65E"), RenderTransformOrigin = new(.5, .5), RenderTransform = new RotateTransform(45) }, X(i) - 5, 36);
+        cursor.Height = Math.Max(1, Ruler.ActualHeight); Mark(cursor, X(frame) - 1, 0); TimeIndicator();
+    }
+    void AnimationPanel()
+    {
+        Section(Inspector, "Clip name"); Field(scene.Clip, v => Change(() => scene.Clip = v));
+        Section(Inspector, "Length in frames");
+        Field(scene.End.ToString(), v =>
+        {
+            if (!int.TryParse(v, out int n) || n < Math.Max(scene.Keys.Keys.LastOrDefault(), 1) || n > 2400)
+                throw new InvalidOperationException("Enter 1 to 2400 frames. Remove later keys before shortening a clip.");
+            Change(() => scene.End = n);
+        });
+        Section(Inspector, "Create motion");
+        Hint("1. Pose a character in Rig or position a shape in Model.\n\n2. Press I to save your first key.\n\n3. Click later on the timeline and change the pose. With Auto key off, press I again.\n\n4. Press Space to play and pause. Drag gold diamonds to change timing.");
+        B(Inspector, "Go to rig", () => Switch("Rig"));
+        if (rig.Base.Count > 0) B(Inspector, "Load wave example", () => ReplaceClip(Wave), true);
+        B(Inspector, "Clear keys", () => ReplaceClip(() => scene.Keys.Clear()));
+        Hint("One clip per project. Positions, rotations and facial expressions animate. Shape, size and material changes apply across the clip.");
+    }
+    void ReplaceClip(Action action)
+    {
+        if (scene.Keys.Count > 0 && MessageBox.Show(this, "Replace the current animation keys?", "Animation", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        Change(() => { scene.Pending = false; action(); });
+    }
+    void Wave()
+    {
+        scene.Keys.Clear(); scene.End = 72; scene.Clip = "Wave";
+        foreach (int f in new[] { 0, 14, 24, 34, 44, 54, 72 })
+        {
+            bool rest = f == 0 || f == 72;
+            scene.Values["r/leftUpperArm/z"] = -66;
+            scene.Values["r/rightUpperArm/z"] = rest ? 65 : 12;
+            scene.Values["r/rightLowerArm/z"] = rest ? 0 : f is 24 or 44 ? -119 : -82;
+            scene.Values["r/rightHand/z"] = rest ? 0 : f is 24 or 44 ? -12 : 16;
+            scene.Values["r/head/z"] = rest ? 0 : 7;
+            if (rig.Expressions.Length > 0) scene.Values["f/ALL_Joy"] = rest ? 0 : .8f;
+            scene.Key(f);
+        }
+        frame = 0; scene.Seek(0);
+    }
+}

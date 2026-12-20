@@ -1,0 +1,206 @@
+global using System.Text.Json.Nodes;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Runtime.InteropServices;
+
+namespace Studio;
+
+public sealed class Surface
+{
+    public string Name = "";
+    public int Color = 0xffffff, Tint = 0xffffff;
+    public int[]? Pixels;
+    public int W, H;
+    public bool TwoSided;
+    public string Alpha = "OPAQUE";
+    public float Cutoff = .5f;
+    public V[] Vertices = [], Normals = [], World = [], Directions = [];
+    public V[] Original = [], OriginalNormals = [];
+    public int PositionAccessor, NormalAccessor;
+    public bool Styled;
+    public Vector2[] Uv = [];
+    public int[] Indices = [];
+    public ushort[] Bones = [];
+    public float[] Weights = [];
+    public V[][] Morphs = [];
+    public void Shape(Scene scene, float top, float bottom)
+    {
+        bool hair = Name.StartsWith("hair", StringComparison.Ordinal);
+        float length = scene.Get(hair ? "hairLength" : "skirtLength", 1);
+        float width = scene.Get(hair ? "hairWidth" : "skirtFlare", 1);
+        Styled = length != 1 || width != 1;
+        for (int i = 0; i < Vertices.Length; i++)
+        {
+            var v = Original[i];
+            // Keep the crown and waistband fixed while adjusting the ends and matching trim.
+            float anchor = hair ? top - (top - bottom) * .47f : top;
+            float fraction = Math.Clamp((anchor - v.Y) / (anchor - bottom), 0, 1);
+            float scale = 1 + (width - 1) * (hair ? 1 : fraction);
+            float height = v.Y < anchor ? length : 1;
+            Vertices[i] = new(v.X * scale, anchor + (v.Y - anchor) * height, v.Z * scale);
+            var n = OriginalNormals[i];
+            float slope = !hair && fraction > 0 && fraction < 1 ? (1 - width) / (anchor - bottom) : 0;
+            Normals[i] = V.Normalize(new V(n.X / scale, (n.Y - slope * (v.X * n.X + v.Z * n.Z) / scale) / height, n.Z / scale));
+        }
+    }
+    public void Pose(M[] matrices, float[] face)
+    {
+        var morphs = Enumerable.Range(0, Morphs.Length).Where(i => face[i] != 0).ToArray();
+        for (int i = 0; i < Vertices.Length; i++)
+        {
+            V v = Vertices[i], p = default, n = default;
+            foreach (var m in morphs) v += Morphs[m][i] * face[m];
+            for (int k = i * 4; k < i * 4 + 4; k++)
+            {
+                var w = Weights[k];
+                if (w == 0) continue;
+                ref var mat = ref matrices[Bones[k]];
+                p += V.Transform(v, mat) * w;
+                n += V.TransformNormal(Normals[i], mat) * w;
+            }
+            World[i] = p;
+            Directions[i] = V.Normalize(n);
+        }
+    }
+}
+
+public sealed class Rig
+{
+    public JsonNode Source;
+    public byte[] Bin = [];
+    public List<Surface> Parts = [];
+    public List<Joint> Base = [];
+    public List<Joint> Bones = [];
+    public string[] Expressions = [];
+    public Dictionary<string, M> World = [];
+    public Dictionary<string, V[]> Posed = [];
+    public M ForPoint(Prop p, int index)
+    {
+        if (p.Skin is not { } skin) return World[p.Id];
+        var w = skin.Weights[index];
+        M SkinMatrix(int k) => skin.Inverse[k] * World[skin.Names[k]];
+        return M.Lerp(SkinMatrix(w.A), SkinMatrix(w.B), w.Blend);
+    }
+    public M[] Inverse = [];
+    public static int Index(JsonNode? n) => n!.GetValue<int>();
+    public static float[] ArrayOf(JsonNode? n) => n!.Deserialize<float[]>()!;
+    public static int ToColor(float[] f)
+    {
+        int Srgb(float v) => (int)Math.Round(255 * (v <= .0031308 ? 12.92 * v : 1.055 * Math.Pow(v, 1 / 2.4) - .055));
+        return (Srgb(f[0]) << 16) + (Srgb(f[1]) << 8) + Srgb(f[2]);
+    }
+    public Rig(string model)
+    {
+        if (model == "Empty")
+        {
+            Source = JsonNode.Parse("""{"asset":{"version":"2.0","generator":"aRigStudio"},"scene":0,"scenes":[{"nodes":[]}],"nodes":[],"materials":[],"meshes":[],"accessors":[],"bufferViews":[],"buffers":[{}]}""")!;
+            return;
+        }
+        using var br = new BinaryReader(typeof(Rig).Assembly.GetManifestResourceStream(model.ToLowerInvariant() + ".glb")!);
+        br.BaseStream.Position = 12;
+        int len = br.ReadInt32(); br.ReadInt32();
+        Source = JsonNode.Parse(br.ReadBytes(len))!;
+        int size = br.ReadInt32(); br.ReadInt32();
+        Bin = br.ReadBytes(size);
+        var nodes = Source["nodes"]!.AsArray();
+        var bind = new List<M>();
+        foreach (var id in Source["skins"]![0]!["joints"]!.AsArray())
+        {
+            var node = nodes[Index(id)]!;
+            var parent = nodes.FirstOrDefault(n => n!["children"]?.AsArray().Any(x => Index(x) == Index(id)) == true);
+            var t = ArrayOf(node["translation"]);
+            var bone = new Joint(node["name"]!.ToString(), parent?["name"]?.ToString() ?? "", new(t[0], t[1], t[2]));
+            Base.Add(bone);
+            var mat = M.CreateTranslation(bone.Offset) * Parent(bone.Parent);
+            World.Add(bone.Name, mat);
+            M.Invert(mat, out var inv);
+            bind.Add(inv);
+        }
+        Inverse = bind.ToArray();
+        foreach (var mesh in Source["meshes"]!.AsArray())
+        {
+            if (mesh!["extras"]?["targetNames"] is { } names) Expressions = names.Deserialize<string[]>()!;
+            foreach (var pr in mesh["primitives"]!.AsArray())
+            {
+                var attr = pr!["attributes"]!;
+                var mat = Source["materials"]![Index(pr["material"])]!;
+                var pbr = mat["pbrMetallicRoughness"]!;
+                var s = new Surface
+                {
+                    Alpha = mat["alphaMode"]?.ToString() ?? "OPAQUE",
+                    Cutoff = mat["alphaCutoff"]?.GetValue<float>() ?? .5f,
+                    PositionAccessor = Index(attr["POSITION"]),
+                    NormalAccessor = Index(attr["NORMAL"]),
+                    Name = mat["name"]!.ToString(),
+                    TwoSided = mat["doubleSided"]!.GetValue<bool>(),
+                    Vertices = Read<V>(attr["POSITION"]),
+                    Normals = Read<V>(attr["NORMAL"]),
+                    Bones = Read<ushort>(attr["JOINTS_0"]),
+                    Weights = Read<float>(attr["WEIGHTS_0"]),
+                    Indices = Read<int>(pr["indices"]),
+                    Morphs = pr["targets"]?.AsArray().Select(m => Read<V>(m!["POSITION"])).ToArray() ?? []
+                };
+                s.World = new V[s.Vertices.Length]; s.Directions = new V[s.Vertices.Length];
+                if (s.Name.StartsWith("hair") || s.Name.StartsWith("bottom"))
+                {
+                    s.Original = s.Vertices.ToArray(); s.OriginalNormals = s.Normals.ToArray();
+                }
+                if (pbr["baseColorFactor"] is { } f) s.Color = ToColor(ArrayOf(f));
+                if (pbr["baseColorTexture"] is { } tex)
+                {
+                    int image = Index(Source["textures"]![Index(tex["index"])]!["source"]);
+                    using var ms = new MemoryStream(View(Source["images"]![image]!["bufferView"]).ToArray());
+                    var decoder = new PngBitmapDecoder(ms, BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad);
+                    var bitmap = new FormatConvertedBitmap(decoder.Frames[0], PixelFormats.Bgra32, null, 0);
+                    s.W = bitmap.PixelWidth; s.H = bitmap.PixelHeight; s.Pixels = new int[s.W * s.H];
+                    bitmap.CopyPixels(s.Pixels, s.W * 4, 0);
+                    s.Uv = Read<Vector2>(attr["TEXCOORD_0"]);
+                }
+                Parts.Add(s);
+            }
+        }
+    }
+    ReadOnlySpan<byte> View(JsonNode? n)
+    {
+        var v = Source["bufferViews"]![Index(n)]!;
+        return Bin.AsSpan(Index(v["byteOffset"]), Index(v["byteLength"]));
+    }
+    T[] Read<T>(JsonNode? n) where T : struct => MemoryMarshal.Cast<byte, T>(View(Source["accessors"]![Index(n)]!["bufferView"])).ToArray();
+    public M Parent(string id) => id == "" ? M.Identity : World[id];
+    public float[] Face(Scene scene) => Expressions.Select(name => scene.Get("f/" + name)).ToArray();
+    public void Style(Scene s)
+    {
+        foreach (string group in new[] { "hair", "bottom" })
+        {
+            if (Parts.Find(p => p.Name == group) is not { } main) continue;
+            var top = main.Original.Max(v => v.Y); var bottom = main.Original.Min(v => v.Y);
+            foreach (var part in Parts.Where(p => p.Name.StartsWith(group))) part.Shape(s, top, bottom);
+        }
+    }
+    public void Update(Scene s)
+    {
+        Bones = [.. Base, .. s.Joints];
+        World.Clear();
+        var matrices = new M[Base.Count];
+        for (int i = 0; i < Bones.Count; i++)
+        {
+            var b = Bones[i];
+            var mat = s.Local(b.Name, b.Offset) * Parent(b.Parent);
+            World.Add(b.Name, mat);
+            if (i < Base.Count) matrices[i] = Inverse[i] * mat;
+        }
+        Posed.Clear();
+        foreach (var p in s.Props)
+        {
+            World.Add(p.Id, s.Local(p.Id, default) * Parent(p.Parent));
+            Posed[p.Id] = p.Points.Select((v, i) => V.Transform(v, ForPoint(p, i))).ToArray();
+        }
+        var face = Face(s);
+        Style(s);
+        foreach (var part in Parts)
+        {
+            part.Tint = s.Colors.TryGetValue(part.Name, out var col) ? Convert.ToInt32(col, 16) : part.Color;
+            part.Pose(matrices, face);
+        }
+    }
+}
