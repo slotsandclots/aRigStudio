@@ -117,14 +117,14 @@ This is the heart of goal 1. Characters come from settings, not from sculpting b
 
 ## What each teammate builds next
 
-- **Programmer:** start M1 (command-line mode and turnaround sheet), then the M2 export profiles. Four-bone weights are needed by M2's export and M5, so do the data change once, early in M2.
-- **Artist:** give Wren five-finger hands and the M6 standard face shapes, so Wren can serve every milestone. Then write Wren as a recipe once M4's generator can read it. Keep every design original and clearly adult.
+- **Programmer:** add Wren as a fourth starter character (Noble's decision): embed her GLB, add her to the starter list and to the models `.arig` files accept, and keep Mira, Nova and Aria projects opening unchanged. Then start M1 (command-line mode and turnaround sheet), then the M2 export profiles. Four-bone weights are needed by M2's export and M5, so do the data change once, early in M2.
+- **Artist:** as Wren becomes a starter, give her five-finger hands and the M6 standard face shapes, so Wren can serve every milestone. Then write Wren as a recipe once M4's generator can read it. Keep every design original and clearly adult.
 - **Reviewer:** merge only PRs with a green build, check each milestone's "Done when" against the turnaround sheets, and watch that `Studio/Characters`, `vendor/` and old `.arig` files are not broken.
 - **Designer:** write the recipe format for M4 (based on `characters/mira.json`) and the M1 instruction-file format, so both are ready when the programmer reaches them.
 
-## Questions for Noble
+## Decisions from Noble
 
-1. Should Wren become a fourth built-in starter character, or stay a test asset only?
+- **Dec 19:** Wren becomes a fourth built-in starter character, next to Mira, Nova and Aria.
 
 ## Rules for the team
 
