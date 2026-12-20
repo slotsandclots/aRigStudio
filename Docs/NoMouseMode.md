@@ -189,7 +189,7 @@ Once a project has an animation, a pose or face change is recorded at the curren
 | `export hero.glb` | Exports a GLB file with the editor's own bone names, for Blender and other tools. |
 | `export hero.glb for unreal` | The same character with Unreal Engine bone names and its materials gathered into a handful. `for unity` does the same with Unity bone names. |
 | `sheet hero.png` | Saves the turnaround sheet. |
-| `picture face hero-face.png` | Saves one larger view: `front`, `left`, `back`, `right`, `above`, `below`, `face` or `threequarter`. `leftHand` and `rightHand` give a close look at one hand from the front and from underneath; they read best after `pose t`. |
+| `picture face hero-face.png` | Saves one larger view: `front`, `left`, `back`, `right`, `above`, `below`, `face` or `threequarter`. `leftHand` and `rightHand` give a close look at one hand's grip from the front, from the thumb side and from underneath. The hand is shown with the arm straight out, whatever the pose, so nothing hides it. |
 | `list` | Writes the current settings, face shapes, surfaces and joints to the log. |
 
 ## Not in the no-mouse mode yet

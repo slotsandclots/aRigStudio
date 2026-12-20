@@ -385,6 +385,7 @@ public sealed class Session
                     ?? throw Problem($"There is no finger called \"{w[2]}\". Fingers: thumb, index, middle, ring, little, or all.")];
                 float amount = Number(w[3]);
                 if (amount < 0 || amount > 1) throw Problem("A curl goes from 0 (straight) to 1 (fully closed).");
+                if (fingers.Length == 1 && Hands.Joints(Rig, left, fingers[0]).Length == 0) throw Problem($"This character's {Hands.Side(left)} hand has no joints for that finger.");
                 Remember();
                 foreach (string finger in fingers) Hands.Curl(Scene, Rig, left, finger, amount);
                 Posed(); Say($"Curled the {Hands.Side(left)} {(fingers.Length > 1 ? "fingers" : fingers[0].ToLowerInvariant() + (fingers[0] == "Thumb" ? "" : " finger"))} to {amount:0.##}.");
@@ -474,13 +475,14 @@ public sealed class Session
                 Say($"Turnaround sheet saved as {rest}: front, left side, back and right side on top; from above, from below, face and three-quarter underneath.");
                 break;
             case "picture":
-                Count(2, 99, "picture front my-character-front.png");
+                Count(2, 99, "picture front my-character-front.png   (or a close look at a hand: picture leftHand hand.png)");
                 Rig.Update(Scene);
                 if (Same(w[1], "leftHand") || Same(w[1], "rightHand"))
                 {
                     string close = string.Join(' ', w.Skip(2));
+                    var shown = Hands.Picture(Scene, Same(w[1], "leftHand"), 900, 1200);
                     Directory.CreateDirectory(Path.GetDirectoryName(PathOf(close))!);
-                    Scene.Write(PathOf(close), Png.Write(Hands.Picture(Scene, Rig, Same(w[1], "leftHand"), 900, 1200), 900, 1200));
+                    Scene.Write(PathOf(close), Png.Write(shown, 900, 1200));
                     Say($"Picture ({w[1]}) saved as {close}");
                     break;
                 }

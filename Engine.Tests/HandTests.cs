@@ -29,7 +29,7 @@ public class HandTests
         foreach (string finger in Hands.Fingers)
         {
             float closed = V.Distance(Tip(s, side, finger), Wrist(s, side));
-            Assert.True(closed < open[finger] * (finger == "Thumb" ? .9f : .62f), $"{finger} tip went from {open[finger]} to {closed} from the wrist");
+            Assert.True(closed < open[finger] * (finger == "Thumb" ? .97f : .62f), $"{finger} tip went from {open[finger]} to {closed} from the wrist");
             // Fingers close downward, toward the palm, not up through the back of the hand.
             if (finger != "Thumb") Assert.True(Tip(s, side, finger).Y < Wrist(s, side).Y - .01f, $"{finger} tip is not below the wrist");
         }
@@ -67,6 +67,90 @@ public class HandTests
     }
 
     [Fact]
+    public void TheFistsThumbStaysClearOfTheFingers()
+    {
+        var s = Mira();
+        s.Run("grip left fist");
+        // Closest approach between the thumb's bones and each finger's bones: bones closer than
+        // about a centimetre would mean the thumb is passing through a finger.
+        static float Apart(V a, V b, V c, V d)
+        {
+            float best = float.MaxValue;
+            for (int i = 0; i <= 10; i++) for (int j = 0; j <= 10; j++) best = Math.Min(best, V.Distance(V.Lerp(a, b, i / 10f), V.Lerp(c, d, j / 10f)));
+            return best;
+        }
+        V[] Chain(string finger) => [.. Hands.Segments.Select(g => s.Rig.World["left" + finger + g].Translation), Tip(s, "left", finger)];
+        var thumb = Chain("Thumb");
+        foreach (string finger in Hands.Fingers.Skip(1))
+        {
+            var chain = Chain(finger);
+            // The thumb's last two bones against the finger's bones (the first thumb bone starts inside the palm beside the index knuckle).
+            for (int i = 1; i < 3; i++) for (int j = 0; j < 3; j++)
+                Assert.True(Apart(thumb[i], thumb[i + 1], chain[j], chain[j + 1]) > .009f, $"Thumb bone {i} is {Apart(thumb[i], thumb[i + 1], chain[j], chain[j + 1])} from {finger} bone {j}");
+        }
+    }
+
+    [Fact]
+    public void NudgingTheThumbKeepsTheGrip()
+    {
+        var s = Mira();
+        s.Run("grip left pinch");
+        float swing = s.Scene.Get("r/leftThumbProximal/y"), under = s.Scene.Get("r/leftThumbProximal/x");
+        s.Run("curl left thumb 0.1");   // the amount the pinch already uses
+        Assert.Equal(swing, s.Scene.Get("r/leftThumbProximal/y"), .001f);
+        Assert.Equal(under, s.Scene.Get("r/leftThumbProximal/x"), .001f);
+        Assert.True(V.Distance(Tip(s, "left", "Thumb"), Tip(s, "left", "Index")) < .012f);
+        // Curling it further and back returns to the same pinch, on the right hand too.
+        s.Run("grip right pinch");
+        float mirrored = s.Scene.Get("r/rightThumbProximal/y");
+        foreach (string hand in new[] { "left", "right" }) { s.Run($"curl {hand} thumb 0.6"); s.Run($"curl {hand} thumb 0.1"); }
+        Assert.Equal(swing, s.Scene.Get("r/leftThumbProximal/y"), .001f);
+        Assert.Equal(mirrored, s.Scene.Get("r/rightThumbProximal/y"), .001f);
+        Assert.Equal(-swing, mirrored, .001f);
+        // Open clears the swing again.
+        s.Run("grip left open");
+        Assert.DoesNotContain(s.Scene.Values, v => v.Key.Contains("leftThumb") && v.Value != 0);
+    }
+
+    [Fact]
+    public void TheCloseUpShowsTheHandWhateverThePose()
+    {
+        var s = Mira();
+        s.Run("grip left fist");
+        var straight = Hands.Picture(s.Scene, true, 300, 450);
+        string before = s.Scene.Pack();
+        s.Run("pose relax");
+        s.Run("grip left fist");
+        s.Run("raise right 90");
+        var lowered = Hands.Picture(s.Scene, true, 300, 450);
+        Assert.Equal(straight, lowered);
+        // Skin-coloured pixels fill a fair part of every one of the three views.
+        for (int k = 0; k < 3; k++)
+        {
+            int skin = 0;
+            for (int i = k * 150 * 300; i < (k + 1) * 150 * 300; i++)
+            {
+                int r = straight[i] >> 16 & 255, g = straight[i] >> 8 & 255, b = straight[i] & 255;
+                if (r > 200 && g > 150 && b > 120 && r > b + 20) skin++;
+            }
+            Assert.True(skin > 2500, $"View {k} shows only {skin} skin pixels");
+        }
+        // Taking the picture changes nothing, and a fist looks different from an open hand.
+        Assert.NotEqual(before, s.Scene.Pack());
+        string posed = s.Scene.Pack();
+        Hands.Picture(s.Scene, true, 300, 450);
+        Assert.Equal(posed, s.Scene.Pack());
+        s.Run("grip left open");
+        Assert.NotEqual(straight, Hands.Picture(s.Scene, true, 300, 450));
+        // A mitten hand can still be looked at; a scene with no hand says so and leaves no folder behind.
+        s.Run("new Nova");
+        Hands.Picture(s.Scene, false, 300, 450);
+        s.Run("figure");
+        Assert.Throws<InvalidOperationException>(() => s.Run("picture leftHand sub/hand.png"));
+        Assert.False(Directory.Exists(Path.Combine(s.Folder, "sub")));
+    }
+
+    [Fact]
     public void ARelaxedHandIsBetweenOpenAndFist()
     {
         var s = Mira();
@@ -97,7 +181,7 @@ public class HandTests
         foreach (string finger in Hands.Fingers) Assert.Equal(.3f, Hands.Amount(s.Scene, s.Rig, false, finger), .001f);
         // The thumb reads back the same whichever grip set it.
         s.Run("grip left fist");
-        Assert.Equal(.85f, Hands.Amount(s.Scene, s.Rig, true, "Thumb"), .001f);
+        Assert.Equal(.55f, Hands.Amount(s.Scene, s.Rig, true, "Thumb"), .001f);
         s.Run("undo");
         Assert.Equal(0, Hands.Amount(s.Scene, s.Rig, true, "Thumb"));
     }
@@ -140,6 +224,12 @@ public class HandTests
             Assert.Equal(.34f, Hands.Amount(s.Scene, s.Rig, false, "Ring"), .001f);
             s.Run("save hand.arig");
             s.Run("export hand.glb for unreal");
+            // The export carries the fingers' motion under the engine's own joint names.
+            var gltf = Mesh.GltfJson(File.ReadAllBytes(Path.Combine(s.Folder, "hand.glb")));
+            var nodes = gltf["nodes"]!.AsArray();
+            var moved = gltf["animations"]![0]!["channels"]!.AsArray().Select(c => nodes[(int)c!["target"]!["node"]!]!["name"]!.ToString()).ToHashSet();
+            Assert.Contains("ring_01_r", moved);
+            Assert.Contains("thumb_02_r", moved);
             s.Run("open hand.arig");
             s.Run("frame 24");
             Assert.Equal(.34f, Hands.Amount(s.Scene, s.Rig, false, "Ring"), .001f);
