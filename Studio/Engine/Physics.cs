@@ -18,6 +18,9 @@ public static class SpringSolver
         public int ChainIndex;       // Index of this bone within its chain (0 = root)
         public int ChainLength;      // Total bones in its chain
         public bool IsHair;          // Hair chains receive tighter static cone clamp + curvature smoothing
+        public bool IsPonytail;      // High ponytail chains: strong crown arch + rearward back-clearing drape
+        public bool IsTwintail;      // Sweeping twin-tails: arch-preserving roots (seg 0-1) + soft tip sway
+        public float SideSign;       // +1 left (+X), -1 right (-X) for outward twin-tail escape
         public bool PreserveAuthored;
         public Quaternion BaseRot = Quaternion.Identity;
         public V LocalDir;           // Unit rest direction from this bone toward its child/tip in local space
@@ -274,8 +277,24 @@ public static class SpringSolver
 
         foreach (var chain in chains)
         {
-            bool isHair = chain.Name.Contains("hair", StringComparison.OrdinalIgnoreCase) ||
-                          (chain.Bones.Length > 0 && chain.Bones[0].StartsWith("hair", StringComparison.OrdinalIgnoreCase));
+            string firstBone = chain.Bones.Length > 0 ? chain.Bones[0] : "";
+            bool isPonytail = chain.Name.Contains("pony", StringComparison.OrdinalIgnoreCase) ||
+                              firstBone.StartsWith("pony", StringComparison.OrdinalIgnoreCase);
+            bool isTwintail = chain.Name.Contains("twintail", StringComparison.OrdinalIgnoreCase) ||
+                              firstBone.StartsWith("twintail", StringComparison.OrdinalIgnoreCase);
+            bool isHair = isPonytail || isTwintail ||
+                          chain.Name.Contains("hair", StringComparison.OrdinalIgnoreCase) ||
+                          firstBone.StartsWith("hair", StringComparison.OrdinalIgnoreCase);
+            float sideSign = 0f;
+            if (isTwintail)
+            {
+                if (chain.Name.Contains("_l", StringComparison.OrdinalIgnoreCase) || firstBone.Contains("_l", StringComparison.OrdinalIgnoreCase))
+                    sideSign = 1f;
+                else if (chain.Name.Contains("_r", StringComparison.OrdinalIgnoreCase) || firstBone.Contains("_r", StringComparison.OrdinalIgnoreCase))
+                    sideSign = -1f;
+                else if (byName.TryGetValue(firstBone, out var fb))
+                    sideSign = fb.Offset.X >= 0f ? 1f : -1f;
+            }
             var validBones = chain.Bones.Where(b => byName.ContainsKey(b) && !added.Contains(b)).ToArray();
 
             for (int i = 0; i < validBones.Length; i++)
@@ -316,6 +335,9 @@ public static class SpringSolver
                     ChainIndex = i,
                     ChainLength = validBones.Length,
                     IsHair = isHair,
+                    IsPonytail = isPonytail,
+                    IsTwintail = isTwintail,
+                    SideSign = sideSign,
                     LocalDir = localVec / len,
                     Length = len
                 });
@@ -394,14 +416,32 @@ public static class SpringSolver
                 // Authored curved poses (e.g. contrapposto S-curved tail) keep high stiffness toward their
                 // intentional arc and gentle gravity so they never collapse or ram forward into skirts.
                 float drag = Math.Clamp(staticSettle ? MathF.Max(chain.Drag, 0.58f) : chain.Drag, 0.02f, 0.98f);
-                float stiffness = st.PreserveAuthored ? MathF.Max(chain.Stiffness, 0.85f) : Math.Clamp(chain.Stiffness, 0f, 1.5f);
-                float gravity = st.PreserveAuthored ? chain.Gravity * 0.12f : chain.Gravity;
+                float baseStiff = st.PreserveAuthored ? MathF.Max(chain.Stiffness, 0.85f) : Math.Clamp(chain.Stiffness, 0f, 1.5f);
+                float baseGrav = st.PreserveAuthored ? chain.Gravity * 0.12f : chain.Gravity;
+
+                // Progressive root-to-tip arch preservation for twin-tails (wide outward crown arch)
+                // and high ponytails (crisp crown lift transitioning into smooth rearward drape).
+                float stiffScale = 1f;
+                float gravMult = st.IsHair ? 0.58f : 0.45f;
+                if (st.IsTwintail)
+                {
+                    if (st.ChainIndex == 0) { stiffScale = 2.6f; gravMult = 0.14f; }
+                    else if (st.ChainIndex == 1) { stiffScale = 1.9f; gravMult = 0.26f; }
+                    else { stiffScale = 1.0f; gravMult = 0.52f; }
+                }
+                else if (st.IsPonytail)
+                {
+                    if (st.ChainIndex == 0) { stiffScale = 1.85f; gravMult = 0.24f; }
+                    else { stiffScale = 1.0f; gravMult = 0.62f; }
+                }
+
+                float stiffness = baseStiff * stiffScale;
+                float gravity = baseGrav;
 
                 V velocity = (st.CurrTip - st.PrevTip) * MathF.Pow(1f - drag, dtScale);
                 V nextTip = st.CurrTip + velocity;
 
-                // Stronger clean downward drape on hair so locks hang like silky curtains.
-                float gravMult = st.IsHair ? 0.58f : 0.45f;
+                // Restoring spring pulls toward rest orientation; gravity drapes smoothly downward (-Y).
                 V force = restDir * (stiffness * boneLen * 0.50f)
                         + new V(0f, -1f, 0f) * (gravity * boneLen * gravMult);
                 nextTip += force * dtScale;
@@ -409,40 +449,34 @@ public static class SpringSolver
                 V dir = nextTip - head;
                 dir = dir.LengthSquared() > 1e-10f ? V.Normalize(dir) : restDir;
 
-                // Tight per-joint cone limit in static hair settle (~8 deg per segment -> max ~24 deg smooth arc
-                // over a 4-bone lock, producing silky curtains with zero sideways flare or 90-degree kinks!).
-                float maxDeg = st.IsHair && staticSettle
-                    ? MathF.Min(chain.MaxAngle, 8f)
-                    : st.IsHair
-                        ? MathF.Min(chain.MaxAngle, 24f)
-                        : chain.MaxAngle;
-                float maxRad = Math.Clamp(maxDeg, 1f, 179f) * (MathF.PI / 180f);
+                float segMaxDeg = SegmentMaxAngleDeg(st, staticSettle);
+                float maxRad = Math.Clamp(segMaxDeg, 1f, 179f) * (MathF.PI / 180f);
                 dir = ClampAngle(restDir, dir, maxRad);
 
                 // Smooth tangential sphere-collider push-out.
-                // For hair chains at static settle, use slightly softer torso clearance so rest-draped curtains
-                // glide cleanly rearward (-Z) over shoulders/back without flaring sideways.
-                float relax = st.IsHair ? 0.35f : (exactPass ? 1.0f : 0.72f);
+                // Twin-tails push outward (+-X), ponytails & back hair push cleanly rearward (-Z).
+                float relax = st.IsPonytail ? 0.50f : st.IsHair ? 0.35f : (exactPass ? 1.0f : 0.72f);
                 for (int pass = 0; pass < 2; pass++)
                 {
                     for (int c = 0; c < colliders.Count; c++)
                     {
                         if (!colActive[c]) continue;
-                        float minDist = st.IsHair && staticSettle
+                        float minDist = st.IsHair && !st.IsPonytail && staticSettle
                             ? colliders[c].Radius * 0.85f + chain.Radius * 0.45f
                             : colliders[c].Radius + chain.Radius;
                         if (minDist <= 0f) continue;
-                        V pushed = PushDirOutsideSphere(head, dir, boneLen, colCenters[c], minDist, preferRearward: st.IsHair);
+                        V pushed = PushDirOutsideSphere(head, dir, boneLen, colCenters[c], minDist,
+                            preferRearward: st.IsHair && !st.IsTwintail, outwardSign: st.IsTwintail ? st.SideSign : 0f);
                         if (pushed != dir)
                             dir = V.Normalize(V.Lerp(dir, pushed, relax));
                     }
                 }
 
-                // Hair chains strictly enforce post-collider cone limit (~9 deg static / ~26 deg dynamic)
-                // so a tight shoulder/hip collider can NEVER snap a hair lock into a jagged spike!
+                // Hair chains strictly enforce post-collider cone limit so a tight shoulder/hip collider
+                // can NEVER snap a hair lock, ponytail, or twin-tail into a jagged spike!
                 if (st.IsHair)
                 {
-                    float hairPostMax = (staticSettle ? MathF.Min(chain.MaxAngle, 9f) : MathF.Min(chain.MaxAngle, 26f)) * (MathF.PI / 180f);
+                    float hairPostMax = Math.Clamp(SegmentPostColliderCapDeg(st, staticSettle), 1f, 179f) * (MathF.PI / 180f);
                     dir = ClampAngle(restDir, dir, hairPostMax);
                 }
 
@@ -478,7 +512,7 @@ public static class SpringSolver
                         V restDir = V.TransformNormal(localRestAim, parentWorld);
                         restDir = restDir.LengthSquared() > 1e-10f ? V.Normalize(restDir) : -V.UnitY;
 
-                        float capRad = (staticSettle ? MathF.Min(st.Chain.MaxAngle, 9f) : MathF.Min(st.Chain.MaxAngle, 26f)) * (MathF.PI / 180f);
+                        float capRad = Math.Clamp(SegmentPostColliderCapDeg(st, staticSettle), 1f, 179f) * (MathF.PI / 180f);
                         V smoothDir = ClampAngle(restDir, smoothedBuf[k], capRad);
                         st.SolvedDir = smoothDir;
                         ApplyDirectionToBone(scene, st, smoothDir, parentWorld, scene.Scale(st.Joint.Name), world);
@@ -536,10 +570,48 @@ public static class SpringSolver
         return V.Normalize(restDir * cosMax + perp * MathF.Sin(maxRad));
     }
 
+    static float SegmentMaxAngleDeg(BoneState st, bool staticSettle)
+    {
+        float max = st.Chain.MaxAngle;
+        if (st.IsTwintail)
+        {
+            if (staticSettle)
+                return MathF.Min(max, st.ChainIndex == 0 ? 5f : st.ChainIndex == 1 ? 7.5f : 11f);
+            return MathF.Min(max, st.ChainIndex == 0 ? 12f : st.ChainIndex == 1 ? 18f : 26f);
+        }
+        if (st.IsPonytail)
+        {
+            if (staticSettle)
+                return MathF.Min(max, st.ChainIndex == 0 ? 7f : 10f);
+            return MathF.Min(max, st.ChainIndex == 0 ? 15f : 25f);
+        }
+        if (st.IsHair)
+            return MathF.Min(max, staticSettle ? 8f : 24f);
+        return max;
+    }
+
+    static float SegmentPostColliderCapDeg(BoneState st, bool staticSettle)
+    {
+        float max = st.Chain.MaxAngle;
+        if (st.IsTwintail)
+        {
+            if (staticSettle)
+                return MathF.Min(max, st.ChainIndex == 0 ? 6f : st.ChainIndex == 1 ? 8.5f : 12f);
+            return MathF.Min(max, st.ChainIndex == 0 ? 14f : st.ChainIndex == 1 ? 20f : 28f);
+        }
+        if (st.IsPonytail)
+        {
+            if (staticSettle)
+                return MathF.Min(max, st.ChainIndex == 0 ? 8f : 12f);
+            return MathF.Min(max, st.ChainIndex == 0 ? 17f : 28f);
+        }
+        return MathF.Min(max, staticSettle ? 9f : 26f);
+    }
+
     // Rotates unit direction `dir` (with tip = head + dir * L) so that |tip - colCenter| >= minDist,
-    // while keeping tip strictly at distance L from head. When preferRearward is true (long back hair),
-    // biases tangential escape smoothly rearward (-Z) instead of flaring sideways (+-X).
-    static V PushDirOutsideSphere(V head, V dir, float L, V colCenter, float minDist, bool preferRearward = false)
+    // while keeping tip strictly at distance L from head. Back hair / ponytails bias escape rearward (-Z);
+    // sweeping twin-tails bias escape outward (+-X) to preserve their iconic wide arch.
+    static V PushDirOutsideSphere(V head, V dir, float L, V colCenter, float minDist, bool preferRearward = false, float outwardSign = 0f)
     {
         V tip = head + dir * L;
         V diff = tip - colCenter;
@@ -560,9 +632,14 @@ public static class SpringSolver
         float sinTarget = MathF.Sqrt(MathF.Max(0f, 1f - cosTarget * cosTarget));
 
         V escapeHint = dir;
-        if (preferRearward && tip.Z <= colCenter.Z + 0.02f)
+        if (outwardSign != 0f)
         {
-            // Gently steer escape backward (-Z) and downward (-Y) so long hair glides over shoulders/back cleanly.
+            // Keep sweeping twin-tails outside shoulders/arms while preserving wide outward arch.
+            escapeHint = V.Normalize(dir + new V(outwardSign * 0.85f, -0.15f, -0.35f));
+        }
+        else if (preferRearward && tip.Z <= colCenter.Z + 0.02f)
+        {
+            // Gently steer escape backward (-Z) and downward (-Y) so long hair/ponytails glide over shoulders/back cleanly.
             escapeHint = V.Normalize(dir + new V(0f, -0.25f, -0.85f));
         }
 

@@ -684,6 +684,135 @@ public class RigUpgradeTests
     }
 
     [Fact]
+    public void PonytailAndTwintailSpringPhysicsPreserveWideArchesAndDrapeSmoothlyWithoutKinks()
+    {
+        var rig = BuildSyntheticProceduralRig(out var scene);
+
+        // Add a high ponytail chain (pony_0_0..pony_0_3) sweeping behind neck/back/hips
+        rig.Base.AddRange([
+            new("pony_0_0", "head", new(0f, 0.14f, -0.10f)),
+            new("pony_0_1", "pony_0_0", new(0f, -0.16f, -0.09f)),
+            new("pony_0_2", "pony_0_1", new(0f, -0.22f, -0.04f)),
+            new("pony_0_3", "pony_0_2", new(0f, -0.24f, -0.02f)),
+            // Add wide sweeping left & right twin-tail chains (twintail_l_0..3 / twintail_r_0..3)
+            new("twintail_l_0", "head", new(0.11f, 0.12f, -0.04f)),
+            new("twintail_l_1", "twintail_l_0", new(0.16f, 0.04f, -0.04f)),
+            new("twintail_l_2", "twintail_l_1", new(0.10f, -0.18f, -0.03f)),
+            new("twintail_l_3", "twintail_l_2", new(0.04f, -0.22f, -0.02f)),
+            new("twintail_r_0", "head", new(-0.11f, 0.12f, -0.04f)),
+            new("twintail_r_1", "twintail_r_0", new(-0.16f, 0.04f, -0.04f)),
+            new("twintail_r_2", "twintail_r_1", new(-0.10f, -0.18f, -0.03f)),
+            new("twintail_r_3", "twintail_r_2", new(-0.04f, -0.22f, -0.02f))
+        ]);
+        rig.Springs.Add(new SpringChain
+        {
+            Name = "pony_0",
+            Bones = ["pony_0_0", "pony_0_1", "pony_0_2", "pony_0_3"],
+            Stiffness = 0.35f, Drag = 0.25f, Gravity = 0.45f, Radius = 0.025f, MaxAngle = 45f
+        });
+        rig.Springs.Add(new SpringChain
+        {
+            Name = "twintail_l",
+            Bones = ["twintail_l_0", "twintail_l_1", "twintail_l_2", "twintail_l_3"],
+            Stiffness = 0.35f, Drag = 0.25f, Gravity = 0.45f, Radius = 0.025f, MaxAngle = 45f
+        });
+        rig.Springs.Add(new SpringChain
+        {
+            Name = "twintail_r",
+            Bones = ["twintail_r_0", "twintail_r_1", "twintail_r_2", "twintail_r_3"],
+            Stiffness = 0.35f, Drag = 0.25f, Gravity = 0.45f, Radius = 0.025f, MaxAngle = 45f
+        });
+        rig.Colliders.Add(new SpringCollider { Bone = "upperChest", Offset = new(0, 0.01f, 0.01f), Radius = 0.11f });
+        rig.InitProceduralShares();
+        rig.Update(scene);
+
+        float restArchSpan = rig.World["twintail_l_1"].Translation.X - rig.World["twintail_r_1"].Translation.X;
+
+        // 1. Static settle in A-pose preserves wide twin-tail arch and prevents ponytail/twintail kinks.
+        Poses.APose(scene, rig);
+        SpringSolver.SolveStatic(scene, rig, settleSteps: 24);
+        float settledArchSpan = rig.World["twintail_l_1"].Translation.X - rig.World["twintail_r_1"].Translation.X;
+        Assert.True(settledArchSpan >= restArchSpan * 0.85f,
+            $"Twin-tail arch collapsed in static settle (rest={restArchSpan:0.000}, settled={settledArchSpan:0.000})");
+
+        foreach (string b in new[] { "pony_0_0", "pony_0_1", "pony_0_2", "pony_0_3",
+            "twintail_l_0", "twintail_l_1", "twintail_l_2", "twintail_l_3",
+            "twintail_r_0", "twintail_r_1", "twintail_r_2", "twintail_r_3" })
+        {
+            var q = scene.Rotation(b);
+            float deg = 2f * MathF.Acos(Math.Clamp(MathF.Abs(q.W), 0f, 1f)) * (180f / MathF.PI);
+            Assert.True(deg <= 13f, $"Chain bone {b} exceeded smooth static cap: {deg:0.1} deg");
+        }
+        // Ponytail stays cleanly behind torso (negative Z).
+        Assert.True(rig.World["pony_0_2"].Translation.Z < rig.World["upperChest"].Translation.Z - 0.08f);
+
+        // 2. Contrapposto and Hero poses also settle cleanly with finite transforms.
+        foreach (string pose in new[] { "contrapposto", "hero" })
+        {
+            Assert.True(Poses.Apply(scene, rig, pose));
+            SpringSolver.SolveStatic(scene, rig, settleSteps: 16);
+            Assert.All(rig.World.Values, m => Assert.True(float.IsFinite(m.Translation.X + m.Translation.Y + m.Translation.Z)));
+        }
+
+        // 3. ShowcaseAnim + BakeToScene produces dynamic sway on ponytail & twin-tail tips.
+        Poses.ShowcaseAnim(scene, rig);
+        SpringSolver.BakeToScene(scene, rig, warmupFrames: 6);
+        var tipAngles = Enumerable.Range(0, scene.End + 1)
+            .Select(f => scene.Keys[f].GetValueOrDefault("r/twintail_l_3/z") + scene.Keys[f].GetValueOrDefault("r/pony_0_3/x"))
+            .ToArray();
+        Assert.True(tipAngles.Max() - tipAngles.Min() > 1f, "Expected dynamic follow-through on ponytail/twintail tips");
+    }
+
+    [Theory]
+    [InlineData("nyx", "unreal")]
+    [InlineData("lyra", "unity")]
+    public void Phase3ShowcaseRecipesSettleAndExportCleanKhrGlbWhenPresent(string recipeName, string targetEngine)
+    {
+        // Automatically validates nyx & lyra once characters/nyx.json and characters/lyra.json are present.
+        string? recipePath = null;
+        try { recipePath = CharacterRecipe.FindPath(recipeName); } catch { return; }
+        if (recipePath == null || !File.Exists(recipePath)) return;
+
+        var rig = CharacterBuilder.BuildFromFile(recipePath);
+        var scene = new Scene { Model = "Empty", Recipe = recipeName, Springs = rig.Springs, Colliders = rig.Colliders };
+
+        foreach (string pose in new[] { "apose", "contrapposto", "hero" })
+        {
+            Assert.True(Poses.Apply(scene, rig, pose));
+            SpringSolver.SolveStatic(scene, rig, settleSteps: 24);
+            foreach (var chain in rig.Springs.Where(c =>
+                c.Name.Contains("hair", StringComparison.OrdinalIgnoreCase) ||
+                c.Name.Contains("pony", StringComparison.OrdinalIgnoreCase) ||
+                c.Name.Contains("twintail", StringComparison.OrdinalIgnoreCase)))
+            {
+                foreach (string b in chain.Bones)
+                {
+                    var q = scene.Rotation(b);
+                    float deg = 2f * MathF.Acos(Math.Clamp(MathF.Abs(q.W), 0f, 1f)) * (180f / MathF.PI);
+                    Assert.True(deg <= 15f, $"{recipeName} {pose} bone {b} kinked at {deg:0.1} deg");
+                }
+            }
+        }
+
+        Poses.APose(scene, rig);
+        SpringSolver.SolveStatic(scene, rig, settleSteps: 24);
+        var profile = ExportProfiles.Find(targetEngine);
+        byte[] glb = Export.Glb(scene, rig, profile, groupMaterials: true);
+        ValidateGlbStructure(glb);
+        Assert.True(glb.Length < 4_500_000, $"Expected lean {recipeName} GLB < 4.5 MB, got {glb.Length / 1048576.0:0.2} MB");
+        var g = Mesh.GltfJson(glb);
+        var mats = g["materials"]!.AsArray();
+        Assert.True(mats.Count <= 12, $"Expected <= 12 finish-grouped materials on {recipeName}, got {mats.Count}");
+        Assert.Contains(g["accessors"]!.AsArray(), a => a?["sparse"] != null);
+        foreach (var mat in mats)
+        {
+            string mName = mat!["name"]!.ToString();
+            if (!mName.EndsWith("_Glow", StringComparison.Ordinal))
+                Assert.Null(mat["emissiveFactor"]);
+        }
+    }
+
+    [Fact]
     public void BatchRigCommandsExecuteEndToEnd()
     {
         string tempDir = Path.Combine(Path.GetTempPath(), "arig-batch-rig-" + Guid.NewGuid().ToString("N"));

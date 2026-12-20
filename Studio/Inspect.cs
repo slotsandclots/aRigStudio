@@ -90,6 +90,8 @@ public partial class Editor
         var recRow = Row();
         B(recRow, "Celeste", () => LoadRecipeCharacter("celeste"), string.Equals(scene.Recipe, "celeste", StringComparison.OrdinalIgnoreCase));
         B(recRow, "Vesper", () => LoadRecipeCharacter("vesper"), string.Equals(scene.Recipe, "vesper", StringComparison.OrdinalIgnoreCase));
+        B(recRow, "Nyx", () => LoadRecipeCharacter("nyx"), string.Equals(scene.Recipe, "nyx", StringComparison.OrdinalIgnoreCase));
+        B(recRow, "Lyra", () => LoadRecipeCharacter("lyra"), string.Equals(scene.Recipe, "lyra", StringComparison.OrdinalIgnoreCase));
 
         Section(Inspector, "Studio look");
         var lookRow = Row();
@@ -147,6 +149,7 @@ public partial class Editor
             B(poseRow, "Relax", () => Preset(false));
             B(poseRow, "A-Pose", () => ApplyPosePreset("apose"));
             B(poseRow, "Contrapposto", () => ApplyPosePreset("contrapposto"));
+            B(poseRow, "Hero", () => ApplyPosePreset("hero"));
             B(poseRow, "Overhead", () => ApplyPosePreset("overhead"));
         }
     }

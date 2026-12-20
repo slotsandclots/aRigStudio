@@ -39,6 +39,8 @@ public partial class Editor : Window
         B(Library, "Create from scratch", StartFigure, true);
         B(Library, "Celeste    /    Showcase", () => LoadRecipeCharacter("celeste"));
         B(Library, "Vesper    /    Showcase", () => LoadRecipeCharacter("vesper"));
+        B(Library, "Nyx    /    Showcase", () => LoadRecipeCharacter("nyx"));
+        B(Library, "Lyra    /    Showcase", () => LoadRecipeCharacter("lyra"));
         foreach (string name in Scene.Starters) B(Library, name + "    /    Character", () => New(name));
         B(Library, "Empty studio", () => New("Empty"));
         B(Views, "Front", () => Camera(0, 0)); B(Views, "Side", () => Camera(-MathF.PI / 2, 0));
@@ -139,7 +141,11 @@ public partial class Editor : Window
     {
         if (!Leave()) return;
         var built = CharacterBuilder.BuildByName(name);
-        bool isVesper = name.Equals("vesper", StringComparison.OrdinalIgnoreCase);
+        string key = name.ToLowerInvariant();
+        bool isVesper = key == "vesper";
+        bool isNyx = key == "nyx";
+        bool isLyra = key == "lyra";
+        bool darkReflect = isVesper || isLyra;
         var next = new Scene
         {
             Model = "Empty",
@@ -148,24 +154,24 @@ public partial class Editor : Window
             Colliders = built.Colliders,
             Render = new RenderSettings
             {
-                Look = isVesper ? RenderLook.Anime : RenderLook.Soft,
+                Look = (isVesper || isNyx || isLyra) ? RenderLook.Anime : RenderLook.Soft,
                 Camera = CameraMode.Perspective,
                 Fov = LensFov(85f),
-                Light = isVesper ? LightPreset.Dramatic : LightPreset.Studio,
+                Light = darkReflect ? LightPreset.Dramatic : LightPreset.Studio,
                 Outlines = true,
-                OutlineWidth = isVesper ? 1.15f : 0.9f,
-                OutlineColor = isVesper ? 0x14101A : 0x261E34,
-                FloorShadow = !isVesper,
-                CastShadow = !isVesper,
-                FloorReflection = isVesper,
-                ReflectionBlur = isVesper,
+                OutlineWidth = isVesper || isNyx ? 1.15f : isLyra ? 1.05f : 0.9f,
+                OutlineColor = isVesper || isLyra ? 0x14101A : isNyx ? 0x18131E : 0x261E34,
+                FloorShadow = !darkReflect,
+                CastShadow = !darkReflect,
+                FloorReflection = darkReflect,
+                ReflectionBlur = darkReflect,
                 Ao = 0.55f,
-                Sss = 0.65f,
+                Sss = isNyx ? 0.35f : 0.55f,
                 BounceStrength = 0.35f,
-                EnvironmentIntensity = 0.45f,
-                Bloom = isVesper ? 0.18f : 0.35f,
-                BackgroundTop = isVesper ? 0x14151D : 0x282A34,
-                BackgroundBottom = isVesper ? 0x090A0F : 0x1C1E26
+                EnvironmentIntensity = isLyra ? 0.65f : 0.45f,
+                Bloom = isLyra ? 0.22f : isVesper ? 0.18f : isNyx ? 0.25f : 0.35f,
+                BackgroundTop = isLyra ? 0x0C0D12 : isVesper ? 0x14151D : isNyx ? 0x2F3038 : 0x282A34,
+                BackgroundBottom = isLyra ? 0x050508 : isVesper ? 0x090A0F : isNyx ? 0x1B1C22 : 0x1C1E26
             }
         };
         if (isVesper) Poses.Contrapposto(next, built);

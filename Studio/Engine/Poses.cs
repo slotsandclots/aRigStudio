@@ -45,15 +45,15 @@ public static class Poses
         Rot(scene, bones, "neck", 1.5f, 0f, 1f);
         Rot(scene, bones, "head", 3f, -2f, 2f);
 
-        Rot(scene, bones, "leftShoulder", 0f, 0f, -6f);
-        Rot(scene, bones, "leftUpperArm", 3f, -6f, -40f);
-        Rot(scene, bones, "leftLowerArm", 0f, -15f, -6f);
-        Rot(scene, bones, "leftHand", -3f, -6f, 10f);
+        Rot(scene, bones, "leftShoulder", 0f, 0f, -5f);
+        Rot(scene, bones, "leftUpperArm", 2f, -5f, -36f);
+        Rot(scene, bones, "leftLowerArm", 0f, -12f, -5f);
+        Rot(scene, bones, "leftHand", -2f, -5f, 8f);
 
-        Rot(scene, bones, "rightShoulder", 0f, 0f, 6f);
-        Rot(scene, bones, "rightUpperArm", 3f, 6f, 40f);
-        Rot(scene, bones, "rightLowerArm", 0f, 15f, 6f);
-        Rot(scene, bones, "rightHand", -3f, 6f, -10f);
+        Rot(scene, bones, "rightShoulder", 0f, 0f, 5f);
+        Rot(scene, bones, "rightUpperArm", 2f, 5f, 36f);
+        Rot(scene, bones, "rightLowerArm", 0f, 12f, 5f);
+        Rot(scene, bones, "rightHand", -2f, 5f, -8f);
 
         CurlHand(scene, bones, left: true, 12f, 20f, 28f, 36f, 14f);
         CurlHand(scene, bones, left: false, 12f, 20f, 28f, 36f, 14f);
