@@ -34,6 +34,29 @@ public class RigUpgradeTests
             Assert.True(off >= 0 && len >= 0 && off + len <= binLen, $"BufferView out of bounds: {off}+{len} > {binLen}");
         }
 
+        // Verify every accessor (both dense and glTF 2.0 sparse morph accessors) has valid bounds.
+        if (g["accessors"] is JsonArray accessors)
+        {
+            foreach (var acc in accessors)
+            {
+                if (acc!["bufferView"] is { } bvNode)
+                {
+                    int bv = Rig.Index(bvNode);
+                    Assert.True(bv >= 0 && bv < views.Count);
+                }
+                if (acc["sparse"] is JsonObject sparse)
+                {
+                    int spCount = Rig.Index(sparse["count"]);
+                    int accCount = Rig.Index(acc["count"]);
+                    Assert.True(spCount > 0 && spCount <= accCount);
+                    int idxBv = Rig.Index(sparse["indices"]!["bufferView"]);
+                    int valBv = Rig.Index(sparse["values"]!["bufferView"]);
+                    Assert.True(idxBv >= 0 && idxBv < views.Count);
+                    Assert.True(valBv >= 0 && valBv < views.Count);
+                }
+            }
+        }
+
         // Verify every embedded image is a valid PNG decodable by Png.Read.
         if (g["images"] is JsonArray images)
         {
@@ -521,11 +544,60 @@ public class RigUpgradeTests
             Assert.Contains("tail_0", nodeNames);
             Assert.Contains("ear_l_0", nodeNames);
 
-            // extras.springBones colliders reflect renamed engine bone names.
+            // extras.springBones (both root and asset.extras) reflect renamed engine bone names.
             var colliderBones = gEng["extras"]!["springBones"]!["colliders"]!.AsArray()
                 .Select(c => c!["bone"]!.ToString()).ToArray();
             Assert.Contains(expectedHips, colliderBones);
+            var assetColliderBones = gEng["asset"]!["extras"]!["springBones"]!["colliders"]!.AsArray()
+                .Select(c => c!["bone"]!.ToString()).ToArray();
+            Assert.Contains(expectedHips, assetColliderBones);
         }
+    }
+
+    [Fact]
+    public void ShowcaseRecipesExportLeanSparseGlbAndSettleSmoothlyWithoutHairKinks()
+    {
+        // Celeste: silky hair settle (no >16 deg single-bone kink) + lean <= 4.5 MB Unreal GLB with 9 deduplicated spring chains.
+        var celesteRig = CharacterBuilder.BuildByName("celeste");
+        var celesteScene = new Scene { Model = "Empty", Recipe = "celeste", Springs = celesteRig.Springs, Colliders = celesteRig.Colliders };
+        Poses.APose(celesteScene, celesteRig);
+        SpringSolver.SolveStatic(celesteScene, celesteRig, settleSteps: 24);
+
+        foreach (var chain in celesteRig.Springs.Where(c => c.Name.Contains("hair", StringComparison.OrdinalIgnoreCase)))
+        {
+            foreach (string b in chain.Bones)
+            {
+                var q = celesteScene.Rotation(b);
+                float deg = 2f * MathF.Acos(Math.Clamp(MathF.Abs(q.W), 0f, 1f)) * (180f / MathF.PI);
+                Assert.True(deg <= 17f, $"Hair bone {b} kinked at {deg:0.1} deg in static settle");
+            }
+        }
+
+        Poses.ShowcaseAnim(celesteScene, celesteRig);
+        SpringSolver.BakeToScene(celesteScene, celesteRig, warmupFrames: 6);
+        byte[] celesteGlb = Export.Glb(celesteScene, celesteRig, ExportProfiles.Unreal, groupMaterials: true);
+        ValidateGlbStructure(celesteGlb);
+        Assert.True(celesteGlb.Length < 4_500_000, $"Expected lean Celeste GLB < 4.5 MB, got {celesteGlb.Length / 1048576.0:0.2} MB");
+        var gCel = Mesh.GltfJson(celesteGlb);
+        Assert.True(gCel["materials"]!.AsArray().Count <= 6);
+        Assert.Equal(celesteRig.Springs.Count, gCel["asset"]!["extras"]!["springBones"]!["chains"]!.AsArray().Count);
+        Assert.Contains(gCel["accessors"]!.AsArray(), a => a?["sparse"] != null);
+
+        // Vesper: contrapposto + SolveStatic preserves authored S-curved spade tail + lean <= 4.5 MB Unity GLB.
+        var vesperRig = CharacterBuilder.BuildByName("vesper");
+        var vesperScene = new Scene { Model = "Empty", Recipe = "vesper", Springs = vesperRig.Springs, Colliders = vesperRig.Colliders };
+        Poses.Contrapposto(vesperScene, vesperRig);
+        float authoredTailYaw = vesperScene.Get("r/tail_0/y");
+        Assert.NotEqual(0f, authoredTailYaw);
+        SpringSolver.SolveStatic(vesperScene, vesperRig, settleSteps: 24);
+        Assert.True(MathF.Sign(vesperScene.Get("r/tail_0/y")) == MathF.Sign(authoredTailYaw), "SolveStatic lost authored tail S-curve direction");
+
+        byte[] vesperGlb = Export.Glb(vesperScene, vesperRig, ExportProfiles.Unity, groupMaterials: true);
+        ValidateGlbStructure(vesperGlb);
+        Assert.True(vesperGlb.Length < 4_500_000, $"Expected lean Vesper GLB < 4.5 MB, got {vesperGlb.Length / 1048576.0:0.2} MB");
+        var gVes = Mesh.GltfJson(vesperGlb);
+        Assert.True(gVes["materials"]!.AsArray().Count <= 6);
+        Assert.Equal(vesperRig.Springs.Count, gVes["asset"]!["extras"]!["springBones"]!["chains"]!.AsArray().Count);
     }
 
     [Fact]

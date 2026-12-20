@@ -36,84 +36,86 @@ public static class Poses
         }
     }
 
-    // Graceful anime A-pose (~38 deg lowered arms, gentle elbow/wrist softening, curled fingers, poised chin).
+    // Graceful anime A-pose (~42 deg softened arms, delicate elbow/wrist poise, softly curled fingers, subtle head tilt).
     public static void APose(Scene scene, Rig rig)
     {
         var bones = ResetBody(scene, rig);
-        Rot(scene, bones, "spine", -1.5f, 0f, 0f);
+        Rot(scene, bones, "spine", -2f, 0f, 0f);
         Rot(scene, bones, "chest", 1.5f, 0f, 0f);
-        Rot(scene, bones, "neck", 2f, 0f, 0f);
-        Rot(scene, bones, "head", 3f, 0f, 0f);
+        Rot(scene, bones, "neck", 1.5f, 0f, 1f);
+        Rot(scene, bones, "head", 3f, -2f, 2f);
 
-        Rot(scene, bones, "leftShoulder", 0f, 0f, -5f);
-        Rot(scene, bones, "leftUpperArm", 2f, -4f, -36f);
-        Rot(scene, bones, "leftLowerArm", 0f, -10f, -4f);
-        Rot(scene, bones, "leftHand", 0f, -4f, 7f);
+        Rot(scene, bones, "leftShoulder", 0f, 0f, -6f);
+        Rot(scene, bones, "leftUpperArm", 3f, -6f, -40f);
+        Rot(scene, bones, "leftLowerArm", 0f, -15f, -6f);
+        Rot(scene, bones, "leftHand", -3f, -6f, 10f);
 
-        Rot(scene, bones, "rightShoulder", 0f, 0f, 5f);
-        Rot(scene, bones, "rightUpperArm", 2f, 4f, 36f);
-        Rot(scene, bones, "rightLowerArm", 0f, 10f, 4f);
-        Rot(scene, bones, "rightHand", 0f, 4f, -7f);
+        Rot(scene, bones, "rightShoulder", 0f, 0f, 6f);
+        Rot(scene, bones, "rightUpperArm", 3f, 6f, 40f);
+        Rot(scene, bones, "rightLowerArm", 0f, 15f, 6f);
+        Rot(scene, bones, "rightHand", -3f, 6f, -10f);
 
-        CurlHand(scene, bones, left: true, 14f, 20f, 26f, 32f, 12f);
-        CurlHand(scene, bones, left: false, 14f, 20f, 26f, 32f, 12f);
+        CurlHand(scene, bones, left: true, 12f, 20f, 28f, 36f, 14f);
+        CurlHand(scene, bones, left: false, 12f, 20f, 28f, 36f, 14f);
 
-        Rot(scene, bones, "leftUpperLeg", 0f, 3f, 2.5f);
+        Rot(scene, bones, "leftUpperLeg", 0f, 3.5f, 3f);
         Rot(scene, bones, "leftLowerLeg", 2f, 0f, 0f);
-        Rot(scene, bones, "leftFoot", -2f, 0f, -2.5f);
+        Rot(scene, bones, "leftFoot", -2f, 0f, -3f);
 
-        Rot(scene, bones, "rightUpperLeg", 0f, -3f, -2.5f);
+        Rot(scene, bones, "rightUpperLeg", 0f, -3.5f, -3f);
         Rot(scene, bones, "rightLowerLeg", 2f, 0f, 0f);
-        Rot(scene, bones, "rightFoot", -2f, 0f, 2.5f);
+        Rot(scene, bones, "rightFoot", -2f, 0f, 3f);
 
-        CurveTail(scene, bones, [(-8f, 6f), (-4f, 10f), (4f, 6f), (8f, -4f), (6f, -6f), (4f, -4f)]);
+        CurveTail(scene, bones, [(8f, 6f), (-4f, 10f), (4f, 6f), (8f, -4f), (6f, -6f), (4f, -4f)]);
     }
 
-    // ZZZ-style dynamic rogue contrapposto idle: pelvis shift + tilt, weight-bearing left leg,
-    // relaxed bent right knee, subtle torso twist, poised asymmetric hands, confident head tilt,
-    // and graceful S-curved tail when tail bones exist.
+    // ZZZ-style dynamic rogue contrapposto idle: clear hip shift + pelvis tilt, weight-bearing left leg
+    // angled cleanly inward, relaxed right knee bent outward with both soles grounded flat, counter-twisted
+    // torso, elbows comfortably near waist with poised wrists & curled fingers (clearing skirt cleanly!),
+    // confident head tilt, and iconic S-curved spade tail sweeping visibly beside her right leg.
     public static void Contrapposto(Scene scene, Rig rig)
     {
         var bones = ResetBody(scene, rig);
 
-        Move(scene, bones, "hips", 0.032f, -0.026f, 0f);
-        Rot(scene, bones, "hips", 2f, -10f, 7f);
+        Move(scene, bones, "hips", 0.036f, -0.018f, 0f);
+        Rot(scene, bones, "hips", 2f, -14f, 8f);
 
-        // Weight-bearing left leg
-        Rot(scene, bones, "leftUpperLeg", -2f, 5f, -5.5f);
-        Rot(scene, bones, "leftLowerLeg", 4f, 0f, 0f);
-        Rot(scene, bones, "leftFoot", -2f, 2f, -2f);
+        // Weight-bearing left leg angled subtly inward under shifted pelvis
+        Rot(scene, bones, "leftUpperLeg", 2f, 10f, -10.5f);
+        Rot(scene, bones, "leftLowerLeg", 3f, 0f, 0f);
+        Rot(scene, bones, "leftFoot", -5f, 2f, 2.5f);
 
-        // Relaxed bent right leg popped forward/out
-        Rot(scene, bones, "rightUpperLeg", -16f, -12f, -10f);
-        Rot(scene, bones, "rightLowerLeg", 24f, 0f, 0f);
-        Rot(scene, bones, "rightFoot", -8f, -4f, 4f);
+        // Relaxed free right leg stepped gracefully outward & slightly forward with balanced stance width
+        Rot(scene, bones, "rightUpperLeg", -16f, -15f, -20f);
+        Rot(scene, bones, "rightLowerLeg", 24f, 0f, 7f);
+        Rot(scene, bones, "rightFoot", -8f, -3f, 5f);
 
-        // Counter-balanced torso S-curve
-        Rot(scene, bones, "spine", -3f, 7f, -5f);
-        Rot(scene, bones, "chest", 2f, 8f, -4f);
-        Rot(scene, bones, "upperChest", 1f, 5f, -2f);
+        // Counter-balanced torso S-curve & twist
+        Rot(scene, bones, "spine", -3f, 7f, -5.5f);
+        Rot(scene, bones, "chest", 2f, 9f, -4.5f);
+        Rot(scene, bones, "upperChest", 1f, 6f, -2f);
 
-        // Confident tilted head looking at viewer
-        Rot(scene, bones, "neck", 2f, -5f, 4f);
-        Rot(scene, bones, "head", 4f, -8f, 6f);
+        // Confident slight head tilt toward camera
+        Rot(scene, bones, "neck", 2f, -5f, 3.5f);
+        Rot(scene, bones, "head", 3.5f, -7f, 5.5f);
 
-        // Left arm poised near hip
-        Rot(scene, bones, "leftShoulder", 0f, 4f, -6f);
-        Rot(scene, bones, "leftUpperArm", 10f, -14f, -56f);
-        Rot(scene, bones, "leftLowerArm", 0f, -34f, -10f);
-        Rot(scene, bones, "leftHand", -4f, -8f, 14f);
-        CurlHand(scene, bones, left: true, 18f, 26f, 34f, 40f, 16f);
+        // Left arm: relaxed & poised clearly OUTSIDE the flared skirt hem (zero skirt clipping!)
+        Rot(scene, bones, "leftShoulder", 0f, 4f, -5f);
+        Rot(scene, bones, "leftUpperArm", 6f, -6f, -52f);
+        Rot(scene, bones, "leftLowerArm", 0f, -18f, 8f);
+        Rot(scene, bones, "leftHand", -4f, -10f, 16f);
+        CurlHand(scene, bones, left: true, 16f, 24f, 34f, 42f, 16f);
 
-        // Right arm raised in poised rogue gesture
-        Rot(scene, bones, "rightShoulder", 0f, -5f, 4f);
-        Rot(scene, bones, "rightUpperArm", -8f, 22f, 42f);
-        Rot(scene, bones, "rightLowerArm", -6f, 54f, -24f);
-        Rot(scene, bones, "rightHand", -10f, 12f, -18f);
-        CurlHand(scene, bones, left: false, 10f, 16f, 34f, 42f, 18f);
+        // Right arm: elbow comfortably near waist with poised rogue wrist & expressive fingers (no stiff tray-arm!)
+        Rot(scene, bones, "rightShoulder", 0f, -4f, 6f);
+        Rot(scene, bones, "rightUpperArm", 6f, 14f, 60f);
+        Rot(scene, bones, "rightLowerArm", -6f, 46f, -20f);
+        Rot(scene, bones, "rightHand", -14f, 12f, 16f);
+        CurlHand(scene, bones, left: false, 10f, 18f, 36f, 44f, 18f);
 
-        // Sinuous S-curved rogue tail
-        CurveTail(scene, bones, [(-12f, 16f), (-6f, 24f), (8f, 18f), (16f, -16f), (20f, -24f), (12f, -16f)]);
+        // Iconic S-curved spade tail: gently opens the tail's natural S-curve downward/outward to Vesper's right (-X)
+        // so the crimson/brass spade frames cleanly beside her right calf in front, 3/4, and back views!
+        CurveTail(scene, bones, [(-10f, 8f), (-6f, 6f), (2f, 2f), (8f, -6f), (10f, -8f), (6f, -4f)]);
     }
 
     // Arms raised overhead: clavicle lift + bodysuit/corset shoulder skinning stress test.
@@ -148,7 +150,7 @@ public static class Poses
         Rot(scene, bones, "rightLowerLeg", 3f, 0f, 0f);
         Rot(scene, bones, "rightFoot", -3f, 0f, 3f);
 
-        CurveTail(scene, bones, [(-10f, 8f), (-4f, 12f), (6f, 8f), (10f, -8f), (8f, -10f), (6f, -6f)]);
+        CurveTail(scene, bones, [(8f, 10f), (-4f, 14f), (6f, 10f), (10f, -8f), (8f, -10f), (6f, -6f)]);
     }
 
     // Dynamic 3/4 action stance.
@@ -160,12 +162,12 @@ public static class Poses
         Rot(scene, bones, "hips", 6f, -22f, 4f);
 
         // Front braced left leg
-        Rot(scene, bones, "leftUpperLeg", -28f, 14f, 8f);
+        Rot(scene, bones, "leftUpperLeg", -28f, 14f, 4f);
         Rot(scene, bones, "leftLowerLeg", 32f, 0f, 0f);
         Rot(scene, bones, "leftFoot", -6f, -4f, -4f);
 
         // Back driving right leg
-        Rot(scene, bones, "rightUpperLeg", 20f, -10f, -12f);
+        Rot(scene, bones, "rightUpperLeg", 20f, -10f, -16f);
         Rot(scene, bones, "rightLowerLeg", 14f, 0f, 0f);
         Rot(scene, bones, "rightFoot", -12f, 4f, 6f);
 
@@ -190,7 +192,7 @@ public static class Poses
         Rot(scene, bones, "rightHand", -4f, 8f, -10f);
         CurlHand(scene, bones, left: false, 20f, 28f, 36f, 42f, 18f);
 
-        CurveTail(scene, bones, [(4f, -18f), (10f, -22f), (12f, -14f), (8f, 10f), (6f, 16f), (4f, 12f)]);
+        CurveTail(scene, bones, [(8f, -18f), (10f, -22f), (12f, -14f), (8f, 10f), (6f, 16f), (4f, 12f)]);
     }
 
     // Natural relaxed standing pose.
@@ -219,15 +221,15 @@ public static class Poses
         CurlHand(scene, bones, left: true, 16f, 22f, 28f, 34f, 14f);
         CurlHand(scene, bones, left: false, 16f, 22f, 28f, 34f, 14f);
 
-        Rot(scene, bones, "leftUpperLeg", -2f, 3f, 2f);
+        Rot(scene, bones, "leftUpperLeg", -2f, 3f, -4.5f);
         Rot(scene, bones, "leftLowerLeg", 3f, 0f, 0f);
-        Rot(scene, bones, "leftFoot", -1f, 0f, -2f);
+        Rot(scene, bones, "leftFoot", -1f, 0f, 2f);
 
-        Rot(scene, bones, "rightUpperLeg", -5f, -4f, -4f);
+        Rot(scene, bones, "rightUpperLeg", -5f, -4f, -6.5f);
         Rot(scene, bones, "rightLowerLeg", 7f, 0f, 0f);
-        Rot(scene, bones, "rightFoot", -2f, 0f, 3f);
+        Rot(scene, bones, "rightFoot", -2f, 0f, 4f);
 
-        CurveTail(scene, bones, [(-10f, 10f), (-6f, 14f), (4f, 10f), (10f, -8f), (8f, -12f), (4f, -8f)]);
+        CurveTail(scene, bones, [(8f, 10f), (-4f, 14f), (4f, 10f), (10f, -8f), (8f, -12f), (4f, -8f)]);
     }
 
     // 72-frame showcase animation cycling graceful torso turn, arm gesture, head tilt,
@@ -267,11 +269,11 @@ public static class Poses
             Rot(scene, bones, "head", 3f - 3f * sway2, -12f * sway, 8f * sway);
 
             // Balanced legs supporting the weight shift
-            Rot(scene, bones, "leftUpperLeg", -4f + 5f * sway, 4f, 2f - 3f * sway);
+            Rot(scene, bones, "leftUpperLeg", -4f + 5f * sway, 4f, 2f - 4.5f * sway);
             Rot(scene, bones, "leftLowerLeg", 5f - 3f * sway, 0f, 0f);
             Rot(scene, bones, "leftFoot", -2f, 0f, -2f);
 
-            Rot(scene, bones, "rightUpperLeg", -4f - 5f * sway, -4f, -2f - 3f * sway);
+            Rot(scene, bones, "rightUpperLeg", -4f - 5f * sway, -4f, -2f - 4.5f * sway);
             Rot(scene, bones, "rightLowerLeg", 5f + 3f * sway, 0f, 0f);
             Rot(scene, bones, "rightFoot", -2f, 0f, 2f);
 
@@ -315,6 +317,7 @@ public static class Poses
     static HashSet<string> ResetBody(Scene scene, Rig rig)
     {
         var bones = BoneSet(rig);
+        SpringSolver.MarkAuthored(scene, bones);
         foreach (string b in bones)
         {
             foreach (char axis in "xyz")
@@ -368,11 +371,14 @@ public static class Poses
 
     static void CurveTail(Scene scene, HashSet<string> bones, (float x, float y)[] segments)
     {
+        var touched = new List<string>(segments.Length);
         for (int i = 0; i < segments.Length; i++)
         {
             string name = "tail_" + i;
             if (!bones.Contains(name)) continue;
             Rot(scene, bones, name, segments[i].x, segments[i].y, 0f);
+            touched.Add(name);
         }
+        if (touched.Count > 0) SpringSolver.MarkAuthored(scene, touched);
     }
 }
