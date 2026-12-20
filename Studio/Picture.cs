@@ -351,14 +351,18 @@ public sealed class Painter
             DrawPreparedSurface(fb, ps, rs, light, persp, distD, nearPlane, unit, bilinear, false, false);
         }
 
-        // 3. Pass 2: Scene Props (figures / editor primitives).
+        // 3. Pass 2: Scene Props (figures / editor primitives / editable layered hair).
         foreach (var p in s.Props)
         {
-            var world = r.Posed[p.Id];
             int col = Convert.ToInt32(s.Colors.GetValueOrDefault(p.Id, "94B8EB"), 16);
-            var portrait = p.PortraitSurface(col);
-            var propMat = AnimeShader.PrepareProp(p.Name);
-
+            DrawMesh(p, r.Posed[p.Id], col, p.PortraitSurface(col), p.Id, false);
+            if (p.BuildHair() is not { } hair) continue;
+            var transform = Sculpting && Selected == p.Id && p.Skin != null ? M.Identity : p.HairTransform(r);
+            DrawMesh(hair.Mesh, hair.Mesh.Points.Select(v => V.Transform(v, transform)).ToArray(), 0xffffff, hair.Map, p.Id, true);
+        }
+        void DrawMesh(Prop p, V[] world, int col, Surface? portrait, string owner, bool hair)
+        {
+            var propMat = AnimeShader.PrepareProp(hair ? "hair" : p.Name);
             var camPos = new V[world.Length];
             var verts = new V[world.Length];
             var invW = new float[world.Length];
@@ -372,10 +376,13 @@ public sealed class Painter
 
             float[]? smoothShade = (classic && smoothNorms != null) ? smoothNorms.Select(ClassicLight).ToArray() : null;
             int propGroup = table.Count;
+            int layer = table.Count;
+            if (hair) table.Add((owner, -2));
 
             for (int i = 0; i < p.Faces.Count; i++)
             {
-                int key = table.Count; table.Add((p.Id, i));
+                int key = hair ? layer : table.Count;
+                if (!hair) table.Add((owner, i));
                 int[] f = p.Faces[i];
                 V faceNorm = default;
                 float l = 1;
@@ -387,9 +394,9 @@ public sealed class Painter
                     else faceNorm = V.UnitZ;
                     if (classic) l = ClassicLight(faceNorm);
                 }
-                var paint = portrait != null && p.PortraitFront(f) ? portrait : null;
+                var paint = hair || (portrait != null && p.PortraitFront(f)) ? portrait : null;
                 int baseCol = paint == null ? col : 0xffffff;
-                bool isSel = p.Id == Selected && Face == i;
+                bool isSel = !hair && owner == Selected && Face == i;
 
                 void DrawFace(int a, int b, int c)
                 {
@@ -406,10 +413,10 @@ public sealed class Painter
                         V na = smoothNorms?[ia] ?? faceNorm;
                         V nb = smoothNorms?[ib] ?? faceNorm;
                         V nc = smoothNorms?[ic] ?? faceNorm;
-                        var mat = paint != null ? new AnimeShader.PreparedMaterial(new MaterialStyle
+                        var mat = hair ? propMat : (paint != null ? new AnimeShader.PreparedMaterial(new MaterialStyle
                         {
-                            Roughness = 0.72f, Specular = 0.05f, Rim = 0.28f, ShadowTint = 0xdfa6a8, ShadowShift = 0.08f
-                        }, "skin_face") : propMat;
+                            Roughness = 0.72f, Specular = 0.05f, Rim = 0.28f, Sss = 0.55f, ShadowTint = 0xdfa6a8, ShadowShift = 0.08f
+                        }, "skin_face") : propMat);
                         TriangleStyled(fb,
                             verts[ia], verts[ib], verts[ic],
                             camPos[ia], camPos[ib], camPos[ic],
@@ -1540,9 +1547,11 @@ public static class Png
         int p = a + b - c, pa = Math.Abs(p - a), pb = Math.Abs(p - b), pc = Math.Abs(p - c);
         return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
     }
-    // Writes solid pictures: each pixel is red, green, blue from the third byte down.
-    public static byte[] Write(int[] rgb, int w, int h)
+    // Each pixel is red, green, blue from the third byte down. With opacity, the top byte is
+    // kept as each pixel's opacity; without it the picture is solid.
+    public static byte[] Write(int[] rgb, int w, int h, bool opacity = false)
     {
+        int step = opacity ? 4 : 3;
         if (rgb.Length != w * h) throw new ArgumentException("Picture size does not match its pixels.");
         using var file = new MemoryStream();
         file.Write(Signature);
@@ -1557,17 +1566,18 @@ public static class Png
             void Number(uint v) => file.Write([(byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v]);
             Number((uint)data.Length); file.Write(body); Number(c);
         }
-        Chunk("IHDR", [(byte)(w >> 24), (byte)(w >> 16), (byte)(w >> 8), (byte)w, (byte)(h >> 24), (byte)(h >> 16), (byte)(h >> 8), (byte)h, 8, 2, 0, 0, 0]);
+        Chunk("IHDR", [(byte)(w >> 24), (byte)(w >> 16), (byte)(w >> 8), (byte)w, (byte)(h >> 24), (byte)(h >> 16), (byte)(h >> 8), (byte)h, 8, (byte)(opacity ? 6 : 2), 0, 0, 0]);
         using var packed = new MemoryStream();
         using (var z = new ZLibStream(packed, CompressionLevel.Optimal, true))
         {
-            var line = new byte[w * 3 + 1];
+            var line = new byte[w * step + 1];
             for (int y = 0; y < h; y++)
             {
                 for (int x = 0; x < w; x++)
                 {
                     int c = rgb[y * w + x];
-                    line[x * 3 + 1] = (byte)(c >> 16); line[x * 3 + 2] = (byte)(c >> 8); line[x * 3 + 3] = (byte)c;
+                    line[x * step + 1] = (byte)(c >> 16); line[x * step + 2] = (byte)(c >> 8); line[x * step + 3] = (byte)c;
+                    if (opacity) line[x * step + 4] = (byte)(c >> 24);
                 }
                 z.Write(line);
             }

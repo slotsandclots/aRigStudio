@@ -12,7 +12,7 @@ public partial class Editor
         whole = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
         edit = false; draggedJoint = "";
         if (mode == "Sculpt" && !EditingPortrait && e.ChangedButton == MouseButton.Left && !Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)
-            && Current is { } sculpt && View.Pick(start).id == selected)
+            && Current is { } sculpt && View.Pick(start) is { face: >= 0 } hit && hit.id == selected)
         {
             BeginStroke(sculpt, start, View.Pick(start).face, whole ? "Smooth" : tool, Keyboard.Modifiers.HasFlag(ModifierKeys.Control));
             return;

@@ -27,7 +27,8 @@ public partial class Editor
         Inspector.Children.Add(dock);
         var slider = new Slider { Minimum = lo, Maximum = hi, Value = current ?? scene.Get(key, fallback), IsMoveToPointEnabled = true, Margin = new(2, 0, 2, 2) };
         Inspector.Children.Add(slider);
-        string Label() => slider.Value.ToString(hi > 10 ? "0°" : fallback == 1 || key == "portrait" || key.StartsWith("f/") || lo == 0 ? "0%" : "0.000", CultureInfo.InvariantCulture);
+        string Label() => key == "hairLengthCm" ? $"{slider.Value * 100:0} cm" :
+            slider.Value.ToString(hi > 10 ? "0°" : fallback == 1 || key is "portrait" or "hairStyle" || key.StartsWith("f/") || lo == 0 ? "0%" : "0.000", CultureInfo.InvariantCulture);
         val.Text = Label();
         bool changing = false, recorded = false;
         slider.PreviewMouseLeftButtonDown += (_, e) =>
@@ -294,6 +295,8 @@ public partial class Editor
             {
                 p.Detach(rig);
             }));
+            Hint("If the surface creases where it bends, smooth the weights. Each click evens out how neighbouring points follow the joints. A few clicks are usually enough: many clicks make limbs soft and thin where they bend. Ctrl+Z undoes a click.");
+            B(Inspector, "Smooth weights", () => Change(() => p.Skin.Relax(p, 2)));
             return;
         }
         if (rig.Bones.Count > 0)
@@ -373,6 +376,21 @@ public partial class Editor
             scene.Joints.Add(new(name, bone, new(0, .2f, 0))); bone = name;
         }));
         if (rig.Bones.Count == 0) { Hint("Add a joint, then attach an object to it in Model. Add more joints to form a chain."); return; }
+        foreach (bool left in new[] { true, false })
+        {
+            if (!Hands.Has(rig, left)) continue;
+            Section(Inspector, left ? "Left hand" : "Right hand");
+            var grips = Row();
+            foreach (string grip in Hands.Grips)
+                B(grips, char.ToUpper(grip[0]) + grip[1..], () => Change(() => { Hands.Grip(scene, rig, left, grip); Edited(); }));
+            foreach (string finger in Hands.Fingers)
+            {
+                var joints = Hands.Joints(rig, left, finger);
+                if (joints.Length == 0) continue;
+                Slide(finger, "r/" + joints[0] + "/z", 0, 1, 0, v => Hands.Curl(scene, rig, left, finger, v), Hands.Amount(scene, rig, left, finger));
+            }
+        }
+        if (Hands.Has(rig, true) || Hands.Has(rig, false)) Hint("Pick a grip, or slide a finger from straight (0%) to fully closed (100%).");
         Section(Inspector, "Selected joint");
         Choose(rig.Bones.Select(b => b.Name), bone, v => { bone = v; Refresh(); });
         Hint("Drag a hand or foot to bend the limb. Click a joint for precise rotation. New joints follow the selected joint.");

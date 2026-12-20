@@ -2,7 +2,8 @@ namespace Studio;
 
 // Shape offsets are evaluated in the original head's coordinates, in metres.
 // Applying only the difference preserves hand sculpting and existing skin weights.
-public sealed record FaceShape(float Jaw = 0, float Cheeks = 0, float Chin = 0, float Nose = 0, float Lips = 0)
+public sealed record FaceShape(float Jaw = 0, float Cheeks = 0, float Chin = 0, float Nose = 0, float Lips = 0,
+    float ChinWidth = 0, float ChinDepth = 0)
 {
     public V Offset(V p)
     {
@@ -19,8 +20,17 @@ public sealed record FaceShape(float Jaw = 0, float Cheeks = 0, float Chin = 0, 
         float chin = Chin * Bump((y + .151f) / .065f) * Bump(x / .105f) * front;
         float nose = Nose * Bump(x / .035f) * Bump((y + .056f) / .063f) * front;
         float lip = Lips * Bump(x / .061f) * Bump((y + .091f) / .032f) * front;
-        return new(p.X * (.19f * jaw + .105f * cheek), -.013f * chin,
+        var offset = new V(p.X * (.19f * jaw + .105f * cheek), -.013f * chin,
             .009f * cheek + .004f * chin + .014f * nose + .008f * lip);
+        if ((ChinWidth != 0 || ChinDepth != 0) && p.Z > .02f)
+        {
+            // Fade quickly below the lips and more gradually around the tip toward the neck.
+            float height = (y + .132f) / (y > -.132f ? .022f : .045f);
+            float pad = Bump(height) * Bump(x / .095f) * Bump(Math.Max(0, (.09f - p.Z) / .07f));
+            offset.X += p.X * .38f * ChinWidth * pad;
+            offset.Z += .012f * ChinDepth * pad;
+        }
+        return offset;
     }
 }
 

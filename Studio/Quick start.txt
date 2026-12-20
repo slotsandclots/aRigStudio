@@ -6,13 +6,16 @@ Double-click aRigStudio.exe. The characters are built in. You can work offline.
 To see Mira move, choose Animate, click Load wave example and press Space.
 Pause, choose Rig and drag a wrist. Press Space to watch your edit play back.
 Use Ctrl+Z to undo, Ctrl+Y to redo and Ctrl+S to save an editable .arig file.
+To see a finished example of the new controls, open Examples > Hair studio >
+Iris.arig. The Iris button in Create from scratch starts with just the body.
 
 Your first character
 
-Click Create from scratch at bottom left. Start from Classic, Dancer or Fighter.
+Click Create from scratch at bottom left. Choose Classic, Iris, Dancer or Fighter.
 Use Frame for height, head size, build, shoulders and leg length. Body shape
-adjusts chest, waist, hips, thighs and arms. Set these before clicking Build
-figure. You can also start with Head study or Clay ball.
+adjusts chest, waist, hips, thighs, calves and arms. Turn to the side to adjust
+bust and seat depth separately. Set these before clicking Build figure.
+You can also start with Head study or Clay ball.
 Create from scratch starts a new scene. To keep your current scene and work
 on an existing shape, choose its name in the left panel and click Sculpt.
 
@@ -20,7 +23,8 @@ Design the face
 
 Select a generated figure or head study and click Sculpt, then Edit face.
 Drag to turn the head. Use Front, ¾ and Side to check the shape. Shape changes
-the actual jaw, cheeks, chin, nose and lips. Eyes adjusts the lids, spacing,
+the actual jaw, cheeks, nose and lips. Try chin width from the front and
+chin length and depth from the side. Eyes adjusts the lids, spacing,
 tilt, iris size, lashes and brows. Color sets the iris color, pupil and blush.
 Mouth adjusts the width, smile and opening. Double-click a slider to reset it.
 
@@ -28,6 +32,14 @@ The eyes, brows and expression are painted onto the surface and follow it
 when you sculpt and pose. They stay the same throughout the animation.
 Hide details gives you plain clay and leaves the paint out of GLB exports.
 Show details brings it back. Click Brushes to return to hand sculpting.
+
+Style the hair
+
+In Edit face, open Hair and choose Bob, Waves or Cascade. Adjust length,
+fringe, sweep, volume and curl. Pick separate colours for the roots and tips.
+View all hair frames the full style. Hide hair lets you sculpt underneath.
+Show it again before exporting. Hair follows the head when you pose it.
+Long locks can pass through shoulders because they have no collision or physics.
 
 Sculpt the surface
 
@@ -81,7 +93,15 @@ Binding captures the CURRENT pose. Do this before animating whenever possible.
 To refine a bend, click a face and then a corner. A corner can follow up to
 four joints. Pick each joint and set its weight. The first joint gets what
 the others leave over. Use Rig to test your changes.
+If a bound mesh creases or caves in where it bends, select it in Model and
+click Smooth weights. Each click evens the weights out a little more.
+A fitted skeleton has a collarbone joint on each side, named leftShoulder and
+rightShoulder. To raise an arm overhead, turn the collarbone up by about 20
+degrees as well, so the shoulder rises with the arm.
 The starter characters already have their own skeleton and skin weights.
+Mira's hands have finger joints. In Rig, use the Left hand and Right hand
+sections to pick a grip (Open, Relaxed, Fist, Pinch) or slide one finger from
+straight to closed. The other characters do not have finger joints yet.
 
 Animate
 
@@ -105,11 +125,13 @@ Older projects open here unchanged.
 Export GLB writes the scene with textures, skeletons, facial shapes and motion
 where available. It is a separate file for use in other tools. Reopen .arig
 to continue editing. In the save window, "Save as type" asks where the file
-is going: Unreal Engine, Unity, or Blender and other tools. The character is
-the same in all three. Only the bone names change, to follow each engine's
-naming. Try a small export in your game engine before production.
-Engine-specific materials may need additional setup. Using an engine's own
-animations still needs its retargeting step (Unreal) or a Humanoid setup (Unity).
+is going: Unreal Engine, Unity, or Blender and other tools. The character
+looks the same in all three. The two engine choices rename the bones to
+follow that engine's naming and gather the character's many materials into
+a handful, which is what game engines prefer. Try a small export in your
+game engine before production. Engine-specific materials may need additional
+setup. Using an engine's own animations still needs its retargeting step
+(Unreal) or a Humanoid setup (Unity).
 
 Preview limits
 

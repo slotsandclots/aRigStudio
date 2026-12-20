@@ -253,12 +253,19 @@ public partial class Editor : Window
     void Fit()
     {
         if (Previewing) { previewDesign = null; UpdatePreview(); return; }
-        var pts = rig.Parts.SelectMany(x => x.World).Concat(rig.Posed.Values.SelectMany(v => v)).ToArray();
+        var pts = rig.Parts.SelectMany(x => x.World).Concat(rig.Posed.Values.SelectMany(v => v)).Concat(
+            scene.Props.SelectMany(p => HairPoints(p))).ToArray();
         if (pts.Length == 0) { Camera(-.4f, .3f); return; }
         V min = pts.Aggregate(V.Min), max = pts.Aggregate(V.Max);
         View.Center = (min + max) / 2;
         View.Zoom = Math.Clamp(1.75f / Math.Max(.001f, Math.Max(max.Y - min.Y, Math.Max(max.Z - min.Z, max.X - min.X))), .003f, 150);
         Draw();
+    }
+    IEnumerable<V> HairPoints(Prop p)
+    {
+        if (p.BuildHair() is not { } hair) return [];
+        var transform = mode == "Sculpt" && selected == p.Id && p.Skin != null ? M.Identity : p.HairTransform(rig);
+        return hair.Mesh.Points.Select(v => V.Transform(v, transform));
     }
     void CloseUp()
     {
