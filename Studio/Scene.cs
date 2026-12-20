@@ -185,6 +185,60 @@ public sealed class Skin
         Weights = Weights.Select(w => w with { A = Map(w.A), B = Map(w.B), C = Map(w.C), D = Map(w.D) }).ToList();
     }
 
+    // Evens out the weights across the mesh: each point moves part of the way toward the average
+    // of the points it shares an edge with, several times over. Where every neighbour follows the
+    // same joint nothing changes, so the straight parts of limbs stay rigid. Where regions meet
+    // (armpit, top of the shoulder, groin, base of the neck) abrupt steps become gradual, and a
+    // point can end up shared between up to four joints. Abrupt steps are what make a surface
+    // crease or cave in when a joint turns.
+    // Half a millimetre: closer than this, two points count as one spot on the surface.
+    const float Hair = .0005f;
+    public void Relax(Prop p, int passes, float amount = .5f)
+    {
+        if (Weights.Count != p.Points.Count) throw new InvalidDataException("Skin does not match the mesh.");
+        var links = p.Neighbors();
+        var mixes = Weights.Select(w => w.ToMix()).ToArray();
+        for (int pass = 0; pass < passes; pass++)
+        {
+            var next = new Dictionary<int, float>[mixes.Length];
+            for (int i = 0; i < mixes.Length; i++)
+            {
+                if (links[i].Count == 0 || links[i].All(n => Same(mixes[n], mixes[i]))) { next[i] = mixes[i]; continue; }
+                var mix = new Dictionary<int, float>();
+                foreach (var (joint, share) in mixes[i]) mix[joint] = share * (1 - amount);
+                float each = amount / links[i].Count;
+                foreach (int n in links[i])
+                    foreach (var (joint, share) in mixes[n]) mix[joint] = mix.GetValueOrDefault(joint) + share * each;
+                // Keep the four strongest, as the finished weight will.
+                next[i] = Influence.From(mix).ToMix();
+            }
+            mixes = next;
+        }
+        // Points that sit practically on top of each other must move as one, or the sliver between
+        // them stretches many times over. Give each such cluster the average of its members.
+        var cluster = Enumerable.Range(0, mixes.Length).ToArray();
+        int Root(int i) { while (cluster[i] != i) i = cluster[i] = cluster[cluster[i]]; return i; }
+        for (int i = 0; i < mixes.Length; i++)
+            foreach (int n in links[i])
+                if (n > i && V.DistanceSquared(p.Points[i], p.Points[n]) < Hair * Hair) cluster[Root(n)] = Root(i);
+        foreach (var members in Enumerable.Range(0, mixes.Length).GroupBy(Root).Where(c => c.Count() > 1))
+        {
+            var shared = new Dictionary<int, float>();
+            foreach (int i in members)
+                foreach (var (joint, share) in mixes[i]) shared[joint] = shared.GetValueOrDefault(joint) + share / members.Count();
+            shared = Influence.From(shared).ToMix();
+            foreach (int i in members) mixes[i] = shared;
+        }
+        // A share under one percent moves nothing you can see; dropping it keeps weights tidy.
+        for (int i = 0; i < mixes.Length; i++)
+        {
+            var kept = mixes[i].Where(x => x.Value >= .01f).ToList();
+            Weights[i] = Influence.From(kept.Count > 0 ? kept : mixes[i]);
+        }
+        static bool Same(Dictionary<int, float> a, Dictionary<int, float> b) =>
+            a.Count == b.Count && a.All(x => b.TryGetValue(x.Key, out float share) && share == x.Value);
+    }
+
     // Capture the current skeleton as the bind pose. Each vertex starts with two influences.
     public static Skin Bind(Prop p, Rig rig)
     {

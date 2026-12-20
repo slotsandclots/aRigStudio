@@ -214,6 +214,8 @@ public partial class Editor
             {
                 p.Detach(rig);
             }));
+            Hint("If the surface creases or caves in where it bends, smooth the weights. Each click evens out how neighbouring points follow the joints. Straight parts that follow one joint stay as they are. Ctrl+Z undoes it.");
+            B(Inspector, "Smooth weights", () => Change(() => p.Skin.Relax(p, 2)));
             return;
         }
         if (rig.Bones.Count > 0)

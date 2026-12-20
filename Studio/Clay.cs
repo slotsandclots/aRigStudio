@@ -241,6 +241,9 @@ public sealed record Figure(float Height = 1.72f, float Head = 1, float Build = 
         }
         return joints;
     }
+    // How many times the fitted weights are evened out. Ten clears the creases at shoulders, hips
+    // and neck; many more would start to soften the limbs and lose volume at the hips.
+    public const int Evening = 10;
     public Skin Bind(Prop p, Rig rig)
     {
         var skin = Skin.Bind(p, rig);
@@ -267,16 +270,20 @@ public sealed record Figure(float Height = 1.72f, float Head = 1, float Build = 
                 y < Hip + .05f ? HipWeight() :
                 y < Hip + .19f ? Mix("hips", "spine", y - Hip - .13f, .08f) :
                 y < Bust ? Mix("spine", "chest", y - Bust + .12f, .083f) :
-                y < Bust + .10f && jaw == 0 ? Mix("chest", "neck", y - Bust - .055f, .05f) :
+                y < Bust + .10f && jaw == 0 ? Mix("chest", "neck", y - Bust - .055f, .07f) :
                 Mix("neck", "head", y - Skull + (.10f + .13f * jaw) * Head, .06f * Head);
             Influence HipWeight()
             {
                 // Keep a gradual transition across the inner thigh even on narrow hips.
                 float u = Math.Clamp(x / Math.Max(.104f, .105f * Build * HipWidth), 0, 1);
                 float drop = .148f * (1 - u * u * (3 - 2 * u));
-                return Mix(side + "UpperLeg", "hips", y - Hip + .035f + drop, .084f);
+                return Mix(side + "UpperLeg", "hips", y - Hip + .035f + drop, .12f);
             }
         }
+        // The rules above give each point two joints and change abruptly where regions meet
+        // (armpit, top of the shoulder, groin, base of the neck). Evening them out lets those
+        // points share up to four joints, so the surface stretches instead of creasing.
+        skin.Relax(p, Evening);
         return skin;
     }
 }
