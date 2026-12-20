@@ -1,26 +1,75 @@
+using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Text;
 namespace Studio;
 
 public static class Export
 {
+    static readonly byte[] PngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
+    static readonly uint[] PngCrc = Enumerable.Range(0, 256).Select(n =>
+    {
+        uint c = (uint)n;
+        for (int k = 0; k < 8; k++) c = (c & 1) != 0 ? 0xedb88320 ^ (c >> 1) : c >> 1;
+        return c;
+    }).ToArray();
+
     static JsonNode J(object value) => JsonSerializer.SerializeToNode(value)!;
     static float[] XYZ(V v) => [v.X, v.Y, v.Z];
     static float[] XYZW(Quaternion q) => [q.X, q.Y, q.Z, q.W];
-    static float[] Linear(string color)
+    static float[] Linear(string color, float alpha = 1f)
     {
         float Channel(int i)
         {
             float c = Convert.ToByte(color.Substring(i, 2), 16) / 255f;
             return c < .04045f ? c / 12.92f : MathF.Pow((c + .055f) / 1.055f, 2.4f);
         }
-        return [Channel(0), Channel(2), Channel(4), 1];
+        return [Channel(0), Channel(2), Channel(4), alpha];
     }
+    static float[] LinearRgb(int rgb, float alpha = 1f)
+    {
+        static float Ch(int b)
+        {
+            float c = b / 255f;
+            return c < .04045f ? c / 12.92f : MathF.Pow((c + .055f) / 1.055f, 2.4f);
+        }
+        return [Ch((rgb >> 16) & 255), Ch((rgb >> 8) & 255), Ch(rgb & 255), alpha];
+    }
+
+    // Classifies a Surface into one of 5 clean anime character material groups when MaterialGroup is unset.
+    public static string InferMaterialGroup(Surface surface)
+    {
+        if (!string.IsNullOrWhiteSpace(surface.MaterialGroup)) return surface.MaterialGroup.Trim();
+        string n = surface.Name.ToLowerInvariant();
+        if (n.Contains("face") || n.Contains("eye") || n.Contains("iris") || n.Contains("brow") ||
+            n.Contains("lash") || n.Contains("mouth") || n.Contains("lip") || n.Contains("tooth") ||
+            n.Contains("teeth") || n.Contains("tongue") || n.Contains("highlight") || n.Contains("cheek") ||
+            n.Contains("blush"))
+            return "Face";
+        if (n.Contains("hair") || n.Contains("bang") || n.Contains("ponytail") || n.Contains("ahoge") || n.Contains("braid"))
+            return "Hair";
+        if (n.Contains("skin") || n.Contains("body") || n.Contains("neck"))
+            return "Skin";
+        if (n.Contains("halo") || n.Contains("ear") || n.Contains("tail") || n.Contains("bow") ||
+            n.Contains("choker") || n.Contains("ribbon") || n.Contains("garter") || n.Contains("buckle") ||
+            n.Contains("stud") || n.Contains("jewel") || n.Contains("ring") || n.Contains("collar") ||
+            n.Contains("acc") || n.Contains("glass") || n.Contains("hat") || n.Contains("metal") ||
+            n.Contains("gold") || n.Contains("brass") || n.Contains("wing") || n.Contains("horn"))
+            return "Accessories";
+        return "Outfit";
+    }
+
     // The profile only changes what the bones are called in the file (see ExportProfiles.cs).
-    public static byte[] Glb(Scene original, Rig rig, ExportProfile? profile = null)
+    // When rig.Procedural is true or groupMaterials is true, serializes a fresh glTF 2.0 binary
+    // directly from Rig data with optional material consolidation into per-group texture atlases.
+    public static byte[] Glb(Scene original, Rig rig, ExportProfile? profile = null, bool groupMaterials = false)
     {
         profile ??= ExportProfiles.Neutral;
-        if (original.Model == "Empty" && original.Props.Count == 0) throw new InvalidOperationException("Add a mesh to export first.");
+        if (original.Model == "Empty" && original.Props.Count == 0 && !rig.Procedural && rig.Parts.Count == 0)
+            throw new InvalidOperationException("Add a mesh to export first.");
+
+        if (rig.Procedural || groupMaterials)
+            return BuildProceduralOrGroupedGlb(original, rig, profile, groupMaterials);
+
         var s = Scene.Read(original.Pack());
         var g = rig.Source.DeepClone();
         var nodes = g["nodes"]!.AsArray();
@@ -96,9 +145,1016 @@ public static class Export
         }
         foreach (var j in s.Joints) Add(j.Name, j.Name, j.Parent);
         var bound = new HashSet<string>();
+        var bufDel = new BufferDelegate
+        {
+            Vec3 = Buffer,
+            Vec2 = Buffer,
+            Vec4 = Buffer,
+            UShort = Buffer,
+            Int32 = Buffer,
+            Mat4 = Buffer
+        };
+        AppendProps(s, g, nodes, materials, meshes, accessors, ids, bound, bufDel, PortraitTexture, Add);
+        // Sample at the editor's frame rate so Euler turns and facial curves play consistently.
+        var origins = rig.Base.Concat(s.Joints).ToDictionary(x => x.Name, x => x.Offset);
+        var times = Enumerable.Range(0, s.End + 1).Select(i => (float)i / Scene.Fps).ToArray();
+        var tracks = new List<Dictionary<string, float>>();
+        var animated = s.Tracks();
+        if (s.Keys.Count > 0) foreach (int i in Enumerable.Range(0, times.Length))
+        {
+            s.Seek(i, animated); tracks.Add(new(s.Values));
+        }
+        var channels = new JsonArray(); var samplers = new JsonArray();
+        int input = -1;
+        void Channel(int node, string path, Func<float[]> read)
+        {
+            if (tracks.Count == 0) return;
+            var values = new List<float>();
+            float[]? first = null;
+            bool changes = false;
+            foreach (var track in tracks)
+            {
+                s.Values = track;
+                var v = read();
+                first ??= v;
+                if (!first.SequenceEqual(v)) changes = true;
+                values.AddRange(v);
+            }
+            s.Values = tracks[0];
+            if (!changes) return;
+            if (input < 0) input = Buffer(times, "SCALAR", 5126, 0, [0], [times[^1]]);
+            var type = path == "weights" ? "SCALAR" : path == "rotation" ? "VEC4" : "VEC3";
+            int output = Buffer(values.ToArray(), type, 5126);
+            accessors[output]!["count"] = path == "weights" ? values.Count : times.Length;
+            channels.Add(J(new { sampler = samplers.Count, target = new { node, path } }));
+            samplers.Add(J(new { input, output, interpolation = "LINEAR" }));
+        }
+        if (tracks.Count > 0) s.Values = tracks[0];
+        foreach (var (id, i) in ids)
+        {
+            if (bound.Contains(id)) continue;
+            float[] Position() => XYZ(origins.GetValueOrDefault(id) + s.Move(id));
+            float[] Rotation() => XYZW(s.Rotation(id));
+            nodes[i]!["translation"] = J(Position());
+            nodes[i]!["rotation"] = J(Rotation());
+            nodes[i]!["scale"] = J(XYZ(s.Scale(id)));
+            Channel(i, "translation", Position);
+            Channel(i, "rotation", Rotation);
+        }
+        if (rig.Expressions.Length > 0)
+        {
+            var (morphMesh, morphNode) = FindMorphTargetMeshAndNode(g, rig.Base.Count);
+            if (morphMesh >= 0 && morphNode >= 0)
+            {
+                meshes[morphMesh]!["weights"] = J(rig.Face(s));
+                Channel(morphNode, "weights", () => rig.Face(s));
+            }
+        }
+        if (channels.Count > 0) g["animations"] = new JsonArray(new JsonObject
+        {
+            ["name"] = s.Clip,
+            ["channels"] = channels,
+            ["samplers"] = samplers
+        });
+        var finalBoneNames = RenameNodesForProfile(g, nodes, rig, s, ids, profile);
+        AppendSpringBoneExtras(g, s, rig, ids, finalBoneNames);
+        return PackGlb(g, bin);
+    }
+
+    static byte[] BuildProceduralOrGroupedGlb(Scene original, Rig rig, ExportProfile profile, bool groupMaterials)
+    {
+        var s = Scene.Read(original.Pack());
+        rig.Style(s);
+
+        var g = JsonNode.Parse("""{"asset":{"version":"2.0","generator":"aRigStudio"},"scene":0,"scenes":[{"nodes":[]}],"nodes":[],"materials":[],"meshes":[],"accessors":[],"bufferViews":[],"buffers":[{}]}""")!;
+        var nodes = g["nodes"]!.AsArray();
+        var roots = g["scenes"]![0]!["nodes"]!.AsArray();
+        var materials = g["materials"]!.AsArray();
+        var meshes = g["meshes"]!.AsArray();
+        var views = g["bufferViews"]!.AsArray();
+        var accessors = g["accessors"]!.AsArray();
+        using var bin = new MemoryStream();
+
+        void Pad4()
+        {
+            while ((bin.Length & 3) != 0) bin.WriteByte(0);
+        }
+
+        int Buffer<T>(T[] data, string type, int component, int target = 0, float[]? min = null, float[]? max = null) where T : struct
+        {
+            Pad4();
+            var bytes = MemoryMarshal.AsBytes(data.AsSpan());
+            var view = J(new { buffer = 0, byteOffset = bin.Length, byteLength = bytes.Length });
+            if (target != 0) view["target"] = target;
+            var a = J(new { bufferView = views.Count, type, componentType = component, count = data.Length });
+            if (min != null) { a["min"] = J(min); a["max"] = J(max!); }
+            views.Add(view); accessors.Add(a); bin.Write(bytes);
+            Pad4();
+            return accessors.Count - 1;
+        }
+
+        int? linearSampler = null;
+        int? clampSampler = null;
+        int AddPngTexture(int[] pixels, int w, int h, bool clamp)
+        {
+            var images = (g["images"] ??= new JsonArray()).AsArray();
+            var textures = (g["textures"] ??= new JsonArray()).AsArray();
+            var samplers = (g["samplers"] ??= new JsonArray()).AsArray();
+            int samplerIndex;
+            if (clamp)
+            {
+                if (clampSampler == null)
+                {
+                    clampSampler = samplers.Count;
+                    samplers.Add(J(new { magFilter = 9729, minFilter = 9729, wrapS = 33071, wrapT = 33071 }));
+                }
+                samplerIndex = clampSampler.Value;
+            }
+            else
+            {
+                if (linearSampler == null)
+                {
+                    linearSampler = samplers.Count;
+                    samplers.Add(J(new { magFilter = 9729, minFilter = 9729, wrapS = 10497, wrapT = 10497 }));
+                }
+                samplerIndex = linearSampler.Value;
+            }
+            Pad4();
+            byte[] png = WritePngAuto(pixels, w, h);
+            images.Add(J(new { bufferView = views.Count, mimeType = "image/png" }));
+            views.Add(J(new { buffer = 0, byteOffset = bin.Length, byteLength = png.Length }));
+            bin.Write(png);
+            Pad4();
+            textures.Add(J(new { sampler = samplerIndex, source = images.Count - 1 }));
+            return textures.Count - 1;
+        }
+
+        int PortraitTexture(Surface portrait) => AddPngTexture(portrait.Pixels!, portrait.W, portrait.H, clamp: true);
+
+        // 1. Skeleton bone nodes (rig.Base followed by s.Joints).
+        var ids = new Dictionary<string, int>(rig.Base.Count + s.Joints.Count + 8);
+        foreach (var b in rig.Base)
+        {
+            ids[b.Name] = nodes.Count;
+            nodes.Add(J(new { name = b.Name }));
+        }
+        foreach (var b in rig.Base)
+        {
+            int idx = ids[b.Name];
+            if (b.Parent == "" || !ids.TryGetValue(b.Parent, out int parentIdx))
+                roots.Add(idx);
+            else
+                (nodes[parentIdx]!["children"] ??= new JsonArray()).AsArray().Add(idx);
+        }
+
+        void AddNode(string id, string name, string parent)
+        {
+            ids.Add(id, nodes.Count);
+            if (parent == "" || !ids.TryGetValue(parent, out int pIdx)) roots.Add(nodes.Count);
+            else (nodes[pIdx]!["children"] ??= new JsonArray()).AsArray().Add(nodes.Count);
+            nodes.Add(J(new { name }));
+        }
+        foreach (var j in s.Joints) AddNode(j.Name, j.Name, j.Parent);
+
+        int baseSkinIndex = -1;
+        if (rig.Base.Count > 0)
+        {
+            var invMatrices = ResolveInverseBindMatrices(rig);
+            int invAccessor = Buffer(invMatrices, "MAT4", 5126);
+            var skins = (g["skins"] ??= new JsonArray()).AsArray();
+            baseSkinIndex = skins.Count;
+            skins.Add(J(new { joints = Enumerable.Range(0, rig.Base.Count).ToArray(), inverseBindMatrices = invAccessor }));
+        }
+
+        // 2. Serialize Rig.Parts (either grouped into <= 5-6 consolidated materials or 1 material per part).
+        var activeParts = rig.Parts.Where(p => p.Vertices.Length > 0 && p.Indices.Length >= 3).ToList();
+        int morphCount = rig.Expressions.Length;
+        var bodyPrimitives = new JsonArray();
+        var facePrimitives = new JsonArray();
+
+        var bufDel = new BufferDelegate
+        {
+            Vec3 = Buffer,
+            Vec2 = Buffer,
+            Vec4 = Buffer,
+            UShort = Buffer,
+            Int32 = Buffer,
+            Mat4 = Buffer
+        };
+
+        if (activeParts.Count > 0)
+        {
+            if (groupMaterials)
+                BuildGroupedPrimitives(s, rig, activeParts, morphCount, materials, accessors, bodyPrimitives, facePrimitives, bufDel, AddPngTexture);
+            else
+                BuildIndividualPrimitives(s, rig, activeParts, morphCount, materials, accessors, bodyPrimitives, facePrimitives, bufDel, AddPngTexture);
+        }
+
+        int morphMeshIndex = -1;
+        int morphNodeIndex = -1;
+
+        if (bodyPrimitives.Count > 0)
+        {
+            int mIdx = meshes.Count;
+            meshes.Add(new JsonObject { ["name"] = "Body", ["primitives"] = bodyPrimitives });
+            var node = new JsonObject { ["name"] = "Body", ["mesh"] = mIdx };
+            if (baseSkinIndex >= 0) node["skin"] = baseSkinIndex;
+            roots.Add(nodes.Count);
+            nodes.Add(node);
+        }
+
+        if (facePrimitives.Count > 0)
+        {
+            morphMeshIndex = meshes.Count;
+            var faceMesh = new JsonObject
+            {
+                ["name"] = "Face",
+                ["primitives"] = facePrimitives
+            };
+            if (morphCount > 0)
+                faceMesh["extras"] = J(new { targetNames = rig.Expressions });
+            meshes.Add(faceMesh);
+            var node = new JsonObject { ["name"] = "Face", ["mesh"] = morphMeshIndex };
+            if (baseSkinIndex >= 0) node["skin"] = baseSkinIndex;
+            morphNodeIndex = nodes.Count;
+            roots.Add(morphNodeIndex);
+            nodes.Add(node);
+        }
+
+        // 3. Serialize custom Props.
+        var bound = new HashSet<string>();
+        AppendProps(s, g, nodes, materials, meshes, accessors, ids, bound, bufDel, PortraitTexture, AddNode);
+
+        // 4. Pose + 24 fps animations.
+        var origins = rig.Base.Concat(s.Joints).ToDictionary(x => x.Name, x => x.Offset);
+        var times = Enumerable.Range(0, s.End + 1).Select(i => (float)i / Scene.Fps).ToArray();
+        var tracks = new List<Dictionary<string, float>>();
+        var animated = s.Tracks();
+        if (s.Keys.Count > 0)
+        {
+            foreach (int i in Enumerable.Range(0, times.Length))
+            {
+                s.Seek(i, animated);
+                tracks.Add(new(s.Values));
+            }
+        }
+        var channels = new JsonArray();
+        var samplersArr = new JsonArray();
+        int input = -1;
+        void Channel(int node, string path, Func<float[]> read)
+        {
+            if (tracks.Count == 0) return;
+            var values = new List<float>();
+            float[]? first = null;
+            bool changes = false;
+            foreach (var track in tracks)
+            {
+                s.Values = track;
+                var v = read();
+                first ??= v;
+                if (!first.SequenceEqual(v)) changes = true;
+                values.AddRange(v);
+            }
+            s.Values = tracks[0];
+            if (!changes) return;
+            if (input < 0) input = Buffer(times, "SCALAR", 5126, 0, [0], [times[^1]]);
+            var type = path == "weights" ? "SCALAR" : path == "rotation" ? "VEC4" : "VEC3";
+            int output = Buffer(values.ToArray(), type, 5126);
+            accessors[output]!["count"] = path == "weights" ? values.Count : times.Length;
+            channels.Add(J(new { sampler = samplersArr.Count, target = new { node, path } }));
+            samplersArr.Add(J(new { input, output, interpolation = "LINEAR" }));
+        }
+        if (tracks.Count > 0) s.Values = tracks[0];
+        foreach (var (id, i) in ids)
+        {
+            if (bound.Contains(id)) continue;
+            float[] Position() => XYZ(origins.GetValueOrDefault(id) + s.Move(id));
+            float[] Rotation() => XYZW(s.Rotation(id));
+            nodes[i]!["translation"] = J(Position());
+            nodes[i]!["rotation"] = J(Rotation());
+            nodes[i]!["scale"] = J(XYZ(s.Scale(id)));
+            Channel(i, "translation", Position);
+            Channel(i, "rotation", Rotation);
+        }
+        if (morphCount > 0 && morphMeshIndex >= 0 && morphNodeIndex >= 0)
+        {
+            meshes[morphMeshIndex]!["weights"] = J(rig.Face(s));
+            Channel(morphNodeIndex, "weights", () => rig.Face(s));
+        }
+        if (channels.Count > 0)
+        {
+            g["animations"] = new JsonArray(new JsonObject
+            {
+                ["name"] = s.Clip,
+                ["channels"] = channels,
+                ["samplers"] = samplersArr
+            });
+        }
+
+        // 5. Engine profile bone renaming + extras.springBones metadata.
+        var finalBoneNames = RenameNodesForProfile(g, nodes, rig, s, ids, profile);
+        AppendSpringBoneExtras(g, s, rig, ids, finalBoneNames);
+        Pad4();
+        return PackGlb(g, bin);
+    }
+
+    sealed class BufferDelegate
+    {
+        public required Func<V[], string, int, int, float[]?, float[]?, int> Vec3;
+        public required Func<Vector2[], string, int, int, float[]?, float[]?, int> Vec2;
+        public required Func<Vector4[], string, int, int, float[]?, float[]?, int> Vec4;
+        public required Func<ushort[], string, int, int, float[]?, float[]?, int> UShort;
+        public required Func<int[], string, int, int, float[]?, float[]?, int> Int32;
+        public required Func<M[], string, int, int, float[]?, float[]?, int> Mat4;
+    }
+
+    static void BuildIndividualPrimitives(
+        Scene s,
+        Rig rig,
+        List<Surface> parts,
+        int morphCount,
+        JsonArray materials,
+        JsonArray accessors,
+        JsonArray bodyPrimitives,
+        JsonArray facePrimitives,
+        BufferDelegate writeBuf,
+        Func<int[], int, int, bool, int> addPngTexture)
+    {
+        foreach (var part in parts)
+        {
+            int tint = s.Colors.TryGetValue(part.Name, out var hex) ? Convert.ToInt32(hex, 16) : part.Color;
+            var style = part.Style ?? MaterialStyle.DefaultFor(part.Name);
+            float opacity = part.Alpha == "BLEND" ? Math.Clamp(style.Opacity, 0f, 1f) : 1f;
+
+            var pbr = new JsonObject
+            {
+                ["baseColorFactor"] = J(part.Pixels != null && tint == 0xffffff ? new float[] { 1, 1, 1, opacity } : LinearRgb(tint, opacity)),
+                ["metallicFactor"] = Math.Clamp(style.Metallic, 0f, 1f),
+                ["roughnessFactor"] = Math.Clamp(style.Roughness, 0.04f, 1f)
+            };
+            if (part.Pixels != null && part.W > 0 && part.H > 0)
+            {
+                int texIdx = addPngTexture(part.Pixels, part.W, part.H, part.LinearClamp);
+                pbr["baseColorTexture"] = J(new { index = texIdx });
+            }
+
+            var matObj = new JsonObject
+            {
+                ["name"] = string.IsNullOrWhiteSpace(part.Name) ? $"Material_{materials.Count}" : part.Name,
+                ["doubleSided"] = part.TwoSided,
+                ["pbrMetallicRoughness"] = pbr
+            };
+            if (part.Alpha == "MASK")
+            {
+                matObj["alphaMode"] = "MASK";
+                matObj["alphaCutoff"] = Math.Clamp(part.Cutoff, 0f, 1f);
+            }
+            else if (part.Alpha == "BLEND")
+            {
+                matObj["alphaMode"] = "BLEND";
+            }
+            if (style.Emissive > 0.01f)
+            {
+                var em = LinearRgb(tint, 1f);
+                float e = Math.Clamp(style.Emissive, 0f, 1f);
+                matObj["emissiveFactor"] = J(new float[] { Math.Clamp(em[0] * e, 0f, 1f), Math.Clamp(em[1] * e, 0f, 1f), Math.Clamp(em[2] * e, 0f, 1f) });
+            }
+
+            int matIdx = materials.Count;
+            materials.Add(matObj);
+
+            bool hasMorphs = morphCount > 0 && part.Morphs.Length > 0;
+            var prim = WriteSurfacePrimitive(part, matIdx, rig.Base.Count > 0, hasMorphs ? morphCount : 0, accessors, writeBuf);
+            if (hasMorphs) facePrimitives.Add(prim); else bodyPrimitives.Add(prim);
+        }
+    }
+
+    static JsonObject WriteSurfacePrimitive(
+        Surface part,
+        int materialIndex,
+        bool skinned,
+        int morphCount,
+        JsonArray accessors,
+        BufferDelegate buf)
+    {
+        int n = part.Vertices.Length;
+        V lo = part.Vertices[0], hi = part.Vertices[0];
+        for (int i = 1; i < n; i++) { lo = V.Min(lo, part.Vertices[i]); hi = V.Max(hi, part.Vertices[i]); }
+
+        var normals = part.Normals.Length == n ? part.Normals : Enumerable.Repeat(V.UnitY, n).ToArray();
+        int posAcc = buf.Vec3(part.Vertices, "VEC3", 5126, 34962, XYZ(lo), XYZ(hi));
+        int normAcc = buf.Vec3(normals, "VEC3", 5126, 34962, null, null);
+        int idxAcc = buf.Int32(part.Indices, "SCALAR", 5125, 34963, null, null);
+
+        var attrs = new JsonObject
+        {
+            ["POSITION"] = posAcc,
+            ["NORMAL"] = normAcc
+        };
+
+        if (part.Uv.Length == n)
+            attrs["TEXCOORD_0"] = buf.Vec2(part.Uv, "VEC2", 5126, 34962, null, null);
+
+        if (skinned && part.Bones.Length >= n * 4 && part.Weights.Length >= n * 4)
+        {
+            var joints = new ushort[n * 4];
+            var weights = new Vector4[n];
+            for (int i = 0; i < n; i++)
+            {
+                float sum = 0f;
+                for (int k = 0; k < 4; k++)
+                {
+                    joints[i * 4 + k] = part.Bones[i * 4 + k];
+                    float w = MathF.Max(0f, part.Weights[i * 4 + k]);
+                    weights[i][k] = w;
+                    sum += w;
+                }
+                if (sum > 1e-6f)
+                    weights[i] /= sum;
+                else
+                {
+                    joints[i * 4] = 0;
+                    weights[i] = new Vector4(1, 0, 0, 0);
+                }
+            }
+            int jAcc = buf.UShort(joints, "VEC4", 5123, 34962, null, null);
+            accessors[jAcc]!["count"] = n;
+            attrs["JOINTS_0"] = jAcc;
+            attrs["WEIGHTS_0"] = buf.Vec4(weights, "VEC4", 5126, 34962, null, null);
+        }
+
+        var prim = new JsonObject
+        {
+            ["attributes"] = attrs,
+            ["indices"] = idxAcc,
+            ["material"] = materialIndex
+        };
+
+        if (morphCount > 0)
+        {
+            var targets = new JsonArray();
+            for (int m = 0; m < morphCount; m++)
+            {
+                V[] deltas = m < part.Morphs.Length && part.Morphs[m].Length == n
+                    ? part.Morphs[m]
+                    : new V[n];
+                V mLo = deltas[0], mHi = deltas[0];
+                for (int i = 1; i < n; i++) { mLo = V.Min(mLo, deltas[i]); mHi = V.Max(mHi, deltas[i]); }
+                int dAcc = buf.Vec3(deltas, "VEC3", 5126, 34962, XYZ(mLo), XYZ(mHi));
+                targets.Add(new JsonObject { ["POSITION"] = dAcc });
+            }
+            prim["targets"] = targets;
+        }
+
+        return prim;
+    }
+
+    static void BuildGroupedPrimitives(
+        Scene s,
+        Rig rig,
+        List<Surface> parts,
+        int morphCount,
+        JsonArray materials,
+        JsonArray accessors,
+        JsonArray bodyPrimitives,
+        JsonArray facePrimitives,
+        BufferDelegate buf,
+        Func<int[], int, int, bool, int> addPngTexture)
+    {
+        // Bucket surfaces into at most 5 canonical groups (plus optional Outfit_Sheer for BLEND stockings/fishnet -> <= 6 total).
+        var buckets = new Dictionary<string, List<Surface>>(StringComparer.Ordinal);
+        bool outfitHasOpaque = parts.Any(p => InferMaterialGroup(p) == "Outfit" && p.Alpha != "BLEND");
+
+        foreach (var part in parts)
+        {
+            string group = InferMaterialGroup(part);
+            if (group == "Outfit" && part.Alpha == "BLEND" && outfitHasOpaque)
+                group = "Outfit_Sheer";
+            if (!buckets.TryGetValue(group, out var list)) buckets[group] = list = [];
+            list.Add(part);
+        }
+
+        foreach (var (groupName, groupParts) in buckets)
+        {
+            // Pack all surfaces in this group into a single clean texture atlas and 1 material.
+            var (atlasPixels, atlasW, atlasH, remappedUvs, hasAlpha) = PackGroupAtlas(s, groupParts);
+            int texIdx = addPngTexture(atlasPixels, atlasW, atlasH, true);
+
+            // Derive aggregate PBR properties for the group material.
+            float metallic = 0f, roughness = 0f, emissive = 0f;
+            float cutoff = 0.5f;
+            bool twoSided = false;
+            bool allBlend = true;
+            bool anyMask = false;
+            int emissiveRgb = 0xffffff;
+
+            foreach (var p in groupParts)
+            {
+                var st = p.Style ?? MaterialStyle.DefaultFor(p.Name);
+                metallic += Math.Clamp(st.Metallic, 0f, 1f);
+                roughness += Math.Clamp(st.Roughness, 0.04f, 1f);
+                if (st.Emissive > emissive)
+                {
+                    emissive = st.Emissive;
+                    emissiveRgb = s.Colors.TryGetValue(p.Name, out var hex) ? Convert.ToInt32(hex, 16) : p.Color;
+                }
+                if (p.TwoSided) twoSided = true;
+                if (p.Alpha != "BLEND") allBlend = false;
+                if (p.Alpha == "MASK") { anyMask = true; cutoff = MathF.Min(cutoff, p.Cutoff); }
+            }
+            metallic /= groupParts.Count;
+            roughness /= groupParts.Count;
+
+            var matObj = new JsonObject
+            {
+                ["name"] = groupName,
+                ["doubleSided"] = twoSided,
+                ["pbrMetallicRoughness"] = new JsonObject
+                {
+                    ["baseColorFactor"] = J(new float[] { 1f, 1f, 1f, 1f }),
+                    ["baseColorTexture"] = J(new { index = texIdx }),
+                    ["metallicFactor"] = metallic,
+                    ["roughnessFactor"] = roughness
+                }
+            };
+            if (allBlend)
+                matObj["alphaMode"] = "BLEND";
+            else if (anyMask || hasAlpha)
+            {
+                matObj["alphaMode"] = "MASK";
+                matObj["alphaCutoff"] = Math.Clamp(cutoff, 0.05f, 0.95f);
+            }
+            if (emissive > 0.01f)
+            {
+                var em = LinearRgb(emissiveRgb, 1f);
+                float e = Math.Clamp(emissive, 0f, 1f);
+                matObj["emissiveFactor"] = J(new float[] { Math.Clamp(em[0] * e, 0f, 1f), Math.Clamp(em[1] * e, 0f, 1f), Math.Clamp(em[2] * e, 0f, 1f) });
+            }
+
+            int matIdx = materials.Count;
+            materials.Add(matObj);
+
+            // Merge non-morphed and morphed parts separately (both reference the SAME material index!).
+            var unmorphed = new List<(Surface Part, Vector2[] Uv)>();
+            var morphed = new List<(Surface Part, Vector2[] Uv)>();
+            for (int i = 0; i < groupParts.Count; i++)
+            {
+                var item = (groupParts[i], remappedUvs[i]);
+                if (morphCount > 0 && groupParts[i].Morphs.Length > 0) morphed.Add(item);
+                else unmorphed.Add(item);
+            }
+
+            if (unmorphed.Count > 0)
+            {
+                var merged = MergeSurfaces(groupName, unmorphed, morphCount: 0);
+                bodyPrimitives.Add(WriteSurfacePrimitive(merged, matIdx, rig.Base.Count > 0, 0, accessors, buf));
+            }
+            if (morphed.Count > 0)
+            {
+                var merged = MergeSurfaces(groupName + "_Face", morphed, morphCount);
+                facePrimitives.Add(WriteSurfacePrimitive(merged, matIdx, rig.Base.Count > 0, morphCount, accessors, buf));
+            }
+        }
+    }
+
+    sealed class AtlasTile
+    {
+        public required int[] Pixels;
+        public int W, H;
+        public int X, Y;
+    }
+
+    static (int[] Pixels, int W, int H, Vector2[][] RemappedUvs, bool HasAlpha) PackGroupAtlas(Scene s, List<Surface> groupParts)
+    {
+        const int MaxTileDim = 512;
+        const int Gutter = 2;
+
+        // Deduplicate source tiles across surfaces in the group.
+        var tiles = new List<AtlasTile>();
+        var partTileIndex = new int[groupParts.Count];
+        var texCache = new Dictionary<(int[]? Pixels, int Tint, byte Alpha), int>();
+
+        for (int i = 0; i < groupParts.Count; i++)
+        {
+            var p = groupParts[i];
+            int tint = s.Colors.TryGetValue(p.Name, out var hex) ? Convert.ToInt32(hex, 16) : p.Color;
+            var style = p.Style ?? MaterialStyle.DefaultFor(p.Name);
+            byte opacityByte = p.Alpha == "BLEND"
+                ? (byte)Math.Clamp((int)MathF.Round(style.Opacity * 255f), 0, 255)
+                : (byte)255;
+
+            var key = (p.Pixels, tint, opacityByte);
+            if (!texCache.TryGetValue(key, out int tIdx))
+            {
+                int[] tilePixels;
+                int tw, th;
+                if (p.Pixels != null && p.W > 0 && p.H > 0)
+                {
+                    (tilePixels, tw, th) = PrepareTilePixels(p.Pixels, p.W, p.H, tint, opacityByte, p.Alpha == "OPAQUE", MaxTileDim);
+                }
+                else
+                {
+                    tw = 16; th = 16;
+                    tilePixels = new int[tw * th];
+                    Array.Fill(tilePixels, (opacityByte << 24) | (tint & 0xffffff));
+                }
+                tIdx = tiles.Count;
+                tiles.Add(new AtlasTile { Pixels = tilePixels, W = tw, H = th });
+                texCache[key] = tIdx;
+            }
+            partTileIndex[i] = tIdx;
+        }
+
+        // Fast path: single tile in group -> no atlas padding needed.
+        if (tiles.Count == 1)
+        {
+            var only = tiles[0];
+            bool alpha = only.Pixels.Any(px => ((px >> 24) & 255) < 255);
+            var uvs = new Vector2[groupParts.Count][];
+            for (int i = 0; i < groupParts.Count; i++)
+            {
+                var p = groupParts[i];
+                if (p.Pixels != null && p.Uv.Length == p.Vertices.Length)
+                    uvs[i] = p.Uv.ToArray();
+                else
+                    uvs[i] = Enumerable.Repeat(new Vector2(0.5f, 0.5f), p.Vertices.Length).ToArray();
+            }
+            return (only.Pixels, only.W, only.H, uvs, alpha);
+        }
+
+        // Shelf-pack tiles sorted by descending height into a compact atlas (<= 2048px wide).
+        var order = Enumerable.Range(0, tiles.Count).OrderByDescending(i => tiles[i].H).ThenByDescending(i => tiles[i].W).ToArray();
+        long totalArea = tiles.Sum(t => (long)(t.W + Gutter * 2) * (t.H + Gutter * 2));
+        int targetWidth = Math.Clamp((int)MathF.Ceiling(MathF.Sqrt(totalArea) * 1.15f), tiles.Max(t => t.W + Gutter * 2), 2048);
+
+        int curX = 0, curY = 0, rowH = 0, atlasW = 0;
+        foreach (int idx in order)
+        {
+            var t = tiles[idx];
+            int pw = t.W + Gutter * 2;
+            int ph = t.H + Gutter * 2;
+            if (curX > 0 && curX + pw > targetWidth)
+            {
+                curX = 0;
+                curY += rowH;
+                rowH = 0;
+            }
+            t.X = curX + Gutter;
+            t.Y = curY + Gutter;
+            curX += pw;
+            atlasW = Math.Max(atlasW, curX);
+            rowH = Math.Max(rowH, ph);
+        }
+        int atlasH = Math.Max(1, curY + rowH);
+        atlasW = Math.Max(1, atlasW);
+
+        var atlas = new int[atlasW * atlasH];
+        bool anyAlpha = false;
+        foreach (var t in tiles)
+        {
+            for (int y = -Gutter; y < t.H + Gutter; y++)
+            {
+                int sy = Math.Clamp(y, 0, t.H - 1);
+                int dy = t.Y + y;
+                if ((uint)dy >= (uint)atlasH) continue;
+                for (int x = -Gutter; x < t.W + Gutter; x++)
+                {
+                    int sx = Math.Clamp(x, 0, t.W - 1);
+                    int dx = t.X + x;
+                    if ((uint)dx >= (uint)atlasW) continue;
+                    int px = t.Pixels[sy * t.W + sx];
+                    if (((px >> 24) & 255) < 255) anyAlpha = true;
+                    atlas[dy * atlasW + dx] = px;
+                }
+            }
+        }
+
+        // Remap every surface's UVs cleanly into its packed tile rectangle.
+        var remapped = new Vector2[groupParts.Count][];
+        for (int i = 0; i < groupParts.Count; i++)
+        {
+            var p = groupParts[i];
+            var t = tiles[partTileIndex[i]];
+            var uvOut = new Vector2[p.Vertices.Length];
+            if (p.Pixels != null && p.Uv.Length == p.Vertices.Length)
+            {
+                float u0 = (float)t.X / atlasW;
+                float v0 = (float)t.Y / atlasH;
+                float su = (float)t.W / atlasW;
+                float sv = (float)t.H / atlasH;
+                for (int k = 0; k < uvOut.Length; k++)
+                {
+                    float u = p.Uv[k].X;
+                    float v = p.Uv[k].Y;
+                    u = u is >= -1e-3f and <= 1.001f ? Math.Clamp(u, 0f, 1f) : u - MathF.Floor(u);
+                    v = v is >= -1e-3f and <= 1.001f ? Math.Clamp(v, 0f, 1f) : v - MathF.Floor(v);
+                    uvOut[k] = new Vector2(u0 + u * su, v0 + v * sv);
+                }
+            }
+            else
+            {
+                var center = new Vector2((t.X + t.W * 0.5f) / atlasW, (t.Y + t.H * 0.5f) / atlasH);
+                Array.Fill(uvOut, center);
+            }
+            remapped[i] = uvOut;
+        }
+
+        return (atlas, atlasW, atlasH, remapped, anyAlpha);
+    }
+
+    static (int[] Pixels, int W, int H) PrepareTilePixels(int[] src, int w, int h, int tint, byte opacityByte, bool forceOpaque, int maxDim)
+    {
+        int dstW = w, dstH = h;
+        if (Math.Max(w, h) > maxDim)
+        {
+            float scale = (float)maxDim / Math.Max(w, h);
+            dstW = Math.Max(1, (int)MathF.Round(w * scale));
+            dstH = Math.Max(1, (int)MathF.Round(h * scale));
+        }
+
+        int tr = (tint >> 16) & 255;
+        int tg = (tint >> 8) & 255;
+        int tb = tint & 255;
+        var dst = new int[dstW * dstH];
+
+        if (dstW == w && dstH == h)
+        {
+            for (int i = 0; i < src.Length; i++)
+            {
+                int px = src[i];
+                int a = forceOpaque ? 255 : (((px >> 24) & 255) * opacityByte + 127) / 255;
+                int r = (((px >> 16) & 255) * tr + 127) / 255;
+                int g = (((px >> 8) & 255) * tg + 127) / 255;
+                int b = ((px & 255) * tb + 127) / 255;
+                dst[i] = (a << 24) | (r << 16) | (g << 8) | b;
+            }
+            return (dst, dstW, dstH);
+        }
+
+        // Bilinear downsample to keep atlas crisp and compact.
+        float sxScale = (float)(w - 1) / Math.Max(1, dstW - 1);
+        float syScale = (float)(h - 1) / Math.Max(1, dstH - 1);
+        for (int y = 0; y < dstH; y++)
+        {
+            float fy = y * syScale;
+            int y0 = Math.Clamp((int)fy, 0, h - 1);
+            int y1 = Math.Min(y0 + 1, h - 1);
+            float wy = fy - y0;
+            for (int x = 0; x < dstW; x++)
+            {
+                float fx = x * sxScale;
+                int x0 = Math.Clamp((int)fx, 0, w - 1);
+                int x1 = Math.Min(x0 + 1, w - 1);
+                float wx = fx - x0;
+
+                int c00 = src[y0 * w + x0], c10 = src[y0 * w + x1];
+                int c01 = src[y1 * w + x0], c11 = src[y1 * w + x1];
+
+                int Ch(int shift)
+                {
+                    float v00 = (c00 >> shift) & 255;
+                    float v10 = (c10 >> shift) & 255;
+                    float v01 = (c01 >> shift) & 255;
+                    float v11 = (c11 >> shift) & 255;
+                    float v0 = v00 + (v10 - v00) * wx;
+                    float v1 = v01 + (v11 - v01) * wx;
+                    return Math.Clamp((int)MathF.Round(v0 + (v1 - v0) * wy), 0, 255);
+                }
+
+                int a = forceOpaque ? 255 : (Ch(24) * opacityByte + 127) / 255;
+                int r = (Ch(16) * tr + 127) / 255;
+                int g = (Ch(8) * tg + 127) / 255;
+                int b = (Ch(0) * tb + 127) / 255;
+                dst[y * dstW + x] = (a << 24) | (r << 16) | (g << 8) | b;
+            }
+        }
+        return (dst, dstW, dstH);
+    }
+
+    static Surface MergeSurfaces(string name, List<(Surface Part, Vector2[] Uv)> items, int morphCount)
+    {
+        int totalVerts = items.Sum(x => x.Part.Vertices.Length);
+        int totalIndices = items.Sum(x => x.Part.Indices.Length);
+        bool anySkinned = items.Any(x => x.Part.Bones.Length >= x.Part.Vertices.Length * 4 && x.Part.Weights.Length >= x.Part.Vertices.Length * 4);
+
+        var verts = new V[totalVerts];
+        var norms = new V[totalVerts];
+        var uvs = new Vector2[totalVerts];
+        var indices = new int[totalIndices];
+        var bones = anySkinned ? new ushort[totalVerts * 4] : Array.Empty<ushort>();
+        var weights = anySkinned ? new float[totalVerts * 4] : Array.Empty<float>();
+        var morphs = morphCount > 0 ? Enumerable.Range(0, morphCount).Select(_ => new V[totalVerts]).ToArray() : Array.Empty<V[]>();
+
+        int vBase = 0, iBase = 0;
+        foreach (var (part, uv) in items)
+        {
+            int n = part.Vertices.Length;
+            Array.Copy(part.Vertices, 0, verts, vBase, n);
+            if (part.Normals.Length == n) Array.Copy(part.Normals, 0, norms, vBase, n);
+            else Array.Fill(norms, V.UnitY, vBase, n);
+            Array.Copy(uv, 0, uvs, vBase, n);
+
+            if (anySkinned)
+            {
+                if (part.Bones.Length >= n * 4 && part.Weights.Length >= n * 4)
+                {
+                    Array.Copy(part.Bones, 0, bones, vBase * 4, n * 4);
+                    Array.Copy(part.Weights, 0, weights, vBase * 4, n * 4);
+                }
+                else
+                {
+                    for (int k = 0; k < n; k++) weights[(vBase + k) * 4] = 1f;
+                }
+            }
+
+            if (morphCount > 0)
+            {
+                for (int m = 0; m < morphCount; m++)
+                {
+                    if (m < part.Morphs.Length && part.Morphs[m].Length == n)
+                        Array.Copy(part.Morphs[m], 0, morphs[m], vBase, n);
+                }
+            }
+
+            for (int k = 0; k < part.Indices.Length; k++)
+                indices[iBase + k] = part.Indices[k] + vBase;
+
+            vBase += n;
+            iBase += part.Indices.Length;
+        }
+
+        return new Surface
+        {
+            Name = name,
+            Vertices = verts,
+            Normals = norms,
+            Uv = uvs,
+            Indices = indices,
+            Bones = bones,
+            Weights = weights,
+            Morphs = morphs
+        };
+    }
+
+    static M[] ResolveInverseBindMatrices(Rig rig)
+    {
+        if (rig.Inverse.Length == rig.Base.Count) return rig.Inverse;
+        var world = new Dictionary<string, M>(rig.Base.Count);
+        var inv = new M[rig.Base.Count];
+        for (int i = 0; i < rig.Base.Count; i++)
+        {
+            var b = rig.Base[i];
+            M parent = b.Parent == "" ? M.Identity : world.GetValueOrDefault(b.Parent, M.Identity);
+            M m = M.CreateTranslation(b.Offset) * parent;
+            world[b.Name] = m;
+            inv[i] = M.Invert(m, out var res) ? res : M.Identity;
+        }
+        return inv;
+    }
+
+    // Dynamic morph-target mesh & node lookup (never assumes meshes[1]).
+    static (int MeshIndex, int NodeIndex) FindMorphTargetMeshAndNode(JsonNode g, int fallbackBaseCount)
+    {
+        var meshes = g["meshes"]?.AsArray();
+        var nodes = g["nodes"]?.AsArray();
+        if (meshes == null || nodes == null) return (-1, -1);
+
+        int meshIndex = -1;
+        for (int i = 0; i < meshes.Count; i++)
+        {
+            var mesh = meshes[i];
+            if (mesh == null) continue;
+            if (mesh["extras"]?["targetNames"] != null) { meshIndex = i; break; }
+            var prims = mesh["primitives"]?.AsArray();
+            if (prims != null && prims.Any(pr => pr?["targets"] is JsonArray t && t.Count > 0))
+            {
+                meshIndex = i;
+                break;
+            }
+        }
+        if (meshIndex < 0) return (-1, -1);
+
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            if (nodes[i]?["mesh"] is { } m && Rig.Index(m) == meshIndex)
+                return (meshIndex, i);
+        }
+        return (meshIndex, fallbackBaseCount + meshIndex);
+    }
+
+    static Dictionary<string, string> RenameNodesForProfile(
+        JsonNode g,
+        JsonArray nodes,
+        Rig rig,
+        Scene s,
+        Dictionary<string, int> ids,
+        ExportProfile profile)
+    {
+        // Rename the bones for the chosen engine last, because everything above finds them by
+        // the editor's own names. Engines need every bone name to be different, and Unreal
+        // ignores capitals when it compares them, so a joint the user added whose name is
+        // already taken gets a number. So does any other object that shares a bone's name.
+        // The neutral export keeps every name exactly as the editor shows it.
+        bool neutral = profile.Bones.Count == 0;
+        var taken = new HashSet<string>(neutral ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
+        string Free(string wanted)
+        {
+            string name = wanted;
+            for (int n = 2; !taken.Add(name); n++) name = wanted + "_" + n;
+            return name;
+        }
+        var bones = rig.Base.Concat(s.Joints).ToList();
+        var renamed = new Dictionary<string, string>(bones.Count);
+        foreach (var bone in bones)
+        {
+            string finalName = Free(profile.Name(bone.Name));
+            nodes[ids[bone.Name]]!["name"] = finalName;
+            renamed[bone.Name] = finalName;
+        }
+        if (!neutral)
+        {
+            var boneNodes = bones.Select(b => ids[b.Name]).ToHashSet();
+            for (int i = 0; i < nodes.Count; i++)
+                if (!boneNodes.Contains(i) && nodes[i]!["name"] is { } name) nodes[i]!["name"] = Free(name.ToString());
+            (g["asset"]!["extras"] ??= new JsonObject())["boneNames"] = profile.Id;
+        }
+        return renamed;
+    }
+
+    static void AppendSpringBoneExtras(
+        JsonNode g,
+        Scene s,
+        Rig rig,
+        Dictionary<string, int> ids,
+        Dictionary<string, string> renamedBones)
+    {
+        var chains = SpringSolver.AllChains(s, rig);
+        var colliders = SpringSolver.AllColliders(s, rig);
+        if (chains.Count == 0 && colliders.Count == 0) return;
+
+        var chainsJson = new JsonArray();
+        foreach (var c in chains)
+        {
+            var exportedNames = new List<string>(c.Bones.Length);
+            var exportedNodes = new List<int>(c.Bones.Length);
+            foreach (string b in c.Bones)
+            {
+                if (!ids.TryGetValue(b, out int nIdx)) continue;
+                exportedNames.Add(renamedBones.GetValueOrDefault(b, b));
+                exportedNodes.Add(nIdx);
+            }
+            if (exportedNames.Count == 0) continue;
+            chainsJson.Add(J(new
+            {
+                name = c.Name,
+                bones = exportedNames,
+                nodes = exportedNodes,
+                stiffness = c.Stiffness,
+                drag = c.Drag,
+                gravity = c.Gravity,
+                radius = c.Radius,
+                maxAngle = c.MaxAngle
+            }));
+        }
+
+        var collidersJson = new JsonArray();
+        foreach (var col in colliders)
+        {
+            if (!ids.TryGetValue(col.Bone, out int nIdx)) continue;
+            collidersJson.Add(J(new
+            {
+                bone = renamedBones.GetValueOrDefault(col.Bone, col.Bone),
+                node = nIdx,
+                offset = XYZ(col.Offset),
+                radius = col.Radius
+            }));
+        }
+
+        if (chainsJson.Count == 0 && collidersJson.Count == 0) return;
+        var extras = (g["extras"] ??= new JsonObject()).AsObject();
+        extras["springBones"] = new JsonObject
+        {
+            ["chains"] = chainsJson,
+            ["colliders"] = collidersJson
+        };
+    }
+
+    static void AppendProps(
+        Scene s,
+        JsonNode g,
+        JsonArray nodes,
+        JsonArray materials,
+        JsonArray meshes,
+        JsonArray accessors,
+        Dictionary<string, int> ids,
+        HashSet<string> bound,
+        BufferDelegate buf,
+        Func<Surface, int> portraitTexture,
+        Action<string, string, string> addNode)
+    {
         foreach (var p in s.Props)
         {
-            Add(p.Id, p.Name, p.Parent);
+            addNode(p.Id, p.Name, p.Parent);
             string color = s.Colors.GetValueOrDefault(p.Id, "94B8EB");
             var portrait = p.PortraitSurface(Convert.ToInt32(color, 16));
             if (portrait != null && portrait.Uv.Length != p.Points.Count)
@@ -156,24 +1212,21 @@ public static class Export
                 }
                 foreach (var (a, b, c) in Polygon.Triangles(p, i)) indices.AddRange([start + a, start + b, start + c]);
             }
-            int position = Buffer(pos.ToArray(), "VEC3", 5126, 34962, XYZ(low), XYZ(high));
-            int normal = Buffer(normals.ToArray(), "VEC3", 5126, 34962);
-            int index = Buffer(indices.ToArray(), "SCALAR", 5125, 34963);
+            int position = buf.Vec3(pos.ToArray(), "VEC3", 5126, 34962, XYZ(low), XYZ(high));
+            int normal = buf.Vec3(normals.ToArray(), "VEC3", 5126, 34962, null, null);
+            int index = buf.Int32(indices.ToArray(), "SCALAR", 5125, 34963, null, null);
             var primitive = J(new { attributes = new { POSITION = position, NORMAL = normal }, indices = index, material = materials.Count });
             if (p.Skin is { } skin)
             {
                 bound.Add(p.Id);
                 var skins = (g["skins"] ??= new JsonArray()).AsArray();
                 nodes[ids[p.Id]]!["skin"] = skins.Count;
-                int inverse = Buffer(skin.Inverse, "MAT4", 5126);
+                int inverse = buf.Mat4!(skin.Inverse, "MAT4", 5126, 0, null, null);
                 skins.Add(J(new { joints = skin.Names.Select(n => ids[n]).ToArray(), inverseBindMatrices = inverse }));
                 var joints = new ushort[influences.Count * 4];
                 var weights = new Vector4[influences.Count];
                 for (int i = 0; i < influences.Count; i++)
                 {
-                    // Up to four joints per point, which is also the most Unreal and Unity read from
-                    // a glTF file. Engines want each joint once, the strongest first, shares that add
-                    // up to exactly 1, and joint 0 in an unused slot.
                     var shares = influences[i].ToMix().Where(x => x.Value > 1e-6f).OrderByDescending(x => x.Value).ToArray();
                     float total = shares.Sum(x => x.Value);
                     for (int k = 0; k < shares.Length; k++)
@@ -182,10 +1235,10 @@ public static class Export
                         weights[i][k] = shares[k].Value / total;
                     }
                 }
-                int jointAccessor = Buffer(joints, "VEC4", 5123, 34962);
+                int jointAccessor = buf.UShort(joints, "VEC4", 5123, 34962, null, null);
                 accessors[jointAccessor]!["count"] = influences.Count;
                 primitive["attributes"]!["JOINTS_0"] = jointAccessor;
-                primitive["attributes"]!["WEIGHTS_0"] = Buffer(weights, "VEC4", 5126, 34962);
+                primitive["attributes"]!["WEIGHTS_0"] = buf.Vec4(weights, "VEC4", 5126, 34962, null, null);
             }
             var material = J(new
             {
@@ -193,7 +1246,6 @@ public static class Export
                 doubleSided = true,
                 pbrMetallicRoughness = new
                 {
-                    // The portrait already includes the skin color.
                     baseColorFactor = portrait == null ? Linear(color) : new float[] { 1, 1, 1, 1 },
                     metallicFactor = 0,
                     roughnessFactor = .75
@@ -201,93 +1253,17 @@ public static class Export
             });
             if (portrait != null)
             {
-                primitive["attributes"]!["TEXCOORD_0"] = Buffer(uv!.ToArray(), "VEC2", 5126, 34962);
-                material["pbrMetallicRoughness"]!["baseColorTexture"] = J(new { index = PortraitTexture(portrait) });
+                primitive["attributes"]!["TEXCOORD_0"] = buf.Vec2(uv!.ToArray(), "VEC2", 5126, 34962, null, null);
+                material["pbrMetallicRoughness"]!["baseColorTexture"] = J(new { index = portraitTexture(portrait) });
             }
             materials.Add(material);
             nodes[ids[p.Id]]!["mesh"] = meshes.Count;
             meshes.Add(J(new { name = p.Name, primitives = new[] { primitive } }));
         }
-        // Sample at the editor's frame rate so Euler turns and facial curves play consistently.
-        var origins = rig.Base.Concat(s.Joints).ToDictionary(x => x.Name, x => x.Offset);
-        var times = Enumerable.Range(0, s.End + 1).Select(i => (float)i / Scene.Fps).ToArray();
-        var tracks = new List<Dictionary<string, float>>();
-        var animated = s.Tracks();
-        if (s.Keys.Count > 0) foreach (int i in Enumerable.Range(0, times.Length))
-        {
-            s.Seek(i, animated); tracks.Add(new(s.Values));
-        }
-        var channels = new JsonArray(); var samplers = new JsonArray();
-        int input = -1;
-        void Channel(int node, string path, Func<float[]> read)
-        {
-            if (tracks.Count == 0) return;
-            var values = new List<float>();
-            float[]? first = null;
-            bool changes = false;
-            foreach (var track in tracks)
-            {
-                s.Values = track;
-                var v = read();
-                first ??= v;
-                if (!first.SequenceEqual(v)) changes = true;
-                values.AddRange(v);
-            }
-            s.Values = tracks[0];
-            if (!changes) return;
-            if (input < 0) input = Buffer(times, "SCALAR", 5126, 0, [0], [times[^1]]);
-            var type = path == "weights" ? "SCALAR" : path == "rotation" ? "VEC4" : "VEC3";
-            int output = Buffer(values.ToArray(), type, 5126);
-            accessors[output]!["count"] = path == "weights" ? values.Count : times.Length;
-            channels.Add(J(new { sampler = samplers.Count, target = new { node, path } }));
-            samplers.Add(J(new { input, output, interpolation = "LINEAR" }));
-        }
-        if (tracks.Count > 0) s.Values = tracks[0];
-        foreach (var (id, i) in ids)
-        {
-            if (bound.Contains(id)) continue;
-            float[] Position() => XYZ(origins.GetValueOrDefault(id) + s.Move(id));
-            float[] Rotation() => XYZW(s.Rotation(id));
-            nodes[i]!["translation"] = J(Position());
-            nodes[i]!["rotation"] = J(Rotation());
-            nodes[i]!["scale"] = J(XYZ(s.Scale(id)));
-            Channel(i, "translation", Position);
-            Channel(i, "rotation", Rotation);
-        }
-        if (rig.Expressions.Length > 0)
-        {
-            int face = rig.Base.Count + 1;
-            meshes[1]!["weights"] = J(rig.Face(s));
-            Channel(face, "weights", () => rig.Face(s));
-        }
-        if (channels.Count > 0) g["animations"] = new JsonArray(new JsonObject
-        {
-            ["name"] = s.Clip,
-            ["channels"] = channels,
-            ["samplers"] = samplers
-        });
-        // Rename the bones for the chosen engine last, because everything above finds them by
-        // the editor's own names. Engines need every bone name to be different, and Unreal
-        // ignores capitals when it compares them, so a joint the user added whose name is
-        // already taken gets a number. So does any other object that shares a bone's name.
-        // The neutral export keeps every name exactly as the editor shows it.
-        bool neutral = profile.Bones.Count == 0;
-        var taken = new HashSet<string>(neutral ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
-        string Free(string wanted)
-        {
-            string name = wanted;
-            for (int n = 2; !taken.Add(name); n++) name = wanted + "_" + n;
-            return name;
-        }
-        var bones = rig.Base.Concat(s.Joints).ToList();
-        foreach (var bone in bones) nodes[ids[bone.Name]]!["name"] = Free(profile.Name(bone.Name));
-        if (!neutral)
-        {
-            var boneNodes = bones.Select(b => ids[b.Name]).ToHashSet();
-            for (int i = 0; i < nodes.Count; i++)
-                if (!boneNodes.Contains(i) && nodes[i]!["name"] is { } name) nodes[i]!["name"] = Free(name.ToString());
-            (g["asset"]!["extras"] ??= new JsonObject())["boneNames"] = profile.Id;
-        }
+    }
+
+    static byte[] PackGlb(JsonNode g, MemoryStream bin)
+    {
         g["buffers"]![0]!["byteLength"] = bin.Length;
         var json = Encoding.UTF8.GetBytes(g.ToJsonString());
         int padded = (json.Length + 3) & ~3;
@@ -298,5 +1274,49 @@ public static class Export
         for (int i = json.Length; i < padded; i++) writer.Write((byte)32);
         writer.Write((int)bin.Length); writer.Write(0x004e4942); bin.WriteTo(result);
         return result.ToArray();
+    }
+
+    // Writes RGB PNG via Png.Write when opaque, or RGBA PNG (color type 6) when any pixel has alpha < 255.
+    static byte[] WritePngAuto(int[] argb, int w, int h)
+    {
+        bool hasAlpha = false;
+        for (int i = 0; i < argb.Length; i++)
+            if (((argb[i] >> 24) & 255) < 255) { hasAlpha = true; break; }
+        if (!hasAlpha) return Png.Write(argb, w, h);
+
+        using var file = new MemoryStream();
+        file.Write(PngSignature);
+        void Chunk(string name, byte[] data)
+        {
+            var body = new byte[data.Length + 4];
+            Encoding.ASCII.GetBytes(name, body);
+            data.CopyTo(body, 4);
+            uint c = 0xffffffff;
+            foreach (byte b in body) c = PngCrc[(c ^ b) & 255] ^ (c >> 8);
+            c ^= 0xffffffff;
+            void Number(uint v) => file.Write([(byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v]);
+            Number((uint)data.Length); file.Write(body); Number(c);
+        }
+        Chunk("IHDR", [(byte)(w >> 24), (byte)(w >> 16), (byte)(w >> 8), (byte)w, (byte)(h >> 24), (byte)(h >> 16), (byte)(h >> 8), (byte)h, 8, 6, 0, 0, 0]);
+        using var packed = new MemoryStream();
+        using (var z = new ZLibStream(packed, CompressionLevel.Optimal, true))
+        {
+            var line = new byte[w * 4 + 1];
+            for (int y = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    int c = argb[y * w + x];
+                    line[x * 4 + 1] = (byte)(c >> 16);
+                    line[x * 4 + 2] = (byte)(c >> 8);
+                    line[x * 4 + 3] = (byte)c;
+                    line[x * 4 + 4] = (byte)(c >> 24);
+                }
+                z.Write(line);
+            }
+        }
+        Chunk("IDAT", packed.ToArray());
+        Chunk("IEND", []);
+        return file.ToArray();
     }
 }
