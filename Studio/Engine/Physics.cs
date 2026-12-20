@@ -419,20 +419,38 @@ public static class SpringSolver
                 float baseStiff = st.PreserveAuthored ? MathF.Max(chain.Stiffness, 0.85f) : Math.Clamp(chain.Stiffness, 0f, 1.5f);
                 float baseGrav = st.PreserveAuthored ? chain.Gravity * 0.12f : chain.Gravity;
 
-                // Progressive root-to-tip arch preservation for twin-tails (wide outward crown arch)
-                // and high ponytails (crisp crown lift transitioning into smooth rearward drape).
+                // Progressive root-to-tip arch preservation for twin-tails (preserving sculpted outward S-wave plumes
+                // during static settle while keeping lively bounce/sway in animated BakeToScene)
+                // and high ponytails (crisp crown lift transitioning into clean rearward drape).
                 float stiffScale = 1f;
                 float gravMult = st.IsHair ? 0.58f : 0.45f;
                 if (st.IsTwintail)
                 {
-                    if (st.ChainIndex == 0) { stiffScale = 2.6f; gravMult = 0.14f; }
-                    else if (st.ChainIndex == 1) { stiffScale = 1.9f; gravMult = 0.26f; }
-                    else { stiffScale = 1.0f; gravMult = 0.52f; }
+                    if (staticSettle)
+                    {
+                        if (st.ChainIndex == 0) { stiffScale = 2.8f; gravMult = 0.10f; }
+                        else if (st.ChainIndex == 1) { stiffScale = 2.2f; gravMult = 0.16f; }
+                        else { stiffScale = 1.65f; gravMult = 0.24f; }
+                    }
+                    else
+                    {
+                        if (st.ChainIndex == 0) { stiffScale = 2.4f; gravMult = 0.14f; }
+                        else if (st.ChainIndex == 1) { stiffScale = 1.7f; gravMult = 0.26f; }
+                        else { stiffScale = 1.0f; gravMult = 0.48f; }
+                    }
                 }
                 else if (st.IsPonytail)
                 {
-                    if (st.ChainIndex == 0) { stiffScale = 1.85f; gravMult = 0.24f; }
-                    else { stiffScale = 1.0f; gravMult = 0.62f; }
+                    if (staticSettle)
+                    {
+                        if (st.ChainIndex == 0) { stiffScale = 2.0f; gravMult = 0.20f; }
+                        else { stiffScale = 1.25f; gravMult = 0.42f; }
+                    }
+                    else
+                    {
+                        if (st.ChainIndex == 0) { stiffScale = 1.85f; gravMult = 0.24f; }
+                        else { stiffScale = 1.0f; gravMult = 0.62f; }
+                    }
                 }
 
                 float stiffness = baseStiff * stiffScale;
@@ -576,13 +594,13 @@ public static class SpringSolver
         if (st.IsTwintail)
         {
             if (staticSettle)
-                return MathF.Min(max, st.ChainIndex == 0 ? 5f : st.ChainIndex == 1 ? 7.5f : 11f);
+                return MathF.Min(max, st.ChainIndex == 0 ? 4.5f : st.ChainIndex == 1 ? 6.0f : 7.5f);
             return MathF.Min(max, st.ChainIndex == 0 ? 12f : st.ChainIndex == 1 ? 18f : 26f);
         }
         if (st.IsPonytail)
         {
             if (staticSettle)
-                return MathF.Min(max, st.ChainIndex == 0 ? 7f : 10f);
+                return MathF.Min(max, st.ChainIndex == 0 ? 6.5f : 8.5f);
             return MathF.Min(max, st.ChainIndex == 0 ? 15f : 25f);
         }
         if (st.IsHair)
@@ -596,13 +614,13 @@ public static class SpringSolver
         if (st.IsTwintail)
         {
             if (staticSettle)
-                return MathF.Min(max, st.ChainIndex == 0 ? 6f : st.ChainIndex == 1 ? 8.5f : 12f);
+                return MathF.Min(max, st.ChainIndex == 0 ? 5.5f : st.ChainIndex == 1 ? 7.0f : 8.5f);
             return MathF.Min(max, st.ChainIndex == 0 ? 14f : st.ChainIndex == 1 ? 20f : 28f);
         }
         if (st.IsPonytail)
         {
             if (staticSettle)
-                return MathF.Min(max, st.ChainIndex == 0 ? 8f : 12f);
+                return MathF.Min(max, st.ChainIndex == 0 ? 7.5f : 10f);
             return MathF.Min(max, st.ChainIndex == 0 ? 17f : 28f);
         }
         return MathF.Min(max, staticSettle ? 9f : 26f);

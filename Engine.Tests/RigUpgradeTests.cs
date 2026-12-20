@@ -727,13 +727,17 @@ public class RigUpgradeTests
         rig.Update(scene);
 
         float restArchSpan = rig.World["twintail_l_1"].Translation.X - rig.World["twintail_r_1"].Translation.X;
+        float restTipSpan = rig.World["twintail_l_3"].Translation.X - rig.World["twintail_r_3"].Translation.X;
 
-        // 1. Static settle in A-pose preserves wide twin-tail arch and prevents ponytail/twintail kinks.
+        // 1. Static settle in A-pose preserves wide twin-tail arch + outward billowing tip sweep and prevents kinks.
         Poses.APose(scene, rig);
         SpringSolver.SolveStatic(scene, rig, settleSteps: 24);
         float settledArchSpan = rig.World["twintail_l_1"].Translation.X - rig.World["twintail_r_1"].Translation.X;
-        Assert.True(settledArchSpan >= restArchSpan * 0.85f,
+        float settledTipSpan = rig.World["twintail_l_3"].Translation.X - rig.World["twintail_r_3"].Translation.X;
+        Assert.True(settledArchSpan >= restArchSpan * 0.90f,
             $"Twin-tail arch collapsed in static settle (rest={restArchSpan:0.000}, settled={settledArchSpan:0.000})");
+        Assert.True(settledTipSpan >= restTipSpan * 0.85f,
+            $"Twin-tail outward tip sweep collapsed in static settle (rest={restTipSpan:0.000}, settled={settledTipSpan:0.000})");
 
         foreach (string b in new[] { "pony_0_0", "pony_0_1", "pony_0_2", "pony_0_3",
             "twintail_l_0", "twintail_l_1", "twintail_l_2", "twintail_l_3",
