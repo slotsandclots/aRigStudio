@@ -2,7 +2,12 @@ namespace Studio;
 
 public enum RenderLook { Classic = 0, Anime = 1, Soft = 2 }
 public enum CameraMode { Orthographic = 0, Perspective = 1 }
-public enum LightPreset { Studio = 0, Front = 1, Rim = 2, Dramatic = 3, Soft = 4 }
+public enum LightPreset
+{
+    Studio = 0, Front = 1, Rim = 2, Dramatic = 3, Soft = 4,
+    GoldenHour = 5, BlueHour = 6, Chiaroscuro = 7, Overcast = 8
+}
+public enum ColorGrade { Neutral = 0, Portra = 1, Nordic = 2, TealOrange = 3, Bleach = 4 }
 
 public sealed class RenderSettings
 {
@@ -10,13 +15,29 @@ public sealed class RenderSettings
     public CameraMode Camera { get; set; } = CameraMode.Orthographic;
     public float Fov { get; set; } = 34f;
     public LightPreset Light { get; set; } = LightPreset.Studio;
+    public float LightAzimuth { get; set; } = 0f;
     public bool Outlines { get; set; } = true;
     public float OutlineWidth { get; set; } = 1.0f;
     public int OutlineColor { get; set; } = 0x1a1520;
     public bool InteriorOutlines { get; set; } = true;
     public bool FloorShadow { get; set; } = false;
     public bool FloorReflection { get; set; } = false;
+    public bool CastShadow { get; set; } = false;
+    public bool ReflectionBlur { get; set; } = false;
+    public float Ao { get; set; } = 0f;
+    public float Sss { get; set; } = 0f;
+    public float BounceStrength { get; set; } = 0f;
+    public float EnvironmentIntensity { get; set; } = 0f;
     public float Bloom { get; set; } = 0f;
+    public float Halation { get; set; } = 0f;
+    public float Dof { get; set; } = 0f;
+    public bool BokehBackground { get; set; } = false;
+    public float Vignette { get; set; } = 0f;
+    public float Grain { get; set; } = 0f;
+    public float ChromaticAberration { get; set; } = 0f;
+    public float Halftone { get; set; } = 0f;
+    public ColorGrade Grade { get; set; } = ColorGrade.Neutral;
+    public bool Silhouette { get; set; } = false;
     public bool Ssaa { get; set; } = false;
     public bool Bilinear { get; set; } = true;
     public int? BackgroundTop { get; set; }
@@ -37,6 +58,14 @@ public sealed class MaterialStyle
     public int HairRingColor { get; set; } = 0xffffff;
     public int HairRingSecondary { get; set; } = 0;    // optional secondary tint band
     public float Opacity { get; set; } = 1f;           // 0..1 uniform sheer multiplier
+    public float Clearcoat { get; set; } = 0f;         // 0..1 glazed mirror-gloss topcoat
+    public float ClearcoatRoughness { get; set; } = 0.08f;
+    public float Sheen { get; set; } = 0f;             // 0..1 velvet / micro-fiber grazing sheen
+    public int SheenColor { get; set; } = 0xffffff;
+    public float Iridescence { get; set; } = 0f;       // 0..1 pearlescent thin-film view-angle shift
+    public float Sss { get; set; } = 0f;               // 0..1 subsurface translucency weight (skin/ears)
+    public int SssColor { get; set; } = 0xe86452;      // warm crimson-amber internal scatter tint
+    public float Anisotropy { get; set; } = 0f;        // 0..1 brushed metal stretched highlight
     public int RenderLayer { get; set; } = 0;          // 0=normal, 1=hair, 2=brow/lash over hair
     public float OverHairAlpha { get; set; } = 0.55f;
     public bool Outline { get; set; } = true;
@@ -48,19 +77,21 @@ public sealed class MaterialStyle
         if (n.Contains("brow") || n.Contains("lash") || n.Contains("eyeline"))
             return new() { Roughness = 0.8f, Rim = 0.05f, RenderLayer = 2, OverHairAlpha = 0.55f, Outline = false, ReceiveShadow = false };
         if (n.Contains("eye") || n.Contains("iris") || n.Contains("highlight"))
-            return new() { Roughness = 0.15f, Specular = 0.6f, Rim = 0.05f, Emissive = n.Contains("highlight") ? 0.6f : 0.1f, Outline = false, ReceiveShadow = false };
+            return new() { Roughness = 0.15f, Specular = 0.6f, Clearcoat = 0.7f, Rim = 0.05f, Emissive = n.Contains("highlight") ? 0.6f : 0.1f, Outline = false, ReceiveShadow = false };
         if (n.Contains("hair"))
-            return new() { Roughness = 0.42f, Specular = 0.25f, Rim = 0.42f, HairRing = 0.6f, HairRingColor = 0xffffff, RenderLayer = 1 };
+            return new() { Roughness = 0.42f, Specular = 0.25f, Rim = 0.42f, Anisotropy = 0.45f, HairRing = 0.6f, HairRingColor = 0xffffff, RenderLayer = 1 };
         if (n.Contains("skin") || n.Contains("face") || n.Contains("body"))
-            return new() { Roughness = 0.72f, Specular = 0.06f, Rim = 0.30f, ShadowTint = 0xdfa6a8, ShadowShift = 0.08f };
+            return new() { Roughness = 0.72f, Specular = 0.06f, Rim = 0.30f, Sss = 0.65f, ShadowTint = 0xdfa6a8, ShadowShift = 0.08f };
         if (n.Contains("halo") || n.Contains("glow"))
-            return new() { Roughness = 0.15f, Specular = 0.4f, Emissive = 1.2f, Outline = false, ReceiveShadow = false };
+            return new() { Roughness = 0.15f, Specular = 0.4f, Iridescence = 0.5f, Emissive = 1.2f, Outline = false, ReceiveShadow = false };
         if (n.Contains("metal") || n.Contains("buckle") || n.Contains("gold") || n.Contains("brass") || n.Contains("stud"))
-            return new() { Roughness = 0.20f, Specular = 0.95f, Metallic = 0.88f, Rim = 0.50f };
+            return new() { Roughness = 0.20f, Specular = 0.95f, Metallic = 0.88f, Anisotropy = 0.65f, Rim = 0.50f };
         if (n.Contains("shoe") || n.Contains("boot") || n.Contains("heel") || n.Contains("bodysuit") || n.Contains("corset") || n.Contains("latex"))
-            return new() { Roughness = 0.22f, Specular = 0.85f, Rim = 0.45f };
+            return new() { Roughness = 0.22f, Specular = 0.85f, Clearcoat = 0.82f, ClearcoatRoughness = 0.07f, Rim = 0.45f };
+        if (n.Contains("velvet") || n.Contains("choker") || n.Contains("ear") || n.Contains("glove") || n.Contains("ribbon") || n.Contains("bow"))
+            return new() { Roughness = 0.72f, Specular = 0.10f, Sheen = 0.55f, Rim = 0.32f };
         if (n.Contains("stocking") || n.Contains("fishnet") || n.Contains("sheer"))
-            return new() { Roughness = 0.62f, Specular = 0.15f, Rim = 0.30f, Opacity = 0.68f, Outline = false };
+            return new() { Roughness = 0.62f, Specular = 0.15f, Sheen = 0.35f, Rim = 0.30f, Opacity = 0.68f, Outline = false };
         return new() { Roughness = 0.68f, Specular = 0.12f, Rim = 0.32f };
     }
 }
