@@ -27,18 +27,20 @@ public partial class Editor
         Inspector.Children.Add(dock);
         var slider = new Slider { Minimum = lo, Maximum = hi, Value = current ?? scene.Get(key, fallback), IsMoveToPointEnabled = true, Margin = new(2, 0, 2, 2) };
         Inspector.Children.Add(slider);
-        string Label() => slider.Value.ToString(hi > 10 ? "0°" : fallback == 1 || key.StartsWith("f/") || lo == 0 ? "0%" : "0.000", CultureInfo.InvariantCulture);
+        string Label() => slider.Value.ToString(hi > 10 ? "0°" : fallback == 1 || key == "portrait" || key.StartsWith("f/") || lo == 0 ? "0%" : "0.000", CultureInfo.InvariantCulture);
         val.Text = Label();
-        bool changing = false;
+        bool changing = false, recorded = false;
         slider.PreviewMouseLeftButtonDown += (_, e) =>
         {
             if (e.ClickCount == 2) { slider.Value = fallback; e.Handled = true; return; }
-            changing = true; Remember();
+            changing = true; recorded = false;
         };
         slider.PreviewMouseLeftButtonUp += (_, _) => changing = false;
+        slider.LostMouseCapture += (_, _) => changing = false;
         slider.ValueChanged += (_, _) =>
         {
-            if (!changing) Remember();
+            if (!changing || !recorded) Remember();
+            recorded = true;
             float n = (float)slider.Value;
             if (custom != null) custom(n); else scene.Values[key] = n;
             val.Text = Label(); Edited(Scene.Animated(key));
@@ -89,6 +91,9 @@ public partial class Editor
         Body("Arm length", ["leftUpperArm", "rightUpperArm"], "x", .75f, 1.25f);
         Body("Leg width", ["leftUpperLeg", "rightUpperLeg"], "xz", .75f, 1.25f);
         Body("Hand size", ["leftHand", "rightHand"], "xyz", .7f, 1.4f);
+        Slide("Chest", "chest", .85f, 1.3f, 1);
+        Slide("Waist", "waist", .8f, 1.2f, 1);
+        Slide("Hips", "hips", .85f, 1.3f, 1);
         Section(Inspector, "Hair & clothing");
         Slide("Hair length", "hairLength", .6f, 2.1f, 1);
         Slide("Hair volume", "hairWidth", .97f, 1.22f, 1);
@@ -118,7 +123,7 @@ public partial class Editor
         }
         Section(Inspector, "Appearance");
         Hint("Click hair, clothing or skin in the viewport to adjust its tint.");
-        B(Inspector, "Reset proportions", () => Change(() => { foreach (var b in rig.Base) foreach (char a in "xyz") scene.Values.Remove("s/" + b.Name + "/" + a); }));
+        B(Inspector, "Reset proportions", () => Change(() => { foreach (var b in rig.Base) foreach (char a in "xyz") scene.Values.Remove("s/" + b.Name + "/" + a); foreach (var k in new[] { "chest", "waist", "hips" }) scene.Values.Remove(k); }));
     }
     void Add(Prop p, bool imported = false)
     {
@@ -207,7 +212,7 @@ public partial class Editor
             Hint("Move the skeleton in Rig to bend this mesh. Detaching keeps the current shape.");
             B(Inspector, "Detach from skeleton", () => Change(() =>
             {
-                p.Points = rig.Posed[p.Id].ToList(); p.Skin = null;
+                p.Detach(rig);
             }));
             return;
         }

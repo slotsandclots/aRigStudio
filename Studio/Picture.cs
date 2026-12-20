@@ -96,6 +96,7 @@ public sealed class Painter
         {
             var world = r.Posed[p.Id];
             int col = Convert.ToInt32(s.Colors.GetValueOrDefault(p.Id, "94B8EB"), 16);
+            var portrait = p.PortraitSurface(col);
             var verts = world.Select(Project).ToArray();
             var shade = p.Smooth ? p.Normals(world).Select(n => Light(V.TransformNormal(n, camera))).ToArray() : null;
             for (int i = 0; i < p.Faces.Count; i++)
@@ -108,7 +109,8 @@ public sealed class Painter
                     var n = V.TransformNormal(p.Normal(i, world), camera);
                     l = Light(n.Z < 0 ? -n : n);
                 }
-                void DrawFace(int a, int b, int c) => Triangle(verts[f[a]], verts[f[b]], verts[f[c]], key, col, null, shade?[f[a]] ?? l, shade?[f[b]] ?? l, shade?[f[c]] ?? l, 0, 0, 0, p.Id == Selected && Face == i);
+                var paint = portrait != null && p.PortraitFront(f) ? portrait : null;
+                void DrawFace(int a, int b, int c) => Triangle(verts[f[a]], verts[f[b]], verts[f[c]], key, paint == null ? col : 0xffffff, paint, shade?[f[a]] ?? l, shade?[f[b]] ?? l, shade?[f[c]] ?? l, f[a], f[b], f[c], p.Id == Selected && Face == i);
                 if (f.Length == 4 && p.Smooth)
                 {
                     DrawFace(0, 1, 2); DrawFace(0, 2, 3); continue;
@@ -134,6 +136,24 @@ public sealed class Painter
     static float Light(V n) => Math.Clamp(.80f + .29f * V.Dot(n, new(-.42f, .66f, .62f)), .55f, 1.06f);
     static int Tint(int c, int t) => (((c >> 16 & 255) * (t >> 16 & 255) / 255) << 16) + (((c >> 8 & 255) * (t >> 8 & 255) / 255) << 8) + (c & 255) * (t & 255) / 255;
     static int Shade(int c, float l) => Math.Min(255, (int)((c >> 16 & 255) * l)) * 65536 + Math.Min(255, (int)((c >> 8 & 255) * l)) * 256 + Math.Min(255, (int)((c & 255) * l));
+    // Sample at texel centres with the same linear clamp as the GLB sampler.
+    static int PortraitPixel(Surface part, Vector2 uv)
+    {
+        float x = Math.Clamp(uv.X * part.W - .5f, 0, part.W - 1);
+        float y = Math.Clamp(uv.Y * part.H - .5f, 0, part.H - 1);
+        int a = (int)y * part.W + (int)x, b = a + ((int)x + 1 < part.W ? 1 : 0);
+        int dy = (int)y + 1 < part.H ? part.W : 0;
+        var pixels = part.Pixels!;
+        int Blend(int left, int right, float t)
+        {
+            int w = (int)(256 * t);
+            int rb = ((left & 0xff00ff) * (256 - w) + (right & 0xff00ff) * w) >>> 8;
+            int g = ((left & 0xff00) * (256 - w) + (right & 0xff00) * w) >>> 8;
+            return (rb & 0xff00ff) | (g & 0xff00);
+        }
+        return Blend(Blend(pixels[a], pixels[b], x - (int)x),
+            Blend(pixels[a + dy], pixels[b + dy], x - (int)x), y - (int)y);
+    }
     void Triangle(V a, V b, V c, int key, int color, Surface? part, float l0, float l1, float l2, int ia, int ib, int ic, bool selected)
     {
         V u = b - a, v = c - a;
@@ -154,7 +174,8 @@ public sealed class Painter
             if (part?.Pixels != null)
             {
                 var uv = part.Uv[ia] * i + part.Uv[ib] * j + part.Uv[ic] * k;
-                int tex = part.Pixels[Math.Clamp((int)(uv.Y * part.H), 0, part.H - 1) * part.W + Math.Clamp((int)(uv.X * part.W), 0, part.W - 1)];
+                int tex = part.LinearClamp ? PortraitPixel(part, uv) :
+                    part.Pixels[Math.Clamp((int)(uv.Y * part.H), 0, part.H - 1) * part.W + Math.Clamp((int)(uv.X * part.W), 0, part.W - 1)];
                 if (part.Alpha == "MASK" && (tex >>> 24) < 255 * part.Cutoff) continue;
                 if (part.Alpha == "BLEND")
                 {

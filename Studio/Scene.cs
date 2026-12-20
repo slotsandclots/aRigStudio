@@ -202,6 +202,7 @@ public sealed class Skin
             var a = near[0]; var b = near[^1];
             skin.Weights.Add(new(a.index, b.index, a.d / Math.Max(1e-10f, a.d + b.d)));
         }
+        if (p.Portrait != null) p.FaceBasis *= rig.World[p.Id];
         p.Points = transformed;
         return skin;
     }
@@ -217,6 +218,9 @@ public sealed partial class Prop
     public List<int[]> Faces { get; set; } = [];
     public void Check()
     {
+        if (Paint == null || (Portrait == null) != (FaceAnchors == null) ||
+            FaceAnchors is { } anchors && (anchors.Count != Points.Count || anchors.Any(v => !(v.Length() < 10))))
+            throw new InvalidDataException("Invalid face mapping.");
         if (Partners != null && (Partners.Length != Points.Count || Partners.Any(i => i < -1 || i >= Points.Count)))
             throw new InvalidDataException("Invalid symmetry pairs.");
         if (Skin is { } skin && (skin.Weights.Count != Points.Count || skin.Names.Length != skin.Inverse.Length ||
@@ -238,9 +242,20 @@ public sealed partial class Prop
         Partners = null;
         int[] old = Faces[i];
         V shift = Normal(i) * amount, center = old.Aggregate(V.Zero, (a, b) => a + Points[b]) / old.Length;
+        V anchor = FaceAnchors == null ? default : old.Aggregate(V.Zero, (a, b) => a + FaceAnchors[b]) / old.Length;
+        if (Portrait != null)
+            center -= old.Aggregate(V.Zero, (a, b) => a + FaceOffset(Portrait, FaceAnchors![b])) / old.Length;
         var cap = old.Select(j =>
         {
-            Points.Add(V.Lerp(Points[j], center, inset) + shift);
+            V source = Points[j], offset = default;
+            if (Portrait != null)
+            {
+                source -= FaceOffset(Portrait, FaceAnchors![j]);
+                var a = V.Lerp(FaceAnchors[j], anchor, inset);
+                FaceAnchors.Add(a);
+                offset = FaceOffset(Portrait, a);
+            }
+            Points.Add(V.Lerp(source, center, inset) + offset + shift);
             if (Skin != null) Skin.Weights.Add(Skin.Weights[j]);
             return Points.Count - 1;
         }).ToArray();

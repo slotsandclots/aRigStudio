@@ -25,6 +25,18 @@ public partial class Editor
         require(previewScene.Props.Count == 1 && scene.Props.Count == 0, "Preview changed scene");
         AddClay(design.Create()); Camera(0, 0); capture("sculpt");
         Watertight(Current!);
+        OpenPortrait(Current!); capture("face-shape");
+        History(undo, redo);
+        require(Previewing, "Undo figure creation");
+        History(redo, undo);
+        require(EditingPortrait, "Redo lost face editing");
+        var untouched = Current!.Points.ToArray();
+        Change(() => Current!.ShapeFace(new(-.4f, .26f, .35f, .55f, .25f)));
+        require(!Current!.Points.SequenceEqual(untouched), "Face shape did not change");
+        History(undo, redo);
+        require(Current!.Points.SequenceEqual(untouched), "Face shape undo");
+        faceTab = "Eyes"; Inspect(); capture("face-eyes");
+        Switch("Sculpt"); Fit();
         var prior = Current!.Points.ToArray();
         V projected = View.Project(new V(.074f, 1.23f, 0));
         Point pt = new(projected.X, projected.Y); View.Hover = pt;
@@ -71,6 +83,10 @@ public partial class Editor
         LoadScene(Scene.Read(File.ReadAllText("checks/Figure.arig")), null);
         require(Current!.Skin!.Weights.Count == Current.Points.Count, "Skin weight mismatch");
         Scene.Write("checks/Figure.glb", Export.Glb(scene, rig));
+        foreach (var profile in new[] { ExportProfiles.Unity, ExportProfiles.Unreal })
+            Scene.Write($"checks/Figure-{profile.Id}.glb", Export.Glb(scene, rig, profile));
+        var layout = Sheet.Turnaround(scene, rig, 540);
+        Scene.Write("checks/Figure-views.png", Png.Write(layout.rgb, layout.w, layout.h));
         scene.RemoveKey(24); scene.Seek(0);
         require(scene.Rotation("leftLowerArm") == Quaternion.Identity, "Removed pose retained");
         scene.Values["r/leftUpperLeg/x"] = 45; rig.Update(scene);
@@ -83,6 +99,18 @@ public partial class Editor
         }
         require(stretched == 0, "Overstretched leg edges " + stretched);
         LoadScene(new() { Model = "Empty" }, null); AddClay(design.Create(true)); capture("study"); Watertight(Current!);
+        OpenPortrait(Current!); capture("head-front");
+        Current!.ShapeFace(new(-.4f, .26f, .25f, .38f, .35f));
+        Current.Paint = new(Tilt: .5f, Color: 0x357ed6, Smile: .7f, Part: .5f);
+        faceTab = "Color"; Inspect(); Camera(-.68f, 0); capture("head-quarter");
+        Camera(-MathF.PI / 2, 0); capture("head-profile");
+        scene.Save("checks/Portrait.arig");
+        Scene.Write("checks/Portrait.glb", Export.Glb(scene, rig));
+        LoadScene(new() { Model = "Empty" }, null);
+        design = new(1.76f, .89f, .9f, .92f, 1.12f) { Waist = .91f, Hips = 1.12f, Chest = 1.06f, Arms = .89f, Thighs = 1.09f };
+        bodyDetails = true; Switch("Sculpt"); Camera(-.38f, .03f); capture("body-shape");
+        AddClay(design.Create()); OpenPortrait(Current!);
+        faceTab = "Eyes"; Inspect(); Camera(-.52f, 0); capture("dancer");
         foreach (var bp in new[] { new Figure(1.25f, .82f, .79f, .86f, .78f), new Figure(2.15f, 1.4f, 1.18f, 1.23f, 1.18f) })
             Watertight(bp.Create());
         var ball = Prop.Primitive("Sphere"); ball.Subdivide(); ball.Subdivide(); Watertight(ball);

@@ -80,6 +80,10 @@ public partial class Prop
     {
         if (Faces.Sum(f => (long)f.Length) > 85000) throw new InvalidOperationException("This mesh is already dense. Use a smaller study for fine detail.");
         var verts = new List<V>(Points);
+        var anchors = FaceAnchors == null ? null : new List<V>(FaceAnchors);
+        // Interpolate the neutral sculpt, then evaluate the current face shape
+        // on the refined anchors. This keeps Reset exact for nonlinear controls.
+        var offsets = Portrait == null ? null : FaceAnchors!.Select(v => FaceOffset(Portrait, v)).ToArray();
         var weights = Skin == null ? null : new List<Influence>(Skin.Weights);
         var faces = new List<int[]>();
         var around = Enumerable.Range(0, Points.Count).Select(_ => new List<int>()).ToArray();
@@ -89,10 +93,11 @@ public partial class Prop
         void Blend(int to, List<(int id, float w)> terms)
         {
             var influences = Skin == null ? null : new Dictionary<int, float>();
-            V v = default;
+            V v = default, anchor = default;
             foreach (var (id, w) in terms)
             {
-                v += Points[id] * w;
+                v += (Points[id] - (offsets?[id] ?? default)) * w;
+                if (anchors != null) anchor += FaceAnchors![id] * w;
                 if (influences == null) continue;
                 var item = Skin!.Weights[id];
                 if (item.TwoJoints)
@@ -102,7 +107,12 @@ public partial class Prop
                 }
                 else foreach (var (joint, share) in item.ToMix()) influences[joint] = influences.GetValueOrDefault(joint) + w * share;
             }
+            if (Portrait != null) v += FaceOffset(Portrait, anchor);
             if (to == verts.Count) verts.Add(v); else verts[to] = v;
+            if (anchors != null)
+            {
+                if (to == anchors.Count) anchors.Add(anchor); else anchors[to] = anchor;
+            }
             if (influences == null) return;
             // A new point between differently weighted neighbours keeps up to four of their joints.
             var value = Influence.From(influences);
@@ -161,6 +171,7 @@ public partial class Prop
         foreach (var ((a, b), mid) in mids)
             paired[mid] = mids.GetValueOrDefault(Pair(old[a], old[b]), -1);
         Points = verts; Faces = faces; Smooth = true; Partners = paired;
+        FaceAnchors = anchors;
         if (Skin != null) Skin.Weights = weights!;
     }
 }

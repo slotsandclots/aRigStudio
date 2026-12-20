@@ -115,7 +115,13 @@ public class NoMouseTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => session.Run("dance"));
         Assert.Throws<InvalidOperationException>(() => session.Run("color hair purple"));
         Assert.Throws<InvalidOperationException>(() => session.Run("turn tail 0 0 0"));
+        session.Run("set chest 1.2");
+        session.Run("set hips 115%");
+        Assert.Equal(1.2f, session.Scene.Get("chest"));
+        Assert.Equal(1.15f, session.Scene.Get("hips"), .0001f);
+        Assert.Throws<InvalidOperationException>(() => session.Run("set waist 2"));
         session.Run("reset all");
+        Assert.Equal(1, session.Scene.Get("chest", 1));
         Assert.Equal(1, session.Scene.Get("s/root/y", 1));
         // A comment and an empty line do nothing.
         session.Run("# set height 0.8");
@@ -192,5 +198,18 @@ public class NoMouseTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => session.Run("sheet nothing.png"));
         Assert.Throws<InvalidOperationException>(() => session.Run("set height 1.1"));
         Assert.Throws<InvalidOperationException>(() => session.Run("undo 5"));
+    }
+
+    [Fact]
+    public void ExportCanPickAnEngine()
+    {
+        var session = Start("new Wren", "export out/wren.glb", "export out/wren unreal.glb for unreal", "export out/wren-unity.glb FOR Unity");
+        string[] Bones(string file) => Mesh.GltfJson(File.ReadAllBytes(Path.Combine(folder, "out", file)))["nodes"]!.AsArray().Select(n => n!["name"]!.ToString()).ToArray();
+        Assert.Contains("hips", Bones("wren.glb"));
+        Assert.Contains("pelvis", Bones("wren unreal.glb"));
+        Assert.Contains("Hips", Bones("wren-unity.glb"));
+        var problem = Assert.Throws<InvalidOperationException>(() => session.Run("export out/wren.glb for blender"));
+        Assert.Contains("for unreal, for unity", problem.Message);
+        Assert.False(File.Exists(Path.Combine(folder, "out", "wren.glb for blender")));
     }
 }
