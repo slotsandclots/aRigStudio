@@ -12,39 +12,42 @@ public static class GarmentGenerator
         int triCount = skinBody.Indices.Length / 3;
         var culledTris = new bool[triCount];
         var sets = new RegionSets(m);
+        // Compute spatially-welded normals across VRoid UV seams so lifted shells (gloves, stockings,
+        // bodysuit, corset) NEVER split open hairline cracks or trigger false UV-seam crease speckles!
+        var weldedNormals = ComputeWeldedNormals(skinBody);
 
         // 1) Glossy Fitted Bunny Bodysuit (Celeste)
         if (outfit.Bodysuit is { } suit)
-            BuildBodysuit(rig, skinBody, culledTris, suit, m, sets);
+            BuildBodysuit(rig, skinBody, weldedNormals, culledTris, suit, m, sets);
 
         // 2) Glossy Studded Corset Bodice (Vesper)
         if (outfit.Corset is { } corset)
-            BuildCorset(rig, skinBody, culledTris, corset, m, sets);
+            BuildCorset(rig, skinBody, weldedNormals, culledTris, corset, m, sets);
 
         // 3) Legacy Top / Jacket (for mira.json, nova.json, aria.json)
         if (outfit.Top is { } top && outfit.Bodysuit == null && outfit.Corset == null)
-            BuildSimpleTop(rig, skinBody, culledTris, top, m, sets);
+            BuildSimpleTop(rig, skinBody, weldedNormals, culledTris, top, m, sets);
         if (outfit.Jacket is { } jacket)
-            BuildSimpleJacket(rig, skinBody, jacket, m, sets);
+            BuildSimpleJacket(rig, skinBody, weldedNormals, jacket, m, sets);
 
         // 4) Fishnet / Sheer Arm Sleeves (PRESERVES skin underneath!)
         if (outfit.Sleeves is { } sleeves)
-            BuildFishnetSleeves(rig, skinBody, sleeves, m, sets);
+            BuildFishnetSleeves(rig, skinBody, weldedNormals, sleeves, m, sets);
 
         // 5) Opera Gloves or Fingerless Tactical Cuffs
         if (outfit.Gloves is { } gloves)
-            BuildGloves(rig, skinBody, culledTris, gloves, m, sets);
+            BuildGloves(rig, skinBody, weldedNormals, culledTris, gloves, m, sets);
 
         // 6) Sheer Thigh-High Stockings or Socks (sheer PRESERVES skin underneath!)
         var legwear = outfit.Stockings ?? outfit.Socks;
         if (legwear != null)
-            BuildStockings(rig, skinBody, culledTris, legwear, m, sets);
+            BuildStockings(rig, skinBody, weldedNormals, culledTris, legwear, m, sets);
 
         // 7) Patterned Asymmetrical Skirt / Pleated Skirt (+ modest dark under-shorts when no bodysuit!)
         if (outfit.Bottom is { } bottom)
         {
             if (outfit.Bodysuit == null)
-                BuildUnderShorts(rig, skinBody, culledTris, m, sets);
+                BuildUnderShorts(rig, skinBody, weldedNormals, culledTris, m, sets);
             BuildSkirt(rig, bottom, m);
         }
 
@@ -84,12 +87,34 @@ public static class GarmentGenerator
         }
     }
 
+    static V[] ComputeWeldedNormals(Surface s)
+    {
+        var sums = new Dictionary<(int, int, int), V>(s.Vertices.Length);
+        for (int i = 0; i < s.Vertices.Length; i++)
+        {
+            V v = s.Vertices[i];
+            var key = ((int)MathF.Round(v.X * 10000f), (int)MathF.Round(v.Y * 10000f), (int)MathF.Round(v.Z * 10000f));
+            V n = s.Normals[i];
+            sums[key] = sums.TryGetValue(key, out var cur) ? cur + n : n;
+        }
+        var welded = new V[s.Vertices.Length];
+        for (int i = 0; i < s.Vertices.Length; i++)
+        {
+            V v = s.Vertices[i];
+            var key = ((int)MathF.Round(v.X * 10000f), (int)MathF.Round(v.Y * 10000f), (int)MathF.Round(v.Z * 10000f));
+            V sum = sums[key];
+            welded[i] = sum.LengthSquared() > 1e-10f ? V.Normalize(sum) : V.UnitZ;
+        }
+        return welded;
+    }
+
     readonly record struct ClippedShell(Surface Surface, List<V> BoundaryPoints);
 
     // Analytical SDF triangle clipper: splits triangles crossing sdf(v)==0 directly onto the smooth contour curve,
-    // eliminating sawtooth stair-step edges on bodysuit leg-cuts, necklines, glove cuffs, stockings & shorts!
+    // using spatially-welded UV-seam normals so zero hairline cracks or seam speckles ever appear!
     static ClippedShell? ClipShellByContour(
         Surface skin,
+        V[] weldedNormals,
         bool[]? culledTris,
         string name,
         float offset,
@@ -110,7 +135,7 @@ public static class GarmentGenerator
         var dist = new float[vCount];
         for (int i = 0; i < vCount; i++)
         {
-            V v = skin.Vertices[i], n = skin.Normals[i];
+            V v = skin.Vertices[i], n = weldedNormals[i];
             elig[i] = eligibleVert(i, v, n);
             dist[i] = elig[i] ? sdf(i, v, n) : -1f;
         }
@@ -132,8 +157,7 @@ public static class GarmentGenerator
             dst = verts.Count;
             vMap[srcIdx] = dst;
             V p = skin.Vertices[srcIdx];
-            V n = skin.Normals[srcIdx];
-            n = n.LengthSquared() < 1e-8f ? V.UnitZ : V.Normalize(n);
+            V n = weldedNormals[srcIdx];
             verts.Add(p + n * offset);
             norms.Add(n);
             uvs.Add(uvMap(p, n));
@@ -149,7 +173,7 @@ public static class GarmentGenerator
 
             float t = Math.Clamp(sIn / MathF.Max(1e-6f, sIn - sOut), 0.02f, 0.98f);
             V p = V.Lerp(skin.Vertices[iIn], skin.Vertices[iOut], t);
-            V n = V.Lerp(skin.Normals[iIn], skin.Normals[iOut], t);
+            V n = V.Lerp(weldedNormals[iIn], weldedNormals[iOut], t);
             n = n.LengthSquared() < 1e-8f ? V.UnitZ : V.Normalize(n);
 
             int dst = verts.Count;
@@ -295,7 +319,7 @@ public static class GarmentGenerator
         return new ClippedShell(surf, boundaryPts);
     }
 
-    static void BuildBodysuit(Rig rig, Surface skin, bool[] culledTris, BodysuitSpec spec, BodyMetrics m, RegionSets sets)
+    static void BuildBodysuit(Rig rig, Surface skin, V[] weldedNormals, bool[] culledTris, BodysuitSpec spec, BodyMetrics m, RegionSets sets)
     {
         int mainRgb = RecipeColor.Parse(spec.Color, 0x3E245E);
         int trimRgb = RecipeColor.Parse(spec.Trim, 0xF0C869);
@@ -346,7 +370,7 @@ public static class GarmentGenerator
         };
 
         var clipped = ClipShellByContour(
-            skin, culledTris, "outfit_bodysuit", 0.0036f,
+            skin, weldedNormals, culledTris, "outfit_bodysuit", 0.0036f,
             Eligible, SuitSdf, cullMargin: 0.008f,
             SuitUv, 0xffffff, style, tex, tw, th, "OPAQUE", addHemRim: true);
         if (clipped is { } res) rig.Parts.Add(res.Surface);
@@ -381,7 +405,7 @@ public static class GarmentGenerator
         rig.Parts.Add(trimMb.ToSurface("outfit_bodysuit_trim", "Outfit", trimRgb, metalStyle));
     }
 
-    static void BuildCorset(Rig rig, Surface skin, bool[] culledTris, CorsetSpec spec, BodyMetrics m, RegionSets sets)
+    static void BuildCorset(Rig rig, Surface skin, V[] weldedNormals, bool[] culledTris, CorsetSpec spec, BodyMetrics m, RegionSets sets)
     {
         int leatherRgb = RecipeColor.Parse(spec.Color, 0x1E202B);
         int panelRgb = RecipeColor.Parse(spec.PanelColor, 0xA62B38);
@@ -426,7 +450,7 @@ public static class GarmentGenerator
         };
 
         var clipped = ClipShellByContour(
-            skin, culledTris, "outfit_corset", 0.0044f,
+            skin, weldedNormals, culledTris, "outfit_corset", 0.0044f,
             Eligible, CorsetSdf, cullMargin: 0.008f,
             CorsetUv, 0xffffff, style, tex, tw, th, "OPAQUE", addHemRim: true);
         if (clipped is { } res) rig.Parts.Add(res.Surface);
@@ -478,7 +502,7 @@ public static class GarmentGenerator
         }
     }
 
-    static void BuildUnderShorts(Rig rig, Surface skin, bool[] culledTris, BodyMetrics m, RegionSets sets)
+    static void BuildUnderShorts(Rig rig, Surface skin, V[] weldedNormals, bool[] culledTris, BodyMetrics m, RegionSets sets)
     {
         float yTop = m.HipsY + 0.012f;
         float yBot = m.CrotchY - 0.052f;
@@ -489,11 +513,11 @@ public static class GarmentGenerator
         Vector2 ShortsUv(V v, V n) => new(MathF.Abs(MathF.Atan2(v.X, v.Z - m.BackSpineZ)) / MathF.PI, Math.Clamp((yTop - v.Y) / MathF.Max(0.12f, yTop - yBot), 0f, 1f));
 
         var style = new MaterialStyle { Roughness = 0.78f, Specular = 0.08f, Rim = 0.15f, ShadowTint = 0x0E0F16, Outline = false };
-        var clipped = ClipShellByContour(skin, culledTris, "outfit_under_shorts", 0.0032f, Eligible, ShortsSdf, 0.008f, ShortsUv, 0x1A1B24, style, addHemRim: true);
+        var clipped = ClipShellByContour(skin, weldedNormals, culledTris, "outfit_under_shorts", 0.0032f, Eligible, ShortsSdf, 0.008f, ShortsUv, 0x1A1B24, style, addHemRim: true);
         if (clipped is { } res) rig.Parts.Add(res.Surface);
     }
 
-    static void BuildFishnetSleeves(Rig rig, Surface skin, SleevesSpec spec, BodyMetrics m, RegionSets sets)
+    static void BuildFishnetSleeves(Rig rig, Surface skin, V[] weldedNormals, SleevesSpec spec, BodyMetrics m, RegionSets sets)
     {
         int rgb = RecipeColor.Parse(spec.Color, 0x1E222E);
         float armLen = MathF.Max(0.15f, m.WristX - m.ArmStartX);
@@ -529,13 +553,13 @@ public static class GarmentGenerator
 
         // Pass culledTris = null -> NEVER cull skin underneath fishnet sleeves!
         var clipped = ClipShellByContour(
-            skin, culledTris: null, "outfit_fishnet_sleeves", 0.0024f,
+            skin, weldedNormals, culledTris: null, "outfit_fishnet_sleeves", 0.0024f,
             Eligible, SleeveSdf, cullMargin: 1f,
             SleeveUv, 0xffffff, style, tex, tw, th, "BLEND", addHemRim: false);
         if (clipped is { } res) rig.Parts.Add(res.Surface);
     }
 
-    static void BuildGloves(Rig rig, Surface skin, bool[] culledTris, GlovesSpec spec, BodyMetrics m, RegionSets sets)
+    static void BuildGloves(Rig rig, Surface skin, V[] weldedNormals, bool[] culledTris, GlovesSpec spec, BodyMetrics m, RegionSets sets)
     {
         int rgb = RecipeColor.Parse(spec.Color, 0xF6F2EE);
         int trimRgb = RecipeColor.Parse(spec.Trim, 0xE6BE68);
@@ -576,7 +600,7 @@ public static class GarmentGenerator
 
         float offset = isCuffs ? 0.0044f : 0.0032f;
         var clipped = ClipShellByContour(
-            skin, culledTris, isCuffs ? "outfit_cuffs" : "outfit_gloves", offset,
+            skin, weldedNormals, culledTris, isCuffs ? "outfit_cuffs" : "outfit_gloves", offset,
             Eligible, GloveSdf, cullMargin: 0.008f,
             GloveUv, 0xffffff, style, tex, tw, th, "OPAQUE", addHemRim: true);
         if (clipped == null) return;
@@ -638,7 +662,7 @@ public static class GarmentGenerator
         }
     }
 
-    static void BuildStockings(Rig rig, Surface skin, bool[] culledTris, StockingsSpec spec, BodyMetrics m, RegionSets sets)
+    static void BuildStockings(Rig rig, Surface skin, V[] weldedNormals, bool[] culledTris, StockingsSpec spec, BodyMetrics m, RegionSets sets)
     {
         bool sheer = spec.Type.Equals("sheer", StringComparison.OrdinalIgnoreCase);
         int rgb = RecipeColor.Parse(spec.Color, 0x2E2238);
@@ -646,11 +670,20 @@ public static class GarmentGenerator
         int stripeRgb = RecipeColor.Parse(spec.StripeColor ?? spec.Trim, 0xE6BE68);
 
         float topY = float.Lerp(m.AnkleY, m.HipsY - 0.04f, Math.Clamp(spec.Height, 0.12f, 0.85f));
-        // Extend stockings smoothly all the way down into the shoe so ZERO sawtooth edge ever shows at the ankle!
-        float botY = 0.012f;
+        // Terminate stockings smoothly inside the shoe collar & behind the pointed pump toe vamp so
+        // ZERO sheer stocking overlaps or protrudes over the purple pump toe cap!
+        float ankleZ = m.Bone("leftFoot").Z;
+        float botY = MathF.Max(0.030f, m.AnkleY - 0.068f);
 
         bool Eligible(int i, V v, V n) => BodyMetrics.BoneWeightSum(skin, i, sets.Legs) >= 0.72f;
-        float StockingSdf(int i, V v, V n) => MathF.Min(topY - v.Y, v.Y - botY);
+        float StockingSdf(int i, V v, V n)
+        {
+            float dTop = topY - v.Y;
+            // Smooth sloped foot-cavity cutoff: covers entire ankle/instep seamlessly while tucking cleanly inside the pump vamp
+            float toeSlope = Math.Clamp((v.Z - (ankleZ + 0.022f)) * 0.42f, 0f, 0.036f);
+            float dBot = v.Y - (botY + toeSlope);
+            return MathF.Min(dTop, dBot);
+        }
 
         Vector2 StockingUv(V v, V n)
         {
@@ -673,7 +706,7 @@ public static class GarmentGenerator
 
         // CRITICAL: Sheer stockings NEVER cull skin_body underneath so warm skin tone blends right through!
         var clipped = ClipShellByContour(
-            skin, sheer ? null : culledTris, sheer ? "outfit_stockings" : "outfit_socks", 0.0022f,
+            skin, weldedNormals, sheer ? null : culledTris, sheer ? "outfit_stockings" : "outfit_socks", 0.0018f,
             Eligible, StockingSdf, cullMargin: 0.008f,
             StockingUv, 0xffffff, style, tex, tw, th, sheer ? "BLEND" : "OPAQUE", addHemRim: !sheer);
         if (clipped is { } res) rig.Parts.Add(res.Surface);
@@ -1274,7 +1307,7 @@ public static class GarmentGenerator
         }
     }
 
-    static void BuildSimpleTop(Rig rig, Surface skin, bool[] culledTris, TopSpec spec, BodyMetrics m, RegionSets sets)
+    static void BuildSimpleTop(Rig rig, Surface skin, V[] weldedNormals, bool[] culledTris, TopSpec spec, BodyMetrics m, RegionSets sets)
     {
         int rgb = RecipeColor.Parse(spec.Color, 0xF6F3EE);
         float yTop = m.NeckY - 0.012f;
@@ -1291,11 +1324,11 @@ public static class GarmentGenerator
         }
         Vector2 TopUv(V v, V n) => new(MathF.Abs(MathF.Atan2(v.X, v.Z)) / MathF.PI, Math.Clamp((yTop - v.Y) / MathF.Max(0.2f, yTop - yBot), 0f, 1f));
         var style = new MaterialStyle { Roughness = 0.65f, Specular = 0.14f, Rim = 0.34f, ShadowTint = RecipeColor.Scale(rgb, 0.65f) };
-        var res = ClipShellByContour(skin, culledTris, "outfit_top", 0.0038f, Eligible, TopSdf, 0.008f, TopUv, rgb, style);
+        var res = ClipShellByContour(skin, weldedNormals, culledTris, "outfit_top", 0.0038f, Eligible, TopSdf, 0.008f, TopUv, rgb, style);
         if (res is { } c) rig.Parts.Add(c.Surface);
     }
 
-    static void BuildSimpleJacket(Rig rig, Surface skin, JacketSpec spec, BodyMetrics m, RegionSets sets)
+    static void BuildSimpleJacket(Rig rig, Surface skin, V[] weldedNormals, JacketSpec spec, BodyMetrics m, RegionSets sets)
     {
         int rgb = RecipeColor.Parse(spec.Color, 0xE86A7A);
         float yTop = m.NeckY - 0.008f;
@@ -1314,7 +1347,7 @@ public static class GarmentGenerator
         }
         Vector2 JacUv(V v, V n) => new(MathF.Abs(MathF.Atan2(v.X, v.Z)) / MathF.PI, Math.Clamp((yTop - v.Y) / MathF.Max(0.2f, yTop - yBot), 0f, 1f));
         var style = new MaterialStyle { Roughness = 0.58f, Specular = 0.22f, Rim = 0.38f, ShadowTint = RecipeColor.Scale(rgb, 0.58f) };
-        var res = ClipShellByContour(skin, null, "outfit_jacket", 0.0075f, Eligible, JacSdf, 1f, JacUv, rgb, style);
+        var res = ClipShellByContour(skin, weldedNormals, null, "outfit_jacket", 0.0075f, Eligible, JacSdf, 1f, JacUv, rgb, style);
         if (res is { } c) rig.Parts.Add(c.Surface);
     }
 
