@@ -7,7 +7,8 @@ public class SceneTests
         Assert.Throws<InvalidDataException>(() => Scene.Read("""{"Keys":{"1":null}}"""));
 
     [Theory]
-    [InlineData("""{"Format":2}""")]
+    [InlineData("""{"Format":3}""")]
+    [InlineData("""{"Format":0}""")]
     [InlineData("""{"Model":"Someone"}""")]
     [InlineData("""{"End":0}""")]
     [InlineData("""{"Colors":{"hair":"zzzzzz"}}""")]

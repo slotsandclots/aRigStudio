@@ -4,12 +4,16 @@ global using System.Text.Json;
 global using V = System.Numerics.Vector3;
 global using M = System.Numerics.Matrix4x4;
 using System.Globalization;
+using System.Text.Json.Serialization;
 
 namespace Studio;
 
 public sealed class Scene
 {
-    public int Format { get; set; } = 1;
+    // 2 since skin points can follow up to four joints. Format 1 projects open unchanged: their
+    // two-joint weights are already valid four-joint weights, so the upgrade only moves the number.
+    public const int Newest = 2;
+    public int Format { get; set; } = Newest;
     public string Model { get; set; } = "Mira";
     public List<Prop> Props { get; set; } = [];
     public List<Joint> Joints { get; set; } = [];
@@ -34,10 +38,11 @@ public sealed class Scene
     public static Scene Read(string json)
     {
         var s = JsonSerializer.Deserialize<Scene>(json, Options) ?? throw new InvalidDataException();
-        if (s.Format != 1 || (s.Model != "Empty" && !Starters.Contains(s.Model)) ||
+        if (s.Format is < 1 or > Newest || (s.Model != "Empty" && !Starters.Contains(s.Model)) ||
             s.End is < 1 or > 2400 || s.Keys.Any(k => k.Key < 0 || k.Key > s.End || k.Value == null || k.Value.Keys.Any(key => !Animated(key))))
             throw new InvalidDataException("Unsupported project version, model or timeline.");
         foreach (var p in s.Props) p.Check();
+        s.Format = Newest;
         foreach (var c in s.Colors.Values)
             if (c == null || c.Length != 6 || !c.All(Uri.IsHexDigit)) throw new InvalidDataException("Invalid material colour.");
         return s;
@@ -109,7 +114,48 @@ public sealed class Scene
     }
 }
 public record Joint(string Name, string Parent, V Offset);
-public record Influence(int A, int B, float Blend);
+// How one point follows its joints: up to four of them. Blend is B's share, WeightC and WeightD
+// are C's and D's, and A gets whatever is left, so the shares always add up to 1. A point with
+// only A and B is stored exactly as projects stored it before four-joint skinning.
+public record Influence(int A, int B, float Blend,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int C = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] float WeightC = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int D = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] float WeightD = 0)
+{
+    public const int Most = 4;
+    [JsonIgnore] public float WeightA => Math.Max(0, 1 - Blend - WeightC - WeightD);
+    [JsonIgnore] public bool TwoJoints => WeightC == 0 && WeightD == 0;
+    // Every joint with its share, A first. A joint can appear twice; unused slots have a share of 0.
+    public (int Joint, float Weight)[] Shares() => [(A, WeightA), (B, Blend), (C, WeightC), (D, WeightD)];
+    public bool Valid(int joints) =>
+        A >= 0 && B >= 0 && C >= 0 && D >= 0 && A < joints && B < joints && C < joints && D < joints &&
+        Blend is >= 0 and <= 1 && WeightC is >= 0 and <= 1 && WeightD is >= 0 and <= 1 && Blend + WeightC + WeightD <= 1.0001f;
+    // Keeps the four strongest joints from any mix and rescales their shares to add up to 1.
+    public static Influence From(IEnumerable<KeyValuePair<int, float>> mix)
+    {
+        var top = mix.OrderByDescending(t => t.Value).Take(Most).ToArray();
+        float sum = top.Sum(t => t.Value);
+        if (top.Length == 0 || !(sum > 0)) throw new InvalidDataException("A skin point needs at least one joint.");
+        float Share(int i) => i < top.Length ? top[i].Value / sum : 0;
+        // The second slot always names a joint, as it did when there were only two.
+        var b = top[Math.Min(1, top.Length - 1)];
+        return new(top[0].Key, b.Key, top.Length == 1 ? 0 : Share(1),
+            Share(2) > 0 ? top[2].Key : 0, Share(2), Share(3) > 0 ? top[3].Key : 0, Share(3));
+    }
+    // Sets one joint's share (slot 1 is B, 2 is C, 3 is D). If the shares would pass 1, the other
+    // two are scaled down to make room; A keeps the rest.
+    public Influence WithShare(int slot, float share)
+    {
+        share = Math.Clamp(share, 0, 1);
+        float[] w = [Blend, WeightC, WeightD];
+        w[slot - 1] = 0;
+        float others = w.Sum(), room = 1 - share;
+        if (others > room) for (int i = 0; i < 3; i++) w[i] *= others > 0 ? room / others : 0;
+        w[slot - 1] = share;
+        return this with { Blend = w[0], WeightC = w[1], WeightD = w[2] };
+    }
+}
 public sealed class Skin
 {
     public string[] Names { get; set; } = [];
@@ -118,7 +164,7 @@ public sealed class Skin
     public bool Uses(string name)
     {
         int i = Array.IndexOf(Names, name);
-        return i >= 0 && Weights.Any(w => (w.A == i && w.Blend < 1) || (w.B == i && w.Blend > 0));
+        return i >= 0 && Weights.Any(w => w.Shares().Any(s => s.Joint == i && s.Weight > 0));
     }
     public void Forget(string name)
     {
@@ -128,7 +174,7 @@ public sealed class Skin
         Names = Names.Where((_, n) => n != i).ToArray();
         Inverse = Inverse.Where((_, n) => n != i).ToArray();
         int Map(int k) => k == i ? 0 : k < i ? k : k - 1;
-        Weights = Weights.Select(w => new Influence(Map(w.A), Map(w.B), w.Blend)).ToList();
+        Weights = Weights.Select(w => w with { A = Map(w.A), B = Map(w.B), C = Map(w.C), D = Map(w.D) }).ToList();
     }
 
     // Capture the current skeleton as the bind pose. Each vertex starts with two influences.
@@ -166,7 +212,7 @@ public sealed partial class Prop
         if (Partners != null && (Partners.Length != Points.Count || Partners.Any(i => i < -1 || i >= Points.Count)))
             throw new InvalidDataException("Invalid symmetry pairs.");
         if (Skin is { } skin && (skin.Weights.Count != Points.Count || skin.Names.Length != skin.Inverse.Length ||
-            skin.Weights.Any(w => w.A < 0 || w.B < 0 || w.A >= skin.Names.Length || w.B >= skin.Names.Length || w.Blend is < 0 or > 1)))
+            skin.Weights.Any(w => w == null || !w.Valid(skin.Names.Length))))
             throw new InvalidDataException("Invalid joint weights.");
         if (Points.Count == 0 || Faces.Count == 0 || Faces.Any(f => f.Length < 3 || f.Any(i => i < 0 || i >= Points.Count)) ||
            Points.Any(p => !(p.Length() < 1e5f))) throw new InvalidDataException("Invalid mesh points or faces.");

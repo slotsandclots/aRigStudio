@@ -117,11 +117,21 @@ public static class Export
                 var weights = new Vector4[influences.Count];
                 for (int i = 0; i < influences.Count; i++)
                 {
-                    var w = influences[i];
-                    float amount = w.A == w.B ? 0 : w.Blend;
-                    joints[i * 4] = (ushort)(amount == 1 ? 0 : w.A);
-                    joints[i * 4 + 1] = (ushort)(amount == 0 ? 0 : w.B);
-                    weights[i] = new(1 - amount, amount, 0, 0);
+                    // Up to four joints per point, which is also the most Unreal and Unity read from
+                    // a glTF file. A joint listed twice is written once, and an unused slot must be 0.
+                    var shares = influences[i].Shares();
+                    for (int a = 0; a < 4; a++)
+                        for (int b = a + 1; b < 4; b++)
+                            if (shares[b].Weight > 0 && shares[b].Joint == shares[a].Joint)
+                            {
+                                shares[a].Weight += shares[b].Weight; shares[b].Weight = 0;
+                            }
+                    for (int k = 0; k < 4; k++)
+                    {
+                        float share = shares[k].Weight;
+                        joints[i * 4 + k] = (ushort)(share == 0 ? 0 : shares[k].Joint);
+                        weights[i][k] = share;
+                    }
                 }
                 int jointAccessor = Buffer(joints, "VEC4", 5123, 34962);
                 accessors[jointAccessor]!["count"] = influences.Count;

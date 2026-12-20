@@ -179,10 +179,14 @@ public partial class Editor
                 if (p.Skin is { } skin)
                 {
                     var w = skin.Weights[i];
-                    Hint("Blend between two joints. Zero gives the first joint full control.");
+                    Hint("This point can follow up to four joints. The first joint gets whatever the others leave over. If the others add up to more than 1, they are scaled down to fit.");
                     Choose(skin.Names, skin.Names[w.A], n => Change(() => skin.Weights[i] = skin.Weights[i] with { A = Array.IndexOf(skin.Names, n) }));
                     Choose(skin.Names, skin.Names[w.B], n => Change(() => skin.Weights[i] = skin.Weights[i] with { B = Array.IndexOf(skin.Names, n) }));
-                    Slide("Second joint weight", "", 0, 1, 0, v => skin.Weights[i] = skin.Weights[i] with { Blend = v }, w.Blend);
+                    Slide("Second joint weight", "", 0, 1, 0, v => skin.Weights[i] = skin.Weights[i].WithShare(1, v), w.Blend);
+                    Choose(skin.Names, skin.Names[w.C], n => Change(() => skin.Weights[i] = skin.Weights[i] with { C = Array.IndexOf(skin.Names, n) }));
+                    Slide("Third joint weight", "", 0, 1, 0, v => skin.Weights[i] = skin.Weights[i].WithShare(2, v), w.WeightC);
+                    Choose(skin.Names, skin.Names[w.D], n => Change(() => skin.Weights[i] = skin.Weights[i] with { D = Array.IndexOf(skin.Names, n) }));
+                    Slide("Fourth joint weight", "", 0, 1, 0, v => skin.Weights[i] = skin.Weights[i].WithShare(3, v), w.WeightD);
                 }
                 for (int k = 0; k < 3; k++)
                 {

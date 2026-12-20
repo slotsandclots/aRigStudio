@@ -78,7 +78,11 @@ public sealed partial class Rig
         if (p.Skin is not { } skin) return World[p.Id];
         var w = skin.Weights[index];
         M SkinMatrix(int k) => skin.Inverse[k] * World[skin.Names[k]];
-        return M.Lerp(SkinMatrix(w.A), SkinMatrix(w.B), w.Blend);
+        if (w.TwoJoints) return M.Lerp(SkinMatrix(w.A), SkinMatrix(w.B), w.Blend);
+        M sum = default;
+        foreach (var (joint, weight) in w.Shares())
+            if (weight > 0) sum += SkinMatrix(joint) * weight;
+        return sum;
     }
     public M[] Inverse = [];
     public static int Index(JsonNode? n) => n!.GetValue<int>();

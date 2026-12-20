@@ -95,13 +95,18 @@ public partial class Prop
                 v += Points[id] * w;
                 if (influences == null) continue;
                 var item = Skin!.Weights[id];
-                influences[item.A] = influences.GetValueOrDefault(item.A) + w * (1 - item.Blend);
-                influences[item.B] = influences.GetValueOrDefault(item.B) + w * item.Blend;
+                if (item.TwoJoints)
+                {
+                    influences[item.A] = influences.GetValueOrDefault(item.A) + w * (1 - item.Blend);
+                    influences[item.B] = influences.GetValueOrDefault(item.B) + w * item.Blend;
+                }
+                else foreach (var (joint, share) in item.Shares())
+                    if (share > 0) influences[joint] = influences.GetValueOrDefault(joint) + w * share;
             }
             if (to == verts.Count) verts.Add(v); else verts[to] = v;
             if (influences == null) return;
-            var top = influences.OrderByDescending(t => t.Value).Take(2).ToArray();
-            var value = new Influence(top[0].Key, top[^1].Key, top.Length == 1 ? 0 : top[1].Value / (top[0].Value + top[1].Value));
+            // A new point between differently weighted neighbours keeps up to four of their joints.
+            var value = Influence.From(influences);
             if (to == weights!.Count) weights.Add(value); else weights[to] = value;
         }
         for (int fi = 0; fi < Faces.Count; fi++)
