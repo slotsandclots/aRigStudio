@@ -1,9 +1,12 @@
 using System.IO.Compression;
+using System.Runtime.CompilerServices;
 namespace Studio;
 
 // The editor's software renderer without a window. The desktop viewport draws through it,
 // and the no-mouse mode uses it to make pictures and turnaround sheets on any system.
-// Orthographic camera. The same projected triangles feed the depth and selection buffers.
+// Supports Orthographic & Perspective cameras, Classic / Anime (NPR cel) / Soft looks,
+// bilinear sampling, brow-over-hair layering, sheer alpha sorting, floor shadow/reflection,
+// G-buffer silhouette & interior ink outlines, 2x SSAA, and separable Gaussian bloom.
 public sealed class Painter
 {
     public float Spin = -.23f, Tilt = .13f, Zoom = 1;
@@ -14,41 +17,150 @@ public sealed class Painter
     public int WidthPx, HeightPx;
     public float Unit;
     public int[] Rgb = [];
+
     M camera = M.Identity;
+    bool perspectiveActive;
+    float camDistance;
     int[] hit = [];
     float[] depth = [];
     readonly List<(string id, int face)> table = [("", -1)];
+
+    static readonly RenderSettings DefaultRender = new();
+
     public V Project(V world)
     {
         var v = V.TransformNormal(world - Center, camera);
+        if (perspectiveActive && camDistance > 1e-4f)
+        {
+            float dist = MathF.Max(MathF.Max(0.03f, camDistance * 0.04f), camDistance - v.Z);
+            float scale = camDistance / dist;
+            return new(WidthPx * .5f + v.X * Unit * scale, HeightPx * .5f - v.Y * Unit * scale, v.Z);
+        }
         return new(WidthPx * .5f + v.X * Unit, HeightPx * .5f - v.Y * Unit, v.Z);
     }
+
     public V Unproject(float x, float y) => V.TransformNormal(new V(x, -y, 0) / Unit, M.Transpose(camera));
+
     public V SurfaceAt(int x, int y)
     {
         float z = depth[x + y * WidthPx];
-        return Center + Unproject(x + .5f - WidthPx * .5f, y + .5f - HeightPx * .5f) + V.TransformNormal(new(0, 0, z), M.Transpose(camera));
+        float sx = x + .5f - WidthPx * .5f;
+        float sy = y + .5f - HeightPx * .5f;
+        if (perspectiveActive && camDistance > 1e-4f && float.IsFinite(z))
+        {
+            float invScale = MathF.Max(0.03f, camDistance - z) / camDistance;
+            sx *= invScale;
+            sy *= invScale;
+        }
+        return Center + Unproject(sx, sy) + V.TransformNormal(new(0, 0, z), M.Transpose(camera));
     }
+
     public bool Visible(V world, float tolerance)
     {
         var q = Project(world); int x = (int)q.X, y = (int)q.Y;
         return x >= 0 && y >= 0 && x < WidthPx && y < HeightPx && depth[x + y * WidthPx] <= q.Z + tolerance;
     }
+
     // True when nothing nearer than the point (within the tolerance) was drawn at its pixel.
     public bool InFront(V screen, float tolerance)
     {
         int x = (int)screen.X, y = (int)screen.Y;
         return x >= 0 && y >= 0 && x < WidthPx && y < HeightPx && depth[y * WidthPx + x] <= screen.Z + tolerance;
     }
+
     public (string id, int face) Pick(int x, int y) =>
         x >= 0 && x < WidthPx && y >= 0 && y < HeightPx ? table[hit[x + y * WidthPx]] : ("", -1);
+
     // True where a character surface or mesh, not the background or grid, was drawn.
     public bool Covered(int x, int y) => hit[x + y * WidthPx] != 0;
     public static M Camera(float spin, float tilt) => M.CreateRotationY(spin) * M.CreateRotationX(tilt);
     public static float UnitFor(int w, int h, float zoom) => Math.Min(w * .56f, h * .505f) * zoom;
+
+    sealed class FrameBuffers
+    {
+        public int W, H;
+        public int[] Rgb = [];
+        public float[] Depth = [];
+        public int[] Hit = [];
+        public V[] Normals = [];
+        public byte[] Layer = [];
+        public byte[] OutlineMask = [];
+        public int[] PartGroup = [];
+        public V[]? Emissive;
+
+        public void Ensure(int w, int h, bool needExtended, bool needEmissive)
+        {
+            int n = w * h;
+            W = w; H = h;
+            if (Rgb.Length != n) { Rgb = new int[n]; Depth = new float[n]; Hit = new int[n]; }
+            if (needExtended)
+            {
+                if (Normals.Length != n)
+                {
+                    Normals = new V[n];
+                    Layer = new byte[n];
+                    OutlineMask = new byte[n];
+                    PartGroup = new int[n];
+                }
+            }
+            if (needEmissive)
+            {
+                if (Emissive == null || Emissive.Length != n) Emissive = new V[n];
+                Array.Clear(Emissive);
+            }
+            else
+            {
+                Emissive = null;
+            }
+        }
+    }
+
+    readonly FrameBuffers ssaaBuf = new();
+    readonly FrameBuffers mainBuf = new();
+
+    readonly struct PreparedSurface
+    {
+        public readonly Surface Part;
+        public readonly int Key;
+        public readonly int PartGroup;
+        public readonly AnimeShader.PreparedMaterial Mat;
+        public readonly V[] CamPos;
+        public readonly V[] ScreenPos;
+        public readonly float[] InvW;
+        public readonly V[] CamNorm;
+        public readonly float[] ClassicShade;
+        public readonly V TintRgb;
+        public readonly bool IsBlend;
+
+        public PreparedSurface(
+            Surface part, int key, int partGroup, AnimeShader.PreparedMaterial mat,
+            V[] camPos, V[] screenPos, float[] invW, V[] camNorm, float[] classicShade, bool isBlend)
+        {
+            Part = part; Key = key; PartGroup = partGroup; Mat = mat;
+            CamPos = camPos; ScreenPos = screenPos; InvW = invW; CamNorm = camNorm;
+            ClassicShade = classicShade; TintRgb = AnimeShader.UnpackRgb(part.Tint);
+            IsBlend = isBlend;
+        }
+    }
+
+    readonly struct BlendTri
+    {
+        public readonly int SurfaceIdx;
+        public readonly int A, B, C;
+        public readonly float SortZ;
+
+        public BlendTri(int surfaceIdx, int a, int b, int c, float sortZ)
+        {
+            SurfaceIdx = surfaceIdx; A = a; B = b; C = c; SortZ = sortZ;
+        }
+    }
+
     public void Draw(Scene s, Rig r, int w, int h)
     {
         if (w < 2 || h < 2) return;
+        var rs = s.Render ?? DefaultRender;
+        bool useSsaa = rs.Ssaa;
+
         if (w != WidthPx || h != HeightPx)
         {
             WidthPx = w; HeightPx = h;
@@ -56,61 +168,241 @@ public sealed class Painter
         }
         Unit = UnitFor(w, h, Zoom);
         camera = Camera(Spin, Tilt);
-        Array.Fill(depth, float.NegativeInfinity); Array.Clear(hit);
-        table.Clear(); table.Add(("", -1));
-        for (int y = 0; y < h; y++)
+        perspectiveActive = rs.Camera == CameraMode.Perspective;
+        float fovRad = Math.Clamp(rs.Fov, 10f, 90f) * (MathF.PI / 180f);
+        camDistance = perspectiveActive ? (h * 0.5f) / MathF.Max(1e-4f, Unit * MathF.Tan(fovRad * 0.5f)) : 0f;
+
+        if (useSsaa)
         {
-            int c = 37 + (int)(15f * y / h);
-            Array.Fill(Rgb, (c << 16) + ((c + 4) << 8) + c + 13, y * w, w);
+            int sw = w * 2, sh = h * 2;
+            bool needExt = rs.Look != RenderLook.Classic;
+            bool needEm = rs.Bloom > 0.001f;
+            ssaaBuf.Ensure(sw, sh, needExt, needEm);
+            DrawCore(s, r, ssaaBuf, rs, 2f);
+            PostProcess.Downsample2x(ssaaBuf.Rgb, ssaaBuf.Depth, ssaaBuf.Hit, sw, sh, Rgb, depth, hit, w, h);
+            if (needEm)
+            {
+                var finalEm = DownsampleEmissive2x(ssaaBuf.Emissive!, sw, sh, w, h);
+                PostProcess.ApplyBloom(Rgb, finalEm, w, h, rs.Bloom);
+            }
         }
+        else
+        {
+            bool needExt = rs.Look != RenderLook.Classic;
+            bool needEm = rs.Bloom > 0.001f;
+            mainBuf.Ensure(w, h, needExt, needEm);
+            // Share output arrays directly to avoid an extra full-frame copy when SSAA is off.
+            mainBuf.Rgb = Rgb; mainBuf.Depth = depth; mainBuf.Hit = hit;
+            DrawCore(s, r, mainBuf, rs, 1f);
+            if (needEm)
+                PostProcess.ApplyBloom(Rgb, mainBuf.Emissive, w, h, rs.Bloom);
+        }
+    }
+
+    static V[] DownsampleEmissive2x(V[] src, int sw, int sh, int dw, int dh)
+    {
+        var dst = new V[dw * dh];
+        for (int y = 0; y < dh; y++)
+        {
+            int sy0 = y * 2 * sw, sy1 = sy0 + sw, dy = y * dw;
+            for (int x = 0; x < dw; x++)
+            {
+                int sx = x * 2;
+                dst[dy + x] = (src[sy0 + sx] + src[sy0 + sx + 1] + src[sy1 + sx] + src[sy1 + sx + 1]) * 0.25f;
+            }
+        }
+        return dst;
+    }
+
+    void DrawCore(Scene s, Rig r, FrameBuffers fb, RenderSettings rs, float renderScale)
+    {
+        int w = fb.W, h = fb.H;
+        float unit = UnitFor(w, h, Zoom);
+        M cam = camera;
+        bool persp = rs.Camera == CameraMode.Perspective;
+        float fovRad = Math.Clamp(rs.Fov, 10f, 90f) * (MathF.PI / 180f);
+        float distD = persp ? (h * 0.5f) / MathF.Max(1e-4f, unit * MathF.Tan(fovRad * 0.5f)) : 0f;
+        float nearPlane = persp ? MathF.Max(0.03f, distD * 0.04f) : 0f;
+
+        bool classic = rs.Look == RenderLook.Classic;
+        bool bilinear = rs.Bilinear;
+        var light = AnimeShader.GetLight(rs.Light);
+
+        Array.Fill(fb.Depth, float.NegativeInfinity);
+        Array.Clear(fb.Hit);
+        if (!classic)
+        {
+            Array.Clear(fb.Normals);
+            Array.Clear(fb.Layer);
+            Array.Clear(fb.OutlineMask);
+            Array.Clear(fb.PartGroup);
+        }
+        table.Clear();
+        table.Add(("", -1));
+
+        // 0. Background gradient.
+        FillBackground(fb.Rgb, w, h, rs);
+
+        // Helper for projecting a world point at render resolution.
+        V ProjPoint(V world, out V camPos, out float invW)
+        {
+            camPos = V.TransformNormal(world - Center, cam);
+            if (persp)
+            {
+                float d = MathF.Max(nearPlane, distD - camPos.Z);
+                invW = distD / d;
+                return new(w * .5f + camPos.X * unit * invW, h * .5f - camPos.Y * unit * invW, camPos.Z);
+            }
+            invW = 1f;
+            return new(w * .5f + camPos.X * unit, h * .5f - camPos.Y * unit, camPos.Z);
+        }
+
+        // 0.5. Editor ground grid (only when Grid == true).
         if (Grid)
         {
             for (int i = -30; i <= 30; i++)
             {
                 float x = i * .25f;
                 int color = i % 4 == 0 ? 0x454b58 : 0x3b414d;
-                Line(Project(new(-7.5f, 0, x)), Project(new(7.5f, 0, x)), i == 0 ? 0x81545f : color, false);
-                Line(Project(new(x, 0, -7.5f)), Project(new(x, 0, 7.5f)), i == 0 ? 0x48668a : color, false);
+                Line(fb, ProjPoint(new(-7.5f, 0, x), out _, out _), ProjPoint(new(7.5f, 0, x), out _, out _), i == 0 ? 0x81545f : color, false);
+                Line(fb, ProjPoint(new(x, 0, -7.5f), out _, out _), ProjPoint(new(x, 0, 7.5f), out _, out _), i == 0 ? 0x48668a : color, false);
             }
         }
-        void DrawPart(Surface part)
+
+        // 1. Floor effects (glossy vertical floor reflection + grounded contact shadow at y = floorY).
+        if (rs.FloorShadow || rs.FloorReflection)
         {
+            DrawFloorEffects(s, r, fb, rs, cam, unit, persp, distD, nearPlane, light);
+        }
+
+        // Prepare all Rig surfaces once (projected vertices, camera-space positions/normals, styles).
+        var prepared = new List<PreparedSurface>(r.Parts.Count);
+        var blendList = new List<BlendTri>(1024);
+        var layer2List = new List<int>(8);
+
+        for (int pIdx = 0; pIdx < r.Parts.Count; pIdx++)
+        {
+            var part = r.Parts[pIdx];
             int key = table.Count;
             table.Add((part.Name, -1));
-            var projected = new V[part.World.Length];
-            var shade = new float[projected.Length];
-            for (int i = 0; i < projected.Length; i++)
+            var mat = AnimeShader.Prepare(part);
+            bool isBlend = part.Alpha == "BLEND" || mat.Opacity < 0.999f;
+            string lowName = part.Name.ToLowerInvariant();
+            int group = (lowName == "skin_face" || lowName == "skin_body") ? -2 : key;
+
+            int vCount = part.World.Length;
+            var camPos = new V[vCount];
+            var scrPos = new V[vCount];
+            var invW = new float[vCount];
+            var camNorm = new V[vCount];
+            var cShade = classic ? new float[vCount] : Array.Empty<float>();
+
+            for (int i = 0; i < vCount; i++)
             {
-                projected[i] = Project(part.World[i]);
-                shade[i] = Light(V.TransformNormal(part.Directions[i], camera));
+                scrPos[i] = ProjPoint(part.World[i], out camPos[i], out invW[i]);
+                var n = V.TransformNormal(part.Directions[i], cam);
+                camNorm[i] = n.LengthSquared() > 1e-12f ? V.Normalize(n) : V.UnitZ;
+                if (classic) cShade[i] = ClassicLight(camNorm[i]);
             }
-            var idx = part.Indices;
-            for (int i = 0; i < idx.Length; i += 3)
-            {
-                int a = idx[i], b = idx[i + 1], c = idx[i + 2];
-                Triangle(projected[a], projected[b], projected[c], key, part.Tint, part, shade[a], shade[b], shade[c], a, b, c, false);
-            }
+
+            prepared.Add(new PreparedSurface(part, key, group, mat, camPos, scrPos, invW, camNorm, cShade, isBlend));
         }
-        foreach (var part in r.Parts) if (part.Alpha != "BLEND") DrawPart(part);
+
+        // 2. Pass 1: Opaque & Mask surfaces (RenderLayer != 2).
+        for (int sIdx = 0; sIdx < prepared.Count; sIdx++)
+        {
+            var ps = prepared[sIdx];
+            if (!classic && ps.Mat.RenderLayer == 2)
+            {
+                layer2List.Add(sIdx);
+                continue;
+            }
+            if (ps.IsBlend)
+            {
+                var idx = ps.Part.Indices;
+                for (int i = 0; i < idx.Length; i += 3)
+                {
+                    int a = idx[i], b = idx[i + 1], c = idx[i + 2];
+                    float sortZ = (ps.CamPos[a].Z + ps.CamPos[b].Z + ps.CamPos[c].Z) * (1f / 3f);
+                    blendList.Add(new BlendTri(sIdx, a, b, c, sortZ));
+                }
+                continue;
+            }
+            DrawPreparedSurface(fb, ps, rs, light, persp, distD, nearPlane, unit, bilinear, false, false);
+        }
+
+        // 3. Pass 2: Scene Props (figures / editor primitives).
         foreach (var p in s.Props)
         {
             var world = r.Posed[p.Id];
             int col = Convert.ToInt32(s.Colors.GetValueOrDefault(p.Id, "94B8EB"), 16);
             var portrait = p.PortraitSurface(col);
-            var verts = world.Select(Project).ToArray();
-            var shade = p.Smooth ? p.Normals(world).Select(n => Light(V.TransformNormal(n, camera))).ToArray() : null;
+            var propMat = AnimeShader.PrepareProp(p.Name);
+
+            var camPos = new V[world.Length];
+            var verts = new V[world.Length];
+            var invW = new float[world.Length];
+            for (int i = 0; i < world.Length; i++) verts[i] = ProjPoint(world[i], out camPos[i], out invW[i]);
+
+            V[]? smoothNorms = p.Smooth ? p.Normals(world).Select(n =>
+            {
+                var cn = V.TransformNormal(n, cam);
+                return cn.LengthSquared() > 1e-12f ? V.Normalize(cn) : V.UnitZ;
+            }).ToArray() : null;
+
+            float[]? smoothShade = (classic && smoothNorms != null) ? smoothNorms.Select(ClassicLight).ToArray() : null;
+            int propGroup = table.Count;
+
             for (int i = 0; i < p.Faces.Count; i++)
             {
                 int key = table.Count; table.Add((p.Id, i));
                 int[] f = p.Faces[i];
+                V faceNorm = default;
                 float l = 1;
-                if (shade == null)
+                if (smoothNorms == null)
                 {
-                    var n = V.TransformNormal(p.Normal(i, world), camera);
-                    l = Light(n.Z < 0 ? -n : n);
+                    var n = V.TransformNormal(p.Normal(i, world), cam);
+                    faceNorm = n.Z < 0 ? -n : n;
+                    if (faceNorm.LengthSquared() > 1e-12f) faceNorm = V.Normalize(faceNorm);
+                    else faceNorm = V.UnitZ;
+                    if (classic) l = ClassicLight(faceNorm);
                 }
                 var paint = portrait != null && p.PortraitFront(f) ? portrait : null;
-                void DrawFace(int a, int b, int c) => Triangle(verts[f[a]], verts[f[b]], verts[f[c]], key, paint == null ? col : 0xffffff, paint, shade?[f[a]] ?? l, shade?[f[b]] ?? l, shade?[f[c]] ?? l, f[a], f[b], f[c], p.Id == Selected && Face == i);
+                int baseCol = paint == null ? col : 0xffffff;
+                bool isSel = p.Id == Selected && Face == i;
+
+                void DrawFace(int a, int b, int c)
+                {
+                    int ia = f[a], ib = f[b], ic = f[c];
+                    if (classic)
+                    {
+                        TriangleClassic(fb, verts[ia], verts[ib], verts[ic], invW[ia], invW[ib], invW[ic],
+                            key, baseCol, paint,
+                            smoothShade?[ia] ?? l, smoothShade?[ib] ?? l, smoothShade?[ic] ?? l,
+                            ia, ib, ic, isSel, persp, bilinear, false, 1f);
+                    }
+                    else
+                    {
+                        V na = smoothNorms?[ia] ?? faceNorm;
+                        V nb = smoothNorms?[ib] ?? faceNorm;
+                        V nc = smoothNorms?[ic] ?? faceNorm;
+                        var mat = paint != null ? new AnimeShader.PreparedMaterial(new MaterialStyle
+                        {
+                            Roughness = 0.72f, Specular = 0.05f, Rim = 0.28f, ShadowTint = 0xdfa6a8, ShadowShift = 0.08f
+                        }, "skin_face") : propMat;
+                        TriangleStyled(fb,
+                            verts[ia], verts[ib], verts[ic],
+                            camPos[ia], camPos[ib], camPos[ic],
+                            invW[ia], invW[ib], invW[ic],
+                            na, nb, nc,
+                            paint?.Uv.Length > 0 ? paint.Uv[ia] : default,
+                            paint?.Uv.Length > 0 ? paint.Uv[ib] : default,
+                            paint?.Uv.Length > 0 ? paint.Uv[ic] : default,
+                            key, propGroup, AnimeShader.UnpackRgb(baseCol), paint, mat, rs.Look, light,
+                            persp, distD, bilinear, false, false, isSel);
+                    }
+                }
+
                 if (f.Length == 4 && p.Smooth)
                 {
                     DrawFace(0, 1, 2); DrawFace(0, 2, 3); continue;
@@ -119,96 +411,813 @@ public sealed class Painter
                     DrawFace(a, b, c);
             }
         }
-        foreach (var part in r.Parts.Where(p => p.Alpha == "BLEND").OrderBy(p => p.World.Average(v => Project(v).Z))) DrawPart(part);
-        for (int y = 1; y < h - 1; y++) for (int x = 1; x < w - 1; x++)
+
+        // 4. Pass 3: Back-to-front sorted BLEND / sheer triangles (no opaque depth corruption).
+        if (blendList.Count > 0)
         {
-            int i = y * w + x, k = hit[i];
-            if (k == 0) continue;
-            if (hit[i + 1] != k || hit[i - 1] != k || hit[i + w] != k || hit[i - w] != k)
+            blendList.Sort((x, y) => x.SortZ.CompareTo(y.SortZ));
+            foreach (var bt in blendList)
             {
-                var item = table[k];
-                bool silhouette = table[hit[i + 1]].id != item.id || table[hit[i - 1]].id != item.id || table[hit[i + w]].id != item.id || table[hit[i - w]].id != item.id;
-                if (!Sculpting && Selected == item.id && (item.face == Face || Face < 0 && silhouette)) Rgb[i] = 0x61e4ce;
-                else if (hit[i + 1] == 0 || hit[i - 1] == 0 || hit[i + w] == 0 || hit[i - w] == 0) Rgb[i] = 0x161623;
+                var ps = prepared[bt.SurfaceIdx];
+                DrawTriangleFromPrepared(fb, ps, bt.A, bt.B, bt.C, rs, light, persp, distD, nearPlane, unit, bilinear, true, false);
+            }
+        }
+
+        // 5. Pass 4: Over-hair RenderLayer == 2 surfaces (brows, lashes, eyelines composite gently over hair bangs).
+        foreach (int sIdx in layer2List)
+        {
+            var ps = prepared[sIdx];
+            DrawPreparedSurface(fb, ps, rs, light, persp, distD, nearPlane, unit, bilinear, ps.IsBlend, true);
+        }
+
+        // 6. Pass 5: Outlines & selection highlight.
+        if (classic)
+        {
+            for (int y = 1; y < h - 1; y++) for (int x = 1; x < w - 1; x++)
+            {
+                int i = y * w + x, k = fb.Hit[i];
+                if (k == 0) continue;
+                if (fb.Hit[i + 1] != k || fb.Hit[i - 1] != k || fb.Hit[i + w] != k || fb.Hit[i - w] != k)
+                {
+                    var item = table[k];
+                    bool silhouette = table[fb.Hit[i + 1]].id != item.id || table[fb.Hit[i - 1]].id != item.id || table[fb.Hit[i + w]].id != item.id || table[fb.Hit[i - w]].id != item.id;
+                    if (!Sculpting && Selected == item.id && (item.face == Face || Face < 0 && silhouette)) fb.Rgb[i] = 0x61e4ce;
+                    else if (rs.Outlines && (fb.Hit[i + 1] == 0 || fb.Hit[i - 1] == 0 || fb.Hit[i + w] == 0 || fb.Hit[i - w] == 0)) fb.Rgb[i] = 0x161623;
+                }
+            }
+        }
+        else
+        {
+            // Editor selection highlight first (if any).
+            bool hasSelection = !Sculpting && Selected.Length > 0;
+            if (hasSelection)
+            {
+                for (int y = 1; y < h - 1; y++) for (int x = 1; x < w - 1; x++)
+                {
+                    int i = y * w + x, k = fb.Hit[i];
+                    if (k == 0) continue;
+                    var item = table[k];
+                    if (item.id != Selected) continue;
+                    if (fb.Hit[i + 1] != k || fb.Hit[i - 1] != k || fb.Hit[i + w] != k || fb.Hit[i - w] != k)
+                    {
+                        bool silhouette = table[fb.Hit[i + 1]].id != item.id || table[fb.Hit[i - 1]].id != item.id || table[fb.Hit[i + w]].id != item.id || table[fb.Hit[i - w]].id != item.id;
+                        if (item.face == Face || Face < 0 && silhouette) fb.Rgb[i] = 0x61e4ce;
+                    }
+                }
+            }
+
+            if (rs.Outlines)
+            {
+                Func<int, bool>? isSelKey = hasSelection ? k => table[k].id == Selected : null;
+                AnimeShader.ApplyOutlines(fb.Rgb, fb.Hit, fb.Depth, fb.Normals, fb.OutlineMask, fb.PartGroup, w, h, rs, renderScale, isSelKey);
             }
         }
     }
-    static float Light(V n) => Math.Clamp(.80f + .29f * V.Dot(n, new(-.42f, .66f, .62f)), .55f, 1.06f);
+
+    static void FillBackground(int[] rgb, int w, int h, RenderSettings rs)
+    {
+        if (rs.BackgroundTop == null && rs.BackgroundBottom == null)
+        {
+            for (int y = 0; y < h; y++)
+            {
+                int c = 37 + (int)(15f * y / h);
+                Array.Fill(rgb, (c << 16) + ((c + 4) << 8) + c + 13, y * w, w);
+            }
+            return;
+        }
+        int topHex = rs.BackgroundTop ?? rs.BackgroundBottom!.Value;
+        int botHex = rs.BackgroundBottom ?? rs.BackgroundTop!.Value;
+        V top = AnimeShader.UnpackRgb(topHex);
+        V bot = AnimeShader.UnpackRgb(botHex);
+        float invH = h > 1 ? 1f / (h - 1) : 0f;
+        for (int y = 0; y < h; y++)
+        {
+            int col = AnimeShader.PackRgb(V.Lerp(top, bot, y * invH));
+            Array.Fill(rgb, col, y * w, w);
+        }
+    }
+
+    void DrawFloorEffects(
+        Scene s, Rig r, FrameBuffers fb, RenderSettings rs,
+        M cam, float unit, bool persp, float distD, float nearPlane,
+        in AnimeShader.LightRig light)
+    {
+        int w = fb.W, h = fb.H;
+        V camFloorN = V.TransformNormal(V.UnitY, cam);
+        // Do not draw top-of-floor shadow/reflection when looking up from beneath the floor.
+        if (camFloorN.Z < -0.05f) return;
+
+        // Gather lowest Y & foot contact clusters.
+        float minY = float.MaxValue;
+        float minX = float.MaxValue, maxX = float.MinValue, minZ = float.MaxValue, maxZ = float.MinValue;
+        bool any = false;
+        void ScanVerts(IEnumerable<V> verts)
+        {
+            foreach (var v in verts)
+            {
+                any = true;
+                if (v.Y < minY) minY = v.Y;
+                if (v.X < minX) minX = v.X;
+                if (v.X > maxX) maxX = v.X;
+                if (v.Z < minZ) minZ = v.Z;
+                if (v.Z > maxZ) maxZ = v.Z;
+            }
+        }
+        foreach (var part in r.Parts) ScanVerts(part.World);
+        foreach (var p in s.Props) ScanVerts(r.Posed[p.Id]);
+        if (!any) return;
+
+        float floorY = MathF.Abs(minY) < 0.08f ? minY : 0f;
+        float midX = (minX + maxX) * 0.5f;
+        float midZ = (minZ + maxZ) * 0.5f;
+
+        // Compute left/right foot contact footprints near floorY.
+        V leftSum = default, rightSum = default;
+        int leftCnt = 0, rightCnt = 0;
+        void ScanFeet(IEnumerable<V> verts)
+        {
+            foreach (var v in verts)
+            {
+                if (v.Y - floorY > 0.09f) continue;
+                if (v.X >= midX) { leftSum += v; leftCnt++; }
+                else { rightSum += v; rightCnt++; }
+            }
+        }
+        foreach (var part in r.Parts) ScanFeet(part.World);
+        foreach (var p in s.Props) ScanFeet(r.Posed[p.Id]);
+
+        V leftFoot = leftCnt > 0 ? leftSum / leftCnt : new(midX + 0.09f, floorY, midZ);
+        V rightFoot = rightCnt > 0 ? rightSum / rightCnt : new(midX - 0.09f, floorY, midZ);
+
+        // 1. Glossy vertical mirror reflection (skowt.cc aesthetic) when FloorReflection == true.
+        if (rs.FloorReflection && camFloorN.Z < 0.85f)
+        {
+            DrawFloorReflection(s, r, fb, rs, cam, unit, persp, distD, nearPlane, light, floorY);
+        }
+
+        // 2. Grounded soft floor contact shadow on y = floorY.
+        float stanceRx = Math.Clamp((maxX - minX) * 0.46f, 0.16f, 0.42f);
+        float stanceRz = Math.Clamp(MathF.Max(maxZ - minZ, 0.24f) * 0.65f, 0.16f, 0.38f);
+
+        if (persp || camFloorN.Z > 0.04f)
+        {
+            // Project corners of the floor shadow quad to bound screen-space ray-plane intersection.
+            float padX = stanceRx * 2.1f, padZ = stanceRz * 2.1f;
+            int sx0 = w, sy0 = h, sx1 = -1, sy1 = -1;
+            V[] corners = [
+                new(midX - padX, floorY, midZ - padZ), new(midX + padX, floorY, midZ - padZ),
+                new(midX - padX, floorY, midZ + padZ), new(midX + padX, floorY, midZ + padZ)
+            ];
+            foreach (var c in corners)
+            {
+                var cv = V.TransformNormal(c - Center, cam);
+                float sc = persp ? distD / MathF.Max(nearPlane, distD - cv.Z) : 1f;
+                int px = (int)(w * 0.5f + cv.X * unit * sc);
+                int py = (int)(h * 0.5f - cv.Y * unit * sc);
+                if (px < sx0) sx0 = px; if (px > sx1) sx1 = px;
+                if (py < sy0) sy0 = py; if (py > sy1) sy1 = py;
+            }
+            sx0 = Math.Clamp(sx0 - 4, 0, w - 1); sx1 = Math.Clamp(sx1 + 4, 0, w - 1);
+            sy0 = Math.Clamp(sy0 - 4, 0, h - 1); sy1 = Math.Clamp(sy1 + 4, 0, h - 1);
+            if (sx0 <= sx1 && sy0 <= sy1)
+            {
+                M invCam = M.Transpose(cam);
+                V camOriginWorld = Center + V.TransformNormal(new V(0, 0, distD), invCam);
+                float invUnit = 1f / unit;
+                float invStanceX2 = 1f / (stanceRx * stanceRx);
+                float invStanceZ2 = 1f / (stanceRz * stanceRz);
+                const float footR2 = 0.115f * 0.115f;
+
+                for (int y = sy0; y <= sy1; y++)
+                {
+                    float cy = -(y + 0.5f - h * 0.5f) * invUnit;
+                    int row = y * w;
+                    for (int x = sx0; x <= sx1; x++)
+                    {
+                        float cx = (x + 0.5f - w * 0.5f) * invUnit;
+                        V hitWorld;
+                        if (persp)
+                        {
+                            V dirCam = new(cx, cy, -distD);
+                            V dirWorld = V.TransformNormal(dirCam, invCam);
+                            if (dirWorld.Y >= -1e-4f) continue;
+                            float t = (floorY - camOriginWorld.Y) / dirWorld.Y;
+                            if (t <= 0f || t > 25f) continue;
+                            hitWorld = camOriginWorld + dirWorld * t;
+                        }
+                        else
+                        {
+                            V pWorld = Center + V.TransformNormal(new V(cx, cy, 0), invCam);
+                            V dirWorld = V.TransformNormal(new V(0, 0, -1), invCam);
+                            if (MathF.Abs(dirWorld.Y) < 1e-4f) continue;
+                            float t = (floorY - pWorld.Y) / dirWorld.Y;
+                            hitWorld = pWorld + dirWorld * t;
+                        }
+
+                        float dx = hitWorld.X - midX, dz = hitWorld.Z - midZ;
+                        float poolD2 = dx * dx * invStanceX2 + dz * dz * invStanceZ2;
+                        if (poolD2 > 2.6f) continue;
+
+                        float pool = MathF.Exp(-poolD2 * 1.45f) * 0.26f;
+                        float ldx = hitWorld.X - leftFoot.X, ldz = hitWorld.Z - leftFoot.Z;
+                        float rdx = hitWorld.X - rightFoot.X, rdz = hitWorld.Z - rightFoot.Z;
+                        float lFoot = leftCnt > 0 ? MathF.Exp(-(ldx * ldx + ldz * ldz) / footR2) * 0.42f : 0f;
+                        float rFoot = rightCnt > 0 ? MathF.Exp(-(rdx * rdx + rdz * rdz) / footR2) * 0.42f : 0f;
+                        float occ = Math.Clamp(pool + MathF.Max(lFoot, rFoot), 0f, 0.62f);
+                        if (occ <= 0.004f) continue;
+
+                        V bg = AnimeShader.UnpackRgb(fb.Rgb[row + x]);
+                        fb.Rgb[row + x] = AnimeShader.PackRgb(bg * (1f - occ));
+                    }
+                }
+            }
+        }
+        else
+        {
+            // Level orthographic camera: draw a soft grounded elliptical contact shadow at the foot baseline.
+            var fc = V.TransformNormal(new V(midX, floorY, midZ) - Center, cam);
+            float scx = w * 0.5f + fc.X * unit;
+            float scy = h * 0.5f - fc.Y * unit;
+            float rx = Math.Clamp(stanceRx * unit * 1.1f, 8f, w * 0.35f);
+            float ry = Math.Clamp(unit * 0.032f, 3f, Math.Max(4f, (h - scy - 6f) * 0.75f));
+            int x0 = Math.Clamp((int)(scx - rx * 1.6f), 4, w - 5);
+            int x1 = Math.Clamp((int)(scx + rx * 1.6f), 4, w - 5);
+            int y0 = Math.Clamp((int)(scy - ry * 1.6f), 4, h - 5);
+            int y1 = Math.Clamp((int)(scy + ry * 1.6f), 4, h - 5);
+            for (int y = y0; y <= y1; y++)
+            {
+                float ny = (y + 0.5f - scy) / ry;
+                int row = y * w;
+                for (int x = x0; x <= x1; x++)
+                {
+                    float nx = (x + 0.5f - scx) / rx;
+                    float d2 = nx * nx + ny * ny;
+                    if (d2 > 2.5f) continue;
+                    float occ = MathF.Exp(-d2 * 1.55f) * 0.44f;
+                    V bg = AnimeShader.UnpackRgb(fb.Rgb[row + x]);
+                    fb.Rgb[row + x] = AnimeShader.PackRgb(bg * (1f - occ));
+                }
+            }
+        }
+    }
+
+    void DrawFloorReflection(
+        Scene s, Rig r, FrameBuffers fb, RenderSettings rs,
+        M cam, float unit, bool persp, float distD, float nearPlane,
+        in AnimeShader.LightRig light, float floorY)
+    {
+        int w = fb.W, h = fb.H;
+        const float maxReflHeight = 0.62f;
+
+        var reflRgb = new int[w * h];
+        var reflDepth = new float[w * h];
+        var reflH = new float[w * h];
+        Array.Fill(reflDepth, float.NegativeInfinity);
+        Array.Fill(reflH, -1f);
+
+        bool bilinear = rs.Bilinear;
+        bool classic = rs.Look == RenderLook.Classic;
+        int minScreenY = h, maxScreenY = -1;
+
+        V ProjRefl(V world, out V camPos, out float invW)
+        {
+            var mirrored = new V(world.X, 2f * floorY - world.Y, world.Z);
+            camPos = V.TransformNormal(mirrored - Center, cam);
+            if (persp)
+            {
+                float d = MathF.Max(nearPlane, distD - camPos.Z);
+                invW = distD / d;
+                return new(w * .5f + camPos.X * unit * invW, h * .5f - camPos.Y * unit * invW, camPos.Z);
+            }
+            invW = 1f;
+            return new(w * .5f + camPos.X * unit, h * .5f - camPos.Y * unit, camPos.Z);
+        }
+
+        foreach (var part in r.Parts)
+        {
+            if (part.World.Length == 0) continue;
+            // Quick vertical bounds skip for upper-body parts far above floorY.
+            bool hasLow = false;
+            for (int i = 0; i < part.World.Length; i++)
+            {
+                if (part.World[i].Y - floorY < maxReflHeight) { hasLow = true; break; }
+            }
+            if (!hasLow) continue;
+
+            var mat = AnimeShader.Prepare(part);
+            var tintRgb = AnimeShader.UnpackRgb(part.Tint);
+            int vc = part.World.Length;
+            var scr = new V[vc];
+            var cPos = new V[vc];
+            var iw = new float[vc];
+            var cNorm = new V[vc];
+            var hAbove = new float[vc];
+            for (int i = 0; i < vc; i++)
+            {
+                hAbove[i] = part.World[i].Y - floorY;
+                scr[i] = ProjRefl(part.World[i], out cPos[i], out iw[i]);
+                var mn = new V(part.Directions[i].X, -part.Directions[i].Y, part.Directions[i].Z);
+                var cn = V.TransformNormal(mn, cam);
+                cNorm[i] = cn.LengthSquared() > 1e-12f ? V.Normalize(cn) : V.UnitZ;
+            }
+
+            var idx = part.Indices;
+            for (int t = 0; t < idx.Length; t += 3)
+            {
+                int ia = idx[t], ib = idx[t + 1], ic = idx[t + 2];
+                if (hAbove[ia] > maxReflHeight && hAbove[ib] > maxReflHeight && hAbove[ic] > maxReflHeight) continue;
+                if (persp && (distD - cPos[ia].Z <= nearPlane || distD - cPos[ib].Z <= nearPlane || distD - cPos[ic].Z <= nearPlane)) continue;
+
+                V a = scr[ia], b = scr[ib], c = scr[ic];
+                V u = b - a, v = c - a;
+                float det = u.X * v.Y - u.Y * v.X;
+                // Y-mirroring flips screen-space winding, so backface cull reverses to det < 0.
+                if (Math.Abs(det) < 1e-5f || (!part.TwoSided && det < 0)) continue;
+
+                int left = Math.Max(0, (int)MathF.Min(a.X, MathF.Min(b.X, c.X)));
+                int right = Math.Min(w - 1, (int)MathF.Max(a.X, MathF.Max(b.X, c.X)));
+                int top = Math.Max(0, (int)MathF.Min(a.Y, MathF.Min(b.Y, c.Y)));
+                int bottom = Math.Min(h - 1, (int)MathF.Max(a.Y, MathF.Max(b.Y, c.Y)));
+                if (left > right || top > bottom) continue;
+                if (top < minScreenY) minScreenY = top;
+                if (bottom > maxScreenY) maxScreenY = bottom;
+
+                float inv = 1f / det;
+                float iwa = iw[ia], iwb = iw[ib], iwc = iw[ic];
+                bool flipN = part.TwoSided && det < 0;
+                bool hasTex = part.Pixels != null && part.Uv.Length > 0;
+                Vector2 uva = hasTex ? part.Uv[ia] : default, uvb = hasTex ? part.Uv[ib] : default, uvc = hasTex ? part.Uv[ic] : default;
+
+                for (int y = top; y <= bottom; y++)
+                {
+                    int row = y * w;
+                    for (int x = left; x <= right; x++)
+                    {
+                        float dx = x + 0.5f - a.X, dy = y + 0.5f - a.Y;
+                        float j = (dx * v.Y - dy * v.X) * inv, k = (dy * u.X - dx * u.Y) * inv, i0 = 1f - j - k;
+                        if (i0 < -1e-5f || j < -1e-5f || k < -1e-5f) continue;
+
+                        float wi, wj, wk;
+                        if (persp)
+                        {
+                            float pi = i0 * iwa, pj = j * iwb, pk = k * iwc;
+                            float invSum = 1f / (pi + pj + pk);
+                            wi = pi * invSum; wj = pj * invSum; wk = pk * invSum;
+                        }
+                        else { wi = i0; wj = j; wk = k; }
+
+                        float hVal = hAbove[ia] * wi + hAbove[ib] * wj + hAbove[ic] * wk;
+                        if (hVal < -0.01f || hVal > maxReflHeight) continue;
+
+                        float z = a.Z * wi + b.Z * wj + c.Z * wk;
+                        int addr = row + x;
+                        if (z < reflDepth[addr]) continue;
+
+                        V albedo = tintRgb;
+                        if (hasTex)
+                        {
+                            var uv = uva * wi + uvb * wj + uvc * wk;
+                            int tex = bilinear ? AnimeShader.SampleBilinear(part, uv) : AnimeShader.SampleNearest(part, uv);
+                            if (part.Alpha == "MASK" && (tex >>> 24) < 255 * part.Cutoff) continue;
+                            if (part.Alpha == "BLEND" && (tex >>> 24) < 24) continue;
+                            albedo *= AnimeShader.UnpackRgb(tex);
+                        }
+
+                        V n = cNorm[ia] * wi + cNorm[ib] * wj + cNorm[ic] * wk;
+                        if (flipN) n = -n;
+                        n = n.LengthSquared() > 1e-12f ? V.Normalize(n) : V.UnitZ;
+                        int shaded;
+                        if (classic)
+                        {
+                            shaded = AnimeShader.PackRgb(albedo * ClassicLight(n));
+                        }
+                        else
+                        {
+                            V vDir = persp ? V.Normalize(new V(0, 0, distD) - (cPos[ia] * wi + cPos[ib] * wj + cPos[ic] * wk)) : V.UnitZ;
+                            shaded = AnimeShader.ShadePixel(rs.Look, albedo, n, vDir, hasTex ? (uva * wi + uvb * wj + uvc * wk) : default, mat, light, out _);
+                        }
+                        reflRgb[addr] = shaded;
+                        reflDepth[addr] = z;
+                        reflH[addr] = MathF.Max(0f, hVal);
+                    }
+                }
+            }
+        }
+
+        if (minScreenY > maxScreenY) return;
+
+        // Subtle 3-tap floor gloss softening & height-faded Fresnel composite over background.
+        int yStart = Math.Max(1, minScreenY);
+        int yEnd = Math.Min(h - 2, maxScreenY);
+        for (int y = yStart; y <= yEnd; y++)
+        {
+            int row = y * w;
+            for (int x = 1; x < w - 1; x++)
+            {
+                int i = row + x;
+                float hv = reflH[i];
+                if (hv < 0f) continue;
+
+                // Softly average neighboring reflected pixels for a smooth semi-gloss floor sheen.
+                V sum = AnimeShader.UnpackRgb(reflRgb[i]) * 2f;
+                float wSum = 2f;
+                int[] nb = [i - 1, i + 1, i - w, i + w];
+                for (int k = 0; k < 4; k++)
+                {
+                    if (reflH[nb[k]] >= 0f)
+                    {
+                        sum += AnimeShader.UnpackRgb(reflRgb[nb[k]]);
+                        wSum += 1f;
+                    }
+                }
+                V rc = sum / wSum;
+                float fade = MathF.Pow(Math.Clamp(1f - hv / maxReflHeight, 0f, 1f), 1.85f);
+                float alpha = 0.34f * fade;
+                if (alpha <= 0.004f) continue;
+
+                V bg = AnimeShader.UnpackRgb(fb.Rgb[i]);
+                fb.Rgb[i] = AnimeShader.PackRgb(V.Lerp(bg, rc, alpha));
+            }
+        }
+    }
+
+    void DrawPreparedSurface(
+        FrameBuffers fb, in PreparedSurface ps, RenderSettings rs, in AnimeShader.LightRig light,
+        bool persp, float distD, float nearPlane, float unit, bool bilinear, bool blendMode, bool overHairMode)
+    {
+        var idx = ps.Part.Indices;
+        for (int i = 0; i < idx.Length; i += 3)
+            DrawTriangleFromPrepared(fb, ps, idx[i], idx[i + 1], idx[i + 2], rs, light, persp, distD, nearPlane, unit, bilinear, blendMode, overHairMode);
+    }
+
+    void DrawTriangleFromPrepared(
+        FrameBuffers fb, in PreparedSurface ps, int ia, int ib, int ic,
+        RenderSettings rs, in AnimeShader.LightRig light,
+        bool persp, float distD, float nearPlane, float unit, bool bilinear,
+        bool blendMode, bool overHairMode)
+    {
+        var part = ps.Part;
+        bool hasUv = part.Uv.Length > 0;
+        Vector2 uva = hasUv ? part.Uv[ia] : default, uvb = hasUv ? part.Uv[ib] : default, uvc = hasUv ? part.Uv[ic] : default;
+
+        if (persp)
+        {
+            float da = distD - ps.CamPos[ia].Z, db = distD - ps.CamPos[ib].Z, dc = distD - ps.CamPos[ic].Z;
+            if (da <= nearPlane && db <= nearPlane && dc <= nearPlane) return;
+            if (da <= nearPlane || db <= nearPlane || dc <= nearPlane)
+            {
+                // Sutherland-Hodgman near-plane clip against camPos.Z <= distD - nearPlane.
+                Span<V> cp = stackalloc V[4];
+                Span<V> cn = stackalloc V[4];
+                Span<Vector2> cuv = stackalloc Vector2[4];
+                Span<float> cs = stackalloc float[4];
+                Span<V> inP = [ps.CamPos[ia], ps.CamPos[ib], ps.CamPos[ic]];
+                Span<V> inN = [ps.CamNorm[ia], ps.CamNorm[ib], ps.CamNorm[ic]];
+                Span<Vector2> inUv = [uva, uvb, uvc];
+                Span<float> inS = rs.Look == RenderLook.Classic ? [ps.ClassicShade[ia], ps.ClassicShade[ib], ps.ClassicShade[ic]] : [1f, 1f, 1f];
+                float maxZ = distD - nearPlane;
+                int count = 0;
+                for (int e = 0; e < 3; e++)
+                {
+                    int ne = (e + 1) % 3;
+                    bool in0 = inP[e].Z <= maxZ, in1 = inP[ne].Z <= maxZ;
+                    if (in0) { cp[count] = inP[e]; cn[count] = inN[e]; cuv[count] = inUv[e]; cs[count] = inS[e]; count++; }
+                    if (in0 != in1)
+                    {
+                        float t = (maxZ - inP[e].Z) / (inP[ne].Z - inP[e].Z);
+                        cp[count] = V.Lerp(inP[e], inP[ne], t);
+                        cn[count] = V.Normalize(V.Lerp(inN[e], inN[ne], t));
+                        cuv[count] = Vector2.Lerp(inUv[e], inUv[ne], t);
+                        cs[count] = float.Lerp(inS[e], inS[ne], t);
+                        count++;
+                    }
+                }
+                if (count < 3) return;
+                Span<V> sp = stackalloc V[4];
+                Span<float> iw = stackalloc float[4];
+                for (int k = 0; k < count; k++)
+                {
+                    float inv = distD / MathF.Max(nearPlane, distD - cp[k].Z);
+                    iw[k] = inv;
+                    sp[k] = new(fb.W * 0.5f + cp[k].X * unit * inv, fb.H * 0.5f - cp[k].Y * unit * inv, cp[k].Z);
+                }
+                for (int k = 1; k + 1 < count; k++)
+                {
+                    if (rs.Look == RenderLook.Classic)
+                        TriangleClassicUv(fb, sp[0], sp[k], sp[k + 1], iw[0], iw[k], iw[k + 1], ps.Key, part.Tint, part,
+                            cs[0], cs[k], cs[k + 1], cuv[0], cuv[k], cuv[k + 1], false, true, bilinear, blendMode, ps.Mat.Opacity);
+                    else
+                        TriangleStyled(fb, sp[0], sp[k], sp[k + 1], cp[0], cp[k], cp[k + 1], iw[0], iw[k], iw[k + 1],
+                            cn[0], cn[k], cn[k + 1], cuv[0], cuv[k], cuv[k + 1], ps.Key, ps.PartGroup, ps.TintRgb, part,
+                            ps.Mat, rs.Look, light, true, distD, bilinear, blendMode, overHairMode, false);
+                }
+                return;
+            }
+        }
+
+        if (rs.Look == RenderLook.Classic)
+        {
+            TriangleClassic(fb, ps.ScreenPos[ia], ps.ScreenPos[ib], ps.ScreenPos[ic],
+                ps.InvW[ia], ps.InvW[ib], ps.InvW[ic],
+                ps.Key, part.Tint, part,
+                ps.ClassicShade[ia], ps.ClassicShade[ib], ps.ClassicShade[ic],
+                ia, ib, ic, false, persp, bilinear, blendMode, ps.Mat.Opacity);
+        }
+        else
+        {
+            TriangleStyled(fb,
+                ps.ScreenPos[ia], ps.ScreenPos[ib], ps.ScreenPos[ic],
+                ps.CamPos[ia], ps.CamPos[ib], ps.CamPos[ic],
+                ps.InvW[ia], ps.InvW[ib], ps.InvW[ic],
+                ps.CamNorm[ia], ps.CamNorm[ib], ps.CamNorm[ic],
+                uva, uvb, uvc,
+                ps.Key, ps.PartGroup, ps.TintRgb, part, ps.Mat, rs.Look, light,
+                persp, distD, bilinear, blendMode, overHairMode, false);
+        }
+    }
+
+    void TriangleStyled(
+        FrameBuffers fb,
+        V a, V b, V c,
+        V ca, V cb, V cc,
+        float iwa, float iwb, float iwc,
+        V na, V nb, V nc,
+        Vector2 uva, Vector2 uvb, Vector2 uvc,
+        int key, int partGroup, V tintRgb, Surface? part,
+        in AnimeShader.PreparedMaterial mat, RenderLook look, in AnimeShader.LightRig light,
+        bool persp, float distD, bool bilinear,
+        bool blendMode, bool overHairMode, bool selected)
+    {
+        V u = b - a, v = c - a;
+        float det = u.X * v.Y - u.Y * v.X;
+        if (Math.Abs(det) < 1e-5f || (part != null && !part.TwoSided && det > 0)) return;
+
+        int w = fb.W, h = fb.H;
+        int left = Math.Max(0, (int)MathF.Min(a.X, MathF.Min(b.X, c.X)));
+        int right = Math.Min(w - 1, (int)MathF.Max(a.X, MathF.Max(b.X, c.X)));
+        int top = Math.Max(0, (int)MathF.Min(a.Y, MathF.Min(b.Y, c.Y)));
+        int bottom = Math.Min(h - 1, (int)MathF.Max(a.Y, MathF.Max(b.Y, c.Y)));
+        if (left > right || top > bottom) return;
+
+        float inv = 1f / det;
+        bool backFacing = det > 0;
+        bool hasTex = part?.Pixels != null;
+        bool isMask = part?.Alpha == "MASK";
+        bool isPartBlend = part?.Alpha == "BLEND";
+        int maskCut = isMask ? (int)(255f * part!.Cutoff) : 0;
+        byte layerByte = (byte)mat.RenderLayer;
+        byte outlineByte = (byte)(mat.Outline ? 1 : 0);
+        bool writeDepth = !blendMode && !overHairMode;
+        bool hasEm = fb.Emissive != null;
+
+        float djdx = v.Y * inv, djdy = -v.X * inv;
+        float dkdx = -u.Y * inv, dkdy = u.X * inv;
+
+        for (int y = top; y <= bottom; y++)
+        {
+            float dy = y + 0.5f - a.Y;
+            float dx0 = left + 0.5f - a.X;
+            float j = (dx0 * v.Y - dy * v.X) * inv;
+            float k = (dy * u.X - dx0 * u.Y) * inv;
+            int row = y * w;
+
+            for (int x = left; x <= right; x++, j += djdx, k += dkdx)
+            {
+                float i0 = 1f - j - k;
+                if (i0 < -1e-5f || j < -1e-5f || k < -1e-5f) continue;
+
+                float wi, wj, wk;
+                if (persp)
+                {
+                    float pi = i0 * iwa, pj = j * iwb, pk = k * iwc;
+                    float invSum = 1f / (pi + pj + pk);
+                    wi = pi * invSum; wj = pj * invSum; wk = pk * invSum;
+                }
+                else { wi = i0; wj = j; wk = k; }
+
+                float z = a.Z * wi + b.Z * wj + c.Z * wk;
+                int addr = row + x;
+                float curDepth = fb.Depth[addr];
+
+                // Depth test (with brow/lash-over-hair support when overHairMode == true).
+                bool isOverHair = false;
+                if (overHairMode)
+                {
+                    if (z < curDepth - 0.0008f)
+                    {
+                        // Allow compositing gently over hair bangs ONLY when:
+                        // 1) occluding pixel is hair (Layer == 1),
+                        // 2) this brow/lash triangle is front-facing (not bleeding through back of head),
+                        // 3) depth gap is within bangs-to-brow thickness (<= 0.095m).
+                        if (fb.Layer[addr] == 1 && !backFacing && (curDepth - z) <= 0.095f)
+                            isOverHair = true;
+                        else
+                            continue;
+                    }
+                }
+                else if (blendMode)
+                {
+                    if (z < curDepth - 0.0002f) continue;
+                }
+                else
+                {
+                    // Early-Z reject BEFORE texture sampling & cel shading!
+                    if (z < curDepth) continue;
+                }
+
+                V albedo = tintRgb;
+                float alpha = mat.Opacity;
+                Vector2 uv = default;
+                if (hasTex)
+                {
+                    uv = uva * wi + uvb * wj + uvc * wk;
+                    int tex = (bilinear || part!.LinearClamp)
+                        ? AnimeShader.SampleBilinear(part!, uv)
+                        : AnimeShader.SampleNearest(part!, uv);
+                    int texA = tex >>> 24;
+                    if (isMask && texA < maskCut) continue;
+                    if (isPartBlend || blendMode || overHairMode)
+                    {
+                        if (isPartBlend) alpha *= texA * (1f / 255f);
+                        if (alpha <= 0.003f) continue;
+                    }
+                    albedo *= AnimeShader.UnpackRgb(tex);
+                }
+
+                V n = na * wi + nb * wj + nc * wk;
+                if (backFacing) n = -n;
+                n = n.LengthSquared() > 1e-12f ? V.Normalize(n) : V.UnitZ;
+
+                if (isOverHair && n.Z < 0.05f) continue;
+
+                V viewDir = persp
+                    ? V.Normalize(new V(0, 0, distD) - (ca * wi + cb * wj + cc * wk))
+                    : V.UnitZ;
+
+                int col = AnimeShader.ShadePixel(look, albedo, n, viewDir, uv, mat, light, out V emOut);
+
+                if (isOverHair)
+                {
+                    float effA = Math.Clamp(alpha * mat.OverHairAlpha, 0f, 1f);
+                    col = BlendRgb(col, fb.Rgb[addr], effA);
+                    fb.Rgb[addr] = col;
+                    // Keep hair depth & outline intact so bangs outline isn't broken.
+                    continue;
+                }
+
+                if (alpha < 0.996f)
+                {
+                    col = BlendRgb(col, fb.Rgb[addr], alpha);
+                }
+
+                fb.Rgb[addr] = selected ? ((col & 0xfefefe) >> 1) + 0x307267 : col;
+
+                if (hasEm && (emOut.X > 0f || emOut.Y > 0f || emOut.Z > 0f))
+                {
+                    fb.Emissive![addr] = writeDepth ? emOut : fb.Emissive[addr] + emOut * alpha;
+                }
+
+                if (writeDepth)
+                {
+                    fb.Depth[addr] = z;
+                    fb.Hit[addr] = key;
+                    fb.Normals[addr] = n;
+                    fb.Layer[addr] = layerByte;
+                    fb.OutlineMask[addr] = outlineByte;
+                    fb.PartGroup[addr] = partGroup;
+                }
+                else if (overHairMode && alpha >= 0.99f)
+                {
+                    fb.Depth[addr] = z;
+                    fb.Hit[addr] = key;
+                    fb.Layer[addr] = layerByte;
+                    fb.OutlineMask[addr] = outlineByte;
+                }
+                else if (fb.Hit[addr] == 0)
+                {
+                    fb.Hit[addr] = key;
+                    fb.OutlineMask[addr] = outlineByte;
+                }
+            }
+        }
+
+        if (Wire)
+        {
+            Line(fb, a, b, 0x283145, true); Line(fb, b, c, 0x283145, true); Line(fb, c, a, 0x283145, true);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    static int BlendRgb(int src, int dst, float alpha)
+    {
+        int a = Math.Clamp((int)(alpha * 255f + 0.5f), 0, 255);
+        int ia = 255 - a;
+        int r = (((src >> 16) & 255) * a + ((dst >> 16) & 255) * ia) / 255;
+        int g = (((src >> 8) & 255) * a + ((dst >> 8) & 255) * ia) / 255;
+        int b = ((src & 255) * a + (dst & 255) * ia) / 255;
+        return (r << 16) | (g << 8) | b;
+    }
+
+    static float ClassicLight(V n) => Math.Clamp(.80f + .29f * V.Dot(n, new(-.42f, .66f, .62f)), .55f, 1.06f);
     static int Tint(int c, int t) => (((c >> 16 & 255) * (t >> 16 & 255) / 255) << 16) + (((c >> 8 & 255) * (t >> 8 & 255) / 255) << 8) + (c & 255) * (t & 255) / 255;
     static int Shade(int c, float l) => Math.Min(255, (int)((c >> 16 & 255) * l)) * 65536 + Math.Min(255, (int)((c >> 8 & 255) * l)) * 256 + Math.Min(255, (int)((c & 255) * l));
-    // Sample at texel centres with the same linear clamp as the GLB sampler.
-    static int PortraitPixel(Surface part, Vector2 uv)
+
+    void TriangleClassic(
+        FrameBuffers fb, V a, V b, V c, float iwa, float iwb, float iwc,
+        int key, int color, Surface? part, float l0, float l1, float l2,
+        int ia, int ib, int ic, bool selected, bool persp, bool bilinear, bool blendMode, float styleOpacity)
     {
-        float x = Math.Clamp(uv.X * part.W - .5f, 0, part.W - 1);
-        float y = Math.Clamp(uv.Y * part.H - .5f, 0, part.H - 1);
-        int a = (int)y * part.W + (int)x, b = a + ((int)x + 1 < part.W ? 1 : 0);
-        int dy = (int)y + 1 < part.H ? part.W : 0;
-        var pixels = part.Pixels!;
-        int Blend(int left, int right, float t)
-        {
-            int w = (int)(256 * t);
-            int rb = ((left & 0xff00ff) * (256 - w) + (right & 0xff00ff) * w) >>> 8;
-            int g = ((left & 0xff00) * (256 - w) + (right & 0xff00) * w) >>> 8;
-            return (rb & 0xff00ff) | (g & 0xff00);
-        }
-        return Blend(Blend(pixels[a], pixels[b], x - (int)x),
-            Blend(pixels[a + dy], pixels[b + dy], x - (int)x), y - (int)y);
+        bool hasUv = part?.Pixels != null && part.Uv.Length > 0;
+        Vector2 uva = hasUv ? part!.Uv[ia] : default, uvb = hasUv ? part!.Uv[ib] : default, uvc = hasUv ? part!.Uv[ic] : default;
+        TriangleClassicUv(fb, a, b, c, iwa, iwb, iwc, key, color, part, l0, l1, l2, uva, uvb, uvc, selected, persp, bilinear, blendMode, styleOpacity);
     }
-    void Triangle(V a, V b, V c, int key, int color, Surface? part, float l0, float l1, float l2, int ia, int ib, int ic, bool selected)
+
+    void TriangleClassicUv(
+        FrameBuffers fb, V a, V b, V c, float iwa, float iwb, float iwc,
+        int key, int color, Surface? part, float l0, float l1, float l2,
+        Vector2 uva, Vector2 uvb, Vector2 uvc, bool selected, bool persp, bool bilinear, bool blendMode, float styleOpacity)
     {
         V u = b - a, v = c - a;
         float det = u.X * v.Y - u.Y * v.X;
         if (Math.Abs(det) < .00001f || (part != null && !part.TwoSided && det > 0)) return;
-        int left = Math.Max(0, (int)MathF.Min(a.X, MathF.Min(b.X, c.X))), right = Math.Min(WidthPx - 1, (int)MathF.Max(a.X, MathF.Max(b.X, c.X)));
-        int top = Math.Max(0, (int)MathF.Min(a.Y, MathF.Min(b.Y, c.Y))), bottom = Math.Min(HeightPx - 1, (int)MathF.Max(a.Y, MathF.Max(b.Y, c.Y)));
+        int w = fb.W, h = fb.H;
+        int left = Math.Max(0, (int)MathF.Min(a.X, MathF.Min(b.X, c.X))), right = Math.Min(w - 1, (int)MathF.Max(a.X, MathF.Max(b.X, c.X)));
+        int top = Math.Max(0, (int)MathF.Min(a.Y, MathF.Min(b.Y, c.Y))), bottom = Math.Min(h - 1, (int)MathF.Max(a.Y, MathF.Max(b.Y, c.Y)));
         float inv = 1 / det;
+        bool hasTex = part?.Pixels != null;
+        bool isMask = part?.Alpha == "MASK";
+        bool isPartBlend = part?.Alpha == "BLEND";
+        int maskCut = isMask ? (int)(255 * part!.Cutoff) : 0;
+
         for (int y = top; y <= bottom; y++) for (int x = left; x <= right; x++)
         {
             float dx = x + .5f - a.X, dy = y + .5f - a.Y;
             float j = (dx * v.Y - dy * v.X) * inv, k = (dy * u.X - dx * u.Y) * inv, i = 1 - j - k;
             if (i < -.00001f || j < -.00001f || k < -.00001f) continue;
-            float z = a.Z * i + b.Z * j + c.Z * k;
-            int address = y * WidthPx + x;
-            if (z < depth[address]) continue;
-            int col = color, opacity = 255;
-            if (part?.Pixels != null)
+
+            float wi, wj, wk;
+            if (persp)
             {
-                var uv = part.Uv[ia] * i + part.Uv[ib] * j + part.Uv[ic] * k;
-                int tex = part.LinearClamp ? PortraitPixel(part, uv) :
-                    part.Pixels[Math.Clamp((int)(uv.Y * part.H), 0, part.H - 1) * part.W + Math.Clamp((int)(uv.X * part.W), 0, part.W - 1)];
-                if (part.Alpha == "MASK" && (tex >>> 24) < 255 * part.Cutoff) continue;
-                if (part.Alpha == "BLEND")
+                float pi = i * iwa, pj = j * iwb, pk = k * iwc;
+                float invSum = 1f / (pi + pj + pk);
+                wi = pi * invSum; wj = pj * invSum; wk = pk * invSum;
+            }
+            else { wi = i; wj = j; wk = k; }
+
+            float z = a.Z * wi + b.Z * wj + c.Z * wk;
+            int address = y * w + x;
+            if (z < fb.Depth[address]) continue;
+
+            int col = color;
+            float op = styleOpacity;
+            if (hasTex)
+            {
+                var uv = uva * wi + uvb * wj + uvc * wk;
+                int tex = (bilinear || part!.LinearClamp)
+                    ? AnimeShader.SampleBilinear(part!, uv)
+                    : AnimeShader.SampleNearest(part!, uv);
+                if (isMask && (tex >>> 24) < maskCut) continue;
+                if (isPartBlend)
                 {
-                    opacity = tex >>> 24;
-                    if (opacity == 0) continue;
+                    int texA = tex >>> 24;
+                    if (texA == 0) continue;
+                    op *= texA * (1f / 255f);
                 }
                 col = Tint(tex, color);
             }
-            col = Shade(col, i * l0 + j * l1 + k * l2);
-            if (opacity != 255)
+            col = Shade(col, wi * l0 + wj * l1 + wk * l2);
+            if (op < 0.996f)
             {
-                int below = Rgb[address];
-                int Mix(int shift) => (((col >> shift & 255) * opacity + (below >> shift & 255) * (255 - opacity)) / 255) << shift;
-                col = Mix(16) | Mix(8) | Mix(0);
+                if (op <= 0.003f) continue;
+                col = BlendRgb(col, fb.Rgb[address], op);
             }
-            Rgb[address] = selected ? ((col & 0xfefefe) >> 1) + 0x307267 : col;
-            depth[address] = z; hit[address] = key;
+            fb.Rgb[address] = selected ? ((col & 0xfefefe) >> 1) + 0x307267 : col;
+            if (!blendMode)
+            {
+                fb.Depth[address] = z; fb.Hit[address] = key;
+            }
+            else if (fb.Hit[address] == 0)
+            {
+                fb.Hit[address] = key;
+            }
         }
         if (Wire)
         {
-            Line(a, b, 0x283145, true); Line(b, c, 0x283145, true); Line(c, a, 0x283145, true);
+            Line(fb, a, b, 0x283145, true); Line(fb, b, c, 0x283145, true); Line(fb, c, a, 0x283145, true);
         }
     }
-    void Line(V a, V b, int color, bool test)
+
+    static void Line(FrameBuffers fb, V a, V b, int color, bool test)
     {
+        int w = fb.W, h = fb.H;
         int steps = (int)Math.Min(12000, Math.Max(Math.Abs(b.X - a.X), Math.Abs(b.Y - a.Y))) + 1;
         for (int i = 0; i <= steps; i++)
         {
             var p = V.Lerp(a, b, (float)i / steps);
             int x = (int)p.X, y = (int)p.Y;
-            if (x < 0 || x >= WidthPx || y < 0 || y >= HeightPx) continue;
-            int j = y * WidthPx + x;
-            if (!test || p.Z >= depth[j] - .003f) Rgb[j] = color;
+            if (x < 0 || x >= w || y < 0 || y >= h) continue;
+            int j = y * w + x;
+            if (!test || p.Z >= fb.Depth[j] - .003f) fb.Rgb[j] = color;
         }
     }
 }
