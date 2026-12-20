@@ -627,47 +627,137 @@ public static class AccessoryGenerator
         V kneeP = m.Bone(left ? "leftLowerLeg" : "rightLowerLeg");
 
         float t = Math.Clamp(spec.At, 0.18f, 0.75f);
-        V center = V.Lerp(hipP, kneeP, t);
-        float r = m.ThighRadius * float.Lerp(1.02f, 0.82f, t) + 0.0025f;
-        // Measure exact thigh cross-section from skin_body at center.Y (filtering strictly near hipP.X to exclude A-pose hands!)
-        var skinPart = rig.Parts.Find(p => p.Name == "skin_body");
-        if (skinPart != null)
-        {
-            float sx = 0f, sz = 0f; int cnt = 0;
-            foreach (var v in skinPart.Vertices)
-            {
-                if (MathF.Abs(v.X - center.X) > 0.11f || MathF.Abs(v.Z - center.Z) > 0.11f) continue;
-                if (MathF.Abs(v.Y - center.Y) < 0.022f) { sx += v.X; sz += v.Z; cnt++; }
-            }
-            if (cnt > 6)
-            {
-                float cx = sx / cnt, cz = sz / cnt;
-                float sumR = 0f;
-                foreach (var v in skinPart.Vertices)
-                {
-                    if (MathF.Abs(v.X - center.X) > 0.11f || MathF.Abs(v.Z - center.Z) > 0.11f) continue;
-                    if (MathF.Abs(v.Y - center.Y) < 0.022f)
-                        sumR += MathF.Sqrt((v.X - cx) * (v.X - cx) + (v.Z - cz) * (v.Z - cz));
-                }
-                center = new V(cx, center.Y, cz);
-                r = Math.Clamp(sumR / cnt, 0.048f, 0.092f) + 0.0020f;
-            }
-        }
+        float centerY = float.Lerp(hipP.Y, kneeP.Y, t);
+        float yUpper = centerY + 0.011f;
+        float yLower = centerY - 0.011f;
 
         int strapRgb = RecipeColor.Parse(spec.Color, 0x232734);
         int gemRgb = RecipeColor.Parse(spec.GemColor ?? spec.AccentColor, 0x2FB5B0);
         int metalRgb = RecipeColor.Parse(spec.MetalColor, 0xD9B566);
 
+        float gemIrid = spec.Iridescence > 0f ? Math.Clamp(spec.Iridescence, 0f, 1f) : 0.68f;
+        float gemCoat = spec.Clearcoat > 0f ? Math.Clamp(spec.Clearcoat, 0f, 1f) : 0.75f;
+        var strapStyle = new MaterialStyle { Roughness = 0.22f, Specular = 0.85f, Clearcoat = 0.78f, ClearcoatRoughness = 0.08f, Rim = 0.42f, Outline = true };
+        var gemStyle = new MaterialStyle { Roughness = 0.10f, Specular = 1.0f, Clearcoat = gemCoat, ClearcoatRoughness = 0.05f, Iridescence = gemIrid, Emissive = 0.40f, Rim = 0.60f, Outline = false };
+        var metalStyle = new MaterialStyle { Roughness = 0.18f, Specular = 1.0f, Metallic = 0.92f, Anisotropy = Math.Clamp(spec.Anisotropy, 0f, 1f), Rim = 0.55f };
+
+        var skinPart = rig.Parts.Find(p => p.Name == "skin_body");
         var strapMb = new MeshBuilder();
         var gemMb = new MeshBuilder();
         var metalMb = new MeshBuilder();
+        float sideSign = left ? 1f : -1f;
 
-        // Double sleek thigh garter straps
+        if (skinPart != null && skinPart.Indices.Length > 0)
+        {
+            // Project 32-segment conformal thigh garter rings DIRECTLY onto actual skin_body thigh triangles
+            // at exact yUpper & yLower (works at ANY height regardless of VRoid mesh ring spacing — 0.0mm air gap!).
+            V boneCenter = V.Lerp(hipP, kneeP, t);
+            var legSet = new HashSet<int> { legB, m.BoneIdx(left ? "leftLowerLeg" : "rightLowerLeg") };
+            // Collect only triangles on the target leg near centerY so inner/opposite thigh can never be hit!
+            var legTris = new List<int>();
+            for (int ti = 0; ti + 2 < skinPart.Indices.Length; ti += 3)
+            {
+                int ia = skinPart.Indices[ti], ib = skinPart.Indices[ti + 1], ic = skinPart.Indices[ti + 2];
+                float midY = (skinPart.Vertices[ia].Y + skinPart.Vertices[ib].Y + skinPart.Vertices[ic].Y) * (1f / 3f);
+                float midX = (skinPart.Vertices[ia].X + skinPart.Vertices[ib].X + skinPart.Vertices[ic].X) * (1f / 3f);
+                if (MathF.Abs(midY - centerY) > 0.08f) continue;
+                if ((left && midX <= 0.002f) || (!left && midX >= -0.002f)) continue;
+                if (BodyMetrics.BoneWeightSum(skinPart, ia, legSet) < 0.45f) continue;
+                legTris.Add(ia); legTris.Add(ib); legTris.Add(ic);
+            }
+
+            if (legTris.Count >= 9)
+            {
+                var legSub = new Surface
+                {
+                    Vertices = skinPart.Vertices,
+                    Normals = skinPart.Normals,
+                    Indices = legTris.ToArray()
+                };
+                // Compute true centroid of the target thigh slice at centerY
+                V cSum = V.Zero; int cCnt = 0;
+                for (int k = 0; k < legTris.Count; k++)
+                {
+                    V v = skinPart.Vertices[legTris[k]];
+                    if (MathF.Abs(v.Y - centerY) < 0.04f) { cSum += v; cCnt++; }
+                }
+                V sliceCenter = cCnt > 0 ? new V(cSum.X / cCnt, centerY, cSum.Z / cCnt) : boneCenter;
+
+                void AddConformalThighStrap(float bandY, float height, float thick)
+                {
+                    const int segs = 32;
+                    var ringP = new V[segs];
+                    var ringN = new V[segs];
+                    for (int s = 0; s < segs; s++)
+                    {
+                        float a = (float)s / segs * MathF.Tau;
+                        V ray = new(MathF.Sin(a), 0f, MathF.Cos(a));
+                        var hit = GarmentGenerator.ProjectOntoSurface(legSub, new V(sliceCenter.X + ray.X * 0.22f, bandY, sliceCenter.Z + ray.Z * 0.22f));
+                        ringP[s] = new V(hit.Point.X, bandY, hit.Point.Z);
+                        ringN[s] = V.Normalize(new V(hit.Normal.X, 0f, hit.Normal.Z).LengthSquared() > 1e-4f
+                            ? new V(hit.Normal.X, 0f, hit.Normal.Z) : ray);
+                    }
+                    // Smooth 3-tap around ring
+                    var smP = new V[segs];
+                    for (int s = 0; s < segs; s++)
+                        smP[s] = (ringP[(s + segs - 1) % segs] + ringP[s] * 2f + ringP[(s + 1) % segs]) * 0.25f;
+
+                    int baseV = strapMb.Vertices.Count;
+                    float hh = height * 0.5f;
+                    for (int s = 0; s <= segs; s++)
+                    {
+                        int si = s % segs;
+                        float u = (float)s / segs;
+                        V p = smP[si], n = ringN[si];
+                        strapMb.AddVertex(p + n * (0.0022f + thick) + new V(0, hh, 0), n, new Vector2(u, 0), legB);
+                        strapMb.AddVertex(p + n * (0.0022f + thick) - new V(0, hh, 0), n, new Vector2(u, 1), legB);
+                        strapMb.AddVertex(p + n * 0.0012f + new V(0, hh, 0), V.UnitY, new Vector2(u, 0), legB);
+                        strapMb.AddVertex(p + n * 0.0012f - new V(0, hh, 0), -V.UnitY, new Vector2(u, 1), legB);
+                    }
+                    for (int s = 0; s < segs; s++)
+                    {
+                        int a = baseV + s * 4, b = a + 4;
+                        strapMb.AddQuad(a, a + 1, b + 1, b);
+                        strapMb.AddQuad(a, b, b + 2, a + 2);
+                        strapMb.AddQuad(a + 1, a + 3, b + 3, b + 1);
+                    }
+                }
+
+                AddConformalThighStrap(yUpper, 0.012f, 0.0032f);
+                AddConformalThighStrap(yLower, 0.009f, 0.0028f);
+
+                // Place 4 faceted diamond gems + silver bezels flush on the upper conformal garter strap!
+                for (int i = -1; i <= 2; i++)
+                {
+                    float a = sideSign * (0.20f + i * 0.56f);
+                    V dir = new(MathF.Sin(a), 0f, MathF.Cos(a));
+                    var hit = GarmentGenerator.ProjectOntoSurface(legSub, new V(sliceCenter.X + dir.X * 0.22f, yUpper, sliceCenter.Z + dir.Z * 0.22f));
+                    V outN = V.Normalize(new V(hit.Normal.X, 0f, hit.Normal.Z).LengthSquared() > 1e-4f
+                        ? new V(hit.Normal.X, 0f, hit.Normal.Z) : dir);
+                    V perp = V.Normalize(V.Cross(outN, V.UnitY));
+                    V pos = new V(hit.Point.X, yUpper, hit.Point.Z) + outN * 0.0068f;
+                    AddFacetedDiamond(gemMb, pos, V.UnitY, perp, outN, 0.010f, 0.0070f, 0.0038f, legB);
+                    metalMb.AddTorus(pos - outN * 0.0008f, perp, V.UnitY, 0.0080f, 0.0018f, 12, 6, legB);
+                }
+
+                var strapSurf = strapMb.ToSurface("acc_thigh_garter", "Accessories", strapRgb, strapStyle, recomputeNormals: true);
+                var gemSurf = gemMb.ToSurface("acc_garter_gems", "Accessories", gemRgb, gemStyle);
+                var metalSurf = metalMb.ToSurface("acc_garter_metal", "Accessories", metalRgb, metalStyle);
+                CopyNearestWeights(strapSurf, skinPart);
+                CopyNearestWeights(gemSurf, skinPart);
+                CopyNearestWeights(metalSurf, skinPart);
+                rig.Parts.Add(strapSurf);
+                rig.Parts.Add(gemSurf);
+                rig.Parts.Add(metalSurf);
+                return;
+            }
+        }
+
+        // Fallback if skin_body missing
+        V center = V.Lerp(hipP, kneeP, t);
+        float r = Math.Clamp(m.ThighRadius * float.Lerp(1.00f, 0.82f, t), 0.050f, 0.082f) + 0.0025f;
         AddCylinderBand(strapMb, center + new V(0, 0.010f, 0), r, r, 0.013f, 0.0035f, 28, legB);
         AddCylinderBand(strapMb, center - new V(0, 0.012f, 0), r * 0.985f, r * 0.985f, 0.009f, 0.0032f, 28, legB);
-
-        // Diamond electric-teal gem studs around front/outer thigh
-        float sideSign = left ? 1f : -1f;
         for (int i = -1; i <= 2; i++)
         {
             float a = sideSign * (0.25f + i * 0.55f);
@@ -677,26 +767,9 @@ public static class AccessoryGenerator
             AddFacetedDiamond(gemMb, pos, V.UnitY, perp, dir, 0.011f, 0.0075f, 0.0045f, legB);
             metalMb.AddTorus(pos - dir * 0.001f, perp, V.UnitY, 0.0085f, 0.0018f, 12, 6, legB);
         }
-
-        float gemIrid = spec.Iridescence > 0f ? Math.Clamp(spec.Iridescence, 0f, 1f) : 0.68f;
-        float gemCoat = spec.Clearcoat > 0f ? Math.Clamp(spec.Clearcoat, 0f, 1f) : 0.75f;
-        var strapStyle = new MaterialStyle { Roughness = 0.25f, Specular = 0.80f, Clearcoat = 0.72f, ClearcoatRoughness = 0.09f, Rim = 0.40f };
-        var gemStyle = new MaterialStyle { Roughness = 0.10f, Specular = 1.0f, Clearcoat = gemCoat, ClearcoatRoughness = 0.05f, Iridescence = gemIrid, Emissive = 0.40f, Rim = 0.60f, Outline = false };
-        var metalStyle = new MaterialStyle { Roughness = 0.18f, Specular = 1.0f, Metallic = 0.92f, Anisotropy = Math.Clamp(spec.Anisotropy, 0f, 1f), Rim = 0.55f };
-
-        var strapSurf = strapMb.ToSurface("acc_thigh_garter", "Accessories", strapRgb, strapStyle, recomputeNormals: true);
-        var gemSurf = gemMb.ToSurface("acc_garter_gems", "Accessories", gemRgb, gemStyle);
-        var metalSurf = metalMb.ToSurface("acc_garter_metal", "Accessories", metalRgb, metalStyle);
-        // Copy exact 4-bone skin weights from nearest skin_body thigh vertex so garter tracks hip+leg bend with zero drift!
-        if (skinPart != null)
-        {
-            CopyNearestWeights(strapSurf, skinPart);
-            CopyNearestWeights(gemSurf, skinPart);
-            CopyNearestWeights(metalSurf, skinPart);
-        }
-        rig.Parts.Add(strapSurf);
-        rig.Parts.Add(gemSurf);
-        rig.Parts.Add(metalSurf);
+        rig.Parts.Add(strapMb.ToSurface("acc_thigh_garter", "Accessories", strapRgb, strapStyle, recomputeNormals: true));
+        rig.Parts.Add(gemMb.ToSurface("acc_garter_gems", "Accessories", gemRgb, gemStyle));
+        rig.Parts.Add(metalMb.ToSurface("acc_garter_metal", "Accessories", metalRgb, metalStyle));
     }
 
     static void CopyNearestWeights(Surface dst, Surface skin)
