@@ -80,12 +80,15 @@ These are the sliders under **Character** in the editor, with the same limits. 1
 | `set armLength 1.1` | 0.75 | 1.25 |
 | `set legWidth 1.1` | 0.75 | 1.25 |
 | `set handSize 1.1` | 0.7 | 1.4 |
+| `set chest 1.15` | 0.85 | 1.3 |
+| `set waist 0.9` | 0.8 | 1.2 |
+| `set hips 1.15` | 0.85 | 1.3 |
 | `set hairLength 1.5` | 0.6 | 2.1 |
 | `set hairVolume 1.1` | 0.97 | 1.22 |
 | `set skirtLength 1.3` | 0.85 | 1.75 |
 | `set skirtFlare 1.2` | 0.9 | 1.45 |
 
-`reset hairLength` puts one setting back. `reset all` puts them all back. Wren wears trousers, so she has no skirt settings.
+Chest, waist and hips reshape the body and the clothes on it together. `reset hairLength` puts one setting back. `reset all` puts them all back. Wren wears trousers, so she has no skirt settings.
 
 ### Colours
 

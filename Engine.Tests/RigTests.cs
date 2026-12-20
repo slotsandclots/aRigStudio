@@ -92,6 +92,66 @@ public class RigTests
         Assert.NotEqual(plain, aria.Parts.First(p => p.Name == "bottom").World);
     }
 
+    [Theory]
+    [InlineData("Mira"), InlineData("Nova"), InlineData("Aria"), InlineData("Wren")]
+    public void ChestWaistAndHipsReshapeOnlyTheTorso(string model)
+    {
+        var rig = new Rig(model);
+        var scene = new Scene { Model = model };
+        rig.Update(scene);
+        var plain = rig.Parts.Select(p => p.Vertices.ToArray()).ToArray();
+        // Measure the same points before and after: a slice at the bust, the waist and the hips.
+        float bust = rig.Rest["upperChest"].Y + .02f, belly = (rig.Rest["spine"].Y + rig.Rest["chest"].Y) / 2, seat = rig.Rest["hips"].Y;
+        (int part, int point)[] Slice(float y) => plain.SelectMany((points, p) => points.Select((v, i) => (v, p, i)))
+            .Where(x => Math.Abs(x.v.Y - y) < .02f && Math.Abs(x.v.X) < .12f).Select(x => (x.p, x.i)).ToArray();
+        float Forward((int part, int point)[] slice) => slice.Max(x => rig.Parts[x.part].Vertices[x.point].Z);
+        float Wide((int part, int point)[] slice) => slice.Average(x => Math.Abs(rig.Parts[x.part].Vertices[x.point].X));
+        var atBust = Slice(bust); var atWaist = Slice(belly); var atHips = Slice(seat);
+        float chest = Forward(atBust), waist = Wide(atWaist), hips = Wide(atHips);
+
+        scene.Values["chest"] = 1.3f; scene.Values["waist"] = .8f; scene.Values["hips"] = 1.3f;
+        rig.Update(scene);
+        Assert.True(Forward(atBust) > chest + .01f, "Chest did not grow");
+        Assert.True(Wide(atWaist) < waist * .95f, "Waist did not narrow");
+        Assert.True(Wide(atHips) > hips * 1.08f, "Hips did not widen");
+        // The head, hands and feet stay exactly where they were.
+        float head = rig.Rest["head"].Y, ankle = rig.Rest["leftFoot"].Y + .05f, wrist = Math.Abs(rig.Rest["leftHand"].X);
+        for (int p = 0; p < plain.Length; p++)
+            for (int i = 0; i < plain[p].Length; i++)
+                if (plain[p][i].Y > head || plain[p][i].Y < ankle || Math.Abs(plain[p][i].X) > wrist)
+                    Assert.True(plain[p][i] == rig.Parts[p].Vertices[i], rig.Parts[p].Name + " moved outside the torso");
+        Assert.All(rig.Parts, p => Assert.All(p.Normals, n => Assert.True(float.IsFinite(n.X + n.Y + n.Z))));
+
+        // Setting them back to 1 restores the character exactly, with nothing marked as changed.
+        scene.Values["chest"] = 1; scene.Values.Remove("waist"); scene.Values.Remove("hips");
+        rig.Update(scene);
+        for (int p = 0; p < plain.Length; p++) Assert.Equal(plain[p], rig.Parts[p].Vertices);
+        Assert.DoesNotContain(rig.Parts, p => p.Styled);
+    }
+
+    [Fact]
+    public void BodyShapeIsSavedExportedAndKeepsTheSkirtSettings()
+    {
+        var scene = new Scene { Model = "Aria" };
+        scene.Values["hips"] = 1.2f; scene.Values["skirtFlare"] = 1.3f;
+        var rig = new Rig("Aria");
+        rig.Update(scene);
+        var skirt = rig.Parts.First(p => p.Name == "bottom").Vertices.ToArray();
+        var only = new Scene { Model = "Aria" };
+        only.Values["skirtFlare"] = 1.3f;
+        rig.Update(only);
+        Assert.NotEqual(skirt, rig.Parts.First(p => p.Name == "bottom").Vertices);
+
+        var read = Scene.Read(scene.Pack());
+        Assert.Equal(1.2f, read.Get("hips"));
+        rig.Update(read);
+        var shaped = Export.Glb(read, rig);
+        rig.Update(new Scene { Model = "Aria" });
+        var plain = Export.Glb(new Scene { Model = "Aria" }, rig);
+        Mesh.GltfJson(shaped);
+        Assert.NotEqual(plain, shaped);
+    }
+
     [Fact]
     public void BindingKeepsRestPoseAndBendsWithJoint()
     {

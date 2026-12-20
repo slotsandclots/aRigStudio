@@ -21,6 +21,33 @@ public sealed class Surface
     public ushort[] Bones = [];
     public float[] Weights = [];
     public V[][] Morphs = [];
+    // How much of each point belongs to the torso (chest and waist) and to the hips and
+    // upper legs, from its joint weights. Arms, head and lower legs count as zero.
+    public float[] Torso = [], Seat = [];
+    public void Restore()
+    {
+        Original.CopyTo(Vertices, 0); OriginalNormals.CopyTo(Normals, 0);
+        Styled = false;
+    }
+    // Widens or narrows the body inside one band of height, fading out above and below it.
+    // Front is how strongly the front half moves forward and back how strongly the back half does.
+    public void Swell(float[] share, float amount, float centre, float reach, float axis, float side, float front, float back)
+    {
+        if (amount == 0 || reach <= 0) return;
+        for (int i = 0; i < Vertices.Length; i++)
+        {
+            if (share[i] == 0) continue;
+            var v = Vertices[i];
+            float near = 1 - Math.Abs(v.Y - centre) / reach;
+            if (near <= 0) continue;
+            float a = amount * share[i] * near * near * (3 - 2 * near);
+            float sx = 1 + a * side, sz = 1 + a * (v.Z > axis ? front : back);
+            Vertices[i] = new(v.X * sx, v.Y, axis + (v.Z - axis) * sz);
+            var n = Normals[i];
+            Normals[i] = V.Normalize(new V(n.X / sx, n.Y, n.Z / sz));
+        }
+        Styled = true;
+    }
     public void Shape(Scene scene, float top, float bottom)
     {
         bool hair = Name.StartsWith("hair", StringComparison.Ordinal);
@@ -73,6 +100,8 @@ public sealed partial class Rig
     public string[] Expressions = [];
     public Dictionary<string, M> World = [];
     public Dictionary<string, V[]> Posed = [];
+    // Where each built-in joint sits before any posing.
+    public Dictionary<string, V> Rest = [];
     public M ForPoint(Prop p, int index)
     {
         if (p.Skin is not { } skin) return World[p.Id];
@@ -113,6 +142,7 @@ public sealed partial class Rig
             Base.Add(bone);
             var mat = M.CreateTranslation(bone.Offset) * Parent(bone.Parent);
             World.Add(bone.Name, mat);
+            Rest[bone.Name] = mat.Translation;
             M.Invert(mat, out var inv);
             bind.Add(inv);
         }
@@ -141,10 +171,9 @@ public sealed partial class Rig
                     Morphs = pr["targets"]?.AsArray().Select(m => Read<V>(m!["POSITION"])).ToArray() ?? []
                 };
                 s.World = new V[s.Vertices.Length]; s.Directions = new V[s.Vertices.Length];
-                if (s.Name.StartsWith("hair") || s.Name.StartsWith("bottom"))
-                {
-                    s.Original = s.Vertices.ToArray(); s.OriginalNormals = s.Normals.ToArray();
-                }
+                s.Original = s.Vertices.ToArray(); s.OriginalNormals = s.Normals.ToArray();
+                s.Torso = Share(s, ["hips", "spine", "chest", "upperChest"]);
+                s.Seat = Share(s, ["hips", "spine", "leftUpperLeg", "rightUpperLeg"]);
                 if (pbr["baseColorFactor"] is { } f) s.Color = ToColor(ArrayOf(f));
                 if (pbr["baseColorTexture"] is { } tex)
                 {
@@ -164,14 +193,41 @@ public sealed partial class Rig
     T[] Read<T>(JsonNode? n) where T : struct => MemoryMarshal.Cast<byte, T>(View(Source["accessors"]![Index(n)]!["bufferView"])).ToArray();
     public M Parent(string id) => id == "" ? M.Identity : World[id];
     public float[] Face(Scene scene) => Expressions.Select(name => scene.Get("f/" + name)).ToArray();
+    float[] Share(Surface s, string[] joints)
+    {
+        var counted = Base.Select(b => joints.Contains(b.Name)).ToArray();
+        var share = new float[s.Vertices.Length];
+        for (int k = 0; k < s.Weights.Length; k++)
+            if (s.Weights[k] != 0 && s.Bones[k] < counted.Length && counted[s.Bones[k]]) share[k / 4] += s.Weights[k];
+        return share;
+    }
     public void Style(Scene s)
     {
+        var shaped = new HashSet<Surface>();
         foreach (string group in new[] { "hair", "bottom" })
         {
             if (group == "bottom" && !Scene.HasSkirt(Model)) continue;
             if (Parts.Find(p => p.Name == group) is not { } main) continue;
             var top = main.Original.Max(v => v.Y); var bottom = main.Original.Min(v => v.Y);
-            foreach (var part in Parts.Where(p => p.Name.StartsWith(group))) part.Shape(s, top, bottom);
+            foreach (var part in Parts.Where(p => p.Name.StartsWith(group))) { part.Shape(s, top, bottom); shaped.Add(part); }
+        }
+        // Chest, waist and hips reshape the body and everything worn on it together, so
+        // clothes keep covering the skin. 1 leaves the character as made.
+        float chest = s.Get("chest", 1) - 1, waist = s.Get("waist", 1) - 1, hips = s.Get("hips", 1) - 1;
+        bool body = (chest != 0 || waist != 0 || hips != 0) && new[] { "hips", "spine", "chest", "upperChest", "neck" }.All(Rest.ContainsKey);
+        foreach (var part in Parts)
+        {
+            if (!shaped.Contains(part))
+            {
+                if (!body && !part.Styled) continue;
+                part.Restore();
+            }
+            if (!body) continue;
+            float low = Rest["hips"].Y, belly = Rest["spine"].Y, ribs = Rest["chest"].Y, bust = Rest["upperChest"].Y, neck = Rest["neck"].Y;
+            float axis = Rest["spine"].Z;
+            part.Swell(part.Torso, chest, bust + (neck - bust) * .15f, (neck - ribs) * .55f, axis, .35f, 1, .25f);
+            part.Swell(part.Torso, waist, (belly + ribs) / 2, (bust - low) * .5f, axis, 1, 1, 1);
+            part.Swell(part.Seat, hips, low - (belly - low) * .25f, (belly - low) * 2.2f, axis, 1, 1, 1);
         }
     }
     public void Update(Scene s)

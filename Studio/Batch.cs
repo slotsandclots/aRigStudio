@@ -227,6 +227,9 @@ public sealed class Session
     ];
     static readonly (string Name, string Key, float Low, float High)[] Styling =
     [
+        ("chest", "chest", .85f, 1.3f),
+        ("waist", "waist", .8f, 1.2f),
+        ("hips", "hips", .85f, 1.3f),
         ("hairLength", "hairLength", .6f, 2.1f),
         ("hairVolume", "hairWidth", .97f, 1.22f),
         ("skirtLength", "skirtLength", .85f, 1.75f),
