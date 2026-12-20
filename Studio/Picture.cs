@@ -518,7 +518,7 @@ public sealed class Painter
             if (rs.Outlines)
             {
                 Func<int, bool>? isSelKey = hasSelection ? k => table[k].id == Selected : null;
-                AnimeShader.ApplyOutlines(fb.Rgb, fb.Hit, fb.Depth, fb.Normals, fb.OutlineMask, fb.SkinMask, fb.PartGroup, w, h, rs, renderScale, isSelKey);
+                AnimeShader.ApplyOutlines(fb.Rgb, fb.Hit, fb.Depth, fb.Normals, fb.OutlineMask, fb.SkinMask, fb.Layer, fb.PartGroup, w, h, rs, renderScale, isSelKey);
             }
         }
     }
@@ -1220,7 +1220,11 @@ public sealed class Painter
         bool hasTex = part?.Pixels != null;
         bool isMask = part?.Alpha == "MASK";
         bool isPartBlend = part?.Alpha == "BLEND";
-        int maskCut = isMask ? (int)(255f * part!.Cutoff) : 0;
+        bool isFishnet = (isMask || isPartBlend) && part != null
+            && (part.Name.Contains("fishnet", StringComparison.OrdinalIgnoreCase) || part.Name.Contains("lace", StringComparison.OrdinalIgnoreCase));
+        float maskCutF = isMask ? Math.Clamp(part!.Cutoff, 0.05f, 0.95f) : 0f;
+        float maskLowF = MathF.Max(0.02f, maskCutF - 0.14f);
+        float maskHighF = MathF.Min(0.99f, maskCutF + 0.14f);
         byte layerByte = (byte)mat.RenderLayer;
         byte outlineByte = (byte)(mat.Outline ? 1 : 0);
         byte skinByte = (byte)(mat.IsSkin ? 1 : 0);
@@ -1285,17 +1289,33 @@ public sealed class Painter
                 V albedo = tintRgb;
                 float alpha = mat.Opacity;
                 Vector2 uv = default;
+                bool maskSoftFringe = false;
                 if (hasTex)
                 {
                     uv = uva * wi + uvb * wj + uvc * wk;
                     int tex = (bilinear || part!.LinearClamp)
-                        ? AnimeShader.SampleBilinear(part!, uv)
+                        ? ((isMask || isPartBlend) ? AnimeShader.SampleBilinearAlphaAware(part!, uv) : AnimeShader.SampleBilinear(part!, uv))
                         : AnimeShader.SampleNearest(part!, uv);
-                    int texA = tex >>> 24;
-                    if (isMask && texA < maskCut) continue;
-                    if (isPartBlend || blendMode || overHairMode)
+                    float texAf = (tex >>> 24) * (1f / 255f);
+                    if (isMask)
                     {
-                        if (isPartBlend) alpha *= texA * (1f / 255f);
+                        if (texAf < maskLowF) continue;
+                        if (texAf < maskHighF)
+                        {
+                            float cov = AnimeShader.SmoothStep(maskLowF, maskHighF, texAf);
+                            if (cov <= 0.02f) continue;
+                            alpha *= cov;
+                            maskSoftFringe = cov < 0.78f;
+                        }
+                    }
+                    else if (isPartBlend || blendMode || overHairMode)
+                    {
+                        if (isPartBlend)
+                        {
+                            // Preserve crisp high-contrast dark fishnet threads over skin under bilinear/SSAA.
+                            float effectiveTexA = isFishnet ? AnimeShader.SmoothStep(0.10f, 0.72f, texAf) : texAf;
+                            alpha *= effectiveTexA;
+                        }
                         if (alpha <= 0.003f) continue;
                     }
                     albedo *= AnimeShader.UnpackRgb(tex);
@@ -1334,7 +1354,7 @@ public sealed class Painter
                     fb.Emissive![addr] = writeDepth ? emOut : fb.Emissive[addr] + emOut * alpha;
                 }
 
-                if (writeDepth)
+                if (writeDepth && !maskSoftFringe)
                 {
                     fb.Depth[addr] = z;
                     fb.Hit[addr] = key;

@@ -663,4 +663,82 @@ public class RenderTests : IDisposable
         Assert.Equal((180, 240), Png.Read(File.ReadAllBytes(Path.Combine(folder, "out", "lowangle.png"))) switch { var p => (p.w, p.h) });
         Assert.Equal((180, 240), Png.Read(File.ReadAllBytes(Path.Combine(folder, "out", "sil.png"))) switch { var p => (p.w, p.h) });
     }
+
+    [Fact]
+    public void Phase3TanBronzeSkinGetsMahoganyShadowsAndSatinSpecular()
+    {
+        var rig = new Rig("Empty");
+        var bronzeSphere = MakeSphere("skin_body", new(0, 0.9f, 0), 0.35f, 0xA87258,
+            new MaterialStyle { Roughness = 0.72f, Specular = 0.05f, Rim = 0.25f, ShadowTint = 0, Outline = false });
+        rig.Parts.Add(bronzeSphere);
+
+        var scene = new Scene
+        {
+            Model = "Empty",
+            Render = new RenderSettings { Look = RenderLook.Anime, Light = LightPreset.Dramatic, Outlines = false }
+        };
+        var painter = new Painter { Spin = 0, Tilt = 0, Grid = false, Center = new(0, 0.9f, 0), Zoom = 1.6f };
+        painter.Draw(scene, rig, 160, 160);
+
+        // Shadow side (lower-right of sphere) must be warm mahogany/terracotta (R > G > B), never chalky pink or grey.
+        var (sr, sg, sb) = Unpack(painter.Rgb[102 * 160 + 110]);
+        Assert.True(sr > sg + 12 && sg > sb + 4,
+            $"Expected warm mahogany/terracotta shadow on bronze skin (R > G > B), got RGB({sr},{sg},{sb})");
+
+        long SumBrightness()
+        {
+            long s = 0;
+            for (int i = 0; i < painter.Rgb.Length; i++)
+            {
+                if (!painter.Covered(i % 160, i / 160)) continue;
+                var (r, g, b) = Unpack(painter.Rgb[i]);
+                s += r + g + b;
+            }
+            return s;
+        }
+        long matteSum = SumBrightness();
+        bronzeSphere.Style!.Roughness = 0.26f;
+        bronzeSphere.Style.Specular = 0.65f;
+        painter.Draw(scene, rig, 160, 160);
+        long satinSum = SumBrightness();
+        Assert.True(satinSum > matteSum + 25000,
+            $"Satin bronze skin specular should visibly brighten highlight rolloff (matte={matteSum}, satin={satinSum})");
+    }
+
+    [Fact]
+    public void Phase3HairRibbonOverlapGetsCrispStrandOutlineAndFishnetHasZeroWhiteHalo()
+    {
+        var hairRig = new Rig("Empty");
+        var backLock = MakeQuad("hair_back", -0.35f, 0.55f, 0.35f, 1.25f, 0.000f, 0xA578E8,
+            new MaterialStyle { RenderLayer = 1, ReceiveShadow = false, Outline = true, Rim = 0, HairRing = 0 });
+        var frontLock = MakeQuad("hair_front", -0.05f, 0.55f, 0.35f, 1.25f, 0.012f, 0xA578E8,
+            new MaterialStyle { RenderLayer = 1, ReceiveShadow = false, Outline = true, Rim = 0, HairRing = 0 });
+        hairRig.Parts.Add(backLock);
+        hairRig.Parts.Add(frontLock);
+
+        var scene = new Scene
+        {
+            Model = "Empty",
+            Render = new RenderSettings { Look = RenderLook.Soft, Outlines = true, OutlineWidth = 1.0f, OutlineColor = 0x161220 }
+        };
+        var painter = new Painter { Spin = 0, Tilt = 0, Grid = false, Center = new(0, 0.9f, 0), Zoom = 1.8f };
+        painter.Draw(scene, hairRig, 140, 140);
+
+        int darkStrandPixels = 0;
+        for (int x = 50; x <= 80; x++)
+        {
+            var (r, g, b) = Unpack(painter.Rgb[70 * 140 + x]);
+            if (r < 115 && b < 170) darkStrandPixels++;
+        }
+        Assert.True(darkStrandPixels >= 1, $"Expected crisp interior hair-strand outline at 12mm lock overlap (found {darkStrandPixels})");
+
+        var fishnet = new Surface { Name = "outfit_fishnet", W = 4, H = 4, LinearClamp = true, Pixels = new int[16] };
+        for (int y = 0; y < 4; y++)
+            for (int x = 0; x < 4; x++)
+                fishnet.Pixels[y * 4 + x] = (x == y) ? unchecked((int)0xFF14141C) : 0x00FFFFFF;
+        int sampled = AnimeShader.SampleBilinearAlphaAware(fishnet, new Vector2(0.30f, 0.25f));
+        var (fr, fg, fb) = Unpack(sampled);
+        Assert.True((sampled >>> 24) > 30 && fr < 40 && fg < 40 && fb < 45,
+            $"Alpha-aware sampler must keep dark fishnet thread dark without white halo bleed: ARGB=0x{sampled:X8}");
+    }
 }
