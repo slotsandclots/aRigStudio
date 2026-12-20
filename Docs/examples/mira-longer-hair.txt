@@ -1,0 +1,12 @@
+# Change Mira, look at her from every side, then take the change back.
+new Mira
+sheet mira-before.png
+
+set hairLength 1.6
+color hair #6C96F3
+face Joy 0.8
+sheet mira-after.png
+
+# Undo the three changes above. mira-undone.png matches mira-before.png.
+undo 3
+sheet mira-undone.png

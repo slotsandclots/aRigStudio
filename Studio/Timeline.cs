@@ -153,20 +153,5 @@ public partial class Editor
         if (scene.Keys.Count > 0 && MessageBox.Show(this, "Replace the current animation keys?", "Animation", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         Change(() => { scene.Pending = false; action(); });
     }
-    void Wave()
-    {
-        scene.Keys.Clear(); scene.End = 72; scene.Clip = "Wave";
-        foreach (int f in new[] { 0, 14, 24, 34, 44, 54, 72 })
-        {
-            bool rest = f == 0 || f == 72;
-            scene.Values["r/leftUpperArm/z"] = -66;
-            scene.Values["r/rightUpperArm/z"] = rest ? 65 : 12;
-            scene.Values["r/rightLowerArm/z"] = rest ? 0 : f is 24 or 44 ? -119 : -82;
-            scene.Values["r/rightHand/z"] = rest ? 0 : f is 24 or 44 ? -12 : 16;
-            scene.Values["r/head/z"] = rest ? 0 : 7;
-            if (rig.Expressions.Length > 0) scene.Values["f/ALL_Joy"] = rest ? 0 : .8f;
-            scene.Key(f);
-        }
-        frame = 0; scene.Seek(0);
-    }
+    void Wave() { Posing.Wave(scene, rig.Expressions.Length > 0); frame = 0; }
 }

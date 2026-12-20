@@ -20,5 +20,10 @@ try {
         if (Test-Path checks/error.txt) { Get-Content checks/error.txt }
         throw 'In-app check failed'
     }
+    # The same program with no window: run a list of instructions and expect its picture sheet.
+    Copy-Item ..\Docs\examples\mira-longer-hair.txt checks\no-mouse.txt
+    $run = Start-Process -FilePath ..\Desktop\aRigStudio.exe -ArgumentList 'run', 'checks\no-mouse.txt' -WindowStyle Hidden -Wait -PassThru
+    if (Test-Path checks/no-mouse.txt.log.txt) { Get-Content checks/no-mouse.txt.log.txt }
+    if ($run.ExitCode -ne 0 -or -not (Test-Path checks/mira-after.png)) { throw 'No-mouse mode failed' }
     Write-Host 'Rendered screenshots and exported files are in Studio/checks.'
 } finally { Pop-Location }

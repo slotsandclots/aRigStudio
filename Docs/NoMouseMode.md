@@ -1,0 +1,148 @@
+# No-mouse mode
+
+aRigStudio can be driven without its window. You write a short list of instructions in a text
+file, the program carries them out, and it saves pictures you can look at. This is how Claude
+changes a character and shows Noble the result from every side.
+
+It is the first milestone (M1) of `Docs/DesignPlan.md`.
+
+## Running a list of instructions
+
+On Windows, with the built editor:
+
+```powershell
+Desktop\aRigStudio.exe run my-instructions.txt
+```
+
+On any system with the .NET 10 SDK (this is what Claude uses in the cloud):
+
+```sh
+dotnet run --project Cli -c Release -- run my-instructions.txt
+```
+
+Both use the same engine as the editor, so a project saved here opens in the editor and the
+other way round. Files named in the instructions are found and saved next to the instruction
+file. What happened is written to `my-instructions.txt.log.txt`. If a line cannot be done, the
+program stops there and the log says which line and why.
+
+## A first example
+
+`Docs/examples/mira-longer-hair.txt` changes Mira, makes a picture sheet, and takes the change back:
+
+```
+new Mira
+sheet mira-before.png
+
+set hairLength 1.6
+color hair #6C96F3
+face Joy 0.8
+sheet mira-after.png
+
+undo 3
+sheet mira-undone.png
+```
+
+## The turnaround sheet
+
+`sheet name.png` saves one picture with eight views:
+
+| Top row | Bottom row |
+| --- | --- |
+| Front | From above (the face points to the bottom of the picture) |
+| Left side (the character's own left) | From below (the face points to the top) |
+| Back | Face close-up |
+| Right side | Three-quarter view |
+
+The four views in the top row share one scale, so sizes can be compared between them.
+
+## Instructions
+
+One instruction per line. Anything after a `#` is a note for people and is ignored, except a
+colour such as `#6C96F3`. Capital letters do not matter, and `hairLength`, `hair-length` and
+`hair_length` all mean the same.
+
+### Start or open
+
+| Instruction | What it does |
+| --- | --- |
+| `new Mira` | Starts a fresh scene with a built-in character: `Mira`, `Nova`, `Aria` or `Wren`. `new Empty` starts with nothing. |
+| `open hero.arig` | Opens a saved project. |
+
+### Shape, hair and clothing
+
+These are the sliders under **Character** in the editor, with the same limits. 1 is the starting value. A percentage works too: `set height 110%`.
+
+| Instruction | Goes from | To |
+| --- | --- | --- |
+| `set height 1.1` | 0.75 | 1.25 |
+| `set build 1.1` | 0.7 | 1.35 |
+| `set headSize 1.1` | 0.75 | 1.3 |
+| `set armLength 1.1` | 0.75 | 1.25 |
+| `set legWidth 1.1` | 0.75 | 1.25 |
+| `set handSize 1.1` | 0.7 | 1.4 |
+| `set hairLength 1.5` | 0.6 | 2.1 |
+| `set hairVolume 1.1` | 0.97 | 1.22 |
+| `set skirtLength 1.3` | 0.85 | 1.75 |
+| `set skirtFlare 1.2` | 0.9 | 1.45 |
+
+`reset hairLength` puts one setting back. `reset all` puts them all back. Wren wears trousers, so she has no skirt settings.
+
+### Colours
+
+| Instruction | What it does |
+| --- | --- |
+| `color hair #6C96F3` | Tints a surface. On a textured surface the pattern stays and the colour is mixed in. |
+| `color hair original` | Removes the tint. |
+
+`list` shows the surface names of the current character, such as `hair`, `skin`, `top`, `bottom` and `shoes`.
+
+### Face
+
+| Instruction | What it does |
+| --- | --- |
+| `face Joy 0.8` | Sets a face shape between 0 (off) and 1 (full). `Joy`, `Angry`, `Sorrow` and `Fun` are whole-face expressions. |
+| `face blink 1` | Closes the eyes. `face mouthOpen 0.5` opens the mouth. |
+| `face clear` | Turns every face shape off. |
+
+`list` shows every face shape a character has. Mira has the most. Wren has none yet.
+
+### Pose
+
+| Instruction | What it does |
+| --- | --- |
+| `pose relax` | Arms lowered, everything else straight. This is how a new character starts. |
+| `pose t` | Arms straight out to the sides. |
+| `turn head 0 25 0` | Turns a joint, in degrees, around its x, y and z axes. |
+| `reach leftHand 0.3 1.4 0.2` | Moves a hand or foot to a spot, in metres, bending the elbow or knee to get there. The floor is 0 and up is the second number. |
+| `reach leftHand by 0 0.2 0` | Moves a hand or foot from where it is now. |
+
+`list` shows the joint names. If the spot is too far away, the limb stretches as far as it can and the log says how far short it fell.
+
+### Animation
+
+| Instruction | What it does |
+| --- | --- |
+| `wave` | Loads the wave example, replacing the current animation. |
+| `frame 24` | Goes to a frame. |
+| `key` | Records the current pose at the current frame. `key 48` records it at frame 48. |
+
+Once a project has an animation, a pose or face change is recorded at the current frame, as the editor does with **Auto key** on.
+
+### Undo
+
+`undo` takes back the last change. `undo 3` takes back the last three. Every instruction above counts as one change. Saving and making pictures do not.
+
+### Save and look
+
+| Instruction | What it does |
+| --- | --- |
+| `save hero.arig` | Saves the editable project. |
+| `export hero.glb` | Exports a GLB file with the editor's own bone names, for Blender and other tools. |
+| `export hero.glb for unreal` | The same file with Unreal Engine bone names. `for unity` gives Unity bone names. |
+| `sheet hero.png` | Saves the turnaround sheet. |
+| `picture face hero-face.png` | Saves one larger view: `front`, `left`, `back`, `right`, `above`, `below`, `face` or `threequarter`. |
+| `list` | Writes the current settings, face shapes, surfaces and joints to the log. |
+
+## Not in the no-mouse mode yet
+
+Building a figure from scratch, sculpting, mesh editing and binding a mesh to a skeleton still need the editor window. Projects that contain such meshes can be opened, posed, tinted by name, pictured and exported here.

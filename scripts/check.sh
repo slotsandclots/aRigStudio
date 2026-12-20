@@ -10,3 +10,11 @@ dotnet build Studio/aRigStudio.csproj -c Release -p:EnableWindowsTargeting=true
 
 echo "== Running engine tests"
 dotnet test Engine.Tests/aRigStudio.Engine.Tests.csproj -c Release
+
+echo "== Running the no-mouse examples (pictures land in output/no-mouse)"
+rm -rf output/no-mouse && mkdir -p output/no-mouse
+cp Docs/examples/*.txt output/no-mouse/
+dotnet build Cli/aRigStudio.Cli.csproj -c Release
+for file in output/no-mouse/*.txt; do
+  dotnet Cli/bin/Release/net10.0/aRigStudio.Cli.dll run "$file"
+done
