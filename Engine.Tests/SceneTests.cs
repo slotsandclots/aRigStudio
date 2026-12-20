@@ -14,6 +14,24 @@ public class SceneTests
     public void UnsupportedProjectsAreRejected(string json) =>
         Assert.Throws<InvalidDataException>(() => Scene.Read(json));
 
+    // Projects saved before Wren was added name one of these models and must keep opening.
+    [Theory]
+    [InlineData("""{"Format":1,"Model":"Mira","Values":{"hairLength":1.5,"skirtFlare":1.15},"Colors":{"hair":"BBDDEE"}}""", "Mira")]
+    [InlineData("""{"Format":1,"Model":"Nova"}""", "Nova")]
+    [InlineData("""{"Format":1,"Model":"Aria"}""", "Aria")]
+    [InlineData("""{"Format":1,"Model":"Empty"}""", "Empty")]
+    [InlineData("""{}""", "Mira")]
+    [InlineData("""{"Format":1,"Model":"Wren"}""", "Wren")]
+    public void ProjectsOpenForEveryBuiltInModel(string json, string model) =>
+        Assert.Equal(model, Scene.Read(json).Model);
+
+    [Theory]
+    [InlineData("""{"Model":"wren"}""")]
+    [InlineData("""{"Model":""}""")]
+    [InlineData("""{"Model":null}""")]
+    public void UnknownModelNamesAreRejected(string json) =>
+        Assert.Throws<InvalidDataException>(() => Scene.Read(json));
+
     [Fact]
     public void ProjectRoundTripsThroughSaveAndLoad()
     {

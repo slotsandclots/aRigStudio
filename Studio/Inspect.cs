@@ -92,8 +92,11 @@ public partial class Editor
         Section(Inspector, "Hair & clothing");
         Slide("Hair length", "hairLength", .6f, 2.1f, 1);
         Slide("Hair volume", "hairWidth", .97f, 1.22f, 1);
-        Slide("Skirt length", "skirtLength", .85f, 1.75f, 1);
-        Slide("Skirt flare", "skirtFlare", .9f, 1.45f, 1);
+        if (Scene.HasSkirt(scene.Model))
+        {
+            Slide("Skirt length", "skirtLength", .85f, 1.75f, 1);
+            Slide("Skirt flare", "skirtFlare", .9f, 1.45f, 1);
+        }
         B(Inspector, "Reset styling", () => Change(() =>
         {
             foreach (var k in new[] { "hairLength", "hairWidth", "skirtLength", "skirtFlare" }) scene.Values.Remove(k);
