@@ -36,6 +36,7 @@ one built-in character plus additional meshes. Mira has the most face controls.
 Wren is the newest starter. She wears trousers, so she has no skirt sliders,
 and she has no facial expressions or separate fingers yet.
 In Character, scroll for proportions, hair, skirt and facial expressions.
+Chest, Waist and Hips reshape the body and the clothes on it together.
 Double-click a slider to reset it. In Materials, click a surface, then pick a
 swatch. White removes a texture tint. Colours multiply the existing texture.
 
