@@ -62,7 +62,7 @@ public partial class Editor
         var target = rig.World["leftHand"].Translation + new V(.08f, .20f, 0);
         DragJoint("leftHand", target); rig.Update(scene);
         Require(V.Distance(target, rig.World["leftHand"].Translation) < .008f, "Dragging a hand did not reach target");
-        foreach (string model in new[] { "Aria", "Nova", "Mira" })
+        foreach (string model in new[] { "Aria", "Nova", "Wren", "Mira" })
         {
             LoadScene(new() { Model = model }, null);
             float previous = rig.Parts.First(p => p.Name == "hair").Vertices.Min(v => v.Y);
@@ -85,6 +85,13 @@ public partial class Editor
             Require(read.Pack() == scene.Pack(), "Project round trip");
             Scene.Write("checks/" + model + ".glb", Export.Glb(read, rig));
         }
+        // Start Wren the way her starter button does, with the arms lowered.
+        var wren = new Scene { Model = "Wren" };
+        wren.Values["r/leftUpperArm/z"] = -65; wren.Values["r/rightUpperArm/z"] = 65;
+        LoadScene(wren, null); Camera(0, .1f); Capture("wren");
+        Require(scene.Model == "Wren" && rig.Base.Count >= 23 && rig.Parts.Count > 0, "Wren starter");
+        CloseUp(); Capture("wren-face");
+        Camera(MathF.PI, .1f); Capture("wren-back");
         LoadScene(new() { Model = "Empty" }, null);
         Add(Prop.Primitive("Cube")); ClearFace(); View.Face = 1;
         Change(() => Current!.Extrude(1, .22f, .35f));

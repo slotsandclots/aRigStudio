@@ -65,6 +65,7 @@ public sealed class Surface
 public sealed partial class Rig
 {
     public JsonNode Source;
+    public string Model = "Empty";
     public byte[] Bin = [];
     public List<Surface> Parts = [];
     public List<Joint> Base = [];
@@ -94,6 +95,7 @@ public sealed partial class Rig
             Source = JsonNode.Parse("""{"asset":{"version":"2.0","generator":"aRigStudio"},"scene":0,"scenes":[{"nodes":[]}],"nodes":[],"materials":[],"meshes":[],"accessors":[],"bufferViews":[],"buffers":[{}]}""")!;
             return;
         }
+        Model = model;
         using var br = new BinaryReader(typeof(Rig).Assembly.GetManifestResourceStream(model.ToLowerInvariant() + ".glb")!);
         br.BaseStream.Position = 12;
         int len = br.ReadInt32(); br.ReadInt32();
@@ -169,6 +171,7 @@ public sealed partial class Rig
     {
         foreach (string group in new[] { "hair", "bottom" })
         {
+            if (group == "bottom" && !Scene.HasSkirt(Model)) continue;
             if (Parts.Find(p => p.Name == group) is not { } main) continue;
             var top = main.Original.Max(v => v.Y); var bottom = main.Original.Min(v => v.Y);
             foreach (var part in Parts.Where(p => p.Name.StartsWith(group))) part.Shape(s, top, bottom);

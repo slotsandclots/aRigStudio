@@ -33,6 +33,8 @@ Using the included characters
 
 Choose a starter at bottom left. This starts a new scene. Each scene supports
 one built-in character plus additional meshes. Mira has the most face controls.
+Wren is the newest starter. She wears trousers, so she has no skirt sliders,
+and she has no facial expressions or separate fingers yet.
 In Character, scroll for proportions, hair, skirt and facial expressions.
 Double-click a slider to reset it. In Materials, click a surface, then pick a
 swatch. White removes a texture tint. Colours multiply the existing texture.
@@ -89,7 +91,7 @@ Preview limits
 
 This version has polygon editing, one animation clip and a software
 viewport. The new body is a mannequin with simplified hands and feet.
-The three included textured characters use preset controls instead of brushes.
+The four included characters use preset controls instead of brushes.
 There is no UV editor, texture painting, cloth
 simulation, FBX support or general GLB import. Large scenes may run slowly.
 Automatic joint weights are a starting point. Extreme poses can distort a

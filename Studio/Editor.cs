@@ -35,7 +35,7 @@ public partial class Editor : Window
         B(Output, "Import OBJ", Import); B(Output, "Export GLB  ↗", ExportFile, true);
         Section(Library, "Start a scene");
         B(Library, "Create from scratch", StartFigure, true);
-        foreach (string name in new[] { "Mira", "Nova", "Aria" }) B(Library, name + "    /    Character", () => New(name));
+        foreach (string name in Scene.Starters) B(Library, name + "    /    Character", () => New(name));
         B(Library, "Empty studio", () => New("Empty"));
         B(Views, "Front", () => Camera(0, 0)); B(Views, "Side", () => Camera(-MathF.PI / 2, 0));
         B(Views, "Fit", Fit); B(Views, "Face", CloseUp);
