@@ -358,7 +358,9 @@ public static class GarmentGenerator
             return new Vector2(u, vf);
         }
 
-        var (tex, tw, th) = BuildBodysuitTexture(512, 512, mainRgb, trimRgb, accentRgb);
+        bool hasTrimPiping = !spec.ScallopedBustTrim && !spec.Harness && spec.BustPanelColor == null;
+        int? bustPanelRgb = string.IsNullOrWhiteSpace(spec.BustPanelColor) ? null : RecipeColor.Parse(spec.BustPanelColor, 0xC41E32);
+        var (tex, tw, th) = BuildBodysuitTexture(512, 512, mainRgb, trimRgb, accentRgb, bustPanelRgb, hasTrimPiping);
         var style = new MaterialStyle
         {
             Roughness = Math.Clamp(spec.Roughness, 0.08f, 0.9f),
@@ -377,35 +379,51 @@ public static class GarmentGenerator
             SuitUv, 0xffffff, style, tex, tw, th, "OPAQUE", addHemRim: true);
         if (clipped is { } res) rig.Parts.Add(res.Surface);
 
-        // Sculpted 3D Gold Star-Clasp Emblem & Waist Chevron Accents
-        var trimMb = new MeshBuilder();
         int uChestBone = m.BoneIdx("upperChest");
         int chestBone = m.BoneIdx("chest");
-        V claspPos = new(0f, bustTop - 0.036f, SampleFrontZ(skin, 0f, bustTop - 0.036f, m.BustFrontZ) + 0.006f);
-        AddStarClasp(trimMb, claspPos, 0.017f, 0.005f, uChestBone);
-        for (int s = -1; s <= 1; s += 2)
+
+        if (!spec.ScallopedBustTrim && !spec.Harness)
         {
-            for (int k = 0; k < 5; k++)
+            // Sculpted 3D Gold Star-Clasp Emblem & Waist Chevron Accents (Celeste)
+            var trimMb = new MeshBuilder();
+            V claspPos = new(0f, bustTop - 0.036f, SampleFrontZ(skin, 0f, bustTop - 0.036f, m.BustFrontZ) + 0.006f);
+            AddStarClasp(trimMb, claspPos, 0.017f, 0.005f, uChestBone);
+            for (int s = -1; s <= 1; s += 2)
             {
-                float f = k / 4f;
-                float ang = s * f * 0.48f;
-                float y = float.Lerp(m.WaistY - 0.024f, m.WaistY + 0.012f, f);
-                float x = MathF.Sin(ang) * (m.WaistRadiusX + 0.006f);
-                float z = SampleFrontZ(skin, x, y, m.BustFrontZ * 0.78f) + 0.0055f;
-                trimMb.AddSphere(new V(x, y, z), 0.0040f, 0.0040f, 0.0040f, 6, 8, chestBone);
+                for (int k = 0; k < 5; k++)
+                {
+                    float f = k / 4f;
+                    float ang = s * f * 0.48f;
+                    float y = float.Lerp(m.WaistY - 0.024f, m.WaistY + 0.012f, f);
+                    float x = MathF.Sin(ang) * (m.WaistRadiusX + 0.006f);
+                    float z = SampleFrontZ(skin, x, y, m.BustFrontZ * 0.78f) + 0.0055f;
+                    trimMb.AddSphere(new V(x, y, z), 0.0040f, 0.0040f, 0.0040f, 6, 8, chestBone);
+                }
             }
+            var metalStyle = new MaterialStyle
+            {
+                Roughness = 0.18f,
+                Specular = 1.0f,
+                Metallic = Math.Clamp(spec.Metallic, 0.7f, 1f),
+                Anisotropy = Math.Clamp(spec.Anisotropy, 0f, 1f),
+                Rim = 0.55f,
+                RimColor = 0xFFF4D0,
+                Outline = true
+            };
+            rig.Parts.Add(trimMb.ToSurface("outfit_bodysuit_trim", "Outfit", trimRgb, metalStyle));
         }
-        var metalStyle = new MaterialStyle
-        {
-            Roughness = 0.18f,
-            Specular = 1.0f,
-            Metallic = Math.Clamp(spec.Metallic, 0.7f, 1f),
-            Anisotropy = Math.Clamp(spec.Anisotropy, 0f, 1f),
-            Rim = 0.55f,
-            RimColor = 0xFFF4D0,
-            Outline = true
-        };
-        rig.Parts.Add(trimMb.ToSurface("outfit_bodysuit_trim", "Outfit", trimRgb, metalStyle));
+
+        // 3D Sculpted White Scalloped Sweetheart Bust Lace Trim (Nyx)
+        if (spec.ScallopedBustTrim)
+            BuildScallopedBustTrim(rig, skin, m, bustTop, accentRgb, uChestBone, chestBone);
+
+        // 3D Sculpted Side-Hip Crisscross Lacing + Grommets + Ties (Nyx)
+        if (!string.IsNullOrWhiteSpace(spec.SideLacingColor))
+            BuildSideHipLacing(rig, skin, m, RecipeColor.Parse(spec.SideLacingColor, 0x58C4F2), RecipeColor.Parse(spec.Trim, 0xD8E0EA));
+
+        // 3D Sculpted Crisscrossed Leather Torso/Waist/Arm Harness Straps + Silver Buckles & O-Rings (Lyra)
+        if (spec.Harness)
+            BuildTacticalHarness(rig, skin, m, spec, bustTop);
     }
 
     static void BuildCorset(Rig rig, Surface skin, V[] weldedNormals, bool[] culledTris, CorsetSpec spec, BodyMetrics m, RegionSets sets)
@@ -572,94 +590,94 @@ public static class GarmentGenerator
         int rgb = RecipeColor.Parse(spec.Color, 0xF6F2EE);
         int trimRgb = RecipeColor.Parse(spec.Trim, 0xE6BE68);
         int buckleRgb = RecipeColor.Parse(spec.BuckleColor, trimRgb);
-        bool isCuffs = spec.Type.Equals("cuffs", StringComparison.OrdinalIgnoreCase)
-            || spec.Type.Equals("fingerless", StringComparison.OrdinalIgnoreCase);
+        string gType = (spec.Type ?? "opera").Trim().ToLowerInvariant();
+        bool isCuffs = gType is "cuffs" or "fingerless";
+        bool isShortCuff = gType == "shortcuff";
+        bool isForearmFingerless = gType == "forearmfingerless";
+        bool isDarkLeather = isCuffs || isForearmFingerless;
 
         float armLen = MathF.Max(0.15f, m.WristX - m.ArmStartX);
-        float xStart = isCuffs
-            ? m.WristX - armLen * 0.22f
-            : m.WristX - armLen * Math.Clamp(spec.Length, 0.35f, 0.86f);
-        float xMax = isCuffs ? m.WristX + 0.042f : 10f;
+        float xStart = isShortCuff
+            ? m.WristX - 0.038f
+            : isForearmFingerless
+                ? m.WristX - armLen * 0.44f
+                : isCuffs
+                    ? m.WristX - armLen * 0.22f
+                    : m.WristX - armLen * Math.Clamp(spec.Length, 0.35f, 0.86f);
+        float xMax = (isCuffs || isForearmFingerless) ? m.WristX + 0.042f : 10f;
 
         bool Eligible(int i, V v, V n) => BodyMetrics.BoneWeightSum(skin, i, sets.Arms) >= 0.72f;
         float GloveSdf(int i, V v, V n)
         {
             float ax = MathF.Abs(v.X);
-            return isCuffs ? MathF.Min(ax - xStart, xMax - ax) : ax - xStart;
+            return (isCuffs || isForearmFingerless) ? MathF.Min(ax - xStart, xMax - ax) : ax - xStart;
         }
 
         Vector2 GloveUv(V v, V n)
         {
             float ax = MathF.Abs(v.X);
-            float vf = Math.Clamp((ax - xStart) / MathF.Max(0.06f, (isCuffs ? xMax : m.WristX + 0.14f) - xStart), 0f, 1f);
+            float vf = Math.Clamp((ax - xStart) / MathF.Max(0.06f, ((isCuffs || isForearmFingerless) ? xMax : m.WristX + 0.14f) - xStart), 0f, 1f);
             float ang = MathF.Atan2(v.Y - m.ArmY, v.Z);
             return new Vector2(ang / MathF.Tau + 0.5f, vf);
         }
 
-        var (tex, tw, th) = BuildGloveTexture(512, 512, rgb, trimRgb, isCuffs);
+        var (tex, tw, th) = BuildGloveTexture(512, 512, rgb, (isShortCuff || isForearmFingerless) ? rgb : trimRgb, isCuffs);
         var style = new MaterialStyle
         {
-            Roughness = isCuffs ? 0.24f : 0.48f,
-            Specular = isCuffs ? 0.85f : 0.24f,
-            Clearcoat = isCuffs ? Math.Clamp(spec.Clearcoat > 0 ? spec.Clearcoat : 0.84f, 0f, 1f) : 0f,
+            Roughness = isDarkLeather ? 0.22f : 0.48f,
+            Specular = isDarkLeather ? 0.88f : 0.24f,
+            Clearcoat = isDarkLeather ? Math.Clamp(spec.Clearcoat > 0 ? spec.Clearcoat : 0.84f, 0f, 1f) : 0f,
             ClearcoatRoughness = 0.08f,
-            Sheen = isCuffs ? 0f : Math.Clamp(spec.Sheen, 0f, 1f),
+            Sheen = isDarkLeather ? 0f : Math.Clamp(spec.Sheen > 0 ? spec.Sheen : 0.45f, 0f, 1f),
             SheenColor = RecipeColor.Parse(spec.SheenColor, 0xFFF5FA),
             Rim = 0.38f,
-            ShadowTint = RecipeColor.Scale(rgb, isCuffs ? 0.45f : 0.74f),
+            ShadowTint = RecipeColor.Scale(rgb, isDarkLeather ? 0.45f : 0.74f),
             Outline = true
         };
 
-        float offset = isCuffs ? 0.0044f : 0.0032f;
+        float offset = isDarkLeather ? 0.0040f : 0.0032f;
+        string partName = isCuffs ? "outfit_cuffs" : "outfit_gloves";
         var clipped = ClipShellByContour(
-            skin, weldedNormals, culledTris, isCuffs ? "outfit_cuffs" : "outfit_gloves", offset,
+            skin, weldedNormals, culledTris, partName, offset,
             Eligible, GloveSdf, cullMargin: 0.008f,
             GloveUv, 0xffffff, style, tex, tw, th, "OPAQUE", addHemRim: true);
         if (clipped == null) return;
         rig.Parts.Add(clipped.Value.Surface);
 
         // Measure EXACT arm cross-section center (cy, cz) & radius directly from the clipped boundary vertices!
-        // Zero floating hoops, zero stray yellow fins!
         var cuffMb = new MeshBuilder();
+        var studMb = new MeshBuilder();
         var bPts = clipped.Value.BoundaryPoints;
         for (int side = -1; side <= 1; side += 2)
         {
-            int armBone = isCuffs
+            int armBone = (isCuffs || isShortCuff || isForearmFingerless)
                 ? m.BoneIdx(side > 0 ? "leftLowerArm" : "rightLowerArm")
                 : m.BoneIdx(side > 0 ? "leftUpperArm" : "rightUpperArm");
             float targetX = side * xStart;
 
-            // Collect boundary points on this side right at x == targetX
-            float sumY = 0, sumZ = 0; int cnt = 0;
-            foreach (var bp in bPts)
-            {
-                if (MathF.Sign(bp.X) == side && MathF.Abs(MathF.Abs(bp.X) - xStart) < 0.015f)
-                { sumY += bp.Y; sumZ += bp.Z; cnt++; }
-            }
-            float cy = cnt > 0 ? sumY / cnt : m.ArmY;
-            float cz = cnt > 0 ? sumZ / cnt : m.Bone(side > 0 ? "leftLowerArm" : "rightLowerArm").Z;
-            float avgR = 0f;
-            if (cnt > 0)
-            {
-                foreach (var bp in bPts)
-                    if (MathF.Sign(bp.X) == side && MathF.Abs(MathF.Abs(bp.X) - xStart) < 0.015f)
-                        avgR += MathF.Sqrt((bp.Y - cy) * (bp.Y - cy) + (bp.Z - cz) * (bp.Z - cz));
-                avgR /= cnt;
-            }
-            else
-            {
-                avgR = isCuffs ? 0.023f : 0.036f;
-            }
-            float r = Math.Clamp(avgR, 0.018f, isCuffs ? 0.030f : 0.048f);
+            var (cy, cz, avgR) = MeasureArmBoundary(bPts, skin, side, xStart, m.ArmY,
+                m.Bone(side > 0 ? "leftLowerArm" : "rightLowerArm").Z,
+                isDarkLeather || isShortCuff ? 0.023f : 0.036f);
+            float r = Math.Clamp(avgR, 0.017f, isDarkLeather || isShortCuff ? 0.034f : 0.048f);
 
-            if (!isCuffs && spec.Scalloped)
+            if (isShortCuff)
             {
-                // Snug, delicate sculpted gold/lace band hugging the exact clipped bicep opening
+                // Sculpted flared folded crisp white wrist cuff + glossy cyan circular cuff stud (Nyx)
+                AddFlaredWristCuff(cuffMb, new V(targetX, cy, cz), side, r + 0.0018f, 0.044f, 0.013f, armBone);
+                if (!string.IsNullOrWhiteSpace(spec.StudColor))
+                {
+                    V studPos = new(targetX - side * 0.014f, cy + 0.002f, cz + r + 0.009f);
+                    studMb.AddSphere(studPos, 0.0068f, 0.0068f, 0.0045f, 8, 10, armBone);
+                }
+            }
+            else if (!isDarkLeather && spec.Scalloped)
+            {
+                // Snug, delicate sculpted gold/lace band hugging the exact clipped bicep opening (Celeste)
                 AddSnugScallopedCuff(cuffMb, new V(targetX, cy, cz), side, r + 0.0015f, 0.014f, 12, armBone);
             }
             else if (isCuffs)
             {
-                // Snug fitted brass wrist buckle strap hugging the tactical cuff tightly (NO giant floating hula-hoop!)
+                // Snug fitted brass wrist buckle strap hugging the tactical cuff tightly (Vesper)
                 float strapX = targetX + side * 0.016f;
                 cuffMb.AddTorus(new V(strapX, cy, cz), V.UnitY, V.UnitZ, r + 0.0018f, 0.0026f, 20, 8, armBone);
                 cuffMb.AddBox(new V(strapX, cy + r + 0.0028f, cz + 0.002f), new V(0.0065f, 0.0025f, 0.0055f), V.UnitX, V.UnitY, V.UnitZ, armBone);
@@ -667,32 +685,51 @@ public static class GarmentGenerator
         }
         if (cuffMb.Vertices.Count > 0)
         {
-            var cuffStyle = isCuffs
-                ? new MaterialStyle { Roughness = 0.18f, Specular = 1.0f, Metallic = 0.92f, Anisotropy = Math.Clamp(spec.Anisotropy, 0f, 1f), Rim = 0.50f }
-                : new MaterialStyle { Roughness = 0.20f, Specular = 0.90f, Metallic = 0.90f, Anisotropy = Math.Clamp(spec.Anisotropy, 0f, 1f), Rim = 0.45f };
-            rig.Parts.Add(cuffMb.ToSurface("outfit_glove_trim", "Outfit", isCuffs ? buckleRgb : trimRgb, cuffStyle, recomputeNormals: true));
+            var cuffStyle = isShortCuff
+                ? new MaterialStyle { Roughness = 0.44f, Specular = 0.28f, Sheen = 0.52f, SheenColor = 0xFFFFFF, Rim = 0.45f, ShadowTint = RecipeColor.Scale(rgb, 0.74f), Outline = true }
+                : isCuffs
+                    ? new MaterialStyle { Roughness = 0.18f, Specular = 1.0f, Metallic = 0.92f, Anisotropy = Math.Clamp(spec.Anisotropy, 0f, 1f), Rim = 0.50f }
+                    : new MaterialStyle { Roughness = 0.20f, Specular = 0.90f, Metallic = 0.90f, Anisotropy = Math.Clamp(spec.Anisotropy, 0f, 1f), Rim = 0.45f };
+            rig.Parts.Add(cuffMb.ToSurface(isShortCuff ? "outfit_glove_cuff" : "outfit_glove_trim", "Outfit",
+                isShortCuff ? rgb : (isCuffs ? buckleRgb : trimRgb), cuffStyle, twoSided: isShortCuff, recomputeNormals: true));
         }
+        if (studMb.Vertices.Count > 0)
+        {
+            int studRgb = RecipeColor.Parse(spec.StudColor, 0x58C4F2);
+            var studStyle = new MaterialStyle { Roughness = 0.14f, Specular = 0.95f, Clearcoat = 0.90f, ClearcoatRoughness = 0.05f, Rim = 0.55f, Outline = true };
+            rig.Parts.Add(studMb.ToSurface("outfit_glove_studs", "Outfit", studRgb, studStyle));
+        }
+
+        // Crimson-and-Silver Cuffed Wrist Shackles (Lyra)
+        if (spec.Shackles)
+            BuildWristShackles(rig, skin, m, spec);
     }
 
     static void BuildStockings(Rig rig, Surface skin, V[] weldedNormals, bool[] culledTris, StockingsSpec spec, BodyMetrics m, RegionSets sets)
     {
         bool sheer = spec.Type.Equals("sheer", StringComparison.OrdinalIgnoreCase);
-        int rgb = RecipeColor.Parse(spec.Color, 0x2E2238);
+        bool fishnet = spec.Type.Equals("fishnet", StringComparison.OrdinalIgnoreCase);
+        bool preserveSkin = sheer || fishnet;
+        bool fullTights = fishnet && spec.Height >= 0.90f;
+
+        int rgb = RecipeColor.Parse(spec.Color, fishnet ? 0x16151E : 0x2E2238);
         int weltRgb = RecipeColor.Parse(spec.WeltColor, RecipeColor.Scale(rgb, 0.65f));
         int stripeRgb = RecipeColor.Parse(spec.StripeColor ?? spec.Trim, 0xE6BE68);
 
-        float topY = float.Lerp(m.AnkleY, m.HipsY - 0.04f, Math.Clamp(spec.Height, 0.12f, 0.85f));
-        // Terminate stockings smoothly inside the shoe collar & behind the pointed pump toe vamp so
-        // ZERO sheer stocking overlaps or protrudes over the purple pump toe cap!
+        float topY = fullTights
+            ? m.HipsY + 0.015f
+            : float.Lerp(m.AnkleY, m.HipsY - 0.04f, Math.Clamp(spec.Height, 0.12f, 0.85f));
         float ankleZ = m.Bone("leftFoot").Z;
-        float botY = MathF.Max(0.030f, m.AnkleY - 0.068f);
+        float botY = fishnet ? MathF.Max(0.036f, m.AnkleY - 0.056f) : MathF.Max(0.030f, m.AnkleY - 0.068f);
 
-        bool Eligible(int i, V v, V n) => BodyMetrics.BoneWeightSum(skin, i, sets.Legs) >= 0.72f;
+        bool Eligible(int i, V v, V n) => fullTights
+            ? (BodyMetrics.BoneWeightSum(skin, i, sets.Arms) < 0.25f && v.Y <= topY + 0.05f)
+            : BodyMetrics.BoneWeightSum(skin, i, sets.Legs) >= 0.72f;
         float StockingSdf(int i, V v, V n)
         {
             float dTop = topY - v.Y;
-            // Smooth sloped foot-cavity cutoff: covers entire ankle/instep seamlessly while tucking cleanly inside the pump vamp
-            float toeSlope = Math.Clamp((v.Z - (ankleZ + 0.022f)) * 0.42f, 0f, 0.036f);
+            // Smooth sloped foot-cavity cutoff: covers entire ankle seamlessly while tucking cleanly inside the pump rim
+            float toeSlope = Math.Clamp((v.Z - (ankleZ + 0.018f)) * 0.44f, 0f, 0.036f);
             float dBot = v.Y - (botY + toeSlope);
             return MathF.Min(dTop, dBot);
         }
@@ -701,29 +738,76 @@ public static class GarmentGenerator
         {
             float vf = Math.Clamp((topY - v.Y) / MathF.Max(0.10f, topY - botY), 0f, 1f);
             float legCenterX = v.X >= 0 ? m.Bone("leftLowerLeg").X : m.Bone("rightLowerLeg").X;
-            float ang = MathF.Abs(MathF.Atan2(v.X - legCenterX, v.Z)) / MathF.PI;
+            if (fullTights && v.Y > m.CrotchY - 0.01f)
+            {
+                // Smoothly blend hip center to 0 above crotch so full tights fishnet stays seamless over hips
+                float blend = Math.Clamp((v.Y - (m.CrotchY - 0.01f)) / 0.09f, 0f, 1f);
+                legCenterX *= 1f - blend;
+            }
+            // Seam-free symmetric azimuth UV (continuous everywhere, ZERO wrap-around smear triangle on shin!)
+            float ang = MathF.Abs(MathF.Atan2(v.X - legCenterX, v.Z - ankleZ)) / MathF.PI;
             return new Vector2(ang, vf);
         }
 
-        var (tex, tw, th) = BuildStockingTexture(512, 512, rgb, weltRgb, stripeRgb, sheer);
+        var (tex, tw, th) = fishnet
+            ? BuildLegFishnetTexture(512, 512, rgb, weltRgb, spec.MeshScale, hasTopWelt: !fullTights, legSpan: MathF.Max(0.35f, topY - botY))
+            : BuildStockingTexture(512, 512, rgb, weltRgb, stripeRgb, sheer);
+
         var style = new MaterialStyle
         {
-            Roughness = sheer ? 0.54f : 0.68f,
-            Specular = sheer ? 0.24f : 0.12f,
+            Roughness = fishnet ? 0.50f : sheer ? 0.54f : 0.68f,
+            Specular = fishnet ? 0.20f : sheer ? 0.24f : 0.12f,
             Sheen = Math.Clamp(spec.Sheen, 0f, 1f),
-            SheenColor = RecipeColor.Parse(spec.SheenColor, 0xD8C4F0),
-            Rim = 0.36f,
-            Opacity = sheer ? Math.Clamp(spec.Opacity, 0.35f, 0.85f) : 1.0f,
-            Outline = !sheer,
+            SheenColor = RecipeColor.Parse(spec.SheenColor, fishnet ? 0x5A5E72 : 0xD8C4F0),
+            Rim = fishnet ? 0.26f : 0.36f,
+            Opacity = fishnet ? Math.Clamp(spec.Opacity > 0.80f ? spec.Opacity : 0.94f, 0.55f, 1.0f)
+                : sheer ? Math.Clamp(spec.Opacity, 0.35f, 0.85f) : 1.0f,
+            Outline = !preserveSkin,
             ReceiveShadow = true
         };
 
-        // CRITICAL: Sheer stockings NEVER cull skin_body underneath so warm skin tone blends right through!
+        // CRITICAL: Sheer stockings & fishnet tights NEVER cull skin_body underneath so warm skin shines cleanly through!
+        string partName = fishnet ? (fullTights ? "outfit_fishnet_tights" : "outfit_fishnet_stockings") : (sheer ? "outfit_stockings" : "outfit_socks");
         var clipped = ClipShellByContour(
-            skin, weldedNormals, sheer ? null : culledTris, sheer ? "outfit_stockings" : "outfit_socks", 0.0018f,
+            skin, weldedNormals, preserveSkin ? null : culledTris, partName, 0.0018f,
             Eligible, StockingSdf, cullMargin: 0.008f,
-            StockingUv, 0xffffff, style, tex, tw, th, sheer ? "BLEND" : "OPAQUE", addHemRim: !sheer);
-        if (clipped is { } res) rig.Parts.Add(res.Surface);
+            StockingUv, 0xffffff, style, tex, tw, th, preserveSkin ? "BLEND" : "OPAQUE", addHemRim: !preserveSkin);
+        if (clipped == null) return;
+        rig.Parts.Add(clipped.Value.Surface);
+
+        // 3D Sculpted White Ruffled Lace Top Welt around both thighs (Lyra)
+        if (spec.RuffledTopLace && !fullTights)
+        {
+            int laceRgb = RecipeColor.Parse(spec.LaceColor, 0xF5F6FA);
+            var laceMb = new MeshBuilder();
+            var bPts = clipped.Value.BoundaryPoints;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                int legB = m.BoneIdx(side > 0 ? "leftUpperLeg" : "rightUpperLeg");
+                float sumX = 0, sumZ = 0; int cnt = 0;
+                foreach (var bp in bPts)
+                {
+                    if (MathF.Sign(bp.X) == side && MathF.Abs(bp.Y - topY) < 0.025f)
+                    { sumX += bp.X; sumZ += bp.Z; cnt++; }
+                }
+                V defHip = m.Bone(side > 0 ? "leftUpperLeg" : "rightUpperLeg");
+                float cx = cnt > 4 ? sumX / cnt : defHip.X;
+                float cz = cnt > 4 ? sumZ / cnt : defHip.Z;
+                float avgR = 0f;
+                if (cnt > 4)
+                {
+                    foreach (var bp in bPts)
+                        if (MathF.Sign(bp.X) == side && MathF.Abs(bp.Y - topY) < 0.025f)
+                            avgR += MathF.Sqrt((bp.X - cx) * (bp.X - cx) + (bp.Z - cz) * (bp.Z - cz));
+                    avgR /= cnt;
+                }
+                else avgR = m.ThighRadius;
+
+                AddThighRuffledLaceRing(laceMb, new V(cx, topY + 0.002f, cz), Math.Clamp(avgR, 0.055f, 0.115f) + 0.002f, 0.024f, 18, legB);
+            }
+            var laceStyle = new MaterialStyle { Roughness = 0.54f, Specular = 0.22f, Sheen = 0.62f, SheenColor = 0xFFFFFF, Rim = 0.45f, ShadowTint = RecipeColor.Scale(laceRgb, 0.74f), Outline = true };
+            rig.Parts.Add(laceMb.ToSurface("outfit_stocking_lace", "Outfit", laceRgb, laceStyle, twoSided: true, recomputeNormals: true));
+        }
     }
 
     static void BuildSkirt(Rig rig, BottomSpec spec, BodyMetrics m)
@@ -931,10 +1015,13 @@ public static class GarmentGenerator
         int strapRgb = RecipeColor.Parse(spec.StrapColor, upperRgb);
 
         bool isPlatform = spec.Type.Equals("platform", StringComparison.OrdinalIgnoreCase);
+        bool isStraplessStiletto = spec.Type.Equals("stiletto", StringComparison.OrdinalIgnoreCase);
 
         var upperMb = new MeshBuilder();
         var soleMb = new MeshBuilder();
         var accentMb = new MeshBuilder();
+        var shackleBandMb = new MeshBuilder();
+        var shackleMetalMb = new MeshBuilder();
 
         for (int side = -1; side <= 1; side += 2)
         {
@@ -966,21 +1053,30 @@ public static class GarmentGenerator
             }
             else
             {
-                // Sleek High-Heeled Pointed Pumps (Celeste) with sculpted arched sole & slender curved stiletto heel!
+                // Sleek High-Heeled Pointed Pumps with sculpted arched sole & slender curved stiletto heel!
                 AddArchedPumpSole(soleMb, cx, halfW, zHeel + 0.008f, zToe, yFloor, 0.009f, 0.044f, footB, toesB);
-                // Slender curved stiletto heel post + gleaming metallic gold tip grounded cleanly at y = 0.000f!
-                AddCurvedStilettoHeel(upperMb, accentMb, new V(cx, 0.050f, zHeel + 0.020f), yFloor, 0.011f, 0.005f, footB);
+                // Slender curved stiletto heel post + gleaming metallic tip grounded cleanly at y = 0.000f!
+                AddCurvedStilettoHeel(spec.AnkleShackles ? accentMb : upperMb, accentMb, new V(cx, 0.050f, zHeel + 0.020f), yFloor, 0.011f, 0.005f, footB);
                 // Sleek low-cut curved pointed vamp & contoured heel counter
                 AddContouredShoeUpper(upperMb, cx, halfW + 0.002f, zHeel, zToe, yFloor + 0.007f, yInstep, footB, toesB, pointed: true);
-                // Snug slim ankle strap hugging measured ankle radius + delicate gold clasp
-                float strapY = ankleP.Y + 0.004f;
-                upperMb.AddTorus(new V(cx, strapY, ankleP.Z), V.UnitX, V.UnitZ, ankleR + 0.003f, 0.0035f, 22, 8, footB);
-                accentMb.AddSphere(new V(cx + side * (ankleR + 0.0055f), strapY, ankleP.Z + 0.004f), 0.0048f, 0.0048f, 0.0040f, 6, 8, footB);
+                if (spec.AnkleShackles)
+                {
+                    // Crimson-and-silver cuffed ankle shackles + dangling silver D-ring (Lyra)
+                    AddCuffedShackle(shackleBandMb, shackleMetalMb, new V(cx, ankleP.Y + 0.016f, ankleP.Z),
+                        V.UnitX, V.UnitZ, V.UnitY, ankleR + 0.0038f, 0.028f, side, footB);
+                }
+                else if (!isStraplessStiletto)
+                {
+                    // Snug slim ankle strap hugging measured ankle radius + delicate gold clasp (Celeste)
+                    float strapY = ankleP.Y + 0.004f;
+                    upperMb.AddTorus(new V(cx, strapY, ankleP.Z), V.UnitX, V.UnitZ, ankleR + 0.003f, 0.0035f, 22, 8, footB);
+                    accentMb.AddSphere(new V(cx + side * (ankleR + 0.0055f), strapY, ankleP.Z + 0.004f), 0.0048f, 0.0048f, 0.0040f, 6, 8, footB);
+                }
             }
         }
 
-        // Cull enclosed lower-foot/toe skin triangles cleanly so bare toes never poke through vamp
-        float cullMaxY = m.AnkleY - (isPlatform ? 0.012f : 0.040f);
+        // Cull enclosed lower-foot/toe skin triangles cleanly (leaving ankle & upper heel skin intact into the pump collar!)
+        float cullMaxY = m.AnkleY - (isPlatform ? 0.012f : 0.046f);
         int tCount = skin.Indices.Length / 3;
         for (int t = 0; t < tCount; t++)
         {
@@ -1027,7 +1123,14 @@ public static class GarmentGenerator
         rig.Parts.Add(upperMb.ToSurface("outfit_shoes", "Outfit", upperRgb, upperStyle, recomputeNormals: true));
         rig.Parts.Add(soleMb.ToSurface("outfit_shoes_sole", "Outfit", soleRgb, soleStyle, recomputeNormals: true));
         if (accentMb.Vertices.Count > 0)
-            rig.Parts.Add(accentMb.ToSurface("outfit_shoes_accent", "Outfit", accentRgb, metalStyle));
+            rig.Parts.Add(accentMb.ToSurface("outfit_shoes_accent", "Outfit", accentRgb, metalStyle, recomputeNormals: true));
+        if (shackleBandMb.Vertices.Count > 0)
+        {
+            int shackleRgb = RecipeColor.Parse(spec.ShackleColor, 0xB81D32);
+            var shackleBandStyle = new MaterialStyle { Roughness = 0.22f, Specular = 0.85f, Clearcoat = 0.82f, ClearcoatRoughness = 0.08f, Rim = 0.45f, ShadowTint = RecipeColor.Scale(shackleRgb, 0.45f), Outline = true };
+            rig.Parts.Add(shackleBandMb.ToSurface("outfit_ankle_shackles", "Outfit", shackleRgb, shackleBandStyle, recomputeNormals: true));
+            rig.Parts.Add(shackleMetalMb.ToSurface("outfit_ankle_shackles_metal", "Outfit", accentRgb, metalStyle, recomputeNormals: true));
+        }
     }
 
     static float MeasureAnkleRadius(Surface skin, V ankleP, bool left, float fallback)
@@ -1401,7 +1504,7 @@ public static class GarmentGenerator
 
     // ---- Procedural 512x512 Garment Textures (Seam-Free Symmetric Torso U: 0=front, 0.5=side, 1=back!) ----
 
-    static (int[] pixels, int w, int h) BuildBodysuitTexture(int w, int h, int mainRgb, int trimRgb, int accentRgb)
+    static (int[] pixels, int w, int h) BuildBodysuitTexture(int w, int h, int mainRgb, int trimRgb, int accentRgb, int? bustPanelRgb = null, bool hasTrimPiping = true)
     {
         var pixels = new int[w * h];
         int darkSeam = RecipeColor.Scale(mainRgb, 0.62f);
@@ -1419,15 +1522,36 @@ public static class GarmentGenerator
                 int c = mainRgb;
                 float sheen = 0.94f + 0.09f * MathF.Cos(u * MathF.Tau * 3f);
                 c = RecipeColor.Scale(c, sheen);
+
+                if (bustPanelRgb is { } panelRgb)
+                {
+                    // Sculpted crimson paneled bustier cups + central chevron dart on front upper bust (Lyra)
+                    float cupU = (u - 0.19f) / 0.145f;
+                    float cupV = (v - 0.175f) / 0.145f;
+                    float cupDist = cupU * cupU + cupV * cupV;
+                    if (cupDist < 0.88f && u > 0.032f && v > 0.025f)
+                    {
+                        float rib = 0.90f + 0.14f * MathF.Cos(cupU * MathF.PI * 0.8f);
+                        c = RecipeColor.Scale(panelRgb, rib);
+                    }
+                    else if (cupDist < 1.04f && u > 0.025f && v > 0.018f)
+                    {
+                        c = darkSeam;
+                    }
+                }
+
                 if (seamL < 0.008f || seamR < 0.007f || backSeam < 0.007f)
                     c = RecipeColor.Lerp(c, darkSeam, 0.72f);
                 if (MathF.Abs(seamL - 0.012f) < 0.004f)
                     c = RecipeColor.Lerp(c, highlight, 0.32f);
-                // Crisp gold sweetheart piping along upper edge
-                if (v < 0.036f)
-                    c = RecipeColor.Lerp(trimRgb, highlight, 0.22f);
-                else if (v < 0.048f)
-                    c = darkSeam;
+                // Crisp sweetheart piping along upper edge (Celeste)
+                if (hasTrimPiping)
+                {
+                    if (v < 0.036f)
+                        c = RecipeColor.Lerp(trimRgb, highlight, 0.22f);
+                    else if (v < 0.048f)
+                        c = darkSeam;
+                }
                 pixels[y * w + x] = RecipeColor.WithAlpha(c, 255);
             }
         }
@@ -1598,6 +1722,566 @@ public static class GarmentGenerator
                     else if (MathF.Abs(((u * 18f) % 1f) - 0.5f) < 0.04f) c = darkLine;
                 }
                 pixels[y * w + x] = RecipeColor.WithAlpha(c, 255);
+            }
+        }
+        return (pixels, w, h);
+    }
+
+    // ---- Phase 3 Sculpted Garment Details (Nyx & Lyra) ----
+
+    static void BuildScallopedBustTrim(Rig rig, Surface skin, BodyMetrics m, float bustTop, int laceRgb, int uChestBone, int chestBone)
+    {
+        var mb = new MeshBuilder();
+        int segs = 44;
+        const int rings = 4;
+        int baseV = mb.Vertices.Count;
+        float spanX = MathF.Min(0.118f, m.ArmStartX * 0.72f);
+
+        for (int r = 0; r <= rings; r++)
+        {
+            float vf = (float)r / rings; // 0 = lower attached edge on leotard, 1 = upper scalloped ruffled crest
+            for (int s = 0; s <= segs; s++)
+            {
+                float u = (float)s / segs;
+                float x = float.Lerp(-spanX, spanX, u);
+                float xAbs = MathF.Abs(x);
+                float sweetheartDip = 0.028f * MathF.Exp(-(xAbs / 0.042f) * (xAbs / 0.042f));
+                float edgeDrop = 0.018f * MathF.Pow(xAbs / spanX, 2.2f);
+                float baseY = bustTop - sweetheartDip - edgeDrop - 0.008f;
+
+                float scallop = MathF.Abs(MathF.Sin(u * 14f * MathF.PI));
+                float frillH = (0.018f + 0.010f * scallop) * vf;
+                float y = baseY + frillH;
+
+                // Measure front bust contour directly from skin_body
+                float zSkin = SampleFrontZ(skin, x, MathF.Min(baseY, bustTop - 0.005f), m.BustFrontZ - 0.02f * (xAbs / spanX));
+                float pleatZ = 0.0045f * MathF.Sin(u * 28f * MathF.PI) * vf * vf;
+                float z = zSkin + 0.0048f + 0.0055f * vf + pleatZ;
+
+                V nrm = V.Normalize(new V(x * 2.2f, 0.45f, 1.0f));
+                mb.AddVertex(new V(x, y, z), nrm, new Vector2(u, vf), uChestBone, 0.75f, chestBone, 0.25f);
+            }
+        }
+        int stride = segs + 1;
+        for (int r = 0; r < rings; r++)
+            for (int s = 0; s < segs; s++)
+            {
+                int a = baseV + r * stride + s, b = a + stride;
+                mb.AddQuad(a, a + 1, b + 1, b);
+            }
+
+        var style = new MaterialStyle
+        {
+            Roughness = 0.54f,
+            Specular = 0.24f,
+            Sheen = 0.62f,
+            SheenColor = 0xFFFFFF,
+            Rim = 0.48f,
+            ShadowTint = RecipeColor.Scale(laceRgb, 0.74f),
+            Outline = true
+        };
+        rig.Parts.Add(mb.ToSurface("outfit_bodysuit_lace", "Outfit", laceRgb, style, twoSided: true, recomputeNormals: true));
+    }
+
+    static void BuildSideHipLacing(Rig rig, Surface skin, BodyMetrics m, int laceRgb, int grommetRgb)
+    {
+        var laceMb = new MeshBuilder();
+        var gromMb = new MeshBuilder();
+        int hipsB = m.BoneIdx("hips");
+        int spineB = m.BoneIdx("spine");
+
+        float yTop = m.WaistY - 0.018f;
+        float yBot = m.HipsY - 0.024f;
+        int pairs = 6;
+
+        for (int side = -1; side <= 1; side += 2)
+        {
+            var frontPts = new V[pairs];
+            var backPts = new V[pairs];
+            for (int i = 0; i < pairs; i++)
+            {
+                float f = (float)i / (pairs - 1);
+                float y = float.Lerp(yTop, yBot, f);
+                float fallbackX = side * float.Lerp(m.WaistRadiusX, m.HipRadiusX, f);
+                V cSide = SampleSidePoint(skin, side, y, fallbackX, m.BackSpineZ + 0.008f);
+                V outDir = new(side, 0f, 0f);
+                frontPts[i] = cSide + outDir * 0.0052f + new V(0f, 0f, 0.016f);
+                backPts[i] = cSide + outDir * 0.0052f - new V(0f, 0f, 0.016f);
+
+                int bone = f < 0.35f ? spineB : hipsB;
+                gromMb.AddSphere(frontPts[i], 0.0030f, 0.0030f, 0.0030f, 6, 8, bone);
+                gromMb.AddSphere(backPts[i], 0.0030f, 0.0030f, 0.0030f, 6, 8, bone);
+            }
+
+            // Crisscross X-lacing cords spanning front & back grommets cleanly over the bodysuit hip side!
+            for (int i = 0; i < pairs - 1; i++)
+            {
+                int bA = i < 2 ? spineB : hipsB;
+                int bB = (i + 1) < 2 ? spineB : hipsB;
+                V outPush = new(side * 0.0035f, 0f, 0f);
+                AddTubeSegment(laceMb, frontPts[i] + outPush, backPts[i + 1] + outPush, 0.0024f, 6, bA, bB);
+                AddTubeSegment(laceMb, backPts[i] + outPush, frontPts[i + 1] + outPush, 0.0024f, 6, bA, bB);
+            }
+            // Top horizontal tie bar + dainty bottom cyan tie bow & hanging aglet strings
+            AddTubeSegment(laceMb, frontPts[0] + new V(side * 0.003f, 0, 0), backPts[0] + new V(side * 0.003f, 0, 0), 0.0024f, 6, spineB, spineB);
+            V tieCenter = (frontPts[^1] + backPts[^1]) * 0.5f + new V(side * 0.006f, -0.004f, 0f);
+            laceMb.AddSphere(tieCenter, 0.0048f, 0.0042f, 0.0052f, 6, 8, hipsB);
+            AddTubeSegment(laceMb, tieCenter, tieCenter + new V(side * 0.014f, -0.042f, 0.012f), 0.0022f, 6, hipsB, hipsB);
+            AddTubeSegment(laceMb, tieCenter, tieCenter + new V(side * 0.012f, -0.046f, -0.012f), 0.0022f, 6, hipsB, hipsB);
+        }
+
+        var laceStyle = new MaterialStyle { Roughness = 0.34f, Specular = 0.55f, Sheen = 0.45f, SheenColor = 0xD8F4FF, Rim = 0.52f, ShadowTint = RecipeColor.Scale(laceRgb, 0.52f), Outline = true };
+        var gromStyle = new MaterialStyle { Roughness = 0.18f, Specular = 1.0f, Metallic = 0.90f, Rim = 0.50f };
+        var laceSurf = laceMb.ToSurface("outfit_bodysuit_lacing", "Outfit", laceRgb, laceStyle, recomputeNormals: true);
+        var gromSurf = gromMb.ToSurface("outfit_bodysuit_grommets", "Outfit", grommetRgb, gromStyle);
+        // Transfer exact 4-bone skin weights from nearest skin_body vertex so side lacing hugs BOTH hips with zero drift in ANY pose!
+        CopyNearestSkinWeights(laceSurf, skin);
+        CopyNearestSkinWeights(gromSurf, skin);
+        rig.Parts.Add(laceSurf);
+        rig.Parts.Add(gromSurf);
+    }
+
+    static void BuildTacticalHarness(Rig rig, Surface skin, BodyMetrics m, BodysuitSpec spec, float bustTop)
+    {
+        int strapRgb = RecipeColor.Parse(spec.HarnessColor, 0x161720);
+        int metalRgb = RecipeColor.Parse(spec.HarnessMetalColor, 0xDCE4EE);
+        var strapMb = new MeshBuilder();
+        var metalMb = new MeshBuilder();
+
+        int uChest = m.BoneIdx("upperChest");
+        int chest = m.BoneIdx("chest");
+        int spine = m.BoneIdx("spine");
+        int hips = m.BoneIdx("hips");
+        int neck = m.BoneIdx("neck");
+
+        // 1) Center Sternum Silver O-Ring + Crisscrossed Chest/Collarbone Harness Straps
+        float ringY = m.UpperChestY + 0.046f;
+        float ringZ = SampleFrontZ(skin, 0f, ringY, m.BustFrontZ - 0.006f) + 0.009f;
+        V sternumRing = new(0f, ringY, ringZ);
+        metalMb.AddTorus(sternumRing, V.UnitX, V.UnitY, 0.014f, 0.0032f, 20, 8, uChest);
+
+        for (int side = -1; side <= 1; side += 2)
+        {
+            // Upper diagonal collarbone strap from sternum O-ring over shoulder to back!
+            V p0 = sternumRing + new V(side * 0.012f, 0.009f, 0f);
+            float shX = side * (m.ArmStartX * 0.52f);
+            float shY = m.NeckY - 0.006f;
+            float shFrontZ = SampleFrontZ(skin, shX, shY - 0.025f, m.BackSpineZ + 0.055f) + 0.008f;
+            V p1 = new(shX, shY + 0.006f, shFrontZ);
+            V p2 = new(shX, shY + 0.012f, m.BackSpineZ - 0.048f);
+            V p3 = new(side * 0.036f, m.UpperChestY + 0.018f, m.BackSpineZ - 0.072f);
+            AddStrapRibbon(strapMb, p0, p1, p2, p3, 0.014f, 0.0040f, uChest, neck);
+            // Silver slide buckle on front collarbone strap
+            V slideP = V.Lerp(p0, p1, 0.52f) + new V(0f, 0f, 0.003f);
+            metalMb.AddBox(slideP, new V(0.011f, 0.007f, 0.004f), V.UnitX, V.UnitY, V.UnitZ, uChest);
+
+            // Lower diagonal under-bust strap from sternum O-ring sweeping under bust to side ribcage!
+            V u0 = sternumRing + new V(side * 0.010f, -0.010f, 0f);
+            float ubY = m.ChestY - 0.012f;
+            V u1 = new(side * 0.068f, ubY, SampleFrontZ(skin, side * 0.068f, ubY, m.BustFrontZ - 0.01f) + 0.009f);
+            V u2 = SampleSidePoint(skin, side, m.WaistY + 0.045f, side * (m.WaistRadiusX + 0.01f), m.BackSpineZ + 0.01f) + new V(side * 0.008f, 0f, 0f);
+            V u3 = new(side * 0.040f, m.WaistY + 0.038f, m.BackSpineZ - 0.076f);
+            AddStrapRibbon(strapMb, u0, u1, u2, u3, 0.013f, 0.0038f, uChest, chest);
+        }
+
+        // 2) Double Contoured Cinched Waist & High-Hip Leather Harness Belts + Silver Buckles
+        float[] beltYs = [m.WaistY + 0.006f, m.HipsY + 0.020f];
+        int[] beltBones = [spine, hips];
+        for (int b = 0; b < beltYs.Length; b++)
+        {
+            float by = beltYs[b];
+            int bBone = beltBones[b];
+            float beltH = b == 0 ? 0.018f : 0.022f;
+            AddContouredTorsoBelt(strapMb, skin, m, by, beltH, 0.0065f, 40, bBone);
+
+            // Front rectangular silver harness buckle + prong
+            float fz = SampleFrontZ(skin, 0f, by, m.BackSpineZ + 0.095f) + 0.0095f;
+            V bPos = new(0f, by, fz);
+            metalMb.AddBox(bPos + new V(-0.013f, 0, 0), new V(0.0028f, beltH * 0.65f, 0.0035f), V.UnitX, V.UnitY, V.UnitZ, bBone);
+            metalMb.AddBox(bPos + new V(0.013f, 0, 0), new V(0.0028f, beltH * 0.65f, 0.0035f), V.UnitX, V.UnitY, V.UnitZ, bBone);
+            metalMb.AddBox(bPos + new V(0, beltH * 0.58f, 0), new V(0.015f, 0.0028f, 0.0035f), V.UnitX, V.UnitY, V.UnitZ, bBone);
+            metalMb.AddBox(bPos + new V(0, -beltH * 0.58f, 0), new V(0.015f, 0.0028f, 0.0035f), V.UnitX, V.UnitY, V.UnitZ, bBone);
+
+            // Side silver O-rings on lower hip belt
+            if (b == 1)
+            {
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    V sp = SampleSidePoint(skin, side, by, side * m.HipRadiusX, m.BackSpineZ + 0.01f) + new V(side * 0.009f, 0f, 0f);
+                    metalMb.AddTorus(sp, V.UnitZ, V.UnitY, 0.013f, 0.0028f, 18, 6, hips);
+                }
+            }
+        }
+
+        // 3) Diagonal Front Hip-to-Thigh Suspender Straps with Silver Clasps
+        for (int side = -1; side <= 1; side += 2)
+        {
+            int legB = m.BoneIdx(side > 0 ? "leftUpperLeg" : "rightUpperLeg");
+            V hipP = m.Bone(side > 0 ? "leftUpperLeg" : "rightUpperLeg");
+            V s0 = new(side * 0.056f, beltYs[1], SampleFrontZ(skin, side * 0.056f, beltYs[1], m.BackSpineZ + 0.09f) + 0.008f);
+            float thighTopY = float.Lerp(m.AnkleY, m.HipsY - 0.04f, 0.72f);
+            float lx = hipP.X + side * 0.014f;
+            float lz = SampleFrontZ(skin, lx, thighTopY + 0.02f, hipP.Z + m.ThighRadius) + 0.008f;
+            V s3 = new(lx, thighTopY + 0.005f, lz);
+            V s1 = V.Lerp(s0, s3, 0.35f) + new V(0f, 0f, 0.008f);
+            V s2 = V.Lerp(s0, s3, 0.70f) + new V(0f, 0f, 0.008f);
+            AddStrapRibbon(strapMb, s0, s1, s2, s3, 0.011f, 0.0035f, hips, legB);
+            // Silver suspender clip at top of lace stocking
+            metalMb.AddBox(s3 + new V(0f, 0.006f, 0.003f), new V(0.0075f, 0.009f, 0.0035f), V.UnitX, V.UnitY, V.UnitZ, legB);
+        }
+
+        // 4) Upper-Arm Bicep Leather Harness Bands + Silver Buckles
+        float armLen = MathF.Max(0.15f, m.WristX - m.ArmStartX);
+        float bicepX = m.ArmStartX + armLen * 0.25f;
+        for (int side = -1; side <= 1; side += 2)
+        {
+            int uArmB = m.BoneIdx(side > 0 ? "leftUpperArm" : "rightUpperArm");
+            var (cy, cz, avgR) = MeasureArmBoundary(null, skin, side, bicepX, m.ArmY,
+                m.Bone(side > 0 ? "leftUpperArm" : "rightUpperArm").Z, 0.036f);
+            float r = Math.Clamp(avgR, 0.026f, 0.048f) + 0.0028f;
+            float cx = side * bicepX;
+            AddArmBand(strapMb, new V(cx, cy, cz), r, 0.018f, 0.0040f, 24, uArmB);
+            metalMb.AddBox(new V(cx, cy, cz + r + 0.0045f), new V(0.011f, 0.009f, 0.0035f), V.UnitX, V.UnitY, V.UnitZ, uArmB);
+        }
+
+        var strapStyle = new MaterialStyle
+        {
+            Roughness = 0.16f,
+            Specular = 0.96f,
+            Clearcoat = 0.88f,
+            ClearcoatRoughness = 0.06f,
+            Rim = 0.45f,
+            ShadowTint = RecipeColor.Scale(strapRgb, 0.45f),
+            Outline = true
+        };
+        var metalStyle = new MaterialStyle
+        {
+            Roughness = 0.16f,
+            Specular = 1.0f,
+            Metallic = 0.95f,
+            Anisotropy = 0.78f,
+            Rim = 0.58f,
+            Outline = true
+        };
+        rig.Parts.Add(strapMb.ToSurface("outfit_harness", "Outfit", strapRgb, strapStyle, recomputeNormals: true));
+        rig.Parts.Add(metalMb.ToSurface("outfit_harness_metal", "Outfit", metalRgb, metalStyle));
+    }
+
+    static void BuildWristShackles(Rig rig, Surface skin, BodyMetrics m, GlovesSpec spec)
+    {
+        int bandRgb = RecipeColor.Parse(spec.ShackleColor, 0xB81D32);
+        int metalRgb = RecipeColor.Parse(spec.ShackleMetalColor, 0xDCE4EE);
+        var bandMb = new MeshBuilder();
+        var metalMb = new MeshBuilder();
+        float xPos = m.WristX - 0.022f;
+
+        for (int side = -1; side <= 1; side += 2)
+        {
+            int armB = m.BoneIdx(side > 0 ? "leftLowerArm" : "rightLowerArm");
+            var (cy, cz, avgR) = MeasureArmBoundary(null, skin, side, xPos, m.ArmY,
+                m.Bone(side > 0 ? "leftLowerArm" : "rightLowerArm").Z, 0.023f);
+            float r = Math.Clamp(avgR, 0.018f, 0.032f) + 0.0042f;
+            AddCuffedShackle(bandMb, metalMb, new V(side * xPos, cy, cz),
+                V.UnitY, V.UnitZ, V.UnitX, r, 0.026f, side, armB);
+        }
+
+        var bandStyle = new MaterialStyle { Roughness = 0.22f, Specular = 0.85f, Clearcoat = 0.82f, ClearcoatRoughness = 0.08f, Rim = 0.45f, ShadowTint = RecipeColor.Scale(bandRgb, 0.45f), Outline = true };
+        var metalStyle = new MaterialStyle { Roughness = 0.16f, Specular = 1.0f, Metallic = 0.95f, Anisotropy = 0.80f, Rim = 0.58f, Outline = true };
+        rig.Parts.Add(bandMb.ToSurface("outfit_wrist_shackles", "Outfit", bandRgb, bandStyle, recomputeNormals: true));
+        rig.Parts.Add(metalMb.ToSurface("outfit_wrist_shackles_metal", "Outfit", metalRgb, metalStyle, recomputeNormals: true));
+    }
+
+    static void AddCuffedShackle(MeshBuilder bandMb, MeshBuilder metalMb, V center, V radA, V radB, V axis, float radius, float width, int sideSign, int bone)
+    {
+        // Wide crimson cuff cylinder aligned along `axis`
+        const int segs = 24;
+        float hw = width * 0.5f;
+        float thick = 0.0052f;
+        int baseV = bandMb.Vertices.Count;
+        for (int i = 0; i <= segs; i++)
+        {
+            float u = (float)i / segs;
+            float a = u * MathF.Tau;
+            V rDir = radA * MathF.Cos(a) + radB * MathF.Sin(a);
+            V p0 = center - axis * hw + rDir * (radius + thick);
+            V p1 = center + axis * hw + rDir * (radius + thick);
+            bandMb.AddVertex(p0, rDir, new Vector2(u, 0), bone);
+            bandMb.AddVertex(p1, rDir, new Vector2(u, 1), bone);
+        }
+        for (int i = 0; i < segs; i++)
+        {
+            int k = baseV + i * 2;
+            bandMb.AddQuad(k, k + 1, k + 3, k + 2);
+        }
+
+        // Gleaming silver top & bottom bevel rims + side hinge bolts + dangling D-ring!
+        metalMb.AddTorus(center - axis * (hw + 0.001f), radA, radB, radius + thick * 0.7f, 0.0036f, 24, 8, bone);
+        metalMb.AddTorus(center + axis * (hw + 0.001f), radA, radB, radius + thick * 0.7f, 0.0036f, 24, 8, bone);
+        // Side clasp mount & hanging silver ring
+        V mountDir = V.Normalize(radA * sideSign + radB * 0.25f);
+        V mountPos = center + mountDir * (radius + thick + 0.003f);
+        metalMb.AddSphere(mountPos, 0.0046f, 0.0046f, 0.0046f, 6, 8, bone);
+        metalMb.AddTorus(mountPos + new V(0f, -0.011f, 0f) + mountDir * 0.004f, V.UnitX, V.UnitY, 0.010f, 0.0024f, 18, 6, bone);
+    }
+
+    static void AddFlaredWristCuff(MeshBuilder mb, V center, float sideSign, float radius, float length, float flareAdd, int bone)
+    {
+        const int rings = 5, segs = 28;
+        int baseV = mb.Vertices.Count;
+        for (int r = 0; r <= rings; r++)
+        {
+            float vf = (float)r / rings; // 0 = snug wrist seam, 1 = flared outer forearm cuff opening
+            float xOff = -sideSign * vf * length;
+            float rad = radius + flareAdd * MathF.Pow(vf, 1.25f);
+            for (int s = 0; s <= segs; s++)
+            {
+                float u = (float)s / segs;
+                float a = u * MathF.Tau;
+                V radial = new(0f, MathF.Cos(a), MathF.Sin(a));
+                // Subtle crisp cuff turn-back flare lip at vf == 1
+                V pos = center + new V(xOff, radial.Y * rad, radial.Z * rad);
+                mb.AddVertex(pos, radial, new Vector2(u, vf), bone);
+            }
+        }
+        int stride = segs + 1;
+        for (int r = 0; r < rings; r++)
+            for (int s = 0; s < segs; s++)
+            {
+                int a = baseV + r * stride + s, b = a + stride;
+                if (sideSign > 0) mb.AddQuad(a, a + 1, b + 1, b);
+                else mb.AddQuad(a, b, b + 1, a + 1);
+            }
+    }
+
+    static void AddThighRuffledLaceRing(MeshBuilder mb, V center, float radius, float height, int scallops, int bone)
+    {
+        const int rings = 4;
+        int segs = scallops * 4;
+        int baseV = mb.Vertices.Count;
+        for (int r = 0; r <= rings; r++)
+        {
+            float vf = (float)r / rings; // 0 = lower attached edge on fishnet welt, 1 = upper scalloped frill edge
+            for (int s = 0; s <= segs; s++)
+            {
+                float u = (float)s / segs;
+                float a = u * MathF.Tau;
+                float wave = MathF.Abs(MathF.Sin(u * scallops * MathF.PI));
+                float pleat = MathF.Sin(u * scallops * MathF.Tau);
+                float y = center.Y + (vf - 0.35f) * height + 0.0045f * wave * vf;
+                float rad = radius + (0.0065f + 0.0035f * pleat) * vf * vf;
+                V radial = new(MathF.Sin(a), 0f, MathF.Cos(a));
+                mb.AddVertex(new V(center.X + radial.X * rad, y, center.Z + radial.Z * rad), radial, new Vector2(u, vf), bone);
+            }
+        }
+        int stride = segs + 1;
+        for (int r = 0; r < rings; r++)
+            for (int s = 0; s < segs; s++)
+            {
+                int a = baseV + r * stride + s, b = a + stride;
+                mb.AddQuad(a, a + 1, b + 1, b);
+            }
+    }
+
+    static void AddContouredTorsoBelt(MeshBuilder mb, Surface skin, BodyMetrics m, float yCenter, float height, float thick, int segs, int bone)
+    {
+        // Sample raw 360-degree contour then apply 3-tap circular smoothing so back-hip belt hugs curves seamlessly!
+        var raw = new V[segs];
+        for (int s = 0; s < segs; s++)
+            raw[s] = SampleTorsoContour(skin, m, (float)s / segs * MathF.Tau, yCenter);
+        var smooth = new V[segs];
+        for (int s = 0; s < segs; s++)
+            smooth[s] = (raw[(s + segs - 1) % segs] + raw[s] * 2f + raw[(s + 1) % segs]) * 0.25f;
+
+        int baseV = mb.Vertices.Count;
+        float hh = height * 0.5f;
+        for (int s = 0; s <= segs; s++)
+        {
+            float u = (float)s / segs;
+            float az = u * MathF.Tau;
+            V pSurf = smooth[s % segs];
+            V outDir = V.Normalize(new V(MathF.Sin(az), 0f, MathF.Cos(az)));
+            V pOutTop = pSurf + outDir * thick + new V(0f, hh, 0f);
+            V pOutBot = pSurf + outDir * thick - new V(0f, hh, 0f);
+            V pInTop = pSurf + outDir * 0.0015f + new V(0f, hh, 0f);
+            V pInBot = pSurf + outDir * 0.0015f - new V(0f, hh, 0f);
+            mb.AddVertex(pOutTop, outDir, new Vector2(u, 0), bone);
+            mb.AddVertex(pOutBot, outDir, new Vector2(u, 1), bone);
+            mb.AddVertex(pInTop, V.UnitY, new Vector2(u, 0), bone);
+            mb.AddVertex(pInBot, -V.UnitY, new Vector2(u, 1), bone);
+        }
+        for (int s = 0; s < segs; s++)
+        {
+            int a = baseV + s * 4, b = a + 4;
+            mb.AddQuad(a, a + 1, b + 1, b);
+            mb.AddQuad(a, b, b + 2, a + 2);
+            mb.AddQuad(a + 1, a + 3, b + 3, b + 1);
+        }
+    }
+
+    static void AddArmBand(MeshBuilder mb, V center, float radius, float width, float thick, int segs, int bone)
+    {
+        int baseV = mb.Vertices.Count;
+        float hw = width * 0.5f;
+        for (int i = 0; i <= segs; i++)
+        {
+            float u = (float)i / segs;
+            float a = u * MathF.Tau;
+            V radial = new(0f, MathF.Cos(a), MathF.Sin(a));
+            mb.AddVertex(center + new V(-hw, radial.Y * (radius + thick), radial.Z * (radius + thick)), radial, new Vector2(u, 0), bone);
+            mb.AddVertex(center + new V(hw, radial.Y * (radius + thick), radial.Z * (radius + thick)), radial, new Vector2(u, 1), bone);
+            mb.AddVertex(center + new V(-hw, radial.Y * radius, radial.Z * radius), -V.UnitX, new Vector2(u, 0), bone);
+            mb.AddVertex(center + new V(hw, radial.Y * radius, radial.Z * radius), V.UnitX, new Vector2(u, 1), bone);
+        }
+        for (int i = 0; i < segs; i++)
+        {
+            int k = baseV + i * 4, n = k + 4;
+            mb.AddQuad(k, n, n + 1, k + 1);         // outward outer wall!
+            mb.AddQuad(k, k + 2, n + 2, n);         // left bevel
+            mb.AddQuad(k + 1, n + 1, n + 3, k + 3); // right bevel
+        }
+    }
+
+    static void CopyNearestSkinWeights(Surface dst, Surface skin)
+    {
+        for (int i = 0; i < dst.Vertices.Length; i++)
+        {
+            V p = dst.Vertices[i];
+            int best = 0;
+            float bestD2 = float.MaxValue;
+            for (int j = 0; j < skin.Vertices.Length; j++)
+            {
+                float d2 = (skin.Vertices[j] - p).LengthSquared();
+                if (d2 < bestD2) { bestD2 = d2; best = j; }
+            }
+            for (int k = 0; k < 4; k++)
+            {
+                dst.Bones[i * 4 + k] = skin.Bones[best * 4 + k];
+                dst.Weights[i * 4 + k] = skin.Weights[best * 4 + k];
+            }
+        }
+    }
+
+    static void AddTubeSegment(MeshBuilder mb, V p0, V p1, float radius, int sides, int b0, int b1)
+    {
+        V d = p1 - p0;
+        if (d.LengthSquared() < 1e-8f) return;
+        V tang = V.Normalize(d);
+        V refV = MathF.Abs(V.Dot(tang, V.UnitY)) > 0.9f ? V.UnitZ : V.UnitY;
+        V u = V.Normalize(V.Cross(tang, refV));
+        V v = V.Normalize(V.Cross(tang, u));
+        int baseV = mb.Vertices.Count;
+        for (int i = 0; i <= sides; i++)
+        {
+            float a = MathF.Tau * i / sides;
+            V rDir = u * MathF.Cos(a) + v * MathF.Sin(a);
+            mb.AddVertex(p0 + rDir * radius, rDir, new Vector2((float)i / sides, 0), b0);
+            mb.AddVertex(p1 + rDir * radius, rDir, new Vector2((float)i / sides, 1), b1);
+        }
+        for (int i = 0; i < sides; i++)
+        {
+            int k = baseV + i * 2;
+            mb.AddQuad(k, k + 1, k + 3, k + 2);
+        }
+    }
+
+    static (float cy, float cz, float avgR) MeasureArmBoundary(List<V>? bPts, Surface skin, int side, float xAbsTarget, float defY, float defZ, float defR)
+    {
+        float sumY = 0, sumZ = 0; int cnt = 0;
+        if (bPts != null)
+        {
+            foreach (var bp in bPts)
+                if (MathF.Sign(bp.X) == side && MathF.Abs(MathF.Abs(bp.X) - xAbsTarget) < 0.015f)
+                { sumY += bp.Y; sumZ += bp.Z; cnt++; }
+        }
+        if (cnt < 4)
+        {
+            sumY = 0; sumZ = 0; cnt = 0;
+            foreach (var v in skin.Vertices)
+                if (MathF.Sign(v.X) == side && MathF.Abs(MathF.Abs(v.X) - xAbsTarget) < 0.014f)
+                { sumY += v.Y; sumZ += v.Z; cnt++; }
+        }
+        float cy = cnt > 0 ? sumY / cnt : defY;
+        float cz = cnt > 0 ? sumZ / cnt : defZ;
+        float avgR = 0f; int rCnt = 0;
+        var src = (bPts != null && bPts.Count > 0) ? bPts : (IReadOnlyList<V>)skin.Vertices;
+        foreach (var v in src)
+            if (MathF.Sign(v.X) == side && MathF.Abs(MathF.Abs(v.X) - xAbsTarget) < 0.015f)
+            { avgR += MathF.Sqrt((v.Y - cy) * (v.Y - cy) + (v.Z - cz) * (v.Z - cz)); rCnt++; }
+        return (cy, cz, rCnt > 3 ? avgR / rCnt : defR);
+    }
+
+    static V SampleSidePoint(Surface skin, int side, float y, float fallbackX, float fallbackZ)
+    {
+        float bestX = -10f;
+        float bestZ = fallbackZ;
+        foreach (var v in skin.Vertices)
+        {
+            if (MathF.Abs(v.Y - y) > 0.018f || MathF.Abs(v.X) > 0.24f) continue;
+            float sx = v.X * side;
+            if (sx > bestX) { bestX = sx; bestZ = v.Z; }
+        }
+        return bestX > 0.04f ? new V(bestX * side, y, bestZ) : new V(fallbackX, y, fallbackZ);
+    }
+
+    static V SampleTorsoContour(Surface skin, BodyMetrics m, float az, float y)
+    {
+        float dx = MathF.Sin(az), dz = MathF.Cos(az);
+        float bestProj = -10f;
+        V bestP = new(dx * m.WaistRadiusX, y, m.BackSpineZ + dz * (m.WaistRadiusX * 0.82f));
+        foreach (var v in skin.Vertices)
+        {
+            if (MathF.Abs(v.Y - y) > 0.018f || MathF.Abs(v.X) > m.ArmStartX + 0.02f) continue;
+            float rx = v.X, rz = v.Z - m.BackSpineZ;
+            float len = MathF.Sqrt(rx * rx + rz * rz);
+            if (len < 0.03f) continue;
+            float dot = (rx * dx + rz * dz) / len;
+            if (dot > 0.93f && len > bestProj)
+            {
+                bestProj = len;
+                bestP = new V(v.X, y, v.Z);
+            }
+        }
+        return bestP;
+    }
+
+    static (int[] pixels, int w, int h) BuildLegFishnetTexture(int w, int h, int threadRgb, int weltRgb, float meshScale, bool hasTopWelt, float legSpan)
+    {
+        var pixels = new int[w * h];
+        // Integer freqU so symmetric leg UV (u = |atan2|/PI, 0=front, 1=back) meets in clean symmetric knots with ZERO seam!
+        float scale = Math.Clamp(meshScale, 0.6f, 2.0f);
+        float freqU = MathF.Round(9f * scale);
+        float freqV = MathF.Round(MathF.Max(14f, legSpan * 42f * scale));
+        int knotRgb = RecipeColor.Scale(threadRgb, 0.72f);
+
+        for (int y = 0; y < h; y++)
+        {
+            float v = (float)y / (h - 1);
+            for (int x = 0; x < w; x++)
+            {
+                float u = (float)x / w;
+                if (hasTopWelt && v < 0.062f)
+                {
+                    float rib = 0.90f + 0.10f * MathF.Sin(v * 340f);
+                    pixels[y * w + x] = RecipeColor.WithAlpha(RecipeColor.Scale(weltRgb, rib), 248);
+                    continue;
+                }
+                float d1 = MathF.Abs(((u * freqU + v * freqV) % 1f + 1f) % 1f - 0.5f);
+                float d2 = MathF.Abs(((u * freqU - v * freqV) % 1f + 1f) % 1f - 0.5f);
+                float dist = MathF.Min(d1, d2);
+                const float halfThread = 0.072f;
+                const float feather = 0.022f;
+
+                if (dist < halfThread + feather)
+                {
+                    float a = 1f - Math.Clamp((dist - halfThread) / feather, 0f, 1f);
+                    bool isKnot = d1 < halfThread * 1.18f && d2 < halfThread * 1.18f;
+                    byte alpha = (byte)Math.Clamp((int)(a * (isKnot ? 248f : 232f)), 0, 255);
+                    pixels[y * w + x] = RecipeColor.WithAlpha(isKnot ? knotRgb : threadRgb, alpha);
+                }
+                else
+                {
+                    pixels[y * w + x] = 0;
+                }
             }
         }
         return (pixels, w, h);

@@ -259,6 +259,9 @@ public static class VrmLoader
         var rimRgb = RecipeColor.Parse(body.RimColor, 0xFFFFFF);
         float skinSss = Math.Clamp(body.Sss, 0f, 1f);
         int skinSssRgb = RecipeColor.Parse(body.SssColor, 0xE86C58);
+        float skinRough = Math.Clamp(body.SkinRoughness, 0.15f, 0.95f);
+        float skinSpec = Math.Clamp(body.SkinSpecular, 0f, 1.2f);
+        float skinCoat = Math.Clamp(body.SkinClearcoat, 0f, 0.8f);
         var eyeRgb = RecipeColor.Parse(face.Eyes.Color, 0x3AA0C8);
         var browRgb = RecipeColor.Parse(face.BrowColor, 0x4A3C54);
         int? eyelineRgb = face.EyelineColor != null ? RecipeColor.Parse(face.EyelineColor, 0x241B24) : null;
@@ -329,9 +332,11 @@ public static class VrmLoader
                     }
                     bodySurf.Style = new MaterialStyle
                     {
-                        Roughness = 0.72f,
-                        Specular = 0.06f,
-                        Rim = 0.30f,
+                        Roughness = skinRough,
+                        Specular = skinSpec,
+                        Clearcoat = skinCoat,
+                        ClearcoatRoughness = 0.22f,
+                        Rim = skinSpec > 0.30f ? 0.48f : 0.30f,
                         RimColor = rimRgb,
                         ShadowTint = skinShadowRgb,
                         ShadowShift = 0.08f,
@@ -411,7 +416,7 @@ public static class VrmLoader
                         surf.H = tex.h;
                     }
 
-                    surf.Style = FaceStyleFor(shortName, skinShadowRgb, rimRgb, face.OverHairAlpha, skinSss, skinSssRgb);
+                    surf.Style = FaceStyleFor(shortName, skinShadowRgb, rimRgb, face.OverHairAlpha, skinSss, skinSssRgb, skinRough, skinSpec, skinCoat);
                     rig.Parts.Add(surf);
                 }
             }
@@ -419,6 +424,13 @@ public static class VrmLoader
 
         // Apply recipe body proportion scaling & smooth anatomical shaping BEFORE hair & garments
         ApplyBodyProportions(rig, boneWorld, boneIndex, body);
+
+        // Stamp optional crisp deltoid arm decal (e.g. "07" on Nyx's left upper arm)
+        if (!string.IsNullOrWhiteSpace(body.ArmDecal) && rig.Parts.Find(p => p.Name == "skin_body") is { } decalBody && decalBody.Pixels != null)
+        {
+            int decalRgb = RecipeColor.Parse(body.ArmDecalColor, 0x262838);
+            StampLeftDeltoidDecal(decalBody, boneWorld, boneIndex, body.ArmDecal.Trim(), decalRgb);
+        }
 
         // Build final 55-bone Joint hierarchy with local offsets from shaped world positions
         rig.Base.Clear();
@@ -519,7 +531,7 @@ public static class VrmLoader
         return "face_" + lower;
     }
 
-    static MaterialStyle FaceStyleFor(string name, int skinShadow, int rimColor, float overHairAlpha, float skinSss, int skinSssRgb) => name switch
+    static MaterialStyle FaceStyleFor(string name, int skinShadow, int rimColor, float overHairAlpha, float skinSss, int skinSssRgb, float skinRough, float skinSpec, float skinCoat) => name switch
     {
         "face_brow" or "face_eyeline" or "face_eyelash" => new MaterialStyle
         {
@@ -560,9 +572,11 @@ public static class VrmLoader
         },
         _ => new MaterialStyle
         {
-            Roughness = 0.72f,
-            Specular = 0.05f,
-            Rim = 0.28f,
+            Roughness = Math.Clamp(skinRough + 0.06f, 0.30f, 0.92f),
+            Specular = skinSpec * 0.65f,
+            Clearcoat = skinCoat * 0.50f,
+            ClearcoatRoughness = 0.28f,
+            Rim = skinSpec > 0.30f ? 0.38f : 0.28f,
             RimColor = rimColor,
             ShadowTint = skinShadow,
             ShadowShift = 0.10f,
@@ -596,10 +610,11 @@ public static class VrmLoader
     static void FillMaskedSkinHolesAndRecolor(int[] pixels, (float r, float g, float b) refMean, int targetRgb)
     {
         var (tr, tg, tb) = RecipeColor.Unpack(targetRgb);
-        // Gentle bounded color-balance ratio so face blush/lips/warmth stay luminous and NEVER blow out to flat white
-        float kr = Math.Clamp(tr / Math.Max(160f, refMean.r), 0.78f, 1.06f);
-        float kg = Math.Clamp(tg / Math.Max(140f, refMean.g), 0.78f, 1.06f);
-        float kb = Math.Clamp(tb / Math.Max(120f, refMean.b), 0.75f, 1.06f);
+        // Support full skin-tone spectrum from porcelain (#FFE5D9) to rich warm caramel/bronze (#A87258, #BA8262)
+        float kr = Math.Clamp(tr / Math.Max(160f, refMean.r), 0.25f, 1.06f);
+        float kg = Math.Clamp(tg / Math.Max(140f, refMean.g), 0.25f, 1.06f);
+        float kb = Math.Clamp(tb / Math.Max(120f, refMean.b), 0.22f, 1.06f);
+        bool isRichTan = (tr + tg + tb) < 560;
         int solidTarget = RecipeColor.Pack(tr, tg, tb, 255);
 
         for (int i = 0; i < pixels.Length; i++)
@@ -612,26 +627,31 @@ public static class VrmLoader
                 continue;
             }
             int r = (p >> 16) & 255, g = (p >> 8) & 255, b = p & 255;
-            int nr = (int)MathF.Round(Math.Clamp(r * kr, 0f, 255f));
-            int ng = (int)MathF.Round(Math.Clamp(g * kg, 0f, 255f));
-            int nb = (int)MathF.Round(Math.Clamp(b * kb, 0f, 255f));
-            pixels[i] = RecipeColor.Pack(nr, ng, nb, 255);
+            float nr = r * kr, ng = g * kg, nb = b * kb;
+            // On rich tan/bronze faces, preserve lively warm coral lip/cheek tints without muddying them
+            if (isRichTan && (r - g) > 36 && r > 175 && g < 185)
+            {
+                nr = nr * 0.65f + Math.Min(230f, tr * 1.18f) * 0.35f;
+                ng = ng * 0.65f + (tg * 0.88f) * 0.35f;
+                nb = nb * 0.65f + (tb * 0.85f) * 0.35f;
+            }
+            pixels[i] = RecipeColor.Pack(
+                (int)MathF.Round(Math.Clamp(nr, 0f, 255f)),
+                (int)MathF.Round(Math.Clamp(ng, 0f, 255f)),
+                (int)MathF.Round(Math.Clamp(nb, 0f, 255f)), 255);
         }
     }
 
     static void CleanBodySkinTexture(int[] pixels, (float r, float g, float b) refMean, int targetRgb)
     {
         // VRoid Base_Female's Body_00_SKIN texture has painted-on pale-blue camisole straps, white underwear,
-        // dark knee-high socks, and alpha-cutout holes. Rather than patching pixels with a brighter mismatched
-        // fill color (which turns socks chalk-white or leaves vertical UV seams), compute the EXACT matched
-        // skin tone post-(kr,kg,kb) that matches Face_00_SKIN's neck transition, and preserve ONLY subtle
-        // clean warm anatomical shading while replacing ALL painted uniform/sock/cutout pixels seamlessly.
+        // dark knee-high socks, and alpha-cutout holes. Compute the EXACT matched skin tone post-(kr,kg,kb)
+        // synchronized with Face_00_SKIN across the entire porcelain-to-bronze spectrum (ZERO neck seam!).
         var (tr, tg, tb) = RecipeColor.Unpack(targetRgb);
-        float kr = Math.Clamp(tr / Math.Max(160f, refMean.r), 0.78f, 1.06f);
-        float kg = Math.Clamp(tg / Math.Max(140f, refMean.g), 0.78f, 1.06f);
-        float kb = Math.Clamp(tb / Math.Max(120f, refMean.b), 0.75f, 1.06f);
+        float kr = Math.Clamp(tr / Math.Max(160f, refMean.r), 0.25f, 1.06f);
+        float kg = Math.Clamp(tg / Math.Max(140f, refMean.g), 0.25f, 1.06f);
+        float kb = Math.Clamp(tb / Math.Max(120f, refMean.b), 0.22f, 1.06f);
 
-        // Compute the EXACT matched base skin tone of clean thighs/upper-body after (kr, kg, kb)
         double sr = 0, sg = 0, sb = 0;
         long cnt = 0;
         for (int i = 0; i < pixels.Length; i++)
@@ -639,7 +659,6 @@ public static class VrmLoader
             int p = pixels[i];
             if (((p >>> 24) & 255) < 250) continue;
             int r = (p >> 16) & 255, g = (p >> 8) & 255, b = p & 255;
-            // Strict clean warm skin sample (warm pink-peach, neither dark sock nor blue/white cloth)
             if (r is >= 215 and <= 246 && g is >= 178 and <= 222 && b is >= 152 and <= 204 &&
                 (r - g) >= 14 && (g - b) >= 8 && (r - b) >= 24)
             {
@@ -650,9 +669,14 @@ public static class VrmLoader
         float cleanG = cnt > 200 ? (float)(sg / cnt) : refMean.g;
         float cleanB = cnt > 200 ? (float)(sb / cnt) : refMean.b;
 
-        int matchedR = (int)MathF.Round(Math.Clamp(cleanR * kr, 0f, 255f));
-        int matchedG = (int)MathF.Round(Math.Clamp(cleanG * kg, 0f, 255f));
-        int matchedB = (int)MathF.Round(Math.Clamp(cleanB * kb, 0f, 255f));
+        // Synchronize neck-to-face tone cleanly across both pale and rich bronze/tan skin tones
+        float baseR = cleanR * 0.55f + refMean.r * 0.45f;
+        float baseG = cleanG * 0.55f + refMean.g * 0.45f;
+        float baseB = cleanB * 0.55f + refMean.b * 0.45f;
+
+        int matchedR = (int)MathF.Round(Math.Clamp(baseR * kr, 0f, 255f));
+        int matchedG = (int)MathF.Round(Math.Clamp(baseG * kg, 0f, 255f));
+        int matchedB = (int)MathF.Round(Math.Clamp(baseB * kb, 0f, 255f));
         int seamlessSkin = RecipeColor.Pack(matchedR, matchedG, matchedB, 255);
 
         for (int i = 0; i < pixels.Length; i++)
@@ -665,9 +689,6 @@ public static class VrmLoader
                 continue;
             }
             int r = (p >> 16) & 255, g = (p >> 8) & 255, b = p & 255;
-            // Only keep genuine warm skin pixels whose hue & brightness are close to clean skin (e.g. subtle
-            // clavicle, navel, knee warmth). Replace EVERYTHING else (white/gray/dark socks, blue straps,
-            // underwear, seam fringes) with the exact seamless matched skin tone!
             bool warmSkin = r >= 198 && g >= 156 && b >= 132 &&
                 (r - g) >= 12 && (r - b) >= 22 && (g - b) >= 6 &&
                 MathF.Abs(r - cleanR) < 26f && MathF.Abs(g - cleanG) < 30f && MathF.Abs(b - cleanB) < 30f;
@@ -679,11 +700,100 @@ public static class VrmLoader
             float nr = Math.Clamp(r * kr, 0f, 255f);
             float ng = Math.Clamp(g * kg, 0f, 255f);
             float nb = Math.Clamp(b * kb, 0f, 255f);
-            // Smooth 78% blend toward seamlessSkin eliminates all VRoid knee-sock edges & shin UV seams
             int fr = (int)MathF.Round(nr * 0.22f + matchedR * 0.78f);
             int fg = (int)MathF.Round(ng * 0.22f + matchedG * 0.78f);
             int fb = (int)MathF.Round(nb * 0.22f + matchedB * 0.78f);
             pixels[i] = RecipeColor.Pack(fr, fg, fb, 255);
+        }
+    }
+
+    static void StampLeftDeltoidDecal(Surface body, V[] boneWorld, Dictionary<string, int> bIdx, string text, int rgb)
+    {
+        if (body.Pixels == null || body.W < 64 || body.H < 64 || body.Uv.Length != body.Vertices.Length) return;
+        V lUpper = boneWorld[bIdx["leftUpperArm"]];
+        V lLower = boneWorld[bIdx["leftLowerArm"]];
+        // Target center on outer-front left deltoid (guaranteed single UV island!)
+        V target = new(lUpper.X + (lLower.X - lUpper.X) * 0.24f, lUpper.Y + 0.008f, lUpper.Z + 0.036f);
+
+        int bestIdx = -1;
+        float bestD2 = float.MaxValue;
+        for (int i = 0; i < body.Vertices.Length; i++)
+        {
+            V v = body.Vertices[i], n = body.Normals[i];
+            if (v.X < lUpper.X || n.Z < 0.15f) continue;
+            float d2 = (v - target).LengthSquared();
+            if (d2 < bestD2) { bestD2 = d2; bestIdx = i; }
+        }
+        if (bestIdx < 0 || bestD2 > 0.01f) return;
+
+        Vector2 anchorUv = body.Uv[bestIdx];
+        // Measure local UV patch bounds from vertices within 2.4cm of anchor on the SAME UV island
+        float uMin = anchorUv.X, uMax = anchorUv.X, vMin = anchorUv.Y, vMax = anchorUv.Y;
+        V anchorP = body.Vertices[bestIdx];
+        for (int i = 0; i < body.Vertices.Length; i++)
+        {
+            if ((body.Vertices[i] - anchorP).LengthSquared() > 0.024f * 0.024f) continue;
+            Vector2 uv = body.Uv[i];
+            if (MathF.Abs(uv.X - anchorUv.X) > 0.06f || MathF.Abs(uv.Y - anchorUv.Y) > 0.06f) continue;
+            uMin = MathF.Min(uMin, uv.X); uMax = MathF.Max(uMax, uv.X);
+            vMin = MathF.Min(vMin, uv.Y); vMax = MathF.Max(vMax, uv.Y);
+        }
+
+        float cu = (uMin + uMax) * 0.5f, cv = (vMin + vMax) * 0.5f;
+        float hw = Math.Clamp((uMax - uMin) * 0.48f, 0.014f, 0.032f);
+        float hh = Math.Clamp((vMax - vMin) * 0.48f, 0.011f, 0.024f);
+        int x0 = Math.Clamp((int)((cu - hw) * body.W), 0, body.W - 1);
+        int x1 = Math.Clamp((int)((cu + hw) * body.W), 0, body.W - 1);
+        int y0 = Math.Clamp((int)((cv - hh) * body.H), 0, body.H - 1);
+        int y1 = Math.Clamp((int)((cv + hh) * body.H), 0, body.H - 1);
+        int pw = x1 - x0 + 1, ph = y1 - y0 + 1;
+        if (pw < 10 || ph < 8) return;
+
+        static string Glyph(char c) => c switch
+        {
+            '0' => "01110100011001110101110011000101110",
+            '1' => "00100011000010000100001000010001110",
+            '2' => "01110100010000100110010001000011111",
+            '3' => "11110000010000101110000010000111110",
+            '4' => "00010001100101010010111110001000010",
+            '5' => "11111100001111000001000011000101110",
+            '6' => "00110010001000011110100011000101110",
+            '7' => "11111000010001000100010000100001000",
+            '8' => "01110100011000101110100011000101110",
+            '9' => "01110100011000101111000010001001100",
+            _ => "01110100011000111111100011000110001"
+        };
+
+        string label = text.Length > 3 ? text[..3] : text;
+        int cols = label.Length * 6 - 1;
+        for (int py = y0; py <= y1; py++)
+        {
+            float fy = (float)(py - y0) / Math.Max(1, ph - 1);
+            for (int px = x0; px <= x1; px++)
+            {
+                float fx = (float)(px - x0) / Math.Max(1, pw - 1);
+                bool ink = false;
+                if ((fy < 0.12f || fy > 0.88f) && (fx < 0.25f || fx > 0.75f)) ink = true;
+                else if (fy >= 0.18f && fy <= 0.82f && fx >= 0.10f && fx <= 0.90f)
+                {
+                    float gx = (fx - 0.10f) / 0.80f * cols;
+                    float gy = (fy - 0.18f) / 0.64f * 7f;
+                    int ci = (int)gx / 6;
+                    int cx = (int)gx % 6;
+                    int cy = Math.Clamp((int)gy, 0, 6);
+                    if (ci >= 0 && ci < label.Length && cx < 5)
+                    {
+                        string g = Glyph(char.ToUpperInvariant(label[ci]));
+                        if (g[cy * 5 + cx] == '1') ink = true;
+                    }
+                }
+                if (ink)
+                {
+                    int idx = py * body.W + px;
+                    int bg = body.Pixels[idx] & 0xffffff;
+                    body.Pixels[idx] = RecipeColor.WithAlpha(RecipeColor.Lerp(bg, rgb, 0.84f), 255);
+                }
+            }
         }
     }
 
