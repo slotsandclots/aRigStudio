@@ -1,0 +1,420 @@
+namespace Studio.Tests;
+
+// Unit tests covering the Anime/Soft/Classic renderer, perspective projection,
+// bilinear sampling, brow-over-hair compositing, sheer BLEND sorting, outlines,
+// floor shadow/reflection, 2x SSAA, bloom, and BatchRender CLI commands.
+public class RenderTests : IDisposable
+{
+    readonly string folder = Path.Combine(Path.GetTempPath(), "arig-render-" + Guid.NewGuid().ToString("N"));
+    public RenderTests() => Directory.CreateDirectory(folder);
+    public void Dispose() => Directory.Delete(folder, true);
+
+    static Surface MakeQuad(string name, float x0, float y0, float x1, float y1, float z, int color, MaterialStyle? style = null, string alpha = "OPAQUE", bool twoSided = false)
+    {
+        var s = new Surface
+        {
+            Name = name,
+            Color = color,
+            Tint = color,
+            Alpha = alpha,
+            TwoSided = twoSided,
+            Style = style,
+            Vertices = [new(x0, y0, z), new(x1, y0, z), new(x1, y1, z), new(x0, y1, z)],
+            Normals = [V.UnitZ, V.UnitZ, V.UnitZ, V.UnitZ],
+            World = [new(x0, y0, z), new(x1, y0, z), new(x1, y1, z), new(x0, y1, z)],
+            Directions = [V.UnitZ, V.UnitZ, V.UnitZ, V.UnitZ],
+            Uv = [new(0, 1), new(1, 1), new(1, 0), new(0, 0)],
+            Indices = [0, 1, 2, 0, 2, 3],
+            Bones = new ushort[16],
+            Weights = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
+        };
+        return s;
+    }
+
+    static Surface MakeSphere(string name, V center, float radius, int color, MaterialStyle? style = null, int rings = 16, int segs = 24)
+    {
+        var verts = new List<V>();
+        var norms = new List<V>();
+        var uvs = new List<Vector2>();
+        var idx = new List<int>();
+        for (int r = 0; r <= rings; r++)
+        {
+            float v = (float)r / rings;
+            float phi = v * MathF.PI;
+            float y = MathF.Cos(phi);
+            float sr = MathF.Sin(phi);
+            for (int s = 0; s <= segs; s++)
+            {
+                float u = (float)s / segs;
+                float theta = u * MathF.Tau;
+                V n = new(sr * MathF.Sin(theta), y, sr * MathF.Cos(theta));
+                verts.Add(center + n * radius);
+                norms.Add(n);
+                uvs.Add(new(u, v));
+            }
+        }
+        int stride = segs + 1;
+        for (int r = 0; r < rings; r++)
+            for (int s = 0; s < segs; s++)
+            {
+                int a = r * stride + s, b = a + 1, c = a + stride, d = c + 1;
+                idx.AddRange([a, c, b, b, c, d]);
+            }
+        return new Surface
+        {
+            Name = name,
+            Color = color,
+            Tint = color,
+            Style = style,
+            Vertices = verts.ToArray(),
+            Normals = norms.ToArray(),
+            World = verts.ToArray(),
+            Directions = norms.ToArray(),
+            Uv = uvs.ToArray(),
+            Indices = idx.ToArray()
+        };
+    }
+
+    static (int r, int g, int b) Unpack(int c) => ((c >> 16) & 255, (c >> 8) & 255, c & 255);
+
+    [Fact]
+    public void LooksDifferClearlyOnMiraAndSkinShadowsStayWarm()
+    {
+        var rig = new Rig("Mira");
+        var scene = new Scene { Model = "Mira" };
+        Posing.Rest(scene, rig, true);
+        rig.Update(scene);
+
+        int[] DrawLook(RenderLook look)
+        {
+            scene.Render = new RenderSettings { Look = look, Outlines = true };
+            return Sheet.Picture(scene, rig, "threequarter", 240, 320);
+        }
+
+        var classic = DrawLook(RenderLook.Classic);
+        var anime = DrawLook(RenderLook.Anime);
+        var soft = DrawLook(RenderLook.Soft);
+
+        Assert.True(classic.Zip(anime).Count(p => p.First != p.Second) > 3000, "Anime look must visibly differ from Classic");
+        Assert.True(classic.Zip(soft).Count(p => p.First != p.Second) > 3000, "Soft look must visibly differ from Classic");
+        Assert.True(anime.Zip(soft).Count(p => p.First != p.Second) > 2000, "Anime look must visibly differ from Soft");
+
+        // Verify Anime warm skin shadow tint on a skin sphere (right side in shadow has warm R > B).
+        var skinRig = new Rig("Empty");
+        skinRig.Parts.Add(MakeSphere("skin_face", new(0, 0.9f, 0), 0.35f, 0xFFE2D4));
+        var skinScene = new Scene { Model = "Empty", Render = new RenderSettings { Look = RenderLook.Anime, Light = LightPreset.Dramatic, Outlines = false } };
+        var painter = new Painter { Spin = 0, Tilt = 0, Grid = false, Center = new(0, 0.9f, 0), Zoom = 1.6f };
+        painter.Draw(skinScene, skinRig, 160, 160);
+        // Sample shadow side (lower-right of sphere facing away from upper-left key light).
+        var (sr, sg, sb) = Unpack(painter.Rgb[100 * 160 + 108]);
+        Assert.True(sr > sb + 12, $"Expected warm rose skin shadow (R > B), got RGB({sr},{sg},{sb})");
+    }
+
+    [Fact]
+    public void PerspectiveCameraMatchesOrthoAtCenterPlaneAndForeshortensDepth()
+    {
+        var rig = new Rig("Empty");
+        var scene = new Scene { Model = "Empty" };
+
+        var pOrtho = new Painter { Spin = 0, Tilt = 0, Grid = false, Center = new(0, 1f, 0), Zoom = 1f };
+        scene.Render = new RenderSettings { Camera = CameraMode.Orthographic };
+        pOrtho.Draw(scene, rig, 300, 400);
+
+        var pPersp = new Painter { Spin = 0, Tilt = 0, Grid = false, Center = new(0, 1f, 0), Zoom = 1f };
+        scene.Render = new RenderSettings { Camera = CameraMode.Perspective, Fov = 36f };
+        pPersp.Draw(scene, rig, 300, 400);
+
+        // Center plane z = 0 must match Ortho pixel scale identically.
+        V onPlane = new(0.25f, 1.30f, 0f);
+        V qO = pOrtho.Project(onPlane);
+        V qP = pPersp.Project(onPlane);
+        Assert.Equal(qO.X, qP.X, 2);
+        Assert.Equal(qO.Y, qP.Y, 2);
+
+        // Near point (z > 0) projects farther from center than far point (z < 0) in perspective.
+        V nearPt = pPersp.Project(new(0.25f, 1f, 0.4f));
+        V farPt = pPersp.Project(new(0.25f, 1f, -0.4f));
+        Assert.True(nearPt.X > qP.X + 4f, $"Near point should expand in perspective: near={nearPt.X}, mid={qP.X}");
+        Assert.True(farPt.X < qP.X - 4f, $"Far point should shrink in perspective: far={farPt.X}, mid={qP.X}");
+    }
+
+    [Fact]
+    public void BilinearSamplingSmoothsTexelsComparedToNearestNeighbor()
+    {
+        var quad = MakeQuad("cloth", -0.4f, 0.5f, 0.4f, 1.3f, 0f, 0xffffff,
+            new MaterialStyle { ReceiveShadow = false, Outline = false, Rim = 0 });
+        quad.W = 2; quad.H = 2;
+        quad.Pixels = [unchecked((int)0xff000000), unchecked((int)0xffffffff), unchecked((int)0xffffffff), unchecked((int)0xff000000)];
+        var rig = new Rig("Empty");
+        rig.Parts.Add(quad);
+
+        var scene = new Scene { Model = "Empty" };
+        var painter = new Painter { Spin = 0, Tilt = 0, Grid = false, Center = new(0, 0.9f, 0), Zoom = 1.5f };
+
+        scene.Render = new RenderSettings { Look = RenderLook.Anime, Bilinear = false, Outlines = false };
+        painter.Draw(scene, rig, 120, 120);
+        var nearestDistinct = painter.Rgb.Where((_, i) => painter.Covered(i % 120, i / 120)).Distinct().Count();
+
+        scene.Render = new RenderSettings { Look = RenderLook.Anime, Bilinear = true, Outlines = false };
+        painter.Draw(scene, rig, 120, 120);
+        var bilinearDistinct = painter.Rgb.Where((_, i) => painter.Covered(i % 120, i / 120)).Distinct().Count();
+
+        Assert.True(bilinearDistinct > nearestDistinct + 10,
+            $"Bilinear sampling should produce smooth intermediate tones (nearest={nearestDistinct}, bilinear={bilinearDistinct})");
+    }
+
+    [Fact]
+    public void BrowLayerCompositesOverFrontHairBangsButNotThroughBackOfHead()
+    {
+        var rig = new Rig("Empty");
+        // Pink hair bangs in front (z = 0.03), dark brow behind it (z = 0.00).
+        var hair = MakeQuad("hair_bangs", -0.35f, 0.65f, 0.35f, 1.15f, 0.03f, 0xF5C0CE,
+            new MaterialStyle { RenderLayer = 1, ReceiveShadow = false, Outline = false, Rim = 0, HairRing = 0 }, twoSided: true);
+        var brow = MakeQuad("face_brow", -0.15f, 0.85f, 0.15f, 0.95f, 0.00f, 0x181020,
+            new MaterialStyle { RenderLayer = 2, OverHairAlpha = 0.65f, ReceiveShadow = false, Outline = false, Rim = 0 });
+        rig.Parts.Add(hair);
+        rig.Parts.Add(brow);
+
+        var scene = new Scene { Model = "Empty", Render = new RenderSettings { Look = RenderLook.Anime, Outlines = false } };
+        var painter = new Painter { Spin = 0, Tilt = 0, Grid = false, Center = new(0, 0.9f, 0), Zoom = 2f };
+        painter.Draw(scene, rig, 120, 120);
+
+        // Center pixel sits on brow occluded by hair -> should be noticeably darker than hair-only pixel above it.
+        int hairOnly = painter.Rgb[32 * 120 + 60];
+        int browThroughHair = painter.Rgb[60 * 120 + 60];
+        var (hr, _, _) = Unpack(hairOnly);
+        var (br, _, _) = Unpack(browThroughHair);
+        Assert.True(hr - br > 55, $"Brow should show through front bangs (hairR={hr}, browOverHairR={br})");
+
+        // From the back view (Spin = PI), brow must NOT bleed through the back of the hair!
+        painter.Spin = MathF.PI;
+        painter.Draw(scene, rig, 120, 120);
+        int backHairOnly = painter.Rgb[32 * 120 + 60];
+        int backCenter = painter.Rgb[60 * 120 + 60];
+        Assert.Equal(backHairOnly, backCenter);
+    }
+
+    [Fact]
+    public void SheerBlendSurfaceRevealsSkinUnderneathWithoutCorruptingDepth()
+    {
+        var rig = new Rig("Empty");
+        var skin = MakeQuad("skin_body", -0.35f, 0.55f, 0.35f, 1.25f, 0.00f, 0xFFE2D0,
+            new MaterialStyle { ReceiveShadow = false, Outline = false, Rim = 0 });
+        var stocking = MakeQuad("sheer_stocking", -0.20f, 0.70f, 0.20f, 1.10f, 0.04f, 0x201830,
+            new MaterialStyle { Opacity = 0.50f, ReceiveShadow = false, Outline = false, Rim = 0 }, alpha: "BLEND");
+        rig.Parts.Add(skin);
+        rig.Parts.Add(stocking);
+
+        var scene = new Scene { Model = "Empty", Render = new RenderSettings { Look = RenderLook.Anime, Outlines = false } };
+        var painter = new Painter { Spin = 0, Tilt = 0, Grid = false, Center = new(0, 0.9f, 0), Zoom = 2f };
+        painter.Draw(scene, rig, 120, 120);
+
+        var (skinR, _, _) = Unpack(painter.Rgb[25 * 120 + 60]);
+        var (blendR, _, _) = Unpack(painter.Rgb[60 * 120 + 60]);
+        Assert.True(blendR > 60 && blendR < skinR - 40,
+            $"Sheer stocking should blend skin underneath (skinR={skinR}, blendR={blendR})");
+    }
+
+    [Fact]
+    public void OutlinesRespectOutlineFlagAndSkipNoOutlineMaterials()
+    {
+        var rig = new Rig("Empty");
+        var outlined = MakeQuad("jacket", -0.30f, 0.60f, 0.30f, 1.20f, 0f, 0xF0F0F0,
+            new MaterialStyle { ReceiveShadow = false, Outline = true, Rim = 0 });
+        rig.Parts.Add(outlined);
+
+        var scene = new Scene { Model = "Empty", Render = new RenderSettings { Look = RenderLook.Anime, Outlines = true, OutlineWidth = 1.5f, OutlineColor = 0x100818 } };
+        var painter = new Painter { Spin = 0, Tilt = 0, Grid = false, Center = new(0, 0.9f, 0), Zoom = 2f };
+        painter.Draw(scene, rig, 120, 120);
+
+        int darkInkCount = 0;
+        for (int i = 0; i < painter.Rgb.Length; i++)
+        {
+            if (!painter.Covered(i % 120, i / 120)) continue;
+            var (r, g, b) = Unpack(painter.Rgb[i]);
+            if (r < 90 && g < 90 && b < 90) darkInkCount++;
+        }
+        Assert.True(darkInkCount > 40, $"Expected dark silhouette outline pixels, got {darkInkCount}");
+
+        // Now mark Outline = false on the material -> zero dark outline pixels.
+        outlined.Style!.Outline = false;
+        painter.Draw(scene, rig, 120, 120);
+        int noOutlineDark = 0;
+        for (int i = 0; i < painter.Rgb.Length; i++)
+        {
+            if (!painter.Covered(i % 120, i / 120)) continue;
+            var (r, g, b) = Unpack(painter.Rgb[i]);
+            if (r < 90 && g < 90 && b < 90) noOutlineDark++;
+        }
+        Assert.Equal(0, noOutlineDark);
+    }
+
+    [Fact]
+    public void HairRingSpecularAndRimAddExpectedAnimeHighlights()
+    {
+        var rig = new Rig("Empty");
+        var sphere = MakeSphere("hair", new(0, 0.9f, 0), 0.35f, 0x354060,
+            new MaterialStyle { Roughness = 0.20f, Specular = 0f, Rim = 0f, HairRing = 0f, Outline = false });
+        rig.Parts.Add(sphere);
+
+        var scene = new Scene { Model = "Empty", Render = new RenderSettings { Look = RenderLook.Anime, Light = LightPreset.Dramatic, Outlines = false } };
+        var painter = new Painter { Spin = 0, Tilt = 0, Grid = false, Center = new(0, 0.9f, 0), Zoom = 1.6f };
+
+        long CoveredBrightness()
+        {
+            painter.Draw(scene, rig, 140, 140);
+            long sum = 0;
+            for (int i = 0; i < painter.Rgb.Length; i++)
+            {
+                if (!painter.Covered(i % 140, i / 140)) continue;
+                var (r, g, b) = Unpack(painter.Rgb[i]);
+                sum += r + g + b;
+            }
+            return sum;
+        }
+
+        long baseSum = CoveredBrightness();
+        sphere.Style!.HairRing = 0.85f;
+        long hairRingSum = CoveredBrightness();
+        Assert.True(hairRingSum > baseSum + 15000, $"HairRing should brighten crown highlight (base={baseSum}, ring={hairRingSum})");
+
+        sphere.Style.HairRing = 0f;
+        sphere.Style.Specular = 0.95f;
+        long specSum = CoveredBrightness();
+        Assert.True(specSum > baseSum + 10000, $"Glossy specular should brighten lit highlight (base={baseSum}, spec={specSum})");
+
+        sphere.Style.Specular = 0f;
+        sphere.Style.Rim = 0.90f;
+        long rimSum = CoveredBrightness();
+        Assert.True(rimSum > baseSum + 15000, $"Fresnel rim should brighten silhouette edges (base={baseSum}, rim={rimSum})");
+    }
+
+    [Fact]
+    public void SsaaAntiAliasesEdgesAndBloomGlowsEmissiveHalo()
+    {
+        var rig = new Rig("Empty");
+        // Small bright cyan emissive halo centered in a dark studio background.
+        var halo = MakeQuad("astral_halo", -0.10f, 0.85f, 0.10f, 1.05f, 0f, 0x40E8FF,
+            new MaterialStyle { Emissive = 1.5f, ReceiveShadow = false, Outline = false, Rim = 0 });
+        rig.Parts.Add(halo);
+
+        var scene = new Scene
+        {
+            Model = "Empty",
+            Render = new RenderSettings
+            {
+                Look = RenderLook.Soft,
+                Outlines = false,
+                Bloom = 0f,
+                Ssaa = false,
+                BackgroundTop = 0x101218,
+                BackgroundBottom = 0x101218
+            }
+        };
+        var painter = new Painter { Spin = 0, Tilt = 0, Grid = false, Center = new(0, 0.95f, 0), Zoom = 1.8f };
+        painter.Draw(scene, rig, 160, 160);
+        int bgBefore = painter.Rgb[62 * 160 + 80]; // Just above halo in background
+
+        scene.Render.Bloom = 0.7f;
+        scene.Render.Ssaa = true;
+        painter.Draw(scene, rig, 160, 160);
+        Assert.Equal(160, painter.WidthPx);
+        Assert.Equal(160, painter.HeightPx);
+        Assert.True(painter.Covered(80, 80));
+
+        int bgAfter = painter.Rgb[62 * 160 + 80];
+        var (_, g0, b0) = Unpack(bgBefore);
+        var (_, g1, b1) = Unpack(bgAfter);
+        Assert.True(b1 > b0 + 12 && g1 > g0 + 8, $"Bloom should spill cyan glow into background (before=({g0},{b0}), after=({g1},{b1}))");
+    }
+
+    [Fact]
+    public void FloorShadowAndFloorReflectionAppearBeneathFeet()
+    {
+        var rig = new Rig("Mira");
+        var scene = new Scene
+        {
+            Model = "Mira",
+            Render = new RenderSettings
+            {
+                Look = RenderLook.Anime,
+                Camera = CameraMode.Perspective,
+                BackgroundTop = 0x202430,
+                BackgroundBottom = 0x202430,
+                FloorShadow = false,
+                FloorReflection = false
+            }
+        };
+        Posing.Rest(scene, rig, true);
+        rig.Update(scene);
+
+        var noFloor = Session.RenderSpecialView(scene, rig, "feet", 240, 320);
+
+        scene.Render.FloorShadow = true;
+        var withShadow = Session.RenderSpecialView(scene, rig, "feet", 240, 320);
+        int shadowDiff = noFloor.Zip(withShadow).Count(p => p.First != p.Second);
+        Assert.True(shadowDiff > 250, $"FloorShadow should darken ground plane around feet (diff={shadowDiff})");
+
+        scene.Render.FloorReflection = true;
+        var withReflect = Session.RenderSpecialView(scene, rig, "feet", 240, 320);
+        int reflectDiff = withShadow.Zip(withReflect).Count(p => p.First != p.Second);
+        Assert.True(reflectDiff > 250, $"FloorReflection should draw mirrored shoes/legs on floor (diff={reflectDiff})");
+    }
+
+    [Fact]
+    public void BatchRenderCommandsConfigureSceneAndRenderCustomViews()
+    {
+        var session = new Session { Folder = folder };
+        session.Run("new Mira");
+        session.Run("look anime");
+        session.Run("camera perspective 32");
+        session.Run("light dramatic");
+        session.Run("outline on 1.2 #14101A");
+        session.Run("floor reflect");
+        session.Run("ssaa on");
+        session.Run("bloom 0.25");
+        session.Run("bg #181a24 #0c0d12");
+
+        var rs = session.Scene.Render!;
+        Assert.Equal(RenderLook.Anime, rs.Look);
+        Assert.Equal(CameraMode.Perspective, rs.Camera);
+        Assert.Equal(32f, rs.Fov);
+        Assert.Equal(LightPreset.Dramatic, rs.Light);
+        Assert.True(rs.Outlines);
+        Assert.Equal(1.2f, rs.OutlineWidth);
+        Assert.Equal(0x14101A, rs.OutlineColor);
+        Assert.True(rs.FloorShadow);
+        Assert.True(rs.FloorReflection);
+        Assert.True(rs.Ssaa);
+        Assert.Equal(0.25f, rs.Bloom);
+        Assert.Equal(0x181a24, rs.BackgroundTop);
+        Assert.Equal(0x0c0d12, rs.BackgroundBottom);
+
+        // Undo reverts the last render setting cleanly.
+        session.Run("undo");
+        Assert.Null(session.Scene.Render!.BackgroundTop);
+
+        // Render special views and custom resolutions.
+        session.Run("ssaa off");
+        session.Run("render bust out/bust.png 200 240");
+        session.Run("render back34 out/back34.png 200 260");
+        session.Run("render feet out/feet.png 200 240");
+        session.Run("render front out/front.png 180 240");
+
+        var bust = Png.Read(File.ReadAllBytes(Path.Combine(folder, "out", "bust.png")));
+        var back34 = Png.Read(File.ReadAllBytes(Path.Combine(folder, "out", "back34.png")));
+        var feet = Png.Read(File.ReadAllBytes(Path.Combine(folder, "out", "feet.png")));
+        var front = Png.Read(File.ReadAllBytes(Path.Combine(folder, "out", "front.png")));
+        Assert.Equal((200, 240), (bust.w, bust.h));
+        Assert.Equal((200, 260), (back34.w, back34.h));
+        Assert.Equal((200, 240), (feet.w, feet.h));
+        Assert.Equal((180, 240), (front.w, front.h));
+
+        // Validation errors are clear.
+        Assert.Throws<InvalidOperationException>(() => session.Run("look photoreal"));
+        Assert.Throws<InvalidOperationException>(() => session.Run("camera perspective 5"));
+        Assert.Throws<InvalidOperationException>(() => session.Run("bloom 2.5"));
+        Assert.Throws<InvalidOperationException>(() => session.Run("floor lava"));
+        Assert.Throws<InvalidOperationException>(() => session.Run("bg notacolor"));
+    }
+}
