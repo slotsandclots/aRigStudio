@@ -108,7 +108,11 @@ public partial class Editor : Window
     void History(Stack<string> from, Stack<string> to)
     {
         if (from.Count == 0) return;
-        Stop(); to.Push(scene.Pack()); scene = Scene.Read(from.Pop()); dirty = true; ClearFace(); Refresh();
+        Stop(); to.Push(scene.Pack()); scene = Scene.Read(from.Pop()); dirty = true; ClearFace();
+        if (Current == null && mode is "Model" or "Sculpt")
+            selected = scene.Props.FirstOrDefault(p => p.Id == portraitId)?.Id ?? scene.Props.FirstOrDefault()?.Id ?? "";
+        Refresh();
+        if (EditingPortrait && scene.Props.Count == 1 && View.Zoom < 2) FocusHead(Current!);
     }
     bool Leave()
     {
@@ -184,7 +188,8 @@ public partial class Editor : Window
     {
         if (update) rig.Update(scene);
         if (Previewing) { UpdatePreview(); return; }
-        View.Sculpting = mode == "Sculpt"; View.Radius = size; View.Mirror = symmetry;
+        View.Sculpting = mode == "Sculpt"; View.Radius = size; View.Mirror = symmetry && !EditingPortrait;
+        if (EditingPortrait) View.Hover = null;
         if (View.Sculpting && Current is { Skin: not null } clay) rig.Posed[clay.Id] = clay.Points.ToArray();
         View.Selected = mode == "Materials" ? material : selected;
         View.ShowRig = mode == "Rig"; View.Bone = bone; View.Render(scene, rig);
@@ -207,7 +212,7 @@ public partial class Editor : Window
     }
     void CloseUp()
     {
-        if (mode == "Sculpt" && Current is { Blueprint: not null } p) { FocusHead(p); return; }
+        if (mode == "Sculpt" && Current is { Portrait: not null } or { Blueprint: not null }) { FocusHead(Current!); return; }
         if (!rig.World.TryGetValue("head", out var head)) { Fit(); return; }
         View.Center = head.Translation + new V(0, .07f, 0); View.Zoom = 4.3f; View.Spin = View.Tilt = 0; Draw();
     }
@@ -215,6 +220,7 @@ public partial class Editor : Window
     void Switch(string next)
     {
         Stop();
+        portraitId = null;
         mode = next; InspectorScroll.ScrollToTop();
         if (Previewing) previewDesign = null;
         if (mode != "Model") reshape = false;
@@ -262,6 +268,7 @@ public partial class Editor : Window
             if (d.ShowDialog() == true && Leave()) { LoadScene(Scene.Read(File.ReadAllText(d.FileName)), null); dirty = true; TitleBar(); }
         });
         ToolGuide.Text = Previewing ? "Preview    •    Click Build figure to start sculpting" : mode == "Rig" ? "Drag joints to pose    •    Drag empty space to orbit" :
+            EditingPortrait ? "Drag to orbit    •    Right drag to pan    •    Wheel to zoom" :
             mode == "Sculpt" && Current != null ? "Alt + drag to orbit    •    Shift to smooth    •    Wheel to zoom" :
             mode == "Model" && reshape ? "Reshape   /   Drag a selected face or point" : "Drag to orbit     •     Right drag to pan     •     Wheel to zoom";
         Inspect(); Timeline(); Draw();

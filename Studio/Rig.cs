@@ -10,6 +10,7 @@ public sealed class Surface
     public int[]? Pixels;
     public int W, H;
     public bool TwoSided;
+    public bool LinearClamp;
     public string Alpha = "OPAQUE";
     public float Cutoff = .5f;
     public V[] Vertices = [], Normals = [], World = [], Directions = [];

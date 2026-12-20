@@ -68,6 +68,49 @@ colour such as `#6C96F3`. Capital letters do not matter, and `hairLength`, `hair
 | `new Mira` | Starts a fresh scene with a built-in character: `Mira`, `Nova`, `Aria` or `Wren`. `new Empty` starts with nothing. |
 | `open hero.arig` | Opens a saved project. |
 
+### Build a figure and edit its face
+
+Try [portrait.txt](examples/portrait.txt). Each line is one undo step. Give settings in any order.
+
+```text
+figure height 1.76 head 95% hips 1.1
+shape jaw -0.3 cheeks 0.2
+paint color #357ED6 brow 0.2 smile 0.6
+fit
+turn head 0 20 0
+picture face portrait.png
+```
+
+`figure` starts a **new scene**. Used alone it makes the default figure. Height is in metres
+(1.25 to 2.15, default 1.72). Other settings start at 1.
+
+| Figure setting | Range |
+| --- | --- |
+| head | 0.82 to 1.4 |
+| build | 0.79 to 1.18 |
+| shoulders | 0.86 to 1.23 |
+| legs | 0.78 to 1.18 |
+| chest, waist, hips, thighs, arms | 0.8 to 1.2 |
+
+`fit` adds the figure's skeleton once. Do this before moving the figure or posing it with
+`turn` or `reach`. Use `shape` and `paint` before or after fitting. They change every frame
+and keep any settings you leave out.
+
+| Command | Settings | Range or choices |
+| --- | --- | --- |
+| shape | jaw, cheeks, chin, nose, lips | −1 to 1, with 0 restoring the original 3D shape |
+| paint | eyeWidth, opening, spacing | 0.75 to 1.16, 0.56 to 1.28, 0.84 to 1.13 respectively |
+| paint | iris, lashes, mouth | 0.68 to 1.25, 0.55 to 1.4, 0.65 to 1.45 respectively |
+| paint | tilt, brow, arch, smile | −1 to 1 |
+| paint | blush, part (mouth opening) | 0 to 1 |
+| paint | color | Iris colour such as `#357ED6` |
+| paint | pupil | round or slit |
+| paint | visible | on or off |
+
+These edits require a scene containing just one generated figure or head study with face
+controls already enabled. Older projects without those controls stay unchanged. Only a
+full figure can take a skeleton. Use `face` below for built-in characters.
+
 ### Shape, hair and clothing
 
 These are the sliders under **Character** in the editor, with the same limits. 1 is the starting value. A percentage works too: `set height 110%`.
@@ -148,4 +191,4 @@ Once a project has an animation, a pose or face change is recorded at the curren
 
 ## Not in the no-mouse mode yet
 
-Building a figure from scratch, sculpting, mesh editing and binding a mesh to a skeleton still need the editor window. Projects that contain such meshes can be opened, posed, tinted by name, pictured and exported here.
+Freehand sculpting, mesh editing and fitting arbitrary meshes to a skeleton still need the editor window.

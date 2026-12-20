@@ -125,10 +125,18 @@ public static class Sheet
         var (fitted, center) = Fit(pts, spin, tilt, w, h, top);
         if (view == "face")
         {
-            V low = pts.Aggregate(V.Min), high = pts.Aggregate(V.Max);
-            float size = rig.World.ContainsKey("head") ? .30f : Math.Max(.05f, (high.Y - low.Y) * .2f);
-            center = rig.World.TryGetValue("head", out var head) ? head.Translation + new V(0, .07f, 0) : new((low.X + high.X) / 2, high.Y - size / 2, 0);
-            fitted = Math.Min(w - 28, h - top - 24) / size;
+            if (scene.Model == "Empty" && scene.Props.FirstOrDefault(p => p.Portrait != null) is { } body)
+            {
+                var skull = rig.Posed[body.Id].Where((_, i) => body.FaceAnchors![i].Y > -.17f).ToArray();
+                if (skull.Length > 0) (fitted, center) = Fit(skull, spin, tilt, w, h, top);
+            }
+            else
+            {
+                V low = pts.Aggregate(V.Min), high = pts.Aggregate(V.Max);
+                float size = rig.World.ContainsKey("head") ? .30f : Math.Max(.05f, (high.Y - low.Y) * .2f);
+                center = rig.World.TryGetValue("head", out var head) ? head.Translation + new V(0, .07f, 0) : new((low.X + high.X) / 2, high.Y - size / 2, 0);
+                fitted = Math.Min(w - 28, h - top - 24) / size;
+            }
         }
         float scale = unit ?? fitted;
         var canvas = new Painter { Spin = spin, Tilt = tilt, Grid = false, Zoom = scale / Painter.UnitFor(w, h, 1) };
@@ -295,6 +303,17 @@ public sealed class Session
         }
         switch (w[0].ToLowerInvariant())
         {
+            case "figure":
+                StartFigure(w);
+                break;
+            case "fit":
+                Count(0, 0, "fit");
+                FitFigure();
+                break;
+            case "shape":
+            case "paint":
+                EditPortrait(w);
+                break;
             case "new":
                 Count(1, 1, "new Mira");
                 string model = Scene.Starters.Append("Empty").FirstOrDefault(m => Same(m, w[1]))
@@ -425,7 +444,7 @@ public sealed class Session
                 Describe();
                 break;
             default:
-                throw Problem($"Unknown instruction \"{w[0]}\". Instructions: new, open, set, reset, color, face, turn, reach, pose, wave, frame, key, undo, save, export, sheet, picture, list.");
+                throw Problem($"Unknown instruction \"{w[0]}\". Instructions: new, open, figure, fit, shape, paint, set, reset, color, face, turn, reach, pose, wave, frame, key, undo, save, export, sheet, picture, list.");
         }
     }
     // Words are separated by spaces. A # starts a comment unless it begins a colour such as #7D3A2C.
@@ -439,6 +458,121 @@ public sealed class Session
             words.Add(word);
         }
         return words.ToArray();
+    }
+    static IEnumerable<(string name, string raw)> Options(string[] words)
+    {
+        if (words.Length % 2 == 0 || (words.Length == 1 && !Same(words[0], "figure")))
+            throw Problem($"Give each {words[0]} setting a name and a value.");
+        for (int i = 1; i < words.Length; i += 2)
+            yield return (Simple(words[i]), words[i + 1]);
+    }
+    static float Within(string name, string raw, float low, float high)
+    {
+        float value = Number(raw);
+        if (value < low || value > high)
+            throw Problem($"{name} goes from {low.ToString(Plain)} to {high.ToString(Plain)}.");
+        return value;
+    }
+    void StartFigure(string[] words)
+    {
+        var plan = new Figure();
+        foreach (var (name, raw) in Options(words))
+        {
+            float Value(float low = .8f, float high = 1.2f) => Within(name, raw, low, high);
+            plan = name switch
+            {
+                "height" => plan with { Height = Value(1.25f, 2.15f) },
+                "head" => plan with { Head = Value(.82f, 1.4f) },
+                "build" => plan with { Build = Value(.79f, 1.18f) },
+                "shoulders" => plan with { Shoulders = Value(.86f, 1.23f) },
+                "legs" => plan with { Legs = Value(.78f, 1.18f) },
+                "chest" => plan with { Chest = Value() },
+                "waist" => plan with { Waist = Value() },
+                "hips" => plan with { Hips = Value() },
+                "arms" => plan with { Arms = Value() },
+                "thighs" => plan with { Thighs = Value() },
+                _ => throw Problem($"Unknown figure setting \"{name}\".")
+            };
+        }
+        var body = plan.Create();
+        Remember();
+        Load(new Scene { Model = "Empty", Props = [body], Colors = { [body.Id] = "F7CDBB" } });
+        Say("Started a new figure. Use fit to add its skeleton.");
+    }
+    Prop PortraitTarget()
+    {
+        if (Scene.Model != "Empty" || Scene.Props is not [{ Portrait: not null, FaceAnchors: not null } body])
+            throw Problem("Use a scene with one portrait-enabled figure or head study. Start a new one with figure.");
+        return body;
+    }
+    void FitFigure()
+    {
+        var body = PortraitTarget();
+        if (body.Blueprint is not { } plan || body.Skin != null || Rig.Bones.Count != 0)
+            throw Problem("Fit needs a full figure without a skeleton.");
+        if (body.Parent != "" || Scene.Local(body.Id, default) != M.Identity ||
+            Scene.Keys.Values.Any(k => k.Keys.Any(n => n.Contains(body.Id))))
+            throw Problem("Fit the figure before moving, scaling or animating it.");
+        Remember();
+        Scene.Joints = plan.Skeleton();
+        Rig.Update(Scene);
+        body.Skin = plan.Bind(body, Rig);
+        Rig.Update(Scene);
+        Say("Fitted the skeleton. Use turn or reach to pose it.");
+    }
+    void EditPortrait(string[] words)
+    {
+        var body = PortraitTarget();
+        var shape = body.Portrait!;
+        var paint = body.Paint;
+        bool sculpt = Same(words[0], "shape");
+        // Validate the entire line before changing the mesh or recording undo.
+        foreach (var (name, raw) in Options(words))
+        {
+            float Value(float low = -1, float high = 1) => Within(name, raw, low, high);
+            if (sculpt)
+                shape = name switch
+                {
+                    "jaw" => shape with { Jaw = Value() },
+                    "cheeks" => shape with { Cheeks = Value() },
+                    "chin" => shape with { Chin = Value() },
+                    "nose" => shape with { Nose = Value() },
+                    "lips" => shape with { Lips = Value() },
+                    _ => throw Problem($"Unknown shape setting \"{name}\".")
+                };
+            else
+                paint = name switch
+                {
+                    "eyewidth" => paint with { EyeWidth = Value(.75f, 1.16f) },
+                    "opening" => paint with { Opening = Value(.56f, 1.28f) },
+                    "spacing" => paint with { Spacing = Value(.84f, 1.13f) },
+                    "tilt" => paint with { Tilt = Value() },
+                    "iris" => paint with { Iris = Value(.68f, 1.25f) },
+                    "lashes" => paint with { Lashes = Value(.55f, 1.4f) },
+                    "brow" => paint with { Brow = Value() },
+                    "arch" => paint with { Arch = Value() },
+                    "mouth" => paint with { Mouth = Value(.65f, 1.45f) },
+                    "smile" => paint with { Smile = Value() },
+                    "part" => paint with { Part = Value(0) },
+                    "blush" => paint with { Blush = Value(0) },
+                    "color" or "colour" => paint with { Color = IrisColor(raw) },
+                    "pupil" => paint with { Slit = Simple(raw) switch
+                        { "slit" => true, "round" => false, _ => throw Problem("Use pupil round or pupil slit.") } },
+                    "visible" => paint with { Visible = Simple(raw) switch
+                        { "on" => true, "off" => false, _ => throw Problem("Use visible on or visible off.") } },
+                    _ => throw Problem($"Unknown paint setting \"{name}\".")
+                };
+        }
+        Remember();
+        if (sculpt) body.ShapeFace(shape); else body.Paint = paint;
+        Rig.Update(Scene);
+        Say(sculpt ? "Updated face shape." : "Updated face paint.");
+    }
+    static int IrisColor(string raw)
+    {
+        string hex = raw.StartsWith('#') ? raw[1..] : raw;
+        if (hex.Length != 6 || !hex.All(Uri.IsHexDigit)) throw Problem("Use an iris colour such as #357ED6.");
+        return Convert.ToInt32(hex, 16);
     }
     void Set(string name, float value)
     {

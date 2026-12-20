@@ -37,6 +37,7 @@ This compiles the whole desktop editor (using `EnableWindowsTargeting`) and runs
 
 - Scene.cs, Polygon.cs and Rig.cs hold projects, geometry, joints and skinning.
 - Clay.cs builds the figure and fitted skeleton. MeshTools.cs handles subdivision and mirrored pairs. Sculpt.cs implements the workspace and brushes. ClayTests.cs checks geometry and motion.
+- Portrait.cs stores head coordinates and applies shape changes relative to the existing sculpt. PortraitPanel.cs hosts the face controls. PortraitPaint.cs produces the same skin and eye colors for the preview and GLB.
 - Picture.cs is the CPU rasterizer with depth and picking buffers, plus PNG reading and writing, with no window. Viewport.cs shows its result in the editor and draws the joint and brush overlays.
 - Batch.cs is the no-mouse mode: instruction files, turnaround sheets, and the posing helpers the editor shares. `Cli` is a small command-line program around it for any system. See `Docs/NoMouseMode.md`.
 - Window.xaml, Editor.cs, Input.cs and Inspect.cs implement the desktop editor.
@@ -45,3 +46,23 @@ This compiles the whole desktop editor (using `EnableWindowsTargeting`) and runs
 - Program.cs contains startup and the test harness.
 
 Coordinates use metres, Y up, with a front-facing character looking along +Z. The GLB reader is specific to the embedded models. Mesh import currently supports OBJ geometry only. Export profiles do not change units or axes, because each engine's glTF importer converts those itself. The GLB exporter retains the original materials and uses sampled local rotations, translations and facial weights at 24 frames per second.
+
+## Generated faces
+
+The engine can design a face without opening the editor. For example, use the following in a C# project referencing the engine.
+
+```csharp
+var plan = new Studio.Figure { Waist = .93f, Hips = 1.08f };
+var body = plan.Create();
+body.ShapeFace(new Studio.FaceShape(Jaw: -.25f, Nose: .3f));
+body.Paint = new Studio.FacePaint(Iris: 1.05f, Color: 0x357ed6, Smile: .45f);
+var scene = new Studio.Scene { Model = "Empty", Props = [body], Joints = plan.Skeleton() };
+scene.Colors[body.Id] = "F7CDBB";
+var rig = new Studio.Rig("Empty");
+rig.Update(scene);
+body.Skin = plan.Bind(body, rig);
+scene.Save("Study.arig");
+Studio.Scene.Write("Study.glb", Studio.Export.Glb(scene, rig));
+```
+
+The generated expression is static. The surface coordinates follow the mesh through sculpting, subdivision and posing. Earlier figures keep their existing geometry and appearance until you choose Edit face. Opening a project with an older editor and saving it there can strip the new settings.

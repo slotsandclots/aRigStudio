@@ -52,6 +52,27 @@ public static class Export
             Overwrite(part.NormalAccessor, part.Normals, false);
         }
         bin.Position = bin.Length;
+        int? portraitSampler = null;
+        int PortraitTexture(Surface portrait)
+        {
+            var images = (g["images"] ??= new JsonArray()).AsArray();
+            var textures = (g["textures"] ??= new JsonArray()).AsArray();
+            if (portraitSampler == null)
+            {
+                var samplers = (g["samplers"] ??= new JsonArray()).AsArray();
+                portraitSampler = samplers.Count;
+                // Linear filtering, clamp both edges so the opposite edge never bleeds in.
+                samplers.Add(J(new { magFilter = 9729, minFilter = 9729, wrapS = 33071, wrapT = 33071 }));
+            }
+            var png = Png.Write(portrait.Pixels!, portrait.W, portrait.H);
+            images.Add(J(new { bufferView = views.Count, mimeType = "image/png" }));
+            views.Add(J(new { buffer = 0, byteOffset = bin.Length, byteLength = png.Length }));
+            bin.Write(png);
+            // Padding belongs to the GLB buffer, outside the PNG's view.
+            while ((bin.Length & 3) != 0) bin.WriteByte(0);
+            textures.Add(J(new { sampler = portraitSampler.Value, source = images.Count - 1 }));
+            return textures.Count - 1;
+        }
         int Buffer<T>(T[] data, string type, int component, int target = 0, float[]? min = null, float[]? max = null) where T : struct
         {
             var bytes = MemoryMarshal.AsBytes(data.AsSpan());
@@ -78,6 +99,13 @@ public static class Export
         foreach (var p in s.Props)
         {
             Add(p.Id, p.Name, p.Parent);
+            string color = s.Colors.GetValueOrDefault(p.Id, "94B8EB");
+            var portrait = p.PortraitSurface(Convert.ToInt32(color, 16));
+            if (portrait != null && portrait.Uv.Length != p.Points.Count)
+                throw new InvalidDataException("Portrait coordinates must match the mesh points.");
+            var front = portrait == null ? null : p.Faces.Select(p.PortraitFront).ToArray();
+            var uv = portrait == null ? null : new List<Vector2>();
+            var backCopies = new Dictionary<int, int>();
             var influences = new List<Influence>();
             var pos = new List<V>(); var normals = new List<V>(); var indices = new List<int>();
             V low = new(float.MaxValue), high = new(float.MinValue);
@@ -85,20 +113,44 @@ public static class Export
             {
                 pos.AddRange(p.Points); normals.AddRange(p.Normals(p.Points));
                 if (p.Skin != null) influences.AddRange(p.Skin.Weights);
+                if (portrait != null)
+                {
+                    uv!.AddRange(new Vector2[p.Points.Count]);
+                    for (int i = 0; i < p.Faces.Count; i++)
+                        if (front![i])
+                            foreach (int j in p.Faces[i]) uv[j] = portrait.Uv[j];
+                }
                 low = pos.Aggregate(V.Min); high = pos.Aggregate(V.Max);
+            }
+            // Only split shared points where the back needs a different UV.
+            int BackIndex(int j)
+            {
+                if (uv![j] == Vector2.Zero) return j;
+                if (backCopies.TryGetValue(j, out int copy)) return copy;
+                copy = pos.Count;
+                backCopies.Add(j, copy);
+                pos.Add(pos[j]); normals.Add(normals[j]); uv.Add(Vector2.Zero);
+                if (p.Skin != null) influences.Add(influences[j]);
+                return copy;
             }
             for (int i = 0; i < p.Faces.Count; i++)
             {
                 var f = p.Faces[i]; int start = pos.Count;
+                bool back = front != null && !front[i];
                 if (p.Smooth)
                 {
-                    foreach (var (a, b, c) in Polygon.Triangles(p, i)) indices.AddRange([f[a], f[b], f[c]]);
+                    foreach (var (a, b, c) in Polygon.Triangles(p, i))
+                    {
+                        if (back) indices.AddRange([BackIndex(f[a]), BackIndex(f[b]), BackIndex(f[c])]);
+                        else indices.AddRange([f[a], f[b], f[c]]);
+                    }
                     continue;
                 }
                 var n = p.Normal(i);
                 foreach (int j in f)
                 {
                     var v = p.Points[j]; pos.Add(v); normals.Add(n);
+                    uv?.Add(back ? Vector2.Zero : portrait!.Uv[j]);
                     if (p.Skin != null) influences.Add(p.Skin.Weights[j]);
                     low = V.Min(v, low); high = V.Max(v, high);
                 }
@@ -130,17 +182,24 @@ public static class Export
                 primitive["attributes"]!["JOINTS_0"] = jointAccessor;
                 primitive["attributes"]!["WEIGHTS_0"] = Buffer(weights, "VEC4", 5126, 34962);
             }
-            materials.Add(J(new
+            var material = J(new
             {
                 name = p.Name,
                 doubleSided = true,
                 pbrMetallicRoughness = new
                 {
-                    baseColorFactor = Linear(s.Colors.GetValueOrDefault(p.Id, "94B8EB")),
+                    // The portrait already includes the skin color.
+                    baseColorFactor = portrait == null ? Linear(color) : new float[] { 1, 1, 1, 1 },
                     metallicFactor = 0,
                     roughnessFactor = .75
                 }
-            }));
+            });
+            if (portrait != null)
+            {
+                primitive["attributes"]!["TEXCOORD_0"] = Buffer(uv!.ToArray(), "VEC2", 5126, 34962);
+                material["pbrMetallicRoughness"]!["baseColorTexture"] = J(new { index = PortraitTexture(portrait) });
+            }
+            materials.Add(material);
             nodes[ids[p.Id]]!["mesh"] = meshes.Count;
             meshes.Add(J(new { name = p.Name, primitives = new[] { primitive } }));
         }

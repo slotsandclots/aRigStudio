@@ -4,7 +4,9 @@ A standalone Windows editor for creating, sculpting, rigging and animating 3D ga
 
 ## Start creating
 
-Choose **Create from scratch**, adjust the proportions and click **Build figure**. Sculpt the mesh, add a fitted skeleton, and drag a hand or foot to try a pose. Press **I** to record a key and **Space** to play the animation.
+Choose **Create from scratch**. Try Classic, Dancer or Fighter, fine-tune **Frame** and **Body shape**, then click **Build figure**. Use **Edit face** to adjust the jaw, cheeks, chin, nose and lips in 3D. Design eyes, brows, blush and a mouth in the same panel. These painted details follow the sculpture and travel with the GLB export. Each design has one fixed expression.
+
+Return to **Brushes** to sculpt the mesh. Add a fitted skeleton and drag a hand or foot to try a pose. Press **I** to record a key and **Space** to play the animation.
 
 Save editable projects as `.arig` files. Import OBJ geometry and export GLB files with supported materials, joint weights and animation. Unity and Unreal are the primary targets. Engine-specific import and retargeting still need testing.
 
