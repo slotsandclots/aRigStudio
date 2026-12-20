@@ -232,7 +232,10 @@ public sealed record Figure(float Height = 1.72f, float Head = 1, float Build = 
         {
             string side = sign == 1 ? "left" : "right";
             float y = Bust - .018f, x = .097f * Build;
-            Add(side + "UpperArm", "chest", new(sign * Span, y, 0));
+            // The collarbone runs from beside the breastbone out to the arm. Turning it lifts the
+            // whole shoulder, which is what keeps a raised arm from sinking into the body.
+            Add(side + "Shoulder", "chest", new(sign * .03f, Bust + .005f, 0));
+            Add(side + "UpperArm", side + "Shoulder", new(sign * Span, y, 0));
             Add(side + "LowerArm", side + "UpperArm", new(sign * (Span + .27f), y, 0));
             Add(side + "Hand", side + "LowerArm", new(sign * (Span + .514f), y, .006f));
             Add(side + "UpperLeg", "hips", new(sign * x * HipWidth, Hip, -.009f));
@@ -273,10 +276,20 @@ public sealed record Figure(float Height = 1.72f, float Head = 1, float Build = 
                 float u = Math.Clamp(.5f + .5f * t / radius, 0, 1);
                 return new(Array.IndexOf(skin.Names, a), Array.IndexOf(skin.Names, b), u * u * (3 - 2 * u));
             }
-            return x > Span - .075f && Math.Abs(y - Bust + .018f) < .104f ?
+            // The top of the shoulder and the outer chest follow the collarbone, fading out toward
+            // the breastbone, below the armpit and where the neck begins. It stays clear of the centre
+            // line, where a point would otherwise have to choose between the two collarbones.
+            float collar = Smooth(Math.Max(.04f, Span - .16f), Span - .075f, x) * Smooth(Bust - .27f, Bust - .06f, y) * (1 - Smooth(Bust + .015f, Bust + .10f, y));
+            var rule = Region();
+            if (collar <= 0 || x > Span - .075f && Math.Abs(y - Bust + .018f) < .104f) return rule;
+            var mix = rule.ToMix().ToDictionary(m => m.Key, m => m.Value * (1 - collar));
+            int shoulder = Array.IndexOf(skin.Names, side + "Shoulder");
+            mix[shoulder] = mix.GetValueOrDefault(shoulder) + collar;
+            return Influence.From(mix);
+            Influence Region() => x > Span - .075f && Math.Abs(y - Bust + .018f) < .104f ?
                 x > Span + .4f ? Mix(side + "LowerArm", side + "Hand", x - Span - .514f, .042f) :
                 x > Span + .14f ? Mix(side + "UpperArm", side + "LowerArm", x - Span - .27f, .075f) :
-                Mix("chest", side + "UpperArm", x - Span, .079f) :
+                Mix(side + "Shoulder", side + "UpperArm", x - Span, .079f) :
                 y < .23f ? Mix(side + "Foot", side + "LowerLeg", y - .085f, .047f) :
                 y < .65f * Hip ? Mix(side + "LowerLeg", side + "UpperLeg", y - .51f * Hip, .087f) :
                 y < Hip + .05f ? HipWeight() :

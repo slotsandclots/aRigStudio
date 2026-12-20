@@ -83,6 +83,9 @@ four joints. Pick each joint and set its weight. The first joint gets what
 the others leave over. Use Rig to test your changes.
 If a bound mesh creases or caves in where it bends, select it in Model and
 click Smooth weights. Each click evens the weights out a little more.
+A fitted skeleton has a collarbone joint on each side, named leftShoulder and
+rightShoulder. To raise an arm overhead, turn the collarbone up by about 20
+degrees as well, so the shoulder rises with the arm.
 The starter characters already have their own skeleton and skin weights.
 
 Animate
