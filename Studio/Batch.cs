@@ -94,11 +94,26 @@ public static class Sheet
         ("face", "FACE", 0, 0),
         ("threequarter", "THREE-QUARTER", -.6f, .13f)
     ];
-    static V[] Points(Rig rig)
+    // Measure once per picture or sheet. Hair belongs to its subject, never to scene.Props.
+    static (V[] All, V[]? Head) Points(Scene scene, Rig rig)
     {
-        var pts = rig.Parts.SelectMany(p => p.World).Concat(rig.Posed.Values.SelectMany(v => v)).ToArray();
-        if (pts.Length == 0) throw new InvalidOperationException("There is nothing to show yet. Start a character or add a mesh first.");
-        return pts;
+        var pts = rig.Parts.SelectMany(p => p.World).Concat(rig.Posed.Values.SelectMany(v => v)).ToList();
+        var subject = scene.Model == "Empty" ? scene.Props.FirstOrDefault(p => p.Portrait != null) : null;
+        var head = subject == null ? null : rig.Posed[subject.Id].Where((_, i) => subject.FaceAnchors![i].Y > -.17f).ToList();
+        foreach (var owner in scene.Props)
+        {
+            if (owner.Hair is not { Visible: true } || owner.BuildHair() is not { } hair) continue;
+            var transform = owner.HairTransform(rig);
+            var strands = hair.Mesh.Points.Select(v => V.Transform(v, transform)).ToArray();
+            pts.AddRange(strands);
+            if (owner != subject || head is not { Count: > 0 }) continue;
+            // Include the crown and sides down to the chin, even when the head tilts.
+            var up = V.TransformNormal(V.UnitY, owner.FaceBasis * transform);
+            float chin = head.Min(v => V.Dot(v, up));
+            head.AddRange(strands.Where(v => V.Dot(v, up) >= chin));
+        }
+        if (pts.Count == 0) throw new InvalidOperationException("There is nothing to show yet. Start a character or add a mesh first.");
+        return (pts.ToArray(), head?.ToArray());
     }
     // The picture scale (pixels per metre) that fits everything into the panel from this side,
     // and the spot to aim at so it sits in the middle.
@@ -116,18 +131,17 @@ public static class Sheet
         V shift = V.TransformNormal(new V((low.X + high.X) / 2, (low.Y + high.Y) / 2, 0), M.Transpose(camera));
         return (unit, middle + shift);
     }
-    static int[] Panel(Scene scene, Rig rig, string view, int w, int h, float? unit, bool label)
+    static int[] Panel(Scene scene, Rig rig, (V[] All, V[]? Head) points, string view, int w, int h, float? unit, bool label)
     {
         var (name, text, spin, tilt) = Views.FirstOrDefault(v => v.Name == view);
         if (name == null) throw new InvalidOperationException($"Unknown view \"{view}\". Use one of: {string.Join(", ", Views.Select(v => v.Name))}.");
-        var pts = Points(rig);
+        var pts = points.All;
         int top = label ? 34 : 0;
         var (fitted, center) = Fit(pts, spin, tilt, w, h, top);
         if (view == "face")
         {
-            if (scene.Model == "Empty" && scene.Props.FirstOrDefault(p => p.Portrait != null) is { } body)
+            if (points.Head is { } skull)
             {
-                var skull = rig.Posed[body.Id].Where((_, i) => body.FaceAnchors![i].Y > -.17f).ToArray();
                 if (skull.Length > 0) (fitted, center) = Fit(skull, spin, tilt, w, h, top);
             }
             else
@@ -146,21 +160,22 @@ public static class Sheet
         if (label) Letters.Draw(canvas.Rgb, w, text, 12, 10, 2, 0xdfe6f2);
         return canvas.Rgb;
     }
-    public static int[] Picture(Scene scene, Rig rig, string view, int w, int h) => Panel(scene, rig, view, w, h, null, false);
+    public static int[] Picture(Scene scene, Rig rig, string view, int w, int h) =>
+        Panel(scene, rig, Points(scene, rig), view, w, h, null, false);
     // Front, left, back and right in the top row at one shared scale; above, below, the face
     // and a three-quarter view underneath.
     public static (int[] rgb, int w, int h) Turnaround(Scene scene, Rig rig, int panelHeight = 720)
     {
         int ph = Math.Clamp(panelHeight, 200, 2000), pw = ph * 3 / 5;
-        var pts = Points(rig);
-        float Shared(params string[] names) => names.Min(n => { var v = Views.First(x => x.Name == n); return Fit(pts, v.Spin, v.Tilt, pw, ph, 34).unit; });
+        var points = Points(scene, rig);
+        float Shared(params string[] names) => names.Min(n => { var v = Views.First(x => x.Name == n); return Fit(points.All, v.Spin, v.Tilt, pw, ph, 34).unit; });
         float body = Shared("front", "left", "back", "right"), plan = Shared("above", "below");
         int w = pw * 4, h = ph * 2;
         var sheet = new int[w * h];
         for (int i = 0; i < Views.Length; i++)
         {
             string name = Views[i].Name;
-            var panel = Panel(scene, rig, name, pw, ph, i < 4 ? body : i < 6 ? plan : null, true);
+            var panel = Panel(scene, rig, points, name, pw, ph, i < 4 ? body : i < 6 ? plan : null, true);
             int left = i % 4 * pw, top = i / 4 * ph;
             for (int y = 0; y < ph; y++) Array.Copy(panel, y * pw, sheet, (top + y) * w + left, pw);
             // A thin divider on the panel's left and top edges.
@@ -314,6 +329,9 @@ public sealed class Session
             case "paint":
                 EditPortrait(w);
                 break;
+            case "hair":
+                EditHair(w);
+                break;
             case "new":
                 Count(1, 1, "new Mira");
                 string model = Scene.Starters.Append("Empty").FirstOrDefault(m => Same(m, w[1]))
@@ -444,7 +462,7 @@ public sealed class Session
                 Describe();
                 break;
             default:
-                throw Problem($"Unknown instruction \"{w[0]}\". Instructions: new, open, figure, fit, shape, paint, set, reset, color, face, turn, reach, pose, wave, frame, key, undo, save, export, sheet, picture, list.");
+                throw Problem($"Unknown instruction \"{w[0]}\". Instructions: new, open, figure, fit, shape, paint, hair, set, reset, color, face, turn, reach, pose, wave, frame, key, undo, save, export, sheet, picture, list.");
         }
     }
     // Words are separated by spaces. A # starts a comment unless it begins a colour such as #7D3A2C.
@@ -555,7 +573,7 @@ public sealed class Session
                     "smile" => paint with { Smile = Value() },
                     "part" => paint with { Part = Value(0) },
                     "blush" => paint with { Blush = Value(0) },
-                    "color" or "colour" => paint with { Color = IrisColor(raw) },
+                    "color" or "colour" => paint with { Color = ReadColor(raw) },
                     "pupil" => paint with { Slit = Simple(raw) switch
                         { "slit" => true, "round" => false, _ => throw Problem("Use pupil round or pupil slit.") } },
                     "visible" => paint with { Visible = Simple(raw) switch
@@ -568,11 +586,54 @@ public sealed class Session
         Rig.Update(Scene);
         Say(sculpt ? "Updated face shape." : "Updated face paint.");
     }
-    static int IrisColor(string raw)
+    static int ReadColor(string raw)
     {
         string hex = raw.StartsWith('#') ? raw[1..] : raw;
-        if (hex.Length != 6 || !hex.All(Uri.IsHexDigit)) throw Problem("Use an iris colour such as #357ED6.");
+        if (hex.Length != 6 || !hex.All(Uri.IsHexDigit)) throw Problem("Use a six-digit colour such as #357ED6.");
         return Convert.ToInt32(hex, 16);
+    }
+    void EditHair(string[] words)
+    {
+        var body = PortraitTarget();
+        HairStyle? next;
+        if (words.Length == 2)
+        {
+            next = words[1].ToLowerInvariant() switch
+            {
+                "on" => (body.Hair ?? new HairStyle()) with { Visible = true },
+                "off" => body.Hair is { } old ? old with { Visible = false } : null,
+                "clear" => null,
+                _ => throw Problem("Use hair on, hair off, hair clear or hair length 0.42.")
+            };
+        }
+        else
+        {
+            var style = body.Hair ?? new HairStyle();
+            foreach (var (name, raw) in Options(words))
+                style = name switch
+                {
+                    "length" => style with { Length = Within(name, raw, .14f, .66f) },
+                    "fringe" => style with { Fringe = Within(name, raw, .65f, 1.18f) },
+                    "sweep" => style with { Sweep = Within(name, raw, -1, 1) },
+                    "volume" => style with { Volume = Within(name, raw, .85f, 1.22f) },
+                    "curl" => style with { Curl = Within(name, raw, 0, 1) },
+                    "color" or "colour" => style with { Color = ReadColor(raw) },
+                    "tips" => style with { Tips = ReadColor(raw) },
+                    _ => throw Problem($"Unknown hair setting \"{name}\".")
+                };
+            next = style;
+        }
+        if (body.Hair != next)
+        {
+            Remember();
+            body.Hair = next;
+        }
+        DescribeHair(next);
+    }
+    void DescribeHair(HairStyle? hair)
+    {
+        if (hair == null) { Say("No hair. Use hair on to add it."); return; }
+        Say(FormattableString.Invariant($"Hair {(hair.Visible ? "on" : "off")}: length {hair.Length} fringe {hair.Fringe} sweep {hair.Sweep} volume {hair.Volume} curl {hair.Curl} color #{hair.Color:X6} tips #{hair.Tips:X6}"));
     }
     void Set(string name, float value)
     {
@@ -663,6 +724,7 @@ public sealed class Session
                 .Concat(Styling.Where(s => !s.Key.StartsWith("skirt") || Scene.HasSkirt(Scene.Model)).Select(s => $"{s.Name} {Scene.Get(s.Key, 1).ToString("0.###", Plain)}"))) + ".");
             Say("Face shapes: " + (Rig.Expressions.Length == 0 ? "none yet" : string.Join(", ", Rig.Expressions)) + ".");
         }
+        else if (Scene.Props is [{ Portrait: not null } subject]) DescribeHair(subject.Hair);
         Say("Surfaces: " + string.Join(", ", Rig.Parts.Select(p => p.Name).Concat(Scene.Props.Select(p => p.Name)).Distinct().DefaultIfEmpty("none")) + ".");
         Say("Joints: " + string.Join(", ", Rig.Bones.Select(b => b.Name).DefaultIfEmpty("none")) + ".");
     }

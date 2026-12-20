@@ -111,6 +111,22 @@ public partial class Editor
         bodyDetails = true; Switch("Sculpt"); Camera(-.38f, .03f); capture("body-shape");
         AddClay(design.Create()); OpenPortrait(Current!);
         faceTab = "Eyes"; Inspect(); Camera(-.52f, 0); capture("dancer");
+        OpenPortrait(Current!, "Hair");
+        Change(() => Current!.Hair = new());
+        capture("hair-front"); Camera(-.64f, .02f); capture("hair-waves");
+        History(undo, redo); require(Current!.Hair == null, "Undo hair");
+        History(redo, undo); require(Current!.Hair != null, "Redo hair");
+        Current!.Hair = new(.6f, .84f, -.55f, 1.11f, .9f, 0xece6fa, 0x49549b);
+        Current.Paint = Current.Paint with { Color = 0x357ed6 };
+        Inspect(); Camera(-.45f, .04f); capture("hair-cascade");
+        RigFigure();
+        scene.Key(0); scene.Values["r/head/y"] = 30; scene.Key(24); scene.Seek(24); Refresh();
+        scene.Save("checks/Cascade.arig");
+        Scene.Write("checks/Cascade.glb", Export.Glb(scene, rig));
+        Switch("Sculpt"); OpenPortrait(Current!, "Hair"); capture("hair-rest");
+        Switch("Rig"); rig.Update(scene);
+        var sheet = Sheet.Turnaround(scene, rig, 540);
+        Scene.Write("checks/hair-views.png", Png.Write(sheet.rgb, sheet.w, sheet.h));
         foreach (var bp in new[] { new Figure(1.25f, .82f, .79f, .86f, .78f), new Figure(2.15f, 1.4f, 1.18f, 1.23f, 1.18f) })
             Watertight(bp.Create());
         var ball = Prop.Primitive("Sphere"); ball.Subdivide(); ball.Subdivide(); Watertight(ball);

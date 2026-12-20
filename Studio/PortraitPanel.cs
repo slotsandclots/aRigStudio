@@ -6,27 +6,29 @@ public partial class Editor
     string faceTab = "Shape";
     bool EditingPortrait => mode == "Sculpt" && portraitId != null && portraitId == Current?.Id && Current.Portrait != null;
 
-    void OpenPortrait(Prop p)
+    void OpenPortrait(Prop p, string tab = "Shape")
     {
         if (p.Portrait == null) { Remember(); p.InitializePortrait(); }
         portraitId = p.Id;
-        faceTab = "Shape";
+        faceTab = tab;
         InspectorScroll.ScrollToTop();
         Refresh(); FocusHead(p);
         Say("Drag to turn the head. Double-click a slider to reset it. Changes apply to every frame.");
     }
     void PortraitPanel(Prop p)
     {
-        Heading.Text = "Face studio";
+        Heading.Text = faceTab == "Hair" ? "Hair studio" : "Face studio";
         var back = Row();
         B(back, "‹  Brushes", () => Switch("Sculpt"));
         B(back, "Front", () => FocusHead(p));
         B(back, "¾", () => Camera(-.68f, 0), false, "Three-quarter view");
         B(back, "Side", () => Camera(-MathF.PI / 2, 0));
+        if (faceTab == "Hair") { HairPanel(p); return; }
         Section(Inspector, "Face controls");
         var tabs = Row();
         foreach (var label in new[] { "Shape", "Eyes", "Color", "Mouth" })
             B(tabs, label, () => { faceTab = label; Inspect(); }, label == faceTab);
+        B(tabs, "Hair", () => OpenPortrait(p, "Hair"));
         void Slider(string title, float value, Action<float> set, float min = -1, float max = 1, float reset = 0)
             => Slide(title, "portrait", min, max, reset, set, value);
         var shape = p.Portrait!;

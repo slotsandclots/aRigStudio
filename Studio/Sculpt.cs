@@ -116,7 +116,11 @@ public partial class Editor
         }
         if (EditingPortrait) { PortraitPanel(p); return; }
         if (p.Portrait != null || p.Blueprint != null)
-            B(Inspector, "Edit face", () => OpenPortrait(p), true);
+        {
+            var features = Row();
+            B(features, "Edit face", () => OpenPortrait(p), true);
+            B(features, "Style hair", () => OpenPortrait(p, "Hair"), true);
+        }
         Section(Inspector, p.Name + "   /   " + p.Points.Count.ToString("N0") + " points");
         if (p.Skin != null) Hint("Rest pose • Sculpting changes the mesh for every frame. Rig shows the animated pose.");
         var row = Row();
@@ -148,7 +152,7 @@ public partial class Editor
     }
     void FocusMesh(Prop p)
     {
-        var points = rig.Posed[p.Id];
+        var points = rig.Posed[p.Id].Concat(HairPoints(p)).ToArray();
         V min = points.Aggregate(V.Min), max = points.Aggregate(V.Max);
         View.Center = (min + max) * .5f;
         View.Zoom = Math.Clamp(1.62f / Math.Max(.001f, Math.Max(max.Y - min.Y, Math.Max(max.Z - min.Z, max.X - min.X))), .003f, 150);
@@ -168,7 +172,7 @@ public partial class Editor
         }
         View.Center = V.Transform(center, mat);
         float scale = Math.Max(.01f, V.TransformNormal(V.UnitY, mat).Length());
-        View.Zoom = 4.65f / ((bp == null ? 1 : bp.Head * bp.Scale) * scale);
+        View.Zoom = (faceTab == "Hair" && EditingPortrait || p.Hair is { Visible: true } ? 3.96f : 4.65f) / ((bp == null ? 1 : bp.Head * bp.Scale) * scale);
         View.Spin = View.Tilt = 0; Draw();
     }
     void BeginStroke(Prop p, Point pt, int face, string brush, bool inverse)
@@ -203,7 +207,7 @@ public partial class Editor
     {
         var p = s.Mesh; bool grab = s.Brush == "Grab";
         var hit = View.Pick(pt);
-        if (!grab && hit.id != p.Id) return;
+        if (!grab && (hit.id != p.Id || hit.face < 0)) return;
         int face = grab ? s.Face : hit.face;
         V center = grab ? s.Center : View.SurfaceAt(pt);
         var matrix = p.Skin == null ? rig.World[p.Id] : M.Identity;

@@ -94,14 +94,22 @@ public sealed class Painter
         foreach (var part in r.Parts) if (part.Alpha != "BLEND") DrawPart(part);
         foreach (var p in s.Props)
         {
-            var world = r.Posed[p.Id];
             int col = Convert.ToInt32(s.Colors.GetValueOrDefault(p.Id, "94B8EB"), 16);
-            var portrait = p.PortraitSurface(col);
+            DrawMesh(p, r.Posed[p.Id], col, p.PortraitSurface(col), p.Id, false);
+            if (p.BuildHair() is not { } hair) continue;
+            var transform = Sculpting && Selected == p.Id && p.Skin != null ? M.Identity : p.HairTransform(r);
+            DrawMesh(hair.Mesh, hair.Mesh.Points.Select(v => V.Transform(v, transform)).ToArray(), 0xffffff, hair.Map, p.Id, true);
+        }
+        void DrawMesh(Prop p, V[] world, int col, Surface? portrait, string owner, bool hair)
+        {
             var verts = world.Select(Project).ToArray();
             var shade = p.Smooth ? p.Normals(world).Select(n => Light(V.TransformNormal(n, camera))).ToArray() : null;
+            int layer = table.Count;
+            if (hair) table.Add((owner, -2));
             for (int i = 0; i < p.Faces.Count; i++)
             {
-                int key = table.Count; table.Add((p.Id, i));
+                int key = hair ? layer : table.Count;
+                if (!hair) table.Add((owner, i));
                 int[] f = p.Faces[i];
                 float l = 1;
                 if (shade == null)
@@ -109,7 +117,7 @@ public sealed class Painter
                     var n = V.TransformNormal(p.Normal(i, world), camera);
                     l = Light(n.Z < 0 ? -n : n);
                 }
-                var paint = portrait != null && p.PortraitFront(f) ? portrait : null;
+                var paint = hair || portrait != null && p.PortraitFront(f) ? portrait : null;
                 void DrawFace(int a, int b, int c) => Triangle(verts[f[a]], verts[f[b]], verts[f[c]], key, paint == null ? col : 0xffffff, paint, shade?[f[a]] ?? l, shade?[f[b]] ?? l, shade?[f[c]] ?? l, f[a], f[b], f[c], p.Id == Selected && Face == i);
                 if (f.Length == 4 && p.Smooth)
                 {
