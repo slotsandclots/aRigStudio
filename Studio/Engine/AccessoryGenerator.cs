@@ -89,11 +89,14 @@ public static class AccessoryGenerator
         // Inner glowing cyan hairline ring
         cyanMb.AddTorus(center - axisZ * 0.005f, axisX, axisY, radius * 0.54f, 0.0022f, 32, 6, headB);
 
+        float irid = spec.Iridescence > 0f ? Math.Clamp(spec.Iridescence, 0f, 1f) : 0.72f;
         var glowGold = new MaterialStyle
         {
             Roughness = 0.12f,
             Specular = 0.90f,
-            Metallic = 0.85f,
+            Metallic = 0.90f,
+            Anisotropy = Math.Clamp(spec.Anisotropy, 0f, 1f),
+            Iridescence = irid,
             Emissive = Math.Clamp(spec.Emissive, 0.8f, 2.0f),
             Rim = 0.4f,
             Outline = false,
@@ -103,6 +106,7 @@ public static class AccessoryGenerator
         {
             Roughness = 0.10f,
             Specular = 0.60f,
+            Iridescence = irid,
             Emissive = Math.Clamp(spec.Emissive * 1.12f, 0.9f, 2.0f),
             Rim = 0.5f,
             Outline = false,
@@ -257,8 +261,10 @@ public static class AccessoryGenerator
             }
         }
 
-        var outerStyle = new MaterialStyle { Roughness = 0.36f, Specular = 0.55f, Rim = 0.48f, ShadowTint = RecipeColor.Scale(outerRgb, 0.48f) };
-        var innerStyle = new MaterialStyle { Roughness = 0.62f, Specular = 0.14f, Rim = 0.32f, ShadowTint = RecipeColor.Scale(innerRgb, 0.72f) };
+        float earSheen = spec.Sheen > 0f ? Math.Clamp(spec.Sheen, 0f, 1f) : 0.62f;
+        int earSheenRgb = RecipeColor.Parse(spec.SheenColor, 0xD8C4F0);
+        var outerStyle = new MaterialStyle { Roughness = 0.58f, Specular = 0.25f, Sheen = earSheen, SheenColor = earSheenRgb, Rim = 0.48f, ShadowTint = RecipeColor.Scale(outerRgb, 0.48f) };
+        var innerStyle = new MaterialStyle { Roughness = 0.64f, Specular = 0.12f, Sheen = earSheen, SheenColor = 0xFFF5FA, Sss = 0.38f, SssColor = 0xE86C58, Rim = 0.32f, ShadowTint = RecipeColor.Scale(innerRgb, 0.72f) };
         rig.Parts.Add(outerMb.ToSurface("acc_rabbit_ears", "Accessories", outerRgb, outerStyle, twoSided: true, recomputeNormals: true));
         rig.Parts.Add(innerMb.ToSurface("acc_rabbit_ears_inner", "Accessories", innerRgb, innerStyle, twoSided: true));
     }
@@ -330,9 +336,11 @@ public static class AccessoryGenerator
             }
         }
 
-        var outerStyle = new MaterialStyle { Roughness = 0.42f, Specular = 0.32f, Rim = 0.48f, ShadowTint = RecipeColor.Scale(outerRgb, 0.45f) };
-        var innerStyle = new MaterialStyle { Roughness = 0.65f, Specular = 0.10f, Rim = 0.20f };
-        var brassStyle = new MaterialStyle { Roughness = 0.18f, Specular = 1.0f, Metallic = 0.90f, Rim = 0.55f };
+        float rSss = spec.Sss > 0f ? Math.Clamp(spec.Sss, 0f, 1f) : 0.52f;
+        int rSssRgb = RecipeColor.Parse(spec.SssColor, 0xE5685A);
+        var outerStyle = new MaterialStyle { Roughness = 0.48f, Specular = 0.28f, Sheen = 0.42f, SheenColor = 0x7A88A8, Sss = rSss * 0.5f, SssColor = rSssRgb, Rim = 0.48f, ShadowTint = RecipeColor.Scale(outerRgb, 0.45f) };
+        var innerStyle = new MaterialStyle { Roughness = 0.65f, Specular = 0.10f, Sss = rSss, SssColor = rSssRgb, Rim = 0.20f };
+        var brassStyle = new MaterialStyle { Roughness = 0.18f, Specular = 1.0f, Metallic = 0.92f, Anisotropy = Math.Clamp(spec.Anisotropy, 0f, 1f), Rim = 0.55f };
 
         rig.Parts.Add(outerMb.ToSurface("acc_rogue_ears", "Accessories", outerRgb, outerStyle, recomputeNormals: true));
         rig.Parts.Add(innerMb.ToSurface("acc_rogue_ears_inner", "Accessories", innerRgb, innerStyle, twoSided: true));
@@ -375,7 +383,8 @@ public static class AccessoryGenerator
             mb.AddSphere(tailCenter + dir * (r * 0.45f), r * 0.52f, r * 0.50f, r * 0.50f, 8, 10, tailB);
         }
 
-        var style = new MaterialStyle { Roughness = 0.85f, Specular = 0.08f, Rim = 0.52f, ShadowTint = RecipeColor.Scale(rgb, 0.78f) };
+        float pomSheen = spec.Sheen > 0f ? Math.Clamp(spec.Sheen, 0f, 1f) : 0.62f;
+        var style = new MaterialStyle { Roughness = 0.85f, Specular = 0.08f, Sheen = pomSheen, SheenColor = RecipeColor.Parse(spec.SheenColor, 0xFFF5FA), Rim = 0.52f, ShadowTint = RecipeColor.Scale(rgb, 0.78f) };
         rig.Parts.Add(mb.ToSurface("acc_pom_tail", "Accessories", rgb, style));
     }
 
@@ -490,9 +499,11 @@ public static class AccessoryGenerator
         // Metallic brass central spine ridge along spade blade
         AddFacetedDiamond(trimMb, tipBase + tipTang * 0.036f, tipTang, tipRight, tipUp, 0.032f, 0.007f, 0.013f, tipB);
 
-        var tubeStyle = new MaterialStyle { Roughness = 0.28f, Specular = 0.72f, Rim = 0.48f, ShadowTint = 0x121622 };
-        var tipStyle = new MaterialStyle { Roughness = 0.22f, Specular = 0.88f, Rim = 0.55f, Emissive = 0.12f, ShadowTint = RecipeColor.Scale(tipRgb, 0.48f) };
-        var brassStyle = new MaterialStyle { Roughness = 0.18f, Specular = 1.0f, Metallic = 0.90f, Rim = 0.55f };
+        float bladeIrid = spec.Iridescence > 0f ? Math.Clamp(spec.Iridescence, 0f, 1f) : 0.68f;
+        float bladeCoat = spec.Clearcoat > 0f ? Math.Clamp(spec.Clearcoat, 0f, 1f) : 0.75f;
+        var tubeStyle = new MaterialStyle { Roughness = 0.26f, Specular = 0.75f, Clearcoat = 0.70f, ClearcoatRoughness = 0.09f, Rim = 0.48f, ShadowTint = 0x121622 };
+        var tipStyle = new MaterialStyle { Roughness = 0.18f, Specular = 0.92f, Clearcoat = bladeCoat, ClearcoatRoughness = 0.06f, Iridescence = bladeIrid, Rim = 0.55f, Emissive = 0.12f, ShadowTint = RecipeColor.Scale(tipRgb, 0.48f) };
+        var brassStyle = new MaterialStyle { Roughness = 0.18f, Specular = 1.0f, Metallic = 0.92f, Anisotropy = Math.Clamp(spec.Anisotropy, 0f, 1f), Rim = 0.55f };
 
         rig.Parts.Add(tubeMb.ToSurface("acc_spade_tail", "Accessories", tailRgb, tubeStyle, recomputeNormals: true));
         rig.Parts.Add(tipMb.ToSurface("acc_spade_tail_tip", "Accessories", tipRgb, tipStyle));
@@ -535,9 +546,10 @@ public static class AccessoryGenerator
         var goldMb = new MeshBuilder();
         goldMb.AddBox(front + new V(0, 0, 0.003f), new V(0.008f, 0.010f, 0.007f), V.UnitX, V.UnitY, V.UnitZ, neckB);
 
-        var chokerStyle = new MaterialStyle { Roughness = 0.55f, Specular = 0.25f, Rim = 0.35f, ShadowTint = RecipeColor.Scale(chokerRgb, 0.5f) };
-        var bowStyle = new MaterialStyle { Roughness = 0.42f, Specular = 0.32f, Rim = 0.45f, ShadowTint = RecipeColor.Scale(bowRgb, 0.72f) };
-        var goldStyle = new MaterialStyle { Roughness = 0.18f, Specular = 1.0f, Metallic = 0.88f, Rim = 0.55f };
+        float bowSheen = spec.Sheen > 0f ? Math.Clamp(spec.Sheen, 0f, 1f) : 0.62f;
+        var chokerStyle = new MaterialStyle { Roughness = 0.64f, Specular = 0.18f, Sheen = bowSheen, SheenColor = RecipeColor.Parse(spec.SheenColor, 0xD8C4F0), Rim = 0.35f, ShadowTint = RecipeColor.Scale(chokerRgb, 0.5f) };
+        var bowStyle = new MaterialStyle { Roughness = 0.46f, Specular = 0.26f, Sheen = bowSheen, SheenColor = 0xFFF5FA, Rim = 0.45f, ShadowTint = RecipeColor.Scale(bowRgb, 0.72f) };
+        var goldStyle = new MaterialStyle { Roughness = 0.18f, Specular = 1.0f, Metallic = 0.90f, Anisotropy = Math.Clamp(spec.Anisotropy, 0f, 1f), Rim = 0.55f };
 
         rig.Parts.Add(chokerMb.ToSurface("acc_choker", "Accessories", chokerRgb, chokerStyle, recomputeNormals: true));
         rig.Parts.Add(bowMb.ToSurface("acc_neck_bow", "Accessories", bowRgb, bowStyle, recomputeNormals: true));
@@ -573,8 +585,8 @@ public static class AccessoryGenerator
         metalMb.AddSphere(ringTop, 0.0045f, 0.0045f, 0.0045f, 6, 8, neckB);
         metalMb.AddTorus(ringTop + new V(0f, -0.014f, 0.005f), V.UnitX, V.UnitY, 0.013f, 0.0028f, 20, 8, neckB);
 
-        var bandStyle = new MaterialStyle { Roughness = 0.20f, Specular = 0.90f, Rim = 0.42f };
-        var metalStyle = new MaterialStyle { Roughness = 0.18f, Specular = 1.0f, Metallic = 0.90f, Rim = 0.55f };
+        var bandStyle = new MaterialStyle { Roughness = 0.20f, Specular = 0.90f, Clearcoat = 0.86f, ClearcoatRoughness = 0.08f, Rim = 0.42f };
+        var metalStyle = new MaterialStyle { Roughness = 0.18f, Specular = 1.0f, Metallic = 0.92f, Anisotropy = Math.Clamp(spec.Anisotropy, 0f, 1f), Rim = 0.55f };
 
         rig.Parts.Add(bandMb.ToSurface("acc_spiked_choker", "Accessories", bandRgb, bandStyle, recomputeNormals: true));
         rig.Parts.Add(metalMb.ToSurface("acc_choker_hardware", "Accessories", metalRgb, metalStyle));
@@ -615,9 +627,11 @@ public static class AccessoryGenerator
             metalMb.AddTorus(pos - dir * 0.001f, perp, V.UnitY, 0.0085f, 0.0018f, 12, 6, legB);
         }
 
-        var strapStyle = new MaterialStyle { Roughness = 0.25f, Specular = 0.80f, Rim = 0.40f };
-        var gemStyle = new MaterialStyle { Roughness = 0.12f, Specular = 1.0f, Emissive = 0.40f, Rim = 0.60f, Outline = false };
-        var metalStyle = new MaterialStyle { Roughness = 0.18f, Specular = 1.0f, Metallic = 0.90f, Rim = 0.55f };
+        float gemIrid = spec.Iridescence > 0f ? Math.Clamp(spec.Iridescence, 0f, 1f) : 0.68f;
+        float gemCoat = spec.Clearcoat > 0f ? Math.Clamp(spec.Clearcoat, 0f, 1f) : 0.75f;
+        var strapStyle = new MaterialStyle { Roughness = 0.25f, Specular = 0.80f, Clearcoat = 0.72f, ClearcoatRoughness = 0.09f, Rim = 0.40f };
+        var gemStyle = new MaterialStyle { Roughness = 0.10f, Specular = 1.0f, Clearcoat = gemCoat, ClearcoatRoughness = 0.05f, Iridescence = gemIrid, Emissive = 0.40f, Rim = 0.60f, Outline = false };
+        var metalStyle = new MaterialStyle { Roughness = 0.18f, Specular = 1.0f, Metallic = 0.92f, Anisotropy = Math.Clamp(spec.Anisotropy, 0f, 1f), Rim = 0.55f };
 
         rig.Parts.Add(strapMb.ToSurface("acc_thigh_garter", "Accessories", strapRgb, strapStyle, recomputeNormals: true));
         rig.Parts.Add(gemMb.ToSurface("acc_garter_gems", "Accessories", gemRgb, gemStyle));

@@ -44,6 +44,7 @@ public static class HairGenerator
         {
             Roughness = 0.42f,
             Specular = 0.24f + spec.Gloss * 0.16f,
+            Anisotropy = Math.Clamp(spec.Anisotropy, 0f, 1f),
             Rim = 0.44f,
             RimColor = ringSecRgb != 0 ? ringSecRgb : 0xFFFFFF,
             ShadowTint = shadowTint,
@@ -72,6 +73,7 @@ public static class HairGenerator
             {
                 Roughness = 0.40f,
                 Specular = 0.30f,
+                Anisotropy = Math.Clamp(spec.Anisotropy, 0f, 1f),
                 Rim = 0.50f,
                 RimColor = underRgb,
                 ShadowTint = RecipeColor.Scale(underRgb, 0.55f),

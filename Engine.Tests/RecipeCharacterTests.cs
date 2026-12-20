@@ -184,6 +184,50 @@ public class RecipeCharacterTests
         }
     }
 
+    [Fact]
+    public void ShowcaseRecipesPopulateTactileMaterialFinishes()
+    {
+        var celeste = CharacterBuilder.BuildByName("celeste");
+        var cSkin = celeste.Parts.Single(p => p.Name == "skin_body").Style!;
+        var cFace = celeste.Parts.Single(p => p.Name == "face_skin").Style!;
+        var cSuit = celeste.Parts.Single(p => p.Name == "outfit_bodysuit").Style!;
+        var cPumps = celeste.Parts.Single(p => p.Name == "outfit_shoes").Style!;
+        var cGloves = celeste.Parts.Single(p => p.Name == "outfit_gloves").Style!;
+        var cChoker = celeste.Parts.Single(p => p.Name == "acc_choker").Style!;
+        var cHalo = celeste.Parts.Single(p => p.Name == "acc_halo_gold").Style!;
+        var cTrim = celeste.Parts.Single(p => p.Name == "outfit_bodysuit_trim").Style!;
+
+        Assert.InRange(cSkin.Sss, 0.55f, 0.75f);
+        Assert.Equal(cSkin.Sss, cFace.Sss, 0.001f);
+        Assert.True(cSuit.Clearcoat >= 0.85f && cSuit.ClearcoatRoughness <= 0.08f);
+        Assert.True(cPumps.Clearcoat >= 0.85f);
+        Assert.True(cGloves.Sheen >= 0.55f);
+        Assert.True(cChoker.Sheen >= 0.55f);
+        Assert.True(cHalo.Iridescence >= 0.65f);
+        Assert.True(cTrim.Anisotropy >= 0.65f && cTrim.Metallic >= 0.85f);
+
+        var vesper = CharacterBuilder.BuildByName("vesper");
+        var vSkin = vesper.Parts.Single(p => p.Name == "skin_body").Style!;
+        var vCorset = vesper.Parts.Single(p => p.Name == "outfit_corset").Style!;
+        var vShoes = vesper.Parts.Single(p => p.Name == "outfit_shoes").Style!;
+        var vSkirt = vesper.Parts.Single(p => p.Name == "outfit_skirt").Style!;
+        var vFishnet = vesper.Parts.Single(p => p.Name == "outfit_fishnet_sleeves").Style!;
+        var vHardware = vesper.Parts.Single(p => p.Name == "outfit_corset_hardware").Style!;
+        var vGems = vesper.Parts.Single(p => p.Name == "acc_garter_gems").Style!;
+        var vBlade = vesper.Parts.Single(p => p.Name == "acc_spade_tail_tip").Style!;
+        var vEars = vesper.Parts.Single(p => p.Name == "acc_rogue_ears_inner").Style!;
+
+        Assert.InRange(vSkin.Sss, 0.45f, 0.65f);
+        Assert.InRange(vEars.Sss, 0.45f, 0.65f);
+        Assert.True(vCorset.Clearcoat >= 0.88f && vCorset.ClearcoatRoughness <= 0.08f);
+        Assert.True(vShoes.Clearcoat >= 0.88f);
+        Assert.True(vSkirt.Sheen >= 0.35f);
+        Assert.True(vFishnet.Sheen >= 0.30f);
+        Assert.True(vHardware.Anisotropy >= 0.70f && vHardware.Metallic >= 0.90f);
+        Assert.True(vGems.Iridescence >= 0.60f && vGems.Clearcoat >= 0.70f);
+        Assert.True(vBlade.Iridescence >= 0.60f && vBlade.Clearcoat >= 0.70f);
+    }
+
     static int CountTrisInYBand(Surface s, float yMin, float yMax)
     {
         int c = 0;

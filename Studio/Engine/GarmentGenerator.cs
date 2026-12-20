@@ -363,6 +363,8 @@ public static class GarmentGenerator
         {
             Roughness = Math.Clamp(spec.Roughness, 0.08f, 0.9f),
             Specular = Math.Clamp(spec.Specular, 0f, 1.4f),
+            Clearcoat = Math.Clamp(spec.Clearcoat, 0f, 1f),
+            ClearcoatRoughness = Math.Clamp(spec.ClearcoatRoughness, 0.02f, 0.5f),
             Rim = 0.48f,
             RimColor = RecipeColor.Lerp(mainRgb, 0xFFFFFF, 0.65f),
             ShadowTint = RecipeColor.Scale(mainRgb, 0.45f),
@@ -397,7 +399,8 @@ public static class GarmentGenerator
         {
             Roughness = 0.18f,
             Specular = 1.0f,
-            Metallic = spec.Metallic,
+            Metallic = Math.Clamp(spec.Metallic, 0.7f, 1f),
+            Anisotropy = Math.Clamp(spec.Anisotropy, 0f, 1f),
             Rim = 0.55f,
             RimColor = 0xFFF4D0,
             Outline = true
@@ -443,6 +446,8 @@ public static class GarmentGenerator
         {
             Roughness = Math.Clamp(spec.Roughness, 0.08f, 0.9f),
             Specular = Math.Clamp(spec.Specular, 0f, 1.4f),
+            Clearcoat = Math.Clamp(spec.Clearcoat, 0f, 1f),
+            ClearcoatRoughness = Math.Clamp(spec.ClearcoatRoughness, 0.02f, 0.5f),
             Rim = 0.52f,
             RimColor = 0xB8E8FF,
             ShadowTint = 0x10121A,
@@ -493,7 +498,8 @@ public static class GarmentGenerator
             {
                 Roughness = 0.18f,
                 Specular = 1.0f,
-                Metallic = spec.Metallic,
+                Metallic = Math.Clamp(spec.Metallic, 0.7f, 1f),
+                Anisotropy = Math.Clamp(spec.Anisotropy, 0f, 1f),
                 Rim = 0.55f,
                 RimColor = 0xFFEBC0,
                 Outline = true
@@ -545,6 +551,8 @@ public static class GarmentGenerator
         {
             Roughness = 0.58f,
             Specular = 0.16f,
+            Sheen = Math.Clamp(spec.Sheen, 0f, 1f),
+            SheenColor = RecipeColor.Parse(spec.SheenColor, 0x7A84A0),
             Rim = 0.25f,
             Opacity = Math.Clamp(spec.Opacity, 0.45f, 1.0f),
             Outline = false,
@@ -593,6 +601,10 @@ public static class GarmentGenerator
         {
             Roughness = isCuffs ? 0.24f : 0.48f,
             Specular = isCuffs ? 0.85f : 0.24f,
+            Clearcoat = isCuffs ? Math.Clamp(spec.Clearcoat > 0 ? spec.Clearcoat : 0.84f, 0f, 1f) : 0f,
+            ClearcoatRoughness = 0.08f,
+            Sheen = isCuffs ? 0f : Math.Clamp(spec.Sheen, 0f, 1f),
+            SheenColor = RecipeColor.Parse(spec.SheenColor, 0xFFF5FA),
             Rim = 0.38f,
             ShadowTint = RecipeColor.Scale(rgb, isCuffs ? 0.45f : 0.74f),
             Outline = true
@@ -656,8 +668,8 @@ public static class GarmentGenerator
         if (cuffMb.Vertices.Count > 0)
         {
             var cuffStyle = isCuffs
-                ? new MaterialStyle { Roughness = 0.18f, Specular = 1.0f, Metallic = 0.90f, Rim = 0.50f }
-                : new MaterialStyle { Roughness = 0.25f, Specular = 0.72f, Metallic = 0.72f, Rim = 0.45f };
+                ? new MaterialStyle { Roughness = 0.18f, Specular = 1.0f, Metallic = 0.92f, Anisotropy = Math.Clamp(spec.Anisotropy, 0f, 1f), Rim = 0.50f }
+                : new MaterialStyle { Roughness = 0.20f, Specular = 0.90f, Metallic = 0.90f, Anisotropy = Math.Clamp(spec.Anisotropy, 0f, 1f), Rim = 0.45f };
             rig.Parts.Add(cuffMb.ToSurface("outfit_glove_trim", "Outfit", isCuffs ? buckleRgb : trimRgb, cuffStyle, recomputeNormals: true));
         }
     }
@@ -698,6 +710,8 @@ public static class GarmentGenerator
         {
             Roughness = sheer ? 0.54f : 0.68f,
             Specular = sheer ? 0.24f : 0.12f,
+            Sheen = Math.Clamp(spec.Sheen, 0f, 1f),
+            SheenColor = RecipeColor.Parse(spec.SheenColor, 0xD8C4F0),
             Rim = 0.36f,
             Opacity = sheer ? Math.Clamp(spec.Opacity, 0.35f, 0.85f) : 1.0f,
             Outline = !sheer,
@@ -811,8 +825,10 @@ public static class GarmentGenerator
         var (tex, tw, th) = BuildSkirtTexture(512, 512, mainRgb, patRgb, accentRgb, spec.Pattern ?? "chevron");
         var outerStyle = new MaterialStyle
         {
-            Roughness = 0.56f,
-            Specular = 0.20f,
+            Roughness = 0.58f,
+            Specular = 0.18f,
+            Sheen = Math.Clamp(spec.Sheen, 0f, 1f),
+            SheenColor = RecipeColor.Parse(spec.SheenColor, 0x8AA0B8),
             Rim = 0.42f,
             RimColor = accentRgb,
             ShadowTint = RecipeColor.Scale(mainRgb, 0.48f),
@@ -899,10 +915,10 @@ public static class GarmentGenerator
             V bucklePos = new(0.015f, topY - 0.010f, m.BackSpineZ + topRz + 0.013f);
             studMb.AddBox(bucklePos, new V(0.015f, 0.017f, 0.005f), V.UnitX, V.UnitY, V.UnitZ, hipsB);
 
-            var beltStyle = new MaterialStyle { Roughness = 0.24f, Specular = 0.80f, Rim = 0.42f, ShadowTint = RecipeColor.Scale(beltRgb, 0.45f) };
+            var beltStyle = new MaterialStyle { Roughness = 0.24f, Specular = 0.80f, Clearcoat = 0.72f, ClearcoatRoughness = 0.10f, Rim = 0.42f, ShadowTint = RecipeColor.Scale(beltRgb, 0.45f) };
             rig.Parts.Add(beltMb.ToSurface("outfit_hip_belt", "Outfit", beltRgb, beltStyle, twoSided: true, recomputeNormals: true));
 
-            var studStyle = new MaterialStyle { Roughness = 0.18f, Specular = 1.0f, Metallic = 0.90f, Rim = 0.55f };
+            var studStyle = new MaterialStyle { Roughness = 0.18f, Specular = 1.0f, Metallic = 0.92f, Anisotropy = Math.Clamp(spec.Anisotropy, 0f, 1f), Rim = 0.55f };
             rig.Parts.Add(studMb.ToSurface("outfit_belt_hardware", "Outfit", studRgb, studStyle));
         }
     }
@@ -982,6 +998,8 @@ public static class GarmentGenerator
         {
             Roughness = Math.Clamp(spec.Roughness, 0.10f, 0.85f),
             Specular = Math.Clamp(spec.Specular, 0.2f, 1.4f),
+            Clearcoat = Math.Clamp(spec.Clearcoat, 0f, 1f),
+            ClearcoatRoughness = Math.Clamp(spec.ClearcoatRoughness, 0.02f, 0.5f),
             Rim = 0.50f,
             ShadowTint = RecipeColor.Scale(upperRgb, 0.42f),
             Outline = true
@@ -990,6 +1008,8 @@ public static class GarmentGenerator
         {
             Roughness = 0.34f,
             Specular = 0.55f,
+            Clearcoat = Math.Clamp(spec.Clearcoat * 0.55f, 0f, 1f),
+            ClearcoatRoughness = 0.14f,
             Rim = 0.38f,
             ShadowTint = RecipeColor.Scale(soleRgb, 0.45f),
             Outline = true
@@ -998,7 +1018,8 @@ public static class GarmentGenerator
         {
             Roughness = 0.18f,
             Specular = 1.0f,
-            Metallic = 0.90f,
+            Metallic = 0.92f,
+            Anisotropy = Math.Clamp(spec.Anisotropy, 0f, 1f),
             Rim = 0.55f,
             Outline = true
         };
@@ -1198,7 +1219,7 @@ public static class GarmentGenerator
         buckleMb.AddBox(new V(cx + side * (ankleR + 0.006f), ankleY + 0.004f, ankleZ + 0.005f),
             new V(0.0035f, 0.0065f, 0.0075f), V.UnitX, V.UnitY, V.UnitZ, footB);
 
-        var style = new MaterialStyle { Roughness = 0.25f, Specular = 0.80f, Rim = 0.42f, ShadowTint = RecipeColor.Scale(strapRgb, 0.45f) };
+        var style = new MaterialStyle { Roughness = 0.24f, Specular = 0.82f, Clearcoat = 0.78f, ClearcoatRoughness = 0.09f, Rim = 0.42f, ShadowTint = RecipeColor.Scale(strapRgb, 0.45f) };
         string name = left ? "outfit_shoe_straps_L" : "outfit_shoe_straps_R";
         rig.Parts.Add(mb.ToSurface(name, "Outfit", strapRgb, style, recomputeNormals: true));
     }
