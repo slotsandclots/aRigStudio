@@ -1,0 +1,194 @@
+namespace Studio.Tests;
+
+public class RecipeCharacterTests
+{
+    [Fact]
+    public void VrmBaseLoadsWith55Bones56MorphsPlusZFacingAndZeroHoles()
+    {
+        var rig = VrmLoader.LoadBase(new BodySpec { Height = 1.66f });
+        var scene = new Scene { Model = "Empty" };
+        rig.Update(scene);
+
+        // Exact 55-bone humanoid hierarchy (root + 54 VRM humanoid bones)
+        Assert.Equal(55, rig.Base.Count);
+        Assert.Equal("root", rig.Base[0].Name);
+        Assert.Contains(rig.Base, b => b.Name == "upperChest");
+        Assert.Contains(rig.Base, b => b.Name == "leftEye");
+        Assert.Contains(rig.Base, b => b.Name == "leftIndexDistal");
+        Assert.Contains(rig.Base, b => b.Name == "rightToes");
+
+        // All 56 facial morph targets preserved with stripped prefix
+        Assert.Equal(56, rig.Expressions.Length);
+        Assert.Contains("ALL_Joy", rig.Expressions);
+        Assert.Contains("EYE_Close", rig.Expressions);
+        Assert.Contains("MTH_A", rig.Expressions);
+
+        // Faces +Z (eyes are forward of head center, left side is +X)
+        Assert.True(rig.Rest["leftEye"].Z > rig.Rest["head"].Z, "Eyes should face +Z");
+        Assert.True(rig.Rest["leftEye"].X > 0f, "Left eye should be on +X");
+        Assert.True(rig.Rest["rightEye"].X < 0f, "Right eye should be on -X");
+
+        // Body skin merged, OPAQUE, zero transparent cutout pixels (holes eliminated!)
+        var skin = rig.Parts.Single(p => p.Name == "skin_body");
+        Assert.Equal("OPAQUE", skin.Alpha);
+        Assert.Equal("Skin", skin.MaterialGroup);
+        Assert.NotNull(skin.Pixels);
+        Assert.All(skin.Pixels!, px => Assert.Equal(255, (px >>> 24) & 255));
+
+        // Brow/eyeline/eyelash tagged with RenderLayer == 2 and OverHairAlpha >= 0.55
+        var brow = rig.Parts.Single(p => p.Name == "face_brow");
+        Assert.Equal(2, brow.Style?.RenderLayer);
+        Assert.True(brow.Style!.OverHairAlpha >= 0.55f);
+
+        // Zero NaN/Infinity vertices or normals & every vertex weight sums to 1
+        foreach (var part in rig.Parts)
+        {
+            Assert.All(part.World, v => Assert.True(float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z)));
+            Assert.All(part.Directions, n => Assert.True(float.IsFinite(n.X) && float.IsFinite(n.Y) && float.IsFinite(n.Z)));
+            for (int i = 0; i < part.Vertices.Length; i++)
+            {
+                float sum = part.Weights[i * 4] + part.Weights[i * 4 + 1] + part.Weights[i * 4 + 2] + part.Weights[i * 4 + 3];
+                Assert.Equal(1f, sum, 0.005f);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("celeste", 6, 4, true)]
+    [InlineData("vesper", 4, 3, false)]
+    public void ShowcaseRecipesBuildWithSpringBonesMaterialGroupsAndCleanSkinCulling(string name, int minHairChains, int minSpringBonesPerHair, bool expectHalo)
+    {
+        var baseRig = VrmLoader.LoadBase();
+        int baseSkinTris = baseRig.Parts.Single(p => p.Name == "skin_body").Indices.Length / 3;
+
+        var rig = CharacterBuilder.BuildByName(name);
+        var scene = new Scene { Model = "Empty", Recipe = name };
+        rig.Update(scene);
+
+        Assert.True(rig.Procedural);
+        Assert.Equal(56, rig.Expressions.Length);
+
+        // 55 humanoid bones + hair chains + accessory spring bones (rabbit ears / pom tail / 6-bone spade tail)
+        int expectedExtraMin = minHairChains * minSpringBonesPerHair + (expectHalo ? 5 : 6);
+        Assert.True(rig.Base.Count >= 55 + expectedExtraMin, $"{name} bone count {rig.Base.Count} too low");
+        Assert.True(rig.Springs.Count >= minHairChains + 1, $"{name} spring chain count {rig.Springs.Count} too low");
+        Assert.True(rig.Colliders.Count >= 5, $"{name} colliders missing");
+
+        // All SpringChain bone names must exist in rig.Base
+        var boneSet = rig.Base.Select(b => b.Name).ToHashSet();
+        foreach (var sc in rig.Springs)
+        {
+            Assert.NotEmpty(sc.Bones);
+            Assert.All(sc.Bones, bn => Assert.Contains(bn, boneSet));
+        }
+
+        // MaterialGroup budget <= 5 groups (Skin, Face, Hair, Outfit, Accessories)
+        var groups = rig.Parts.Select(p => p.MaterialGroup).Distinct().ToArray();
+        Assert.True(groups.Length <= 5, $"Expected <= 5 MaterialGroups, got: {string.Join(", ", groups)}");
+        Assert.DoesNotContain("", groups);
+
+        // Geometric under-skin culling removed interior triangles under opaque garments
+        var skin = rig.Parts.Single(p => p.Name == "skin_body");
+        int culledSkinTris = skin.Indices.Length / 3;
+        Assert.True(culledSkinTris < baseSkinTris - 100, $"Expected opaque garment under-skin culling ({culledSkinTris} vs {baseSkinTris})");
+
+        if (expectHalo)
+        {
+            // Celeste: emissive halo, sheer stockings (BLEND, skin preserved under legs!), rabbit ear springs, pom tail
+            var halo = rig.Parts.Single(p => p.Name == "acc_halo_gold");
+            Assert.True(halo.Style!.Emissive >= 1.2f);
+            Assert.False(halo.Style.Outline);
+            var stockings = rig.Parts.Single(p => p.Name == "outfit_stockings");
+            Assert.Equal("BLEND", stockings.Alpha);
+            Assert.InRange(stockings.Style!.Opacity, 0.50f, 0.75f);
+            // Verify skin triangles remain underneath stockings on thighs/shins
+            float kneeY = rig.Rest["leftLowerLeg"].Y;
+            int legSkinTris = CountTrisInYBand(skin, kneeY - 0.10f, kneeY + 0.15f);
+            Assert.True(legSkinTris > 50, "Skin under sheer stockings must be preserved!");
+        }
+        else
+        {
+            // Vesper: contrasting under-hair, fishnet sleeves (BLEND, skin preserved on arms!), vermilion lining, 6-bone spade tail
+            Assert.Contains(rig.Parts, p => p.Name == "hair_under");
+            Assert.Contains(rig.Parts, p => p.Name == "outfit_skirt_lining");
+            var fishnet = rig.Parts.Single(p => p.Name == "outfit_fishnet_sleeves");
+            Assert.Equal("BLEND", fishnet.Alpha);
+            Assert.Contains(rig.Base, b => b.Name == "tail_0");
+            Assert.Contains(rig.Base, b => b.Name == "tail_5");
+            // Verify skin triangles remain on upper arm under fishnet sleeves
+            float armX = MathF.Abs(rig.Rest["leftLowerArm"].X);
+            int armSkinTris = CountTrisInAbsXBand(skin, armX - 0.12f, armX - 0.02f);
+            Assert.True(armSkinTris > 30, "Skin under fishnet sleeves must be preserved!");
+        }
+
+        // Verify all vertices & normals finite and all weights valid after posing
+        scene.Values["r/leftUpperArm/z"] = -50f;
+        scene.Values["r/rightUpperArm/z"] = 50f;
+        scene.Values["f/ALL_Joy"] = 0.65f;
+        rig.Update(scene);
+        foreach (var part in rig.Parts)
+        {
+            Assert.All(part.World, v => Assert.True(float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z)));
+            Assert.All(part.Directions, n => Assert.True(float.IsFinite(n.X) && float.IsFinite(n.Y) && float.IsFinite(n.Z)));
+            for (int i = 0; i < part.Bones.Length; i++)
+                Assert.True(part.Bones[i] < rig.Base.Count, $"{part.Name} bone index {part.Bones[i]} out of range {rig.Base.Count}");
+        }
+    }
+
+    [Theory]
+    [InlineData("celeste")]
+    [InlineData("vesper")]
+    public void SessionRecipeCommandBuildsPosesSavesAndRendersTurnaround(string name)
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "arig-recipe-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var session = new Session { Folder = tempDir };
+            session.Run($"recipe {name}");
+            Assert.Equal("Empty", session.Scene.Model);
+            Assert.Equal(name, session.Scene.Recipe);
+            Assert.True(session.Rig.Procedural);
+            Assert.NotEmpty(session.Rig.Springs);
+
+            session.Run("face Joy 0.6");
+            session.Run("save test.arig");
+            session.Run("open test.arig");
+            Assert.Equal(name, session.Scene.Recipe);
+            Assert.True(session.Rig.Base.Count > 55);
+
+            session.Run("sheet turnaround.png");
+            string sheetPath = Path.Combine(tempDir, "turnaround.png");
+            Assert.True(File.Exists(sheetPath));
+            var (pixels, w, h) = Png.Read(File.ReadAllBytes(sheetPath));
+            Assert.True(w > 500 && h > 400);
+            Assert.True(pixels.Distinct().Count() > 50);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+        }
+    }
+
+    static int CountTrisInYBand(Surface s, float yMin, float yMax)
+    {
+        int c = 0;
+        for (int i = 0; i < s.Indices.Length; i += 3)
+        {
+            float y = (s.Vertices[s.Indices[i]].Y + s.Vertices[s.Indices[i + 1]].Y + s.Vertices[s.Indices[i + 2]].Y) / 3f;
+            if (y >= yMin && y <= yMax) c++;
+        }
+        return c;
+    }
+
+    static int CountTrisInAbsXBand(Surface s, float xMin, float xMax)
+    {
+        int c = 0;
+        for (int i = 0; i < s.Indices.Length; i += 3)
+        {
+            float x = (MathF.Abs(s.Vertices[s.Indices[i]].X) + MathF.Abs(s.Vertices[s.Indices[i + 1]].X) + MathF.Abs(s.Vertices[s.Indices[i + 2]].X)) / 3f;
+            if (x >= xMin && x <= xMax) c++;
+        }
+        return c;
+    }
+}
