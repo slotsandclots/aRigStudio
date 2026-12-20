@@ -193,4 +193,17 @@ public class NoMouseTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => session.Run("set height 1.1"));
         Assert.Throws<InvalidOperationException>(() => session.Run("undo 5"));
     }
+
+    [Fact]
+    public void ExportCanPickAnEngine()
+    {
+        var session = Start("new Wren", "export out/wren.glb", "export out/wren unreal.glb for unreal", "export out/wren-unity.glb FOR Unity");
+        string[] Bones(string file) => Mesh.GltfJson(File.ReadAllBytes(Path.Combine(folder, "out", file)))["nodes"]!.AsArray().Select(n => n!["name"]!.ToString()).ToArray();
+        Assert.Contains("hips", Bones("wren.glb"));
+        Assert.Contains("pelvis", Bones("wren unreal.glb"));
+        Assert.Contains("Hips", Bones("wren-unity.glb"));
+        var problem = Assert.Throws<InvalidOperationException>(() => session.Run("export out/wren.glb for blender"));
+        Assert.Contains("for unreal, for unity", problem.Message);
+        Assert.False(File.Exists(Path.Combine(folder, "out", "wren.glb for blender")));
+    }
 }

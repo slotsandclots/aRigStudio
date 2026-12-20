@@ -384,12 +384,20 @@ public sealed class Session
                 Say("Saved " + rest);
                 break;
             case "export":
-                Count(1, 99, "export my-character.glb");
+                Count(1, 99, "export my-character.glb   (or: export my-character.glb for unreal)");
+                // "for unreal" or "for unity" at the end picks that engine's bone names.
+                var profile = ExportProfiles.Neutral;
+                if (w.Length >= 4 && w[^2].Equals("for", StringComparison.OrdinalIgnoreCase))
+                {
+                    try { profile = ExportProfiles.Find(w[^1]); }
+                    catch (ArgumentException) { throw Problem($"Unknown export target \"{w[^1]}\". Use: for unreal, for unity, or leave it off for Blender and other tools."); }
+                    rest = string.Join(' ', w.Skip(1).SkipLast(2));
+                }
                 Directory.CreateDirectory(Path.GetDirectoryName(PathOf(rest))!);
                 Rig.Update(Scene);
-                Scene.Write(PathOf(rest), Export.Glb(Scene, Rig));
+                Scene.Write(PathOf(rest), Export.Glb(Scene, Rig, profile));
                 Rig.Update(Scene);
-                Say("Exported " + rest);
+                Say("Exported " + rest + " for " + profile.Label);
                 break;
             case "sheet":
                 Count(1, 99, "sheet my-character.png");

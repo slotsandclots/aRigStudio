@@ -16,8 +16,10 @@ public static class Export
         }
         return [Channel(0), Channel(2), Channel(4), 1];
     }
-    public static byte[] Glb(Scene original, Rig rig)
+    // The profile only changes what the bones are called in the file (see ExportProfiles.cs).
+    public static byte[] Glb(Scene original, Rig rig, ExportProfile? profile = null)
     {
+        profile ??= ExportProfiles.Neutral;
         if (original.Model == "Empty" && original.Props.Count == 0) throw new InvalidOperationException("Add a mesh to export first.");
         var s = Scene.Read(original.Pack());
         var g = rig.Source.DeepClone();
@@ -200,6 +202,28 @@ public static class Export
             ["channels"] = channels,
             ["samplers"] = samplers
         });
+        // Rename the bones for the chosen engine last, because everything above finds them by
+        // the editor's own names. Engines need every bone name to be different, and Unreal
+        // ignores capitals when it compares them, so a joint the user added whose name is
+        // already taken gets a number. So does any other object that shares a bone's name.
+        // The neutral export keeps every name exactly as the editor shows it.
+        bool neutral = profile.Bones.Count == 0;
+        var taken = new HashSet<string>(neutral ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
+        string Free(string wanted)
+        {
+            string name = wanted;
+            for (int n = 2; !taken.Add(name); n++) name = wanted + "_" + n;
+            return name;
+        }
+        var bones = rig.Base.Concat(s.Joints).ToList();
+        foreach (var bone in bones) nodes[ids[bone.Name]]!["name"] = Free(profile.Name(bone.Name));
+        if (!neutral)
+        {
+            var boneNodes = bones.Select(b => ids[b.Name]).ToHashSet();
+            for (int i = 0; i < nodes.Count; i++)
+                if (!boneNodes.Contains(i) && nodes[i]!["name"] is { } name) nodes[i]!["name"] = Free(name.ToString());
+            (g["asset"]!["extras"] ??= new JsonObject())["boneNames"] = profile.Id;
+        }
         g["buffers"]![0]!["byteLength"] = bin.Length;
         var json = Encoding.UTF8.GetBytes(g.ToJsonString());
         int padded = (json.Length + 3) & ~3;
