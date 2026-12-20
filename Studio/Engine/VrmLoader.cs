@@ -1,0 +1,951 @@
+using System.Runtime.InteropServices;
+
+namespace Studio;
+
+public static class VrmLoader
+{
+    static readonly string[] CanonicalBones =
+    [
+        "root", "hips", "spine", "chest", "upperChest", "neck", "head",
+        "leftEye", "rightEye",
+        "leftShoulder", "leftUpperArm", "leftLowerArm", "leftHand",
+        "leftThumbProximal", "leftThumbIntermediate", "leftThumbDistal",
+        "leftIndexProximal", "leftIndexIntermediate", "leftIndexDistal",
+        "leftMiddleProximal", "leftMiddleIntermediate", "leftMiddleDistal",
+        "leftRingProximal", "leftRingIntermediate", "leftRingDistal",
+        "leftLittleProximal", "leftLittleIntermediate", "leftLittleDistal",
+        "rightShoulder", "rightUpperArm", "rightLowerArm", "rightHand",
+        "rightThumbProximal", "rightThumbIntermediate", "rightThumbDistal",
+        "rightIndexProximal", "rightIndexIntermediate", "rightIndexDistal",
+        "rightMiddleProximal", "rightMiddleIntermediate", "rightMiddleDistal",
+        "rightRingProximal", "rightRingIntermediate", "rightRingDistal",
+        "rightLittleProximal", "rightLittleIntermediate", "rightLittleDistal",
+        "leftUpperLeg", "leftLowerLeg", "leftFoot", "leftToes",
+        "rightUpperLeg", "rightLowerLeg", "rightFoot", "rightToes"
+    ];
+
+    public static string FindBaseVrm(string? explicitPath = null)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitPath))
+        {
+            string full = Path.GetFullPath(explicitPath);
+            if (File.Exists(full)) return full;
+        }
+        foreach (string root in CharacterRecipe.SearchRoots())
+        {
+            string p = Path.Combine(root, "vendor", "vroid-base-female", "Base_Female.vrm");
+            if (File.Exists(p)) return Path.GetFullPath(p);
+        }
+        throw new FileNotFoundException("Could not locate vendor/vroid-base-female/Base_Female.vrm from working directory or AppContext.BaseDirectory.");
+    }
+
+    public static Rig LoadBase(BodySpec? body = null, FaceSpec? face = null, string? vrmPath = null)
+    {
+        body ??= new BodySpec();
+        face ??= new FaceSpec();
+
+        string path = FindBaseVrm(vrmPath);
+        byte[] bytes = File.ReadAllBytes(path);
+        if (bytes.Length < 20 || BitConverter.ToUInt32(bytes, 0) != 0x46546C67u)
+            throw new InvalidDataException("Invalid VRM/GLB header.");
+
+        int jsonLen = BitConverter.ToInt32(bytes, 12);
+        var gltf = JsonNode.Parse(bytes.AsSpan(20, jsonLen))!;
+        int binOffset = 20 + jsonLen;
+        int binLen = BitConverter.ToInt32(bytes, binOffset);
+        byte[] bin = bytes.AsSpan(binOffset + 8, binLen).ToArray();
+
+        var nodes = gltf["nodes"]!.AsArray();
+        var parentNode = new int[nodes.Count];
+        Array.Fill(parentNode, -1);
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            if (nodes[i]?["children"] is JsonArray ch)
+                foreach (var c in ch)
+                    parentNode[Rig.Index(c)] = i;
+        }
+
+        // Compute world position of every glTF node flipped 180 deg around Y (x => -x, z => -z) so base faces +Z.
+        var nodeWorld = new V[nodes.Count];
+        V ComputeWorld(int idx)
+        {
+            V p = V.Zero;
+            int cur = idx;
+            while (cur >= 0)
+            {
+                if (nodes[cur]?["translation"] is JsonArray t)
+                    p += new V(-t[0]!.GetValue<float>(), t[1]!.GetValue<float>(), -t[2]!.GetValue<float>());
+                cur = parentNode[cur];
+            }
+            return p;
+        }
+        for (int i = 0; i < nodes.Count; i++) nodeWorld[i] = ComputeWorld(i);
+
+        // Extract 54 VRM humanoid bones
+        var humanNodes = new Dictionary<string, int>(StringComparer.Ordinal);
+        var nodeToBone = new Dictionary<int, string>();
+        foreach (var hb in gltf["extensions"]!["VRM"]!["humanoid"]!["humanBones"]!.AsArray())
+        {
+            string bName = hb!["bone"]!.ToString();
+            int nIdx = Rig.Index(hb["node"]);
+            humanNodes[bName] = nIdx;
+            nodeToBone[nIdx] = bName;
+        }
+
+        var boneIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+        var boneWorld = new V[CanonicalBones.Length];
+        var boneParentName = new string[CanonicalBones.Length];
+
+        for (int i = 0; i < CanonicalBones.Length; i++)
+        {
+            string bName = CanonicalBones[i];
+            boneIndex[bName] = i;
+            if (bName == "root")
+            {
+                boneWorld[i] = V.Zero;
+                boneParentName[i] = "";
+                continue;
+            }
+            if (!humanNodes.TryGetValue(bName, out int nIdx))
+                throw new InvalidDataException($"Base VRM missing humanoid bone \"{bName}\".");
+            boneWorld[i] = nodeWorld[nIdx];
+            int p = parentNode[nIdx];
+            string pName = "root";
+            while (p >= 0)
+            {
+                if (nodeToBone.TryGetValue(p, out string? found)) { pName = found; break; }
+                p = parentNode[p];
+            }
+            boneParentName[i] = pName;
+        }
+
+        // Map every skin joint index to kept 55-bone index (remapping J_Sec_* to nearest humanoid ancestor)
+        int[] BuildSkinRemap(JsonNode skinNode)
+        {
+            var joints = skinNode["joints"]!.AsArray();
+            var remap = new int[joints.Count];
+            for (int i = 0; i < joints.Count; i++)
+            {
+                int nIdx = Rig.Index(joints[i]);
+                int cur = nIdx;
+                int mapped = boneIndex["hips"];
+                while (cur >= 0)
+                {
+                    if (nodeToBone.TryGetValue(cur, out string? found)) { mapped = boneIndex[found]; break; }
+                    cur = parentNode[cur];
+                }
+                remap[i] = mapped;
+            }
+            return remap;
+        }
+
+        var skinRemaps = gltf["skins"]!.AsArray().Select(s => BuildSkinRemap(s!)).ToArray();
+
+        // Decode helpers (respect accessor byteOffset and componentType)
+        ReadOnlySpan<byte> AccessorBytes(int accIdx, out int count, out int compType)
+        {
+            var acc = gltf["accessors"]![accIdx]!;
+            int bvIdx = Rig.Index(acc["bufferView"]);
+            var bv = gltf["bufferViews"]![bvIdx]!;
+            int bvOff = bv["byteOffset"]?.GetValue<int>() ?? 0;
+            int accOff = acc["byteOffset"]?.GetValue<int>() ?? 0;
+            int bvLen = Rig.Index(bv["byteLength"]);
+            count = Rig.Index(acc["count"]);
+            compType = Rig.Index(acc["componentType"]);
+            return bin.AsSpan(bvOff + accOff, bvLen - accOff);
+        }
+
+        V[] ReadVec3Flipped(int accIdx)
+        {
+            var span = AccessorBytes(accIdx, out int count, out _);
+            var raw = MemoryMarshal.Cast<byte, V>(span).Slice(0, count);
+            var dst = new V[count];
+            for (int i = 0; i < count; i++)
+                dst[i] = new V(-raw[i].X, raw[i].Y, -raw[i].Z);
+            return dst;
+        }
+
+        Vector2[] ReadVec2(int accIdx)
+        {
+            var span = AccessorBytes(accIdx, out int count, out _);
+            return MemoryMarshal.Cast<byte, Vector2>(span).Slice(0, count).ToArray();
+        }
+
+        int[] ReadIndices(int accIdx)
+        {
+            var span = AccessorBytes(accIdx, out int count, out int compType);
+            var dst = new int[count];
+            if (compType == 5125)
+                MemoryMarshal.Cast<byte, int>(span).Slice(0, count).CopyTo(dst);
+            else if (compType == 5123)
+            {
+                var u16 = MemoryMarshal.Cast<byte, ushort>(span).Slice(0, count);
+                for (int i = 0; i < count; i++) dst[i] = u16[i];
+            }
+            else
+            {
+                for (int i = 0; i < count; i++) dst[i] = span[i];
+            }
+            return dst;
+        }
+
+        (ushort[] bones, float[] weights) ReadSkinWeights(int jAcc, int wAcc, int[] remap)
+        {
+            var jSpan = AccessorBytes(jAcc, out int vCount, out int jComp);
+            var wSpan = AccessorBytes(wAcc, out _, out _);
+            var rawW = MemoryMarshal.Cast<byte, float>(wSpan).Slice(0, vCount * 4);
+            var bones = new ushort[vCount * 4];
+            var weights = new float[vCount * 4];
+
+            ReadOnlySpan<ushort> j16 = jComp == 5123 ? MemoryMarshal.Cast<byte, ushort>(jSpan).Slice(0, vCount * 4) : default;
+            for (int v = 0; v < vCount; v++)
+            {
+                int b0 = 0, b1 = 0, b2 = 0, b3 = 0;
+                float w0 = 0, w1 = 0, w2 = 0, w3 = 0;
+                int used = 0;
+                for (int k = 0; k < 4; k++)
+                {
+                    float w = rawW[v * 4 + k];
+                    if (w <= 1e-6f) continue;
+                    int rawJ = jComp == 5123 ? j16[v * 4 + k] : jSpan[v * 4 + k];
+                    int mapped = rawJ >= 0 && rawJ < remap.Length ? remap[rawJ] : 0;
+                    if (used > 0 && b0 == mapped) w0 += w;
+                    else if (used > 1 && b1 == mapped) w1 += w;
+                    else if (used > 2 && b2 == mapped) w2 += w;
+                    else if (used > 3 && b3 == mapped) w3 += w;
+                    else
+                    {
+                        if (used == 0) { b0 = mapped; w0 = w; used = 1; }
+                        else if (used == 1) { b1 = mapped; w1 = w; used = 2; }
+                        else if (used == 2) { b2 = mapped; w2 = w; used = 3; }
+                        else { b3 = mapped; w3 = w; used = 4; }
+                    }
+                }
+                float sum = w0 + w1 + w2 + w3;
+                if (sum <= 1e-6f) { b0 = boneIndex["hips"]; w0 = 1f; sum = 1f; }
+                float inv = 1f / sum;
+                bones[v * 4] = (ushort)b0; weights[v * 4] = w0 * inv;
+                bones[v * 4 + 1] = (ushort)b1; weights[v * 4 + 1] = w1 * inv;
+                bones[v * 4 + 2] = (ushort)b2; weights[v * 4 + 2] = w2 * inv;
+                bones[v * 4 + 3] = (ushort)b3; weights[v * 4 + 3] = w3 * inv;
+            }
+            return (bones, weights);
+        }
+
+        (int[] pixels, int w, int h)? ReadTexture(JsonNode mat)
+        {
+            if (mat["pbrMetallicRoughness"]?["baseColorTexture"] is not { } tex) return null;
+            int texIdx = Rig.Index(tex["index"]);
+            int imgIdx = Rig.Index(gltf["textures"]![texIdx]!["source"]);
+            int bvIdx = Rig.Index(gltf["images"]![imgIdx]!["bufferView"]);
+            var bv = gltf["bufferViews"]![bvIdx]!;
+            int off = bv["byteOffset"]?.GetValue<int>() ?? 0;
+            int len = Rig.Index(bv["byteLength"]);
+            return Png.Read(bin.AsSpan(off, len));
+        }
+
+        var rig = new Rig("Empty") { Procedural = true };
+
+        // Map mesh index -> skin index
+        var meshSkin = new Dictionary<int, int>();
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            if (nodes[i]?["mesh"] != null && nodes[i]?["skin"] != null)
+                meshSkin[Rig.Index(nodes[i]!["mesh"])] = Rig.Index(nodes[i]!["skin"]);
+        }
+
+        var targetSkinRgb = RecipeColor.Parse(body.Skin, 0xFFE4D8);
+        var skinShadowRgb = RecipeColor.Parse(body.SkinShadow, 0xDBA4A4);
+        var rimRgb = RecipeColor.Parse(body.RimColor, 0xFFFFFF);
+        var eyeRgb = RecipeColor.Parse(face.Eyes.Color, 0x3AA0C8);
+        var browRgb = RecipeColor.Parse(face.BrowColor, 0x4A3C54);
+        int? eyelineRgb = face.EyelineColor != null ? RecipeColor.Parse(face.EyelineColor, 0x241B24) : null;
+
+        // Reference average skin RGB sampled from Face_00_SKIN so Body and Face match 100% seamlessly
+        (float r, float g, float b)? refSkinMean = null;
+
+        var meshes = gltf["meshes"]!.AsArray();
+        var materials = gltf["materials"]!.AsArray();
+
+        // 1) Process Body.baked -> merge Body_00_SKIN primitives into skin_body (OPAQUE, zero holes)
+        // First find Face_00_SKIN texture to compute exact reference skin tone
+        foreach (var mesh in meshes)
+        {
+            foreach (var pr in mesh!["primitives"]!.AsArray())
+            {
+                var mat = materials[Rig.Index(pr!["material"])]!;
+                string mName = mat["name"]!.ToString();
+                if (mName.Contains("Face_00_SKIN", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (ReadTexture(mat) is { } ft)
+                    {
+                        refSkinMean = SampleAverageSkin(ft.pixels, ft.w, ft.h);
+                        break;
+                    }
+                }
+            }
+            if (refSkinMean != null) break;
+        }
+
+        for (int mi = 0; mi < meshes.Count; mi++)
+        {
+            var mesh = meshes[mi]!;
+            string meshName = mesh["name"]?.ToString() ?? "";
+            int skinIdx = meshSkin.GetValueOrDefault(mi, 0);
+            int[] remap = skinRemaps[skinIdx];
+
+            if (meshName.StartsWith("Body", StringComparison.OrdinalIgnoreCase))
+            {
+                var skinPrims = new List<JsonNode>();
+                JsonNode? skinMat = null;
+                foreach (var pr in mesh["primitives"]!.AsArray())
+                {
+                    var mat = materials[Rig.Index(pr!["material"])]!;
+                    string mName = mat["name"]!.ToString();
+                    if (mName.Contains("Body_00_SKIN", StringComparison.OrdinalIgnoreCase))
+                    {
+                        skinPrims.Add(pr);
+                        skinMat ??= mat;
+                    }
+                }
+                if (skinPrims.Count > 0 && skinMat != null)
+                {
+                    var bodySurf = MergePrimitives("skin_body", skinPrims, remap, ReadVec3Flipped, ReadVec2, ReadIndices, ReadSkinWeights, morphCount: 0);
+                    bodySurf.Alpha = "OPAQUE";
+                    bodySurf.TwoSided = false;
+                    bodySurf.MaterialGroup = "Skin";
+                    bodySurf.Color = 0xffffff;
+                    bodySurf.Tint = 0xffffff;
+                    if (ReadTexture(skinMat) is { } tex)
+                    {
+                        var mean = refSkinMean ?? SampleAverageSkin(tex.pixels, tex.w, tex.h);
+                        refSkinMean ??= mean;
+                        CleanBodySkinTexture(tex.pixels, mean, targetSkinRgb);
+                        bodySurf.Pixels = tex.pixels;
+                        bodySurf.W = tex.w;
+                        bodySurf.H = tex.h;
+                    }
+                    bodySurf.Style = new MaterialStyle
+                    {
+                        Roughness = 0.72f,
+                        Specular = 0.06f,
+                        Rim = 0.30f,
+                        RimColor = rimRgb,
+                        ShadowTint = skinShadowRgb,
+                        ShadowShift = 0.08f,
+                        Outline = true,
+                        ReceiveShadow = true
+                    };
+                    rig.Parts.Add(bodySurf);
+                }
+            }
+            else if (meshName.StartsWith("Face", StringComparison.OrdinalIgnoreCase))
+            {
+                var prims = mesh["primitives"]!.AsArray();
+                if (prims.Count > 0 && prims[0]?["extras"]?["targetNames"] is JsonArray tNames)
+                {
+                    rig.Expressions = tNames.Select(n => StripMorphPrefix(n!.ToString())).ToArray();
+                }
+                int morphCount = rig.Expressions.Length;
+
+                // Group face primitives by material index so duplicate Face_00_SKIN primitives merge cleanly
+                var groups = new List<(int matIdx, List<JsonNode> list)>();
+                foreach (var pr in prims)
+                {
+                    int matIdx = Rig.Index(pr!["material"]);
+                    var existing = groups.Find(g => g.matIdx == matIdx);
+                    if (existing.list != null) existing.list.Add(pr);
+                    else groups.Add((matIdx, [pr]));
+                }
+
+                foreach (var (matIdx, list) in groups)
+                {
+                    var mat = materials[matIdx]!;
+                    string rawName = mat["name"]!.ToString();
+                    string shortName = CleanFaceName(rawName);
+                    if (shortName == "face_eye_extra") continue; // Skip unused empty extra overlay
+
+                    var surf = MergePrimitives(shortName, list, remap, ReadVec3Flipped, ReadVec2, ReadIndices, ReadSkinWeights, morphCount);
+                    surf.MaterialGroup = "Face";
+                    surf.Alpha = mat["alphaMode"]?.ToString() ?? "OPAQUE";
+                    surf.Cutoff = mat["alphaCutoff"]?.GetValue<float>() ?? 0.5f;
+                    surf.TwoSided = mat["doubleSided"]?.GetValue<bool>() ?? false;
+                    surf.Color = mat["pbrMetallicRoughness"]?["baseColorFactor"] is { } f ? Rig.ToColor(Rig.ArrayOf(f)) : 0xffffff;
+                    surf.Tint = surf.Color;
+
+                    if (ReadTexture(mat) is { } tex)
+                    {
+                        if (shortName == "face_skin")
+                        {
+                            var mean = refSkinMean ?? SampleAverageSkin(tex.pixels, tex.w, tex.h);
+                            refSkinMean ??= mean;
+                            FillMaskedSkinHolesAndRecolor(tex.pixels, mean, targetSkinRgb);
+                            surf.Alpha = "OPAQUE";
+                            surf.Color = 0xffffff;
+                            surf.Tint = 0xffffff;
+                        }
+                        else if (shortName == "face_eye_iris")
+                        {
+                            RecolorIris(tex.pixels, eyeRgb);
+                            surf.Color = 0xffffff;
+                            surf.Tint = 0xffffff;
+                        }
+                        else if (shortName == "face_brow")
+                        {
+                            RecolorSolidAlphaTexture(tex.pixels, browRgb);
+                            surf.Color = 0xffffff;
+                            surf.Tint = 0xffffff;
+                        }
+                        else if ((shortName == "face_eyeline" || shortName == "face_eyelash") && eyelineRgb.HasValue)
+                        {
+                            RecolorSolidAlphaTexture(tex.pixels, eyelineRgb.Value);
+                            surf.Color = 0xffffff;
+                            surf.Tint = 0xffffff;
+                        }
+                        surf.Pixels = tex.pixels;
+                        surf.W = tex.w;
+                        surf.H = tex.h;
+                    }
+
+                    surf.Style = FaceStyleFor(shortName, skinShadowRgb, rimRgb, face.OverHairAlpha);
+                    rig.Parts.Add(surf);
+                }
+            }
+        }
+
+        // Apply recipe body proportion scaling & smooth anatomical shaping BEFORE hair & garments
+        ApplyBodyProportions(rig, boneWorld, boneIndex, body);
+
+        // Build final 55-bone Joint hierarchy with local offsets from shaped world positions
+        rig.Base.Clear();
+        for (int i = 0; i < CanonicalBones.Length; i++)
+        {
+            string bName = CanonicalBones[i];
+            string pName = boneParentName[i];
+            V offset = pName == "" ? boneWorld[i] : boneWorld[i] - boneWorld[boneIndex[pName]];
+            rig.Base.Add(new Joint(bName, pName, offset));
+        }
+
+        rig.InitProceduralShares();
+        return rig;
+    }
+
+    static Surface MergePrimitives(
+        string name,
+        List<JsonNode> prims,
+        int[] remap,
+        Func<int, V[]> readVec3,
+        Func<int, Vector2[]> readVec2,
+        Func<int, int[]> readIndices,
+        Func<int, int, int[], (ushort[], float[])> readWeights,
+        int morphCount)
+    {
+        var verts = new List<V>();
+        var norms = new List<V>();
+        var uvs = new List<Vector2>();
+        var indices = new List<int>();
+        var bones = new List<ushort>();
+        var weights = new List<float>();
+        var morphLists = morphCount > 0 ? Enumerable.Range(0, morphCount).Select(_ => new List<V>()).ToArray() : [];
+
+        foreach (var pr in prims)
+        {
+            int vBase = verts.Count;
+            var attr = pr["attributes"]!;
+            var pos = readVec3(Rig.Index(attr["POSITION"]));
+            var nrm = readVec3(Rig.Index(attr["NORMAL"]));
+            var uv = attr["TEXCOORD_0"] != null ? readVec2(Rig.Index(attr["TEXCOORD_0"])) : new Vector2[pos.Length];
+            var (b, w) = readWeights(Rig.Index(attr["JOINTS_0"]), Rig.Index(attr["WEIGHTS_0"]), remap);
+            var idx = readIndices(Rig.Index(pr["indices"]));
+
+            verts.AddRange(pos);
+            norms.AddRange(nrm);
+            uvs.AddRange(uv);
+            bones.AddRange(b);
+            weights.AddRange(w);
+            for (int i = 0; i < idx.Length; i++) indices.Add(idx[i] + vBase);
+
+            if (morphCount > 0)
+            {
+                var targets = pr["targets"]?.AsArray();
+                for (int m = 0; m < morphCount; m++)
+                {
+                    if (targets != null && m < targets.Count && targets[m]?["POSITION"] != null)
+                        morphLists[m].AddRange(readVec3(Rig.Index(targets[m]!["POSITION"])));
+                    else
+                        morphLists[m].AddRange(new V[pos.Length]);
+                }
+            }
+        }
+
+        return new Surface
+        {
+            Name = name,
+            Vertices = verts.ToArray(),
+            Normals = norms.ToArray(),
+            Uv = uvs.ToArray(),
+            Indices = indices.ToArray(),
+            Bones = bones.ToArray(),
+            Weights = weights.ToArray(),
+            Morphs = morphLists.Select(l => l.ToArray()).ToArray()
+        };
+    }
+
+    static string StripMorphPrefix(string raw)
+    {
+        const string prefix = "Face.M_F00_000_00_Fcl_";
+        if (raw.StartsWith(prefix, StringComparison.Ordinal))
+            return raw[prefix.Length..];
+        int idx = raw.IndexOf("Fcl_", StringComparison.Ordinal);
+        return idx >= 0 ? raw[(idx + 4)..] : raw;
+    }
+
+    static string CleanFaceName(string raw)
+    {
+        string lower = raw.ToLowerInvariant();
+        if (lower.Contains("face_00_skin")) return "face_skin";
+        if (lower.Contains("facemouth")) return "face_mouth";
+        if (lower.Contains("eyewhite")) return "face_eye_white";
+        if (lower.Contains("faceeyeline")) return "face_eyeline";
+        if (lower.Contains("faceeyelash")) return "face_eyelash";
+        if (lower.Contains("facebrow")) return "face_brow";
+        if (lower.Contains("eyeiris")) return "face_eye_iris";
+        if (lower.Contains("eyehighlight")) return "face_eye_highlight";
+        if (lower.Contains("eyeextra")) return "face_eye_extra";
+        return "face_" + lower;
+    }
+
+    static MaterialStyle FaceStyleFor(string name, int skinShadow, int rimColor, float overHairAlpha) => name switch
+    {
+        "face_brow" or "face_eyeline" or "face_eyelash" => new MaterialStyle
+        {
+            Roughness = 0.80f,
+            Rim = 0.05f,
+            RenderLayer = 2,
+            OverHairAlpha = Math.Clamp(overHairAlpha, 0.25f, 0.90f),
+            Outline = false,
+            ReceiveShadow = false
+        },
+        "face_eye_highlight" => new MaterialStyle
+        {
+            Roughness = 0.10f,
+            Specular = 0.4f,
+            Rim = 0f,
+            Emissive = 0.65f,
+            Outline = false,
+            ReceiveShadow = false
+        },
+        "face_eye_iris" => new MaterialStyle
+        {
+            Roughness = 0.16f,
+            Specular = 0.65f,
+            Rim = 0.08f,
+            Emissive = 0.12f,
+            Outline = false,
+            ReceiveShadow = false
+        },
+        "face_eye_white" or "face_mouth" => new MaterialStyle
+        {
+            Roughness = 0.55f,
+            Specular = 0.15f,
+            Rim = 0.05f,
+            Outline = false,
+            ReceiveShadow = false
+        },
+        _ => new MaterialStyle
+        {
+            Roughness = 0.72f,
+            Specular = 0.05f,
+            Rim = 0.28f,
+            RimColor = rimColor,
+            ShadowTint = skinShadow,
+            ShadowShift = 0.10f,
+            Outline = true,
+            ReceiveShadow = true
+        }
+    };
+
+    static (float r, float g, float b) SampleAverageSkin(int[] pixels, int w, int h)
+    {
+        double sr = 0, sg = 0, sb = 0;
+        long cnt = 0;
+        // Sample clean warm bright skin pixels (high percentile cheeks/forehead, avoiding shadows/lips/cutouts)
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            int p = pixels[i];
+            int a = (p >>> 24) & 255;
+            if (a < 250) continue;
+            int r = (p >> 16) & 255, g = (p >> 8) & 255, b = p & 255;
+            if (r > 220 && g > 185 && b > 160 && r >= g && g >= b - 4)
+            {
+                sr += r; sg += g; sb += b; cnt++;
+            }
+        }
+        if (cnt < 100) return (248f, 224f, 210f);
+        return ((float)(sr / cnt), (float)(sg / cnt), (float)(sb / cnt));
+    }
+
+    static void FillMaskedSkinHolesAndRecolor(int[] pixels, (float r, float g, float b) refMean, int targetRgb)
+    {
+        var (tr, tg, tb) = RecipeColor.Unpack(targetRgb);
+        // Gentle bounded color-balance ratio so face blush/lips/warmth stay luminous and NEVER blow out to flat white
+        float kr = Math.Clamp(tr / Math.Max(160f, refMean.r), 0.78f, 1.06f);
+        float kg = Math.Clamp(tg / Math.Max(140f, refMean.g), 0.78f, 1.06f);
+        float kb = Math.Clamp(tb / Math.Max(120f, refMean.b), 0.75f, 1.06f);
+        int solidTarget = RecipeColor.Pack(tr, tg, tb, 255);
+
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            int p = pixels[i];
+            int a = (p >>> 24) & 255;
+            if (a < 250)
+            {
+                pixels[i] = solidTarget;
+                continue;
+            }
+            int r = (p >> 16) & 255, g = (p >> 8) & 255, b = p & 255;
+            int nr = (int)MathF.Round(Math.Clamp(r * kr, 0f, 255f));
+            int ng = (int)MathF.Round(Math.Clamp(g * kg, 0f, 255f));
+            int nb = (int)MathF.Round(Math.Clamp(b * kb, 0f, 255f));
+            pixels[i] = RecipeColor.Pack(nr, ng, nb, 255);
+        }
+    }
+
+    static void CleanBodySkinTexture(int[] pixels, (float r, float g, float b) refMean, int targetRgb)
+    {
+        // VRoid Base_Female's Body_00_SKIN texture has painted-on pale-blue camisole straps, white underwear,
+        // and dark brown/gray knee-high socks, plus alpha cutouts. Strip ALL painted clothing cleanly while
+        // keeping natural warm skin shading (clavicle, waist, knees) matched to Face_00_SKIN!
+        var (tr, tg, tb) = RecipeColor.Unpack(targetRgb);
+        float kr = Math.Clamp(tr / Math.Max(160f, refMean.r), 0.78f, 1.06f);
+        float kg = Math.Clamp(tg / Math.Max(140f, refMean.g), 0.78f, 1.06f);
+        float kb = Math.Clamp(tb / Math.Max(120f, refMean.b), 0.75f, 1.06f);
+        int solidTarget = RecipeColor.Pack(tr, tg, tb, 255);
+
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            int p = pixels[i];
+            int a = (p >>> 24) & 255;
+            if (a < 250)
+            {
+                pixels[i] = solidTarget;
+                continue;
+            }
+            int r = (p >> 16) & 255, g = (p >> 8) & 255, b = p & 255;
+            // Detect non-skin painted uniform pixels:
+            // - Dark painted socks / shoes (low brightness)
+            // - Blue/cyan camisole straps (b >= r - 6 or g >= r - 2)
+            // - Pure neutral white underwear (high brightness with almost zero warm red-blue warmth)
+            bool isDarkCloth = r < 175 || g < 135;
+            bool isBlueOrCool = b > r - 8 || g > r - 3;
+            bool isWhiteUnderwear = r > 246 && g > 242 && b > 238 && (r - b) < 12;
+            if (isDarkCloth || isBlueOrCool || isWhiteUnderwear)
+            {
+                pixels[i] = solidTarget;
+                continue;
+            }
+            int nr = (int)MathF.Round(Math.Clamp(r * kr, 0f, 255f));
+            int ng = (int)MathF.Round(Math.Clamp(g * kg, 0f, 255f));
+            int nb = (int)MathF.Round(Math.Clamp(b * kb, 0f, 255f));
+            pixels[i] = RecipeColor.Pack(nr, ng, nb, 255);
+        }
+    }
+
+    static void RecolorIris(int[] pixels, int targetRgb)
+    {
+        var (tr, tg, tb) = RecipeColor.Unpack(targetRgb);
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            int p = pixels[i];
+            int a = (p >>> 24) & 255;
+            if (a == 0) continue;
+            int r = (p >> 16) & 255, g = (p >> 8) & 255, b = p & 255;
+            float lum = (0.299f * r + 0.587f * g + 0.114f * b) / 255f;
+            int maxC = Math.Max(r, Math.Max(g, b));
+            int minC = Math.Min(r, Math.Min(g, b));
+            float sat = maxC > 0 ? (maxC - minC) / (float)maxC : 0f;
+            // Preserve dark pupil and bright white catchlights while vividly tinting iris color
+            if (lum < 0.12f || (lum > 0.90f && sat < 0.12f)) continue;
+            float lift = MathF.Pow(Math.Clamp(lum * 1.18f, 0f, 1.35f), 0.92f);
+            float tintMix = Math.Clamp(0.45f + sat * 1.2f, 0.55f, 1f);
+            int nr = (int)MathF.Round(Math.Clamp(tr * lift * tintMix + r * (1f - tintMix), 0f, 255f));
+            int ng = (int)MathF.Round(Math.Clamp(tg * lift * tintMix + g * (1f - tintMix), 0f, 255f));
+            int nb = (int)MathF.Round(Math.Clamp(tb * lift * tintMix + b * (1f - tintMix), 0f, 255f));
+            pixels[i] = RecipeColor.Pack(nr, ng, nb, a);
+        }
+    }
+
+    static void RecolorSolidAlphaTexture(int[] pixels, int targetRgb)
+    {
+        var (tr, tg, tb) = RecipeColor.Unpack(targetRgb);
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            int p = pixels[i];
+            int a = (p >>> 24) & 255;
+            if (a == 0) continue;
+            int r = (p >> 16) & 255, g = (p >> 8) & 255, b = p & 255;
+            float lum = (0.299f * r + 0.587f * g + 0.114f * b) / 255f;
+            float shade = 0.72f + 0.35f * lum;
+            pixels[i] = RecipeColor.Pack((int)(tr * shade), (int)(tg * shade), (int)(tb * shade), a);
+        }
+    }
+
+    static void ApplyBodyProportions(Rig rig, V[] boneWorld, Dictionary<string, int> bIdx, BodySpec spec)
+    {
+        float legScale = Math.Clamp(spec.LegLength, 0.85f, 1.28f);
+        float headScale = Math.Clamp(spec.Head, 0.78f, 1.18f);
+        float shoulderScale = Math.Clamp(spec.Shoulders, 0.85f, 1.18f);
+        float targetHeight = Math.Clamp(spec.Height, 1.35f, 2.05f);
+        float waistAmt = Math.Clamp(spec.Waist - 1f, -0.25f, 0.25f);
+        float bustAmt = Math.Clamp(spec.Bust - 1f, -0.25f, 0.35f);
+        float hipsAmt = Math.Clamp(spec.Hips - 1f, -0.20f, 0.30f);
+        float legThick = Math.Clamp(spec.LegThickness, 0.85f, 1.20f);
+
+        float hipY = boneWorld[bIdx["hips"]].Y;
+        float footY = 0f;
+        float legSpan = Math.Max(0.1f, hipY - footY);
+        float hipShiftY = legSpan * (legScale - 1f);
+
+        // 1) Leg length scaling
+        if (Math.Abs(legScale - 1f) > 1e-4f)
+        {
+            float MapY(float y) => y <= hipY ? footY + (y - footY) * legScale : y + hipShiftY;
+            for (int i = 0; i < boneWorld.Length; i++)
+                if (i != bIdx["root"]) boneWorld[i] = boneWorld[i] with { Y = MapY(boneWorld[i].Y) };
+            foreach (var part in rig.Parts)
+                for (int i = 0; i < part.Vertices.Length; i++)
+                    part.Vertices[i] = part.Vertices[i] with { Y = MapY(part.Vertices[i].Y) };
+        }
+
+        // 2) Head proportion scaling (around head pivot)
+        V headPivot = boneWorld[bIdx["head"]];
+        int headBone = bIdx["head"], lEye = bIdx["leftEye"], rEye = bIdx["rightEye"], neckBone = bIdx["neck"];
+        if (Math.Abs(headScale - 1f) > 1e-4f)
+        {
+            boneWorld[lEye] = headPivot + (boneWorld[lEye] - headPivot) * headScale;
+            boneWorld[rEye] = headPivot + (boneWorld[rEye] - headPivot) * headScale;
+            foreach (var part in rig.Parts)
+            {
+                bool isFace = part.MaterialGroup == "Face";
+                for (int i = 0; i < part.Vertices.Length; i++)
+                {
+                    float hw = isFace ? 1f : WeightOf(part, i, headBone, lEye, rEye);
+                    if (hw <= 1e-4f) continue;
+                    float s = 1f + (headScale - 1f) * hw;
+                    part.Vertices[i] = headPivot + (part.Vertices[i] - headPivot) * s;
+                }
+                if (isFace)
+                    for (int m = 0; m < part.Morphs.Length; m++)
+                        for (int i = 0; i < part.Morphs[m].Length; i++)
+                            part.Morphs[m][i] *= headScale;
+            }
+        }
+
+        // 3) Shoulder width adjustment (smoothly shifts shoulders & rigid arms horizontally)
+        if (Math.Abs(shoulderScale - 1f) > 1e-4f)
+        {
+            float lShX = boneWorld[bIdx["leftUpperArm"]].X;
+            float dxArm = lShX * (shoulderScale - 1f);
+            string[] lArmBones = ["leftUpperArm", "leftLowerArm", "leftHand",
+                "leftThumbProximal", "leftThumbIntermediate", "leftThumbDistal",
+                "leftIndexProximal", "leftIndexIntermediate", "leftIndexDistal",
+                "leftMiddleProximal", "leftMiddleIntermediate", "leftMiddleDistal",
+                "leftRingProximal", "leftRingIntermediate", "leftRingDistal",
+                "leftLittleProximal", "leftLittleIntermediate", "leftLittleDistal"];
+            string[] rArmBones = ["rightUpperArm", "rightLowerArm", "rightHand",
+                "rightThumbProximal", "rightThumbIntermediate", "rightThumbDistal",
+                "rightIndexProximal", "rightIndexIntermediate", "rightIndexDistal",
+                "rightMiddleProximal", "rightMiddleIntermediate", "rightMiddleDistal",
+                "rightRingProximal", "rightRingIntermediate", "rightRingDistal",
+                "rightLittleProximal", "rightLittleIntermediate", "rightLittleDistal"];
+
+            var lArmSet = lArmBones.Select(n => bIdx[n]).ToHashSet();
+            var rArmSet = rArmBones.Select(n => bIdx[n]).ToHashSet();
+            boneWorld[bIdx["leftShoulder"]] += new V(dxArm * 0.45f, 0, 0);
+            boneWorld[bIdx["rightShoulder"]] -= new V(dxArm * 0.45f, 0, 0);
+            foreach (int id in lArmSet) boneWorld[id] += new V(dxArm, 0, 0);
+            foreach (int id in rArmSet) boneWorld[id] -= new V(dxArm, 0, 0);
+
+            float shY = boneWorld[bIdx["upperChest"]].Y;
+            float shSpan = Math.Max(0.05f, boneWorld[bIdx["neck"]].Y - boneWorld[bIdx["chest"]].Y);
+            foreach (var part in rig.Parts)
+            {
+                if (part.MaterialGroup == "Face") continue;
+                for (int i = 0; i < part.Vertices.Length; i++)
+                {
+                    float lw = WeightInSet(part, i, lArmSet);
+                    float rw = WeightInSet(part, i, rArmSet);
+                    var v = part.Vertices[i];
+                    if (lw + rw > 0.01f)
+                    {
+                        part.Vertices[i] = v with { X = v.X + (lw - rw) * dxArm };
+                    }
+                    else
+                    {
+                        float near = 1f - Math.Abs(v.Y - shY) / (shSpan * 0.9f);
+                        if (near > 0f)
+                        {
+                            float sm = near * near * (3f - 2f * near);
+                            part.Vertices[i] = v with { X = v.X * (1f + (shoulderScale - 1f) * sm * 0.7f) };
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4) Uniform height scale & exact floor grounding (minY == 0)
+        float minY = float.MaxValue, maxY = float.MinValue;
+        foreach (var part in rig.Parts)
+            foreach (var v in part.Vertices)
+            {
+                if (v.Y < minY) minY = v.Y;
+                if (v.Y > maxY) maxY = v.Y;
+            }
+        float curH = Math.Max(0.2f, maxY - minY);
+        float hScale = targetHeight / curH;
+        for (int i = 0; i < boneWorld.Length; i++)
+        {
+            if (i == bIdx["root"]) continue;
+            boneWorld[i] = new V(boneWorld[i].X * hScale, (boneWorld[i].Y - minY) * hScale, boneWorld[i].Z * hScale);
+        }
+        foreach (var part in rig.Parts)
+        {
+            for (int i = 0; i < part.Vertices.Length; i++)
+            {
+                var v = part.Vertices[i];
+                part.Vertices[i] = new V(v.X * hScale, (v.Y - minY) * hScale, v.Z * hScale);
+            }
+            for (int m = 0; m < part.Morphs.Length; m++)
+                for (int i = 0; i < part.Morphs[m].Length; i++)
+                    part.Morphs[m][i] *= hScale;
+        }
+
+        // 5) Smooth anatomical shaping (bust, waist, hips, legThickness) on skin_body
+        if (rig.Parts.Find(p => p.Name == "skin_body") is { } bodyPart)
+        {
+            float lowY = boneWorld[bIdx["hips"]].Y;
+            float spineY = boneWorld[bIdx["spine"]].Y;
+            float chestY = boneWorld[bIdx["chest"]].Y;
+            float upperChestY = boneWorld[bIdx["upperChest"]].Y;
+            float neckY = boneWorld[bIdx["neck"]].Y;
+            float spineZ = boneWorld[bIdx["spine"]].Z;
+
+            var torsoSet = new HashSet<int> { bIdx["hips"], bIdx["spine"], bIdx["chest"], bIdx["upperChest"] };
+            var seatSet = new HashSet<int> { bIdx["hips"], bIdx["spine"], bIdx["leftUpperLeg"], bIdx["rightUpperLeg"] };
+            var lLegSet = new HashSet<int> { bIdx["leftUpperLeg"], bIdx["leftLowerLeg"] };
+            var rLegSet = new HashSet<int> { bIdx["rightUpperLeg"], bIdx["rightLowerLeg"] };
+
+            V lHip = boneWorld[bIdx["leftUpperLeg"]], lKnee = boneWorld[bIdx["leftLowerLeg"]], lAnkle = boneWorld[bIdx["leftFoot"]];
+            V rHip = boneWorld[bIdx["rightUpperLeg"]], rKnee = boneWorld[bIdx["rightLowerLeg"]], rAnkle = boneWorld[bIdx["rightFoot"]];
+
+            for (int i = 0; i < bodyPart.Vertices.Length; i++)
+            {
+                var v = bodyPart.Vertices[i];
+                float tw = WeightInSet(bodyPart, i, torsoSet);
+                float sw = WeightInSet(bodyPart, i, seatSet);
+
+                // Bust swell (front & slight outward fullness on upper chest)
+                if (tw > 0.01f && Math.Abs(bustAmt) > 1e-4f)
+                {
+                    float bustCentre = upperChestY + (neckY - upperChestY) * 0.08f;
+                    float bustReach = Math.Max(0.06f, (neckY - chestY) * 0.56f);
+                    float near = 1f - Math.Abs(v.Y - bustCentre) / bustReach;
+                    if (near > 0f && v.Z > spineZ - 0.01f)
+                    {
+                        float sm = near * near * (3f - 2f * near) * tw;
+                        float front = Math.Clamp((v.Z - spineZ) / 0.07f, 0f, 1.3f);
+                        v = new V(v.X * (1f + bustAmt * sm * 0.25f), v.Y - bustAmt * sm * 0.008f * front, spineZ + (v.Z - spineZ) * (1f + bustAmt * sm * 1.15f));
+                    }
+                }
+
+                // Waist taper
+                if (tw > 0.01f && Math.Abs(waistAmt) > 1e-4f)
+                {
+                    float waistCentre = (spineY + chestY) * 0.52f;
+                    float waistReach = Math.Max(0.08f, (upperChestY - lowY) * 0.52f);
+                    float near = 1f - Math.Abs(v.Y - waistCentre) / waistReach;
+                    if (near > 0f)
+                    {
+                        float sm = near * near * (3f - 2f * near) * tw;
+                        float sx = 1f + waistAmt * sm;
+                        float sz = 1f + waistAmt * sm * 0.85f;
+                        v = new V(v.X * sx, v.Y, spineZ + (v.Z - spineZ) * sz);
+                    }
+                }
+
+                // Hips hourglass curve
+                if (sw > 0.01f && Math.Abs(hipsAmt) > 1e-4f)
+                {
+                    float hipCentre = lowY - (spineY - lowY) * 0.35f;
+                    float hipReach = Math.Max(0.10f, (spineY - lowY) * 2.4f);
+                    float near = 1f - Math.Abs(v.Y - hipCentre) / hipReach;
+                    if (near > 0f)
+                    {
+                        float sm = near * near * (3f - 2f * near) * sw;
+                        v = new V(v.X * (1f + hipsAmt * sm), v.Y, spineZ + (v.Z - spineZ) * (1f + hipsAmt * sm * 0.85f));
+                    }
+                }
+
+                // Leg thickness adjustment around leg centerline
+                if (Math.Abs(legThick - 1f) > 1e-4f)
+                {
+                    float lw = WeightInSet(bodyPart, i, lLegSet);
+                    float rw = WeightInSet(bodyPart, i, rLegSet);
+                    if (lw > 0.2f || rw > 0.2f)
+                    {
+                        bool isLeft = lw >= rw;
+                        V topP = isLeft ? lHip : rHip, midP = isLeft ? lKnee : rKnee, botP = isLeft ? lAnkle : rAnkle;
+                        if (v.Y < topP.Y && v.Y > botP.Y)
+                        {
+                            V axisP = v.Y >= midP.Y
+                                ? V.Lerp(midP, topP, (v.Y - midP.Y) / Math.Max(0.01f, topP.Y - midP.Y))
+                                : V.Lerp(botP, midP, (v.Y - botP.Y) / Math.Max(0.01f, midP.Y - botP.Y));
+                            float w = Math.Max(lw, rw);
+                            float s = 1f + (legThick - 1f) * w;
+                            v = new V(axisP.X + (v.X - axisP.X) * s, v.Y, axisP.Z + (v.Z - axisP.Z) * s);
+                        }
+                    }
+                }
+
+                bodyPart.Vertices[i] = v;
+            }
+            RecomputeSmoothNormals(bodyPart);
+        }
+    }
+
+    internal static void RecomputeSmoothNormals(Surface s)
+    {
+        var acc = new V[s.Vertices.Length];
+        var idx = s.Indices;
+        for (int i = 0; i < idx.Length; i += 3)
+        {
+            int a = idx[i], b = idx[i + 1], c = idx[i + 2];
+            V n = V.Cross(s.Vertices[b] - s.Vertices[a], s.Vertices[c] - s.Vertices[a]);
+            acc[a] += n; acc[b] += n; acc[c] += n;
+        }
+        for (int i = 0; i < acc.Length; i++)
+        {
+            float lenSq = acc[i].LengthSquared();
+            s.Normals[i] = lenSq > 1e-12f ? acc[i] / MathF.Sqrt(lenSq) : (s.Normals[i].LengthSquared() > 1e-6f ? V.Normalize(s.Normals[i]) : V.UnitY);
+        }
+    }
+
+    static float WeightOf(Surface s, int v, int b0, int b1, int b2)
+    {
+        float sum = 0;
+        for (int k = 0; k < 4; k++)
+        {
+            int b = s.Bones[v * 4 + k];
+            if (b == b0 || b == b1 || b == b2) sum += s.Weights[v * 4 + k];
+        }
+        return sum;
+    }
+
+    static float WeightInSet(Surface s, int v, HashSet<int> set)
+    {
+        float sum = 0;
+        for (int k = 0; k < 4; k++)
+            if (set.Contains(s.Bones[v * 4 + k])) sum += s.Weights[v * 4 + k];
+        return sum;
+    }
+}

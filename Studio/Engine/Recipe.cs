@@ -1,0 +1,373 @@
+using System.Globalization;
+using System.Text.Json.Serialization;
+
+namespace Studio;
+
+public sealed class CharacterRecipe
+{
+    public string Name { get; set; } = "character";
+    public string Base { get; set; } = "vroid-female";
+    public float? Height { get; set; }
+    public float? LegLength { get; set; }
+    public BodySpec Body { get; set; } = new();
+    public FaceSpec Face { get; set; } = new();
+    public HairSpec Hair { get; set; } = new();
+    public OutfitSpec Outfit { get; set; } = new();
+    public List<AccessorySpec> Accessories { get; set; } = [];
+
+    static readonly JsonSerializerOptions ReadOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true
+    };
+
+    public static CharacterRecipe Load(string path)
+    {
+        string json = File.ReadAllText(path);
+        var recipe = JsonSerializer.Deserialize<CharacterRecipe>(json, ReadOptions)
+            ?? throw new InvalidDataException($"Could not parse character recipe \"{path}\".");
+        if (string.IsNullOrWhiteSpace(recipe.Name))
+            recipe.Name = Path.GetFileNameWithoutExtension(path);
+        if (recipe.Height is > 0.5f and < 2.6f && Math.Abs(recipe.Body.Height - 1.66f) < 1e-4f)
+            recipe.Body.Height = recipe.Height.Value;
+        return recipe;
+    }
+
+    public static string FindPath(string nameOrPath, string? baseDir = null)
+    {
+        string trimmed = nameOrPath.Trim().Trim('"');
+        if (string.IsNullOrWhiteSpace(trimmed))
+            throw new InvalidOperationException("Specify a character recipe name or path, e.g. recipe celeste.");
+
+        var candidates = new List<string>();
+        if (Path.IsPathRooted(trimmed))
+        {
+            candidates.Add(trimmed);
+            if (!trimmed.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                candidates.Add(trimmed + ".json");
+        }
+        else
+        {
+            string fileName = trimmed.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? trimmed : trimmed + ".json";
+            foreach (string root in SearchRoots(baseDir))
+            {
+                candidates.Add(Path.Combine(root, trimmed));
+                candidates.Add(Path.Combine(root, fileName));
+                candidates.Add(Path.Combine(root, "characters", fileName));
+            }
+        }
+
+        foreach (string c in candidates)
+        {
+            string full = Path.GetFullPath(c);
+            if (File.Exists(full)) return full;
+        }
+        throw new FileNotFoundException($"Could not find character recipe \"{nameOrPath}\".");
+    }
+
+    internal static IEnumerable<string> SearchRoots(string? baseDir = null)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string? start in new[] { baseDir, Directory.GetCurrentDirectory(), AppContext.BaseDirectory })
+        {
+            if (string.IsNullOrWhiteSpace(start)) continue;
+            var dir = new DirectoryInfo(Path.GetFullPath(start));
+            for (int depth = 0; depth < 8 && dir != null; depth++, dir = dir.Parent)
+            {
+                if (seen.Add(dir.FullName))
+                    yield return dir.FullName;
+            }
+        }
+    }
+}
+
+public sealed class BodySpec
+{
+    public float Height { get; set; } = 1.66f;
+    public float Head { get; set; } = 0.90f;
+    public float LegLength { get; set; } = 1.10f;
+    public float LegThickness { get; set; } = 1.0f;
+    public float Waist { get; set; } = 0.90f;
+    public float Bust { get; set; } = 1.05f;
+    public float Hips { get; set; } = 1.05f;
+    public float Shoulders { get; set; } = 0.96f;
+    public string Skin { get; set; } = "#FFE4D8";
+    public string SkinShadow { get; set; } = "#DBA4A4";
+    public string RimColor { get; set; } = "#FFFFFF";
+}
+
+public sealed class FaceSpec
+{
+    public EyeSpec Eyes { get; set; } = new();
+    public string BrowColor { get; set; } = "#4A3C54";
+    public string? EyelineColor { get; set; }
+    public float OverHairAlpha { get; set; } = 0.60f;
+}
+
+public sealed class EyeSpec
+{
+    public string Color { get; set; } = "#3AA0C8";
+    public string? Highlight { get; set; }
+}
+
+public sealed class HairSpec
+{
+    public string Style { get; set; } = "long";
+    public string Color { get; set; } = "#D8CCE8";
+    public string? Tip { get; set; }
+    public string? UnderColor { get; set; }
+    public string? HighlightColor { get; set; }
+    public string? HighlightSecondary { get; set; }
+    public float HairRing { get; set; } = 0.70f;
+    public float Shadow { get; set; } = 0.72f;
+    public float Volume { get; set; } = 0.055f;
+    public float Gloss { get; set; } = 0.50f;
+    public int Seed { get; set; } = 11;
+    public int Flyaways { get; set; } = 5;
+    public string? Band { get; set; }
+    public BangsSpec Bangs { get; set; } = new();
+    public SideLocksSpec Sides { get; set; } = new();
+    public BackLocksSpec Back { get; set; } = new();
+    public HairSpringSpec Springs { get; set; } = new();
+}
+
+public sealed class BangsSpec
+{
+    public int Count { get; set; } = 9;
+    public float Spread { get; set; } = 64f;
+    public float Tip { get; set; } = 14f;
+    public float Width { get; set; } = 0.036f;
+    public float SideDrop { get; set; } = 16f;
+    public float Hang { get; set; } = 0.015f;
+    public float Part { get; set; } = -16f;
+    public float Vary { get; set; } = 8f;
+    public float Thick { get; set; } = 0.011f;
+    public float Length { get; set; } = 0.145f;
+    public bool Choppy { get; set; } = false;
+}
+
+public sealed class SideLocksSpec
+{
+    public int Count { get; set; } = 4;
+    public float Length { get; set; } = 0.34f;
+    public float Width { get; set; } = 0.034f;
+    public float Curl { get; set; } = 0.55f;
+    public float Flare { get; set; } = 0.0f;
+    public float Thick { get; set; } = 0.014f;
+}
+
+public sealed class BackLocksSpec
+{
+    public int Count { get; set; } = 14;
+    public float Length { get; set; } = 0.85f;
+    public float Width { get; set; } = 0.058f;
+    public float Curl { get; set; } = 0.65f;
+    public float InnerLength { get; set; } = 1.12f;
+    public float Thick { get; set; } = 0.018f;
+    public float Vary { get; set; } = 0.25f;
+    public int UnderCount { get; set; } = 0;
+}
+
+public sealed class HairSpringSpec
+{
+    public int Chains { get; set; } = 6;
+    public int Segments { get; set; } = 4;
+    public float Stiffness { get; set; } = 0.32f;
+    public float Drag { get; set; } = 0.26f;
+    public float Gravity { get; set; } = 0.42f;
+}
+
+public sealed class OutfitSpec
+{
+    public BodysuitSpec? Bodysuit { get; set; }
+    public CorsetSpec? Corset { get; set; }
+    public TopSpec? Top { get; set; }
+    public BottomSpec? Bottom { get; set; }
+    public JacketSpec? Jacket { get; set; }
+    public GlovesSpec? Gloves { get; set; }
+    public SleevesSpec? Sleeves { get; set; }
+    public StockingsSpec? Stockings { get; set; }
+    public StockingsSpec? Socks { get; set; }
+    public ShoesSpec? Shoes { get; set; }
+}
+
+public sealed class BodysuitSpec
+{
+    public string Color { get; set; } = "#3E245E";
+    public string Trim { get; set; } = "#F0C869";
+    public string Accent { get; set; } = "#F6F2EE";
+    public float Specular { get; set; } = 0.90f;
+    public float Roughness { get; set; } = 0.20f;
+    public float Metallic { get; set; } = 0.85f;
+    public bool Strapless { get; set; } = true;
+    public bool HighCut { get; set; } = true;
+}
+
+public sealed class CorsetSpec
+{
+    public string Color { get; set; } = "#1E202B";
+    public string PanelColor { get; set; } = "#A62B38";
+    public string PipingColor { get; set; } = "#D9B566";
+    public float Specular { get; set; } = 0.95f;
+    public float Roughness { get; set; } = 0.18f;
+    public float Metallic { get; set; } = 0.90f;
+    public bool Halter { get; set; } = true;
+    public bool Studs { get; set; } = true;
+}
+
+public sealed class TopSpec
+{
+    public string Color { get; set; } = "#F6F3EE";
+    public float Sleeve { get; set; } = 0f;
+    public float Hem { get; set; } = 0.42f;
+    public float Neck { get; set; } = 0.92f;
+    public string? Trim { get; set; }
+    public string? Collar { get; set; }
+}
+
+public sealed class BottomSpec
+{
+    public string Type { get; set; } = "skirt";
+    public string Color { get; set; } = "#2C3140";
+    public string? Pattern { get; set; }
+    public string? PatternColor { get; set; }
+    public string? AccentColor { get; set; }
+    public string? Lining { get; set; }
+    public string? Trim { get; set; }
+    public string? Waistband { get; set; }
+    public string? BeltColor { get; set; }
+    public string? BeltStudColor { get; set; }
+    public float Length { get; set; } = 0.28f;
+    public float Flare { get; set; } = 0.38f;
+    public int Pleats { get; set; } = 16;
+    public float PleatDepth { get; set; } = 0.08f;
+    public float Jagged { get; set; } = 0f;
+    public float Asymmetry { get; set; } = 0f;
+    public float Waist { get; set; } = 0.44f;
+}
+
+public sealed class JacketSpec
+{
+    public string Color { get; set; } = "#E86A7A";
+    public float Hem { get; set; } = 0.60f;
+    public float Sleeve { get; set; } = 0.85f;
+    public float Gap { get; set; } = 32f;
+    public string? Trim { get; set; }
+}
+
+public sealed class GlovesSpec
+{
+    public string Type { get; set; } = "opera";
+    public string Color { get; set; } = "#F6F2EE";
+    public string Trim { get; set; } = "#E6BE68";
+    public string? BuckleColor { get; set; }
+    public float Length { get; set; } = 0.72f;
+    public bool Scalloped { get; set; } = true;
+}
+
+public sealed class SleevesSpec
+{
+    public string Type { get; set; } = "fishnet";
+    public string Color { get; set; } = "#1E222E";
+    public float Opacity { get; set; } = 0.92f;
+    public float Start { get; set; } = 0.14f;
+    public float End { get; set; } = 0.94f;
+    public float MeshScale { get; set; } = 1.0f;
+}
+
+public sealed class StockingsSpec
+{
+    public string Type { get; set; } = "sheer";
+    public string Color { get; set; } = "#2E2238";
+    public string? WeltColor { get; set; }
+    public string? StripeColor { get; set; }
+    public string? Trim { get; set; }
+    public float Height { get; set; } = 0.72f;
+    public float Opacity { get; set; } = 0.62f;
+}
+
+public sealed class ShoesSpec
+{
+    public string Type { get; set; } = "pumps";
+    public string Color { get; set; } = "#2D1848";
+    public string Sole { get; set; } = "#1C1428";
+    public string? Accent { get; set; }
+    public string? StrapColor { get; set; }
+    public string? BuckleColor { get; set; }
+    public string? Trim { get; set; }
+    public float HeelHeight { get; set; } = 0.065f;
+    public float Specular { get; set; } = 0.95f;
+    public float Roughness { get; set; } = 0.16f;
+}
+
+public sealed class AccessorySpec
+{
+    public string? Type { get; set; }
+    public string? On { get; set; }
+    public string? Side { get; set; }
+    public float At { get; set; } = 0.5f;
+    public float Width { get; set; } = 0.015f;
+    public float Thickness { get; set; } = 0.006f;
+    public float Length { get; set; } = 0.22f;
+    public float Radius { get; set; } = 0.12f;
+    public float HeightOffset { get; set; } = 0.06f;
+    public float Tilt { get; set; } = 18f;
+    public float CockAngle { get; set; } = 22f;
+    public float Emissive { get; set; } = 1.4f;
+    public int Segments { get; set; } = 6;
+    public int Studs { get; set; } = 0;
+    public string Color { get; set; } = "#23242E";
+    public string? InnerColor { get; set; }
+    public string? AccentColor { get; set; }
+    public string? TrimColor { get; set; }
+    public string? MetalColor { get; set; }
+    public string? GemColor { get; set; }
+    public string? StudColor { get; set; }
+    public string? Buckle { get; set; }
+}
+
+internal static class RecipeColor
+{
+    public static int Parse(string? hex, int fallback = 0xffffff)
+    {
+        if (string.IsNullOrWhiteSpace(hex)) return fallback;
+        string s = hex.Trim().TrimStart('#');
+        if (s.Length == 6 && int.TryParse(s, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int rgb))
+            return rgb;
+        return fallback;
+    }
+
+    public static (int r, int g, int b) Unpack(int rgb) =>
+        ((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
+
+    public static int Pack(int r, int g, int b, int a = 255) =>
+        (Math.Clamp(a, 0, 255) << 24) |
+        (Math.Clamp(r, 0, 255) << 16) |
+        (Math.Clamp(g, 0, 255) << 8) |
+        Math.Clamp(b, 0, 255);
+
+    public static int PackRgb(int r, int g, int b) =>
+        (Math.Clamp(r, 0, 255) << 16) |
+        (Math.Clamp(g, 0, 255) << 8) |
+        Math.Clamp(b, 0, 255);
+
+    public static int Lerp(int a, int b, float t)
+    {
+        t = Math.Clamp(t, 0f, 1f);
+        var (ar, ag, ab) = Unpack(a);
+        var (br, bg, bb) = Unpack(b);
+        return PackRgb(
+            (int)MathF.Round(ar + (br - ar) * t),
+            (int)MathF.Round(ag + (bg - ag) * t),
+            (int)MathF.Round(ab + (bb - ab) * t));
+    }
+
+    public static int Scale(int rgb, float f)
+    {
+        var (r, g, b) = Unpack(rgb);
+        return PackRgb((int)MathF.Round(r * f), (int)MathF.Round(g * f), (int)MathF.Round(b * f));
+    }
+
+    public static int WithAlpha(int rgb, byte alpha) => (alpha << 24) | (rgb & 0xffffff);
+}
