@@ -252,11 +252,6 @@ public sealed class Painter
         table.Clear();
         table.Add(("", -1));
 
-        // 0. Background gradient + optional creamy optical bokeh orbs.
-        FillBackground(fb.Rgb, w, h, rs);
-        if (rs.BokehBackground && !rs.Silhouette)
-            PostProcess.DrawBokehBackground(fb.Rgb, w, h, rs.Light);
-
         // Helper for projecting a world point at render resolution.
         V ProjPoint(V world, out V camPos, out float invW)
         {
@@ -269,6 +264,17 @@ public sealed class Painter
             }
             invW = 1f;
             return new(w * .5f + camPos.X * unit, h * .5f - camPos.Y * unit, camPos.Z);
+        }
+
+        // 0. Background gradient + optional creamy optical bokeh orbs masked strictly above floor horizon.
+        FillBackground(fb.Rgb, w, h, rs);
+        if (rs.BokehBackground && !rs.Silhouette)
+        {
+            var floorRef = ProjPoint(new V(Center.X, 0f, Center.Z), out _, out _);
+            int horizonPx = (rs.FloorShadow || rs.FloorReflection || rs.CastShadow)
+                ? Math.Clamp((int)floorRef.Y - (int)(h * 0.04f), (int)(h * 0.45f), (int)(h * 0.82f))
+                : (int)(h * 0.78f);
+            PostProcess.DrawBokehBackground(fb.Rgb, w, h, rs.Light, horizonPx);
         }
 
         // 0.5. Editor ground grid (only when Grid == true).
@@ -718,9 +724,9 @@ public sealed class Painter
         in AnimeShader.LightRig light, float floorY, float renderScale)
     {
         int w = fb.W, h = fb.H;
-        // Key light direction transformed back into world space.
+        // Key light direction transformed back into world space with grounded >= 38° elevation.
         V worldL = V.TransformNormal(light.KeyDir, M.Transpose(cam));
-        if (worldL.Y < 0.36f) worldL = V.Normalize(new V(worldL.X, 0.36f, worldL.Z));
+        if (worldL.Y < 0.62f) worldL = V.Normalize(new V(worldL.X * 0.78f, 0.62f, worldL.Z * 0.78f));
         float invLy = 1f / worldL.Y;
 
         var cov = new byte[w * h];
@@ -751,7 +757,7 @@ public sealed class Painter
 
             V u = b - a, v = c - a;
             float det = u.X * v.Y - u.Y * v.X;
-            if (Math.Abs(det) < 1e-4f) return;
+            if (Math.Abs(det) < 1e-6f) return;
 
             int left = Math.Max(0, (int)MathF.Min(a.X, MathF.Min(b.X, c.X)));
             int right = Math.Min(w - 1, (int)MathF.Max(a.X, MathF.Max(b.X, c.X)));

@@ -48,41 +48,47 @@ public static class PostProcess
             for (int y = 0; y < dstH; y++) Row(y);
     }
 
-    // Creamy optical background bokeh light orbs painted into the background behind the sharp character.
-    public static void DrawBokehBackground(int[] rgb, int w, int h, LightPreset light)
+    // Creamy optical background bokeh light orbs masked strictly above the floor horizon line.
+    public static void DrawBokehBackground(int[] rgb, int w, int h, LightPreset light, int horizonY = -1)
     {
         if (w < 8 || h < 8) return;
+        float floorHorizon = horizonY > 0 ? Math.Clamp(horizonY, (int)(h * 0.45f), h - 1) : h * 0.74f;
+        float fadeStart = floorHorizon - h * 0.14f;
         // Palette harmonized with the active lighting preset.
         V[] palette = light switch
         {
-            LightPreset.GoldenHour => [new(1.00f, 0.78f, 0.42f), new(1.00f, 0.62f, 0.36f), new(0.96f, 0.88f, 0.64f), new(0.68f, 0.70f, 0.96f)],
-            LightPreset.BlueHour => [new(0.42f, 0.68f, 1.00f), new(1.00f, 0.74f, 0.42f), new(0.56f, 0.76f, 1.00f), new(0.95f, 0.64f, 0.44f)],
-            LightPreset.Dramatic or LightPreset.Rim => [new(0.38f, 0.82f, 0.96f), new(0.86f, 0.34f, 0.46f), new(0.60f, 0.70f, 0.98f), new(0.94f, 0.80f, 0.56f)],
-            LightPreset.Chiaroscuro => [new(0.92f, 0.76f, 0.52f), new(0.68f, 0.58f, 0.48f), new(0.55f, 0.58f, 0.76f), new(0.84f, 0.64f, 0.46f)],
-            _ => [new(0.84f, 0.82f, 1.00f), new(1.00f, 0.88f, 0.72f), new(0.68f, 0.88f, 1.00f), new(0.96f, 0.78f, 0.90f)]
+            LightPreset.GoldenHour => [new(1.00f, 0.82f, 0.52f), new(0.98f, 0.72f, 0.50f), new(0.96f, 0.90f, 0.74f), new(0.68f, 0.74f, 0.98f)],
+            LightPreset.BlueHour => [new(0.42f, 0.68f, 1.00f), new(1.00f, 0.78f, 0.48f), new(0.56f, 0.78f, 1.00f), new(0.95f, 0.68f, 0.50f)],
+            LightPreset.Dramatic or LightPreset.Rim => [new(0.38f, 0.82f, 0.96f), new(0.86f, 0.38f, 0.50f), new(0.60f, 0.70f, 0.98f), new(0.94f, 0.82f, 0.60f)],
+            LightPreset.Chiaroscuro => [new(0.92f, 0.78f, 0.56f), new(0.68f, 0.60f, 0.50f), new(0.55f, 0.60f, 0.78f), new(0.84f, 0.68f, 0.50f)],
+            _ => [new(0.84f, 0.82f, 1.00f), new(1.00f, 0.88f, 0.74f), new(0.68f, 0.88f, 1.00f), new(0.96f, 0.78f, 0.90f)]
         };
 
-        // Deterministic golden-ratio studio orb layout keeping orbs framed softly around the character.
-        const int orbCount = 22;
+        // Varied depth-hashed optical bokeh discs strictly above the studio floor horizon.
+        const int orbCount = 24;
         float minDim = MathF.Min(w, h);
         for (int k = 0; k < orbCount; k++)
         {
             float fx = Hash01(k * 17 + 3);
-            float fy = Hash01(k * 31 + 11) * 0.86f + 0.04f;
-            float fr = 0.032f + Hash01(k * 47 + 7) * 0.088f;
-            float cx = fx * w, cy = fy * h;
+            float fy = Hash01(k * 31 + 11) * 0.66f + 0.04f;
+            float depthHash = Hash01(k * 47 + 7);
+            float fr = 0.018f + depthHash * depthHash * 0.082f;
+            float cx = fx * w, cy = fy * floorHorizon / 0.74f;
+            if (cy > floorHorizon - minDim * 0.04f) continue;
             float rad = fr * minDim;
-            float intensity = 0.09f + Hash01(k * 59 + 19) * 0.13f;
+            float intensity = (0.055f + (1f - depthHash * 0.45f) * 0.135f) * (0.70f + 0.30f * Hash01(k * 59 + 19));
             V tint = palette[k % palette.Length];
 
             int x0 = Math.Max(0, (int)(cx - rad * 1.25f));
             int x1 = Math.Min(w - 1, (int)(cx + rad * 1.25f));
             int y0 = Math.Max(0, (int)(cy - rad * 1.25f));
-            int y1 = Math.Min(h - 1, (int)(cy + rad * 1.25f));
+            int y1 = Math.Min((int)floorHorizon, (int)(cy + rad * 1.25f));
             float invR = 1f / MathF.Max(1f, rad);
 
             for (int y = y0; y <= y1; y++)
             {
+                float horizonMask = 1f - AnimeShader.SmoothStep(fadeStart, floorHorizon, y);
+                if (horizonMask <= 0.002f) continue;
                 float dy = (y + 0.5f - cy) * invR;
                 int row = y * w;
                 for (int x = x0; x <= x1; x++)
@@ -90,10 +96,9 @@ public static class PostProcess
                     float dx = (x + 0.5f - cx) * invR;
                     float d = MathF.Sqrt(dx * dx + dy * dy);
                     if (d >= 1.22f) continue;
-                    // Creamy optical aperture disc with delicate outer bokeh ring brighten.
-                    float disc = 1f - AnimeShader.SmoothStep(0.76f, 1.18f, d);
-                    float ring = MathF.Exp(-((d - 0.82f) * (d - 0.82f)) / (0.14f * 0.14f)) * 0.34f;
-                    float a = (disc * 0.82f + ring) * intensity;
+                    float disc = 1f - AnimeShader.SmoothStep(0.74f, 1.18f, d);
+                    float ring = MathF.Exp(-((d - 0.82f) * (d - 0.82f)) / (0.14f * 0.14f)) * 0.30f;
+                    float a = (disc * 0.82f + ring) * intensity * horizonMask;
                     if (a <= 0.002f) continue;
                     V bg = AnimeShader.UnpackRgb(rgb[row + x]);
                     V col = bg + tint * a * (V.One - bg * 0.35f);
@@ -493,13 +498,13 @@ public static class PostProcess
                     c *= vig;
                 }
 
-                // 5. Organic Film Grain (concentrated in midtones so deep blacks & highlights stay crisp).
-                if (doGrain)
+                // 5. Organic Film Grain (concentrated in foreground midtones; off background bokeh orbs).
+                if (doGrain && (!rs.BokehBackground || hit[i] != 0))
                 {
                     float lum = 0.2126f * c.X + 0.7152f * c.Y + 0.0722f * c.Z;
                     float midWeight = 4f * lum * (1f - lum);
                     float nVal = (Hash01(x * 73856093 ^ y * 19349663) - 0.5f) * 2f;
-                    float gAmt = nVal * grainStrength * 0.095f * (0.35f + 0.65f * midWeight);
+                    float gAmt = nVal * grainStrength * 0.075f * (0.35f + 0.65f * midWeight);
                     c += new V(gAmt, gAmt * 0.96f, gAmt * 1.04f);
                 }
 
@@ -518,28 +523,28 @@ public static class PostProcess
         {
             case ColorGrade.Portra:
             {
-                // Warm golden-peach highlights & midtones, softly lifted cool-plum shadow floor.
-                V shadowLift = new V(0.025f, 0.018f, 0.032f) * (1f - AnimeShader.SmoothStep(0f, 0.45f, lum));
-                V warmMid = new(1.04f, 1.01f, 0.94f);
+                // Subtle editorial Kodak Portra warmth preserving crisp ivory whites & lavender tones.
+                V shadowLift = new V(0.016f, 0.013f, 0.022f) * (1f - AnimeShader.SmoothStep(0f, 0.42f, lum));
+                V warmMid = new(1.018f, 1.004f, 0.978f);
                 V res = c * warmMid + shadowLift;
-                res = V.Lerp(new V(lum), res, 1.06f);
+                res = V.Lerp(new V(lum), res, 1.03f);
                 return res;
             }
             case ColorGrade.Nordic:
             {
                 // Crisp cool-slate editorial shadows, clean pale-ivory highlights, refined desaturation.
-                V desat = V.Lerp(new V(lum), c, 0.76f);
-                V coolTint = V.Lerp(new V(0.90f, 0.96f, 1.08f), new V(1.00f, 1.01f, 1.03f), AnimeShader.SmoothStep(0.15f, 0.85f, lum));
+                V desat = V.Lerp(new V(lum), c, 0.80f);
+                V coolTint = V.Lerp(new V(0.92f, 0.97f, 1.06f), new V(1.00f, 1.005f, 1.02f), AnimeShader.SmoothStep(0.15f, 0.85f, lum));
                 V res = desat * coolTint;
-                return new(SContrast(res.X, 0.14f), SContrast(res.Y, 0.14f), SContrast(res.Z, 0.14f));
+                return new(SContrast(res.X, 0.12f), SContrast(res.Y, 0.12f), SContrast(res.Z, 0.12f));
             }
             case ColorGrade.TealOrange:
             {
-                // Cinematic split-tone: deep teal shadows, rich warm amber-orange highlights.
-                float hi = AnimeShader.SmoothStep(0.22f, 0.82f, lum);
-                V split = V.Lerp(new V(0.80f, 1.02f, 1.14f), new V(1.10f, 0.99f, 0.86f), hi);
+                // Restrained cinematic split-tone preserving character brand hues (vermilion, teal, ivory).
+                float hi = AnimeShader.SmoothStep(0.24f, 0.84f, lum);
+                V split = V.Lerp(new V(0.90f, 1.01f, 1.08f), new V(1.045f, 0.995f, 0.945f), hi);
                 V res = c * split;
-                return new(SContrast(res.X, 0.18f), SContrast(res.Y, 0.18f), SContrast(res.Z, 0.18f));
+                return new(SContrast(res.X, 0.12f), SContrast(res.Y, 0.12f), SContrast(res.Z, 0.12f));
             }
             case ColorGrade.Bleach:
             {

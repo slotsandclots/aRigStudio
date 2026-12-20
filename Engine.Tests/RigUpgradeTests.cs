@@ -517,12 +517,12 @@ public class RigUpgradeTests
         Assert.Equal(2, gRaw["extras"]!["springBones"]!["chains"]!.AsArray().Count);
         Assert.Equal(2, gRaw["extras"]!["springBones"]!["colliders"]!.AsArray().Count);
 
-        // 2. Grouped procedural export -> <= 6 materials
+        // 2. Grouped procedural export -> <= 10 finish-faithful materials (no emissive/clearcoat cross-leak)
         byte[] groupedGlb = Export.Glb(scene, rig, groupMaterials: true);
         ValidateGlbStructure(groupedGlb);
         var gGrouped = Mesh.GltfJson(groupedGlb);
         int groupedMatCount = gGrouped["materials"]!.AsArray().Count;
-        Assert.True(groupedMatCount <= 6, $"Expected <= 6 materials on grouped procedural rig, got {groupedMatCount}");
+        Assert.True(groupedMatCount <= 10, $"Expected <= 10 materials on grouped procedural rig, got {groupedMatCount}");
 
         // 3. Unreal & Unity profiles rename humanoid bones while preserving secondary procedural bones without collision.
         foreach (var (profile, expectedHips, expectedArm) in new[]
@@ -579,7 +579,11 @@ public class RigUpgradeTests
         ValidateGlbStructure(celesteGlb);
         Assert.True(celesteGlb.Length < 4_500_000, $"Expected lean Celeste GLB < 4.5 MB, got {celesteGlb.Length / 1048576.0:0.2} MB");
         var gCel = Mesh.GltfJson(celesteGlb);
-        Assert.True(gCel["materials"]!.AsArray().Count <= 6);
+        var celMats = gCel["materials"]!.AsArray();
+        Assert.True(celMats.Count <= 10, $"Expected <= 10 finish-faithful materials on Celeste, got {celMats.Count}");
+        Assert.Null(celMats.First(m => m!["name"]!.ToString() == "Face")!["emissiveFactor"]);
+        Assert.Contains(celMats, m => m!["name"]!.ToString() == "Accessories_Glow" && m["emissiveFactor"] != null && m["extensions"]?["KHR_materials_emissive_strength"] != null);
+        Assert.DoesNotContain(celMats, m => m!["name"]!.ToString() != "Accessories_Glow" && m["emissiveFactor"] != null);
         Assert.Equal(celesteRig.Springs.Count, gCel["asset"]!["extras"]!["springBones"]!["chains"]!.AsArray().Count);
         Assert.Contains(gCel["accessors"]!.AsArray(), a => a?["sparse"] != null);
 
@@ -596,7 +600,7 @@ public class RigUpgradeTests
         ValidateGlbStructure(vesperGlb);
         Assert.True(vesperGlb.Length < 4_500_000, $"Expected lean Vesper GLB < 4.5 MB, got {vesperGlb.Length / 1048576.0:0.2} MB");
         var gVes = Mesh.GltfJson(vesperGlb);
-        Assert.True(gVes["materials"]!.AsArray().Count <= 6);
+        Assert.True(gVes["materials"]!.AsArray().Count <= 10);
         Assert.Equal(vesperRig.Springs.Count, gVes["asset"]!["extras"]!["springBones"]!["chains"]!.AsArray().Count);
     }
 
@@ -636,6 +640,8 @@ public class RigUpgradeTests
             Assert.Contains("KHR_materials_clearcoat", extUsed);
             Assert.Contains("KHR_materials_sheen", extUsed);
             Assert.Contains("KHR_materials_iridescence", extUsed);
+            Assert.Contains("KHR_materials_anisotropy", extUsed);
+            Assert.Contains("KHR_materials_emissive_strength", extUsed);
 
             var mats = g["materials"]!.AsArray();
             var clearcoatMat = mats.FirstOrDefault(m => m?["extensions"]?["KHR_materials_clearcoat"] != null);

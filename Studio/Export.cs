@@ -589,16 +589,35 @@ public static class Export
             };
             usedExtensions.Add("KHR_materials_iridescence");
         }
+        if (style.Anisotropy > 0.1f)
+        {
+            exts ??= new JsonObject();
+            exts["KHR_materials_anisotropy"] = new JsonObject
+            {
+                ["anisotropyStrength"] = Math.Clamp(style.Anisotropy, 0f, 1f)
+            };
+            usedExtensions.Add("KHR_materials_anisotropy");
+        }
+        if (style.Emissive > 1.01f)
+        {
+            exts ??= new JsonObject();
+            exts["KHR_materials_emissive_strength"] = new JsonObject
+            {
+                ["emissiveStrength"] = Math.Clamp(style.Emissive, 1f, 4f)
+            };
+            usedExtensions.Add("KHR_materials_emissive_strength");
+        }
         if (exts != null) matObj["extensions"] = exts;
 
-        // Preserve anime/tactile shader metadata for Unreal, Unity, and Blender importers.
-        if (style.Sss > 0.01f || style.Anisotropy > 0.01f || style.HairRing > 0.01f || style.ShadowTint != 0)
+        // Preserve anime/tactile shader metadata for Unreal, Unity, and Blender importers (incl. Sheer/Opacity).
+        if (style.Sss > 0.01f || style.Anisotropy > 0.01f || style.HairRing > 0.01f || style.ShadowTint != 0 || style.Opacity < 0.99f || style.Clearcoat > 0.01f || style.Sheen > 0.01f)
         {
             var ms = new JsonObject
             {
                 ["sss"] = Math.Clamp(style.Sss, 0f, 1f),
                 ["anisotropy"] = Math.Clamp(style.Anisotropy, 0f, 1f),
-                ["hairRing"] = Math.Clamp(style.HairRing, 0f, 1f)
+                ["hairRing"] = Math.Clamp(style.HairRing, 0f, 1f),
+                ["opacity"] = Math.Clamp(style.Opacity, 0f, 1f)
             };
             if (style.ShadowTint != 0)
                 ms["shadowTint"] = "#" + (style.ShadowTint & 0xffffff).ToString("X6");
@@ -708,15 +727,29 @@ public static class Export
         Func<int[], int, int, bool, int> addPngTexture,
         HashSet<string> usedExtensions)
     {
-        // Bucket surfaces into at most 5 canonical groups (plus optional Outfit_Sheer for BLEND stockings/fishnet -> <= 6 total).
+        // Bucket surfaces by (MaterialGroup, FinishBucket) so incompatible finishes NEVER cross-contaminate:
+        // Glow (emissive > 0.25) is strictly isolated (e.g. halo / eye highlights never leak onto skin or ears),
+        // Gloss (clearcoat/metal) stays separate from Fabric (matte/velvet sheen) and Sheer (BLEND).
         var buckets = new Dictionary<string, List<Surface>>(StringComparer.Ordinal);
         bool outfitHasOpaque = parts.Any(p => InferMaterialGroup(p) == "Outfit" && p.Alpha != "BLEND");
+        bool outfitHasGloss = parts.Any(p => InferMaterialGroup(p) == "Outfit" && p.Alpha != "BLEND" && ((p.Style?.Clearcoat ?? 0f) >= 0.45f || (p.Style?.Metallic ?? 0f) >= 0.50f));
+        bool outfitHasFabric = parts.Any(p => InferMaterialGroup(p) == "Outfit" && p.Alpha != "BLEND" && (p.Style?.Clearcoat ?? 0f) < 0.45f && (p.Style?.Metallic ?? 0f) < 0.50f);
+        bool accHasGloss = parts.Any(p => InferMaterialGroup(p) == "Accessories" && (p.Style?.Emissive ?? 0f) <= 0.25f && ((p.Style?.Clearcoat ?? 0f) >= 0.45f || (p.Style?.Metallic ?? 0f) >= 0.50f || (p.Style?.Iridescence ?? 0f) >= 0.40f));
+        bool accHasFabric = parts.Any(p => InferMaterialGroup(p) == "Accessories" && (p.Style?.Emissive ?? 0f) <= 0.25f && (p.Style?.Clearcoat ?? 0f) < 0.45f && (p.Style?.Metallic ?? 0f) < 0.50f && (p.Style?.Iridescence ?? 0f) < 0.40f);
 
         foreach (var part in parts)
         {
             string group = InferMaterialGroup(part);
-            if (group == "Outfit" && part.Alpha == "BLEND" && outfitHasOpaque)
+            var st = part.Style ?? MaterialStyle.DefaultFor(part.Name);
+            if (st.Emissive > 0.25f && group != "Face")
+                group += "_Glow";
+            else if (group == "Outfit" && part.Alpha == "BLEND" && outfitHasOpaque)
                 group = "Outfit_Sheer";
+            else if (group == "Outfit" && outfitHasGloss && outfitHasFabric)
+                group = (st.Clearcoat >= 0.45f || st.Metallic >= 0.50f) ? "Outfit_Gloss" : "Outfit_Fabric";
+            else if (group == "Accessories" && accHasGloss && accHasFabric)
+                group = (st.Clearcoat >= 0.45f || st.Metallic >= 0.50f || st.Iridescence >= 0.40f) ? "Accessories_Hardware" : "Accessories_Fabric";
+
             if (!buckets.TryGetValue(group, out var list)) buckets[group] = list = [];
             list.Add(part);
         }
@@ -781,10 +814,13 @@ public static class Export
                 matObj["alphaMode"] = "MASK";
                 matObj["alphaCutoff"] = Math.Clamp(cutoff, 0.05f, 0.95f);
             }
-            if (emissive > 0.01f)
+            // Only emit emissiveFactor on dedicated Glow buckets (prevents eye highlight/halo leaking onto Face skin or ears!).
+            bool isGlowGroup = groupName.EndsWith("_Glow", StringComparison.Ordinal);
+            float effectiveEmissive = isGlowGroup ? emissive : 0f;
+            if (effectiveEmissive > 0.20f)
             {
                 var em = LinearRgb(emissiveRgb, 1f);
-                float e = Math.Clamp(emissive, 0f, 1f);
+                float e = Math.Clamp(effectiveEmissive, 0f, 1f);
                 matObj["emissiveFactor"] = J(new float[] { Math.Clamp(em[0] * e, 0f, 1f), Math.Clamp(em[1] * e, 0f, 1f), Math.Clamp(em[2] * e, 0f, 1f) });
             }
             var groupStyle = new MaterialStyle
@@ -797,7 +833,9 @@ public static class Export
                 Sss = sss,
                 Anisotropy = anisotropy,
                 HairRing = hairRing,
-                ShadowTint = shadowTint
+                ShadowTint = shadowTint,
+                Emissive = effectiveEmissive,
+                Opacity = allBlend ? groupParts.Min(p => p.Style?.Opacity ?? 1f) : 1f
             };
             ApplyTactileMaterialExtensions(matObj, groupStyle, usedExtensions);
 

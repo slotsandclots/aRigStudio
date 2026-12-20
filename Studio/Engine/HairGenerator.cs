@@ -408,12 +408,19 @@ public static class HairGenerator
                 float gentleWave = isWolfBob ? 0.008f * waveSign : 0.011f * bk.Curl * waveSign;
                 float tipFlick = isWolfBob ? (underLayer ? 0.024f : 0.016f) : -0.008f;
 
-                float xMid = MathF.Sin(az) * curtainWidthX * (isWolfBob ? 0.96f : 1.02f);
+                float xMid = MathF.Sin(az) * curtainWidthX * (isWolfBob ? 0.96f : 1.00f);
                 float zMid = backZ + MathF.Cos(az) * 0.032f;
 
-                V p3 = new(xMid + sideXZ.X * gentleWave, float.Lerp(dropStartY, tipY, 0.34f), zMid);
-                V p4 = new(xMid * (isWolfBob ? 1.04f : 0.98f) - sideXZ.X * gentleWave * 0.8f, float.Lerp(dropStartY, tipY, 0.70f), zMid - (isWolfBob ? 0.005f : 0.010f));
-                V p5 = new(xMid * (isWolfBob ? 1.10f : 0.94f) + dirXZ.X * tipFlick + sideXZ.X * gentleWave * 0.5f, tipY, zMid + dirXZ.Z * tipFlick);
+                // Rule 41 silhouette parting for long cascading hair: flare outer locks gracefully below waist
+                // so the waist, hips, right arm, and bunny tail breathe in solid-black silhouette.
+                float sideDir = offsetAngle >= 0f ? 1f : -1f;
+                float absOff = MathF.Abs(offsetAngle);
+                float partFlare = !isWolfBob ? sideDir * MathF.Pow(Math.Clamp(absOff / 1.55f, 0f, 1f), 1.35f) * 0.085f : 0f;
+                float waistTuck = !isWolfBob ? (absOff < 0.55f ? 0.82f : 1.04f) : 1.0f;
+
+                V p3 = new(xMid * waistTuck + partFlare * 0.35f + sideXZ.X * gentleWave, float.Lerp(dropStartY, tipY, 0.34f), zMid);
+                V p4 = new(xMid * (isWolfBob ? 1.04f : 0.98f) + partFlare * 0.82f - sideXZ.X * gentleWave * 0.8f, float.Lerp(dropStartY, tipY, 0.70f), zMid - (isWolfBob ? 0.005f : 0.014f));
+                V p5 = new(xMid * (isWolfBob ? 1.10f : 0.94f) + partFlare * 1.15f + dirXZ.X * tipFlick + sideXZ.X * gentleWave * 0.5f, tipY, zMid + dirXZ.Z * tipFlick - (isWolfBob ? 0f : 0.010f));
 
                 int segs = isWolfBob ? 18 : 24;
                 var pts = SampleCatmullRom([p0, p1, p2, p3, p4, p5], segs);

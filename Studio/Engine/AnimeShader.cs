@@ -129,15 +129,15 @@ public static class AnimeShader
                 new(0.94f, 0.92f, 0.96f), 0.80f,
                 new(0.94f, 0.95f, 1.03f), new(0.88f, 0.82f, 0.88f)),
             LightPreset.GoldenHour => new LightRig(
-                new(-0.78f, 0.24f, 0.58f), new(1.06f, 0.87f, 0.66f),
-                new(0.68f, 0.26f, -0.68f), new(1.16f, 0.86f, 0.54f), 1.38f,
-                new(0.76f, 0.80f, 0.98f), 0.72f,
-                new(0.66f, 0.78f, 1.04f), new(0.98f, 0.64f, 0.40f)),
+                new(-0.62f, 0.52f, 0.59f), new(1.02f, 0.98f, 0.93f),
+                new(0.68f, 0.30f, -0.67f), new(1.18f, 0.90f, 0.62f), 1.38f,
+                new(0.84f, 0.86f, 0.96f), 0.74f,
+                new(0.76f, 0.84f, 1.02f), new(0.92f, 0.78f, 0.68f)),
             LightPreset.BlueHour => new LightRig(
-                new(-0.44f, 0.52f, 0.73f), new(0.76f, 0.88f, 1.06f),
-                new(0.72f, 0.32f, -0.62f), new(1.18f, 0.82f, 0.52f), 1.50f,
-                new(0.62f, 0.70f, 0.96f), 0.64f,
-                new(0.46f, 0.64f, 1.04f), new(0.54f, 0.44f, 0.62f)),
+                new(-0.44f, 0.56f, 0.70f), new(0.93f, 0.96f, 1.02f),
+                new(0.72f, 0.32f, -0.62f), new(1.16f, 0.86f, 0.60f), 1.46f,
+                new(0.66f, 0.74f, 0.96f), 0.66f,
+                new(0.52f, 0.68f, 1.02f), new(0.58f, 0.52f, 0.68f)),
             LightPreset.Chiaroscuro => new LightRig(
                 new(-0.88f, 0.34f, 0.33f), new(1.04f, 0.98f, 0.91f),
                 new(0.80f, 0.32f, -0.50f), new(0.94f, 0.92f, 1.04f), 1.24f,
@@ -532,17 +532,20 @@ public static class AnimeShader
         // === Phase 2 Tactile Surface Finishes & Optical IBL ===
         if (mat.ReceiveShadow)
         {
-            // 1. Subsurface Scattering (warm crimson-amber translucency at skin terminator & backlit edges).
+            // 1. Subsurface Scattering: strictly gated to shadow terminator & backlit grazing falloff
+            // (never tints fully lit front skin or overshoots fingers).
             if (rs.Sss > 0.005f && mat.Sss > 0.005f)
             {
-                float sssW = mat.Sss * Math.Clamp(rs.Sss, 0f, 1.5f);
-                float termScatter = SmoothStep(-0.48f, 0.16f, ndotl) * (1f - SmoothStep(0.02f, 0.52f, ndotl));
-                float backView = MathF.Pow(Math.Clamp(V.Dot(viewDir, -light.KeyDir) * 0.5f + 0.5f, 0f, 1f), 1.6f);
-                float edgeScatter = MathF.Pow(oneMinusV, 2.2f) * (0.45f + 0.55f * backView);
-                color += mat.SssColor * (sssW * (termScatter * 0.26f + edgeScatter * 0.32f));
+                float sssW = mat.Sss * Math.Clamp(rs.Sss, 0f, 1.2f);
+                float unlit = 1f - Math.Clamp(ndotl, 0f, 1f);
+                float graze = MathF.Pow(oneMinusV, 2.0f);
+                float termBand = SmoothStep(-0.35f, 0.05f, ndotl) * (1f - SmoothStep(0.02f, 0.36f, ndotl));
+                float scatter = Math.Clamp((termBand * 0.14f + unlit * graze * 0.24f) * sssW, 0f, 0.24f);
+                V softPeach = V.Lerp(mat.SssColor, new V(0.96f, 0.72f, 0.66f), 0.45f);
+                color += albedo * softPeach * scatter;
             }
 
-            // 2. Analytic Studio HDRI Environment Reflection (honoring Metallic vs Dielectric Fresnel).
+            // 2. Analytic Studio HDRI Environment Reflection (strictly additive, Metallic vs Dielectric Fresnel).
             if (rs.EnvironmentIntensity > 0.005f)
             {
                 V refl = 2f * ndotv * n - viewDir;
@@ -550,8 +553,9 @@ public static class AnimeShader
                 float f5 = MathF.Pow(oneMinusV, 5f);
                 V f0 = V.Lerp(new V(0.04f), albedo, mat.Metallic);
                 V fresnel = f0 + (V.One - f0) * f5;
-                float glossWeight = (1f - mat.Roughness * 0.78f);
-                color += env * fresnel * (rs.EnvironmentIntensity * (0.35f + 0.65f * glossWeight));
+                float glossWeight = (1f - mat.Roughness * 0.82f);
+                V envTint = V.Lerp(V.One, albedo * 1.15f, mat.Metallic);
+                color += env * envTint * fresnel * (rs.EnvironmentIntensity * (0.20f + 0.55f * glossWeight));
             }
 
             // 3. Glazed Clearcoat (sharp clear neutral glass-like specular + studio softbox over pigment).
@@ -559,33 +563,34 @@ public static class AnimeShader
             {
                 V half = V.Normalize(light.KeyDir + viewDir);
                 float ccSpec = MathF.Pow(Math.Max(0f, V.Dot(n, half)), mat.ClearcoatPow);
-                float ccFresnel = 0.04f + 0.96f * MathF.Pow(oneMinusV, 4.0f);
+                float ccFresnel = 0.04f + 0.96f * MathF.Pow(oneMinusV, 4.2f);
                 V refl = 2f * ndotv * n - viewDir;
                 V ccEnv = SampleStudioEnv(refl, mat.ClearcoatRoughness, light);
-                float envBoost = 0.22f + rs.EnvironmentIntensity * 0.45f;
-                V ccContribution = light.KeyColor * (ccSpec * mat.Clearcoat * 0.72f * (0.35f + 0.65f * litWeight))
+                float envBoost = 0.16f + rs.EnvironmentIntensity * 0.32f;
+                V ccWhite = V.Lerp(V.One, light.KeyColor, 0.35f);
+                V ccContribution = ccWhite * (ccSpec * mat.Clearcoat * 0.68f * (0.35f + 0.65f * litWeight))
                     + ccEnv * (ccFresnel * mat.Clearcoat * envBoost);
                 color += ccContribution;
-                if (ccSpec > 0.85f && mat.Clearcoat > 0.5f)
-                    specBloom += light.KeyColor * ((ccSpec - 0.85f) * mat.Clearcoat * 1.1f);
+                if (ccSpec > 0.86f && mat.Clearcoat > 0.5f)
+                    specBloom += ccWhite * ((ccSpec - 0.86f) * mat.Clearcoat * 1.0f);
             }
 
             // 4. Velvet / Micro-Fiber Grazing Sheen (inverted-Fresnel soft fabric rim lift).
             if (mat.Sheen > 0.01f)
             {
-                float sheenFresnel = MathF.Pow(oneMinusV, 2.3f);
-                float wrapVis = 0.38f + 0.62f * SmoothStep(-0.35f, 0.65f, ndotl);
+                float sheenFresnel = MathF.Pow(oneMinusV, 2.5f);
+                float wrapVis = 0.35f + 0.65f * SmoothStep(-0.35f, 0.65f, ndotl);
                 float lum = 0.2126f * albedo.X + 0.7152f * albedo.Y + 0.0722f * albedo.Z;
-                float whiteGuard = 1f - 0.45f * SmoothStep(0.75f, 0.98f, lum);
-                color += mat.SheenColor * (sheenFresnel * wrapVis * mat.Sheen * 0.34f * whiteGuard);
+                float whiteGuard = 1f - 0.55f * SmoothStep(0.72f, 0.96f, lum);
+                color += mat.SheenColor * (sheenFresnel * wrapVis * mat.Sheen * 0.28f * whiteGuard);
             }
 
-            // 5. Pearlescent Iridescence (view-angle thin-film cyan/violet/gold spectral shift).
+            // 5. Pearlescent Iridescence (additive thin-film grazing shimmer preserving base color).
             if (mat.Iridescence > 0.01f)
             {
                 V irid = IridescenceShift(ndotv, n.Y);
-                float iridW = mat.Iridescence * (0.20f + 0.62f * MathF.Pow(oneMinusV, 1.6f));
-                color = V.Lerp(color, color * 0.55f + irid * (0.42f + 0.35f * litWeight), iridW);
+                float iridW = mat.Iridescence * (0.10f + 0.38f * MathF.Pow(oneMinusV, 1.8f));
+                color += irid * (iridW * (0.35f + 0.40f * litWeight));
             }
         }
 
