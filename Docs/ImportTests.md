@@ -21,7 +21,7 @@ Use the same Unreal version as the Last Stop Motel project.
 3. **Size and facing:** drop the character into a level next to the default mannequin. She should stand upright on the floor, about 1.6 m tall, facing the same way as the mannequin.
 4. **Skin:** in the skeleton editor, turn an upper arm and a thigh. The body should bend with the bone and nothing should be left behind.
 5. **Face shapes:** open the skeletal mesh and look at its Morph Target list. It should list the face shapes, and dragging one should move the face.
-6. **Materials:** there should be 7 material slots: `skin`, `face`, `face_iris`, `face_soft`, `hair`, `clothes` and `accessories`. Check that colours and textures look right, and look closely at the eyes, lashes and brows: `face_soft` holds the see-through parts and `face_iris` the cut-out iris, and those are the ones most likely to need a setting changed in the engine. Note anything that looks different from the editor.
+6. **Materials:** there should be 8 material slots: `skin_body`, `skin_face`, `face`, `face_iris`, `face_soft`, `hair`, `clothes` and `accessories`. Check that colours and textures look right, and look closely at the eyes, lashes and brows: `face_soft` holds the see-through parts and `face_iris` the cut-out iris, and those are the ones most likely to need a setting changed in the engine. Then move the camera about 10 metres away and look at the skirt's waist and the trims: a thin line of the wrong colour there means neighbouring patches on a texture sheet are bleeding into each other. Note anything that looks different from the editor.
 7. **Animation:** open the Animation Sequence that came in with the file (it is named after the clip, "Take 01") and play it. She should wave.
 8. **Optional, Unreal 5.4 or newer:** right-click a mannequin animation, choose **Retarget Animations** and pick Mira as the target. Note whether Unreal lines the bones up by itself. Mannequin animations are not expected to play on her without this step: her bones use the mannequin's naming, but she rests in a T-pose with fewer bones.
 
@@ -34,7 +34,7 @@ Unity does not read GLB files by itself. Install Unity's free **glTFast** packag
 3. **Size and facing:** she should stand upright on the ground, about 1.6 units tall, facing along the blue (Z) arrow.
 4. **Skin:** rotate `LeftUpperArm` and `LeftUpperLeg`. The body should bend with the bone.
 5. **Face shapes:** select the face mesh. The Skinned Mesh Renderer should list the face shapes under BlendShapes, and dragging one should move the face.
-6. **Materials:** there should be 7 materials, named as in the Unreal test. Check that colours and textures look right, especially the eyes, lashes and brows.
+6. **Materials:** there should be 8 materials, named as in the Unreal test. Check that colours and textures look right, especially the eyes, lashes and brows, and from far away as in the Unreal test.
 7. **Animation:** select `Mira_Unity.glb` in the Project window. In the Inspector set **Animation** to **Legacy** and click **Apply**. Drag her into the scene and press Play. She should wave. (With the default setting, Mecanim, the clip is imported but not hooked up to anything.)
 
 ## Known limits and open questions
