@@ -152,6 +152,8 @@ public class RecipeCharacterTests
     [Theory]
     [InlineData("celeste")]
     [InlineData("vesper")]
+    [InlineData("nyx")]
+    [InlineData("lyra")]
     public void SessionRecipeCommandBuildsPosesSavesAndRendersTurnaround(string name)
     {
         string tempDir = Path.Combine(Path.GetTempPath(), "arig-recipe-test-" + Guid.NewGuid().ToString("N"));
@@ -226,6 +228,110 @@ public class RecipeCharacterTests
         Assert.True(vHardware.Anisotropy >= 0.70f && vHardware.Metallic >= 0.90f);
         Assert.True(vGems.Iridescence >= 0.60f && vGems.Clearcoat >= 0.70f);
         Assert.True(vBlade.Iridescence >= 0.60f && vBlade.Clearcoat >= 0.70f);
+    }
+
+    [Fact]
+    public void Phase3NyxBuildsPonytailTanSkinDecalFishnetTightsAndReticleHalo()
+    {
+        var rig = CharacterBuilder.BuildByName("nyx");
+        var scene = new Scene { Model = "Empty", Recipe = "nyx" };
+        rig.Update(scene);
+
+        Assert.True(rig.Procedural);
+        Assert.Equal(56, rig.Expressions.Length);
+        // 55 humanoid + 6x4 pony_* + 4 bunny ear + 1 pom tail = 84 bones
+        Assert.True(rig.Base.Count >= 84, $"Expected >= 84 bones for Nyx, got {rig.Base.Count}");
+        Assert.True(rig.Base.Count(b => b.Name.StartsWith("pony_")) >= 24, "Expected 6x4 pony_* bone chains");
+        Assert.True(rig.Springs.Count(s => s.Name.StartsWith("pony_")) >= 6, "Expected 6 pony_* SpringChains");
+
+        var groups = rig.Parts.Select(p => p.MaterialGroup).Distinct().ToArray();
+        Assert.True(groups.Length <= 5, $"Expected <= 5 MaterialGroups, got: {string.Join(", ", groups)}");
+
+        // Warm tan anime skin (clearly darker than porcelain Celeste) + dark stencil "07" decal pixels stamped on left deltoid
+        var skin = rig.Parts.Single(p => p.Name == "skin_body");
+        Assert.NotNull(skin.Pixels);
+        double meanLuma = skin.Pixels!.Average(px => 0.299 * ((px >> 16) & 255) + 0.587 * ((px >> 8) & 255) + 0.114 * (px & 255));
+        Assert.InRange(meanLuma, 95.0, 165.0);
+        int darkDecalPixels = skin.Pixels!.Count(px => ((px >> 16) & 255) < 95 && ((px >> 8) & 255) < 80);
+        Assert.True(darkDecalPixels >= 15, $"Expected stamped '07' arm decal pixels on Nyx skin_body, found {darkDecalPixels}");
+
+        // Full-leg fishnet tights (BLEND, skin preserved underneath on legs!)
+        var fishnet = rig.Parts.Single(p => p.Name == "outfit_fishnet_tights");
+        Assert.Equal("BLEND", fishnet.Alpha);
+        float kneeY = rig.Rest["leftLowerLeg"].Y;
+        Assert.True(CountTrisInYBand(skin, kneeY - 0.12f, kneeY + 0.18f) > 50, "Skin under full-leg fishnet tights must be preserved!");
+
+        // Signature Nyx sculpted parts
+        Assert.Contains(rig.Parts, p => p.Name == "outfit_bodysuit_lace");
+        Assert.Contains(rig.Parts, p => p.Name == "outfit_bodysuit_lacing");
+        Assert.Contains(rig.Parts, p => p.Name == "outfit_glove_cuff");
+        Assert.Contains(rig.Parts, p => p.Name == "outfit_glove_studs");
+        Assert.Contains(rig.Parts, p => p.Name == "acc_reticle_halo");
+        Assert.Contains(rig.Parts, p => p.Name == "acc_collar");
+        Assert.Contains(rig.Parts, p => p.Name == "acc_rabbit_ears");
+        Assert.Contains(rig.Parts, p => p.Name == "acc_pom_tail");
+
+        // Shoe soles flush at y == 0
+        var sole = rig.Parts.Single(p => p.Name == "outfit_shoes_sole");
+        Assert.InRange(sole.Vertices.Min(v => v.Y), -0.005f, 0.005f);
+    }
+
+    [Fact]
+    public void Phase3LyraBuildsTwintailsGlossyBronzeSkinElfEarsBlindfoldHarnessAndShackles()
+    {
+        var rig = CharacterBuilder.BuildByName("lyra");
+        var scene = new Scene { Model = "Empty", Recipe = "lyra" };
+        rig.Update(scene);
+
+        Assert.True(rig.Procedural);
+        Assert.Equal(56, rig.Expressions.Length);
+        // 55 humanoid + 2 x (3x4) twintail_l/r_* = 79 bones
+        Assert.True(rig.Base.Count >= 79, $"Expected >= 79 bones for Lyra, got {rig.Base.Count}");
+        Assert.True(rig.Base.Count(b => b.Name.StartsWith("twintail_l_")) >= 12);
+        Assert.True(rig.Base.Count(b => b.Name.StartsWith("twintail_r_")) >= 12);
+        Assert.True(rig.Springs.Count(s => s.Name.StartsWith("twintail_")) >= 6);
+
+        var groups = rig.Parts.Select(p => p.MaterialGroup).Distinct().ToArray();
+        Assert.True(groups.Length <= 5, $"Expected <= 5 MaterialGroups, got: {string.Join(", ", groups)}");
+
+        // Glossy satin bronze skin finish
+        var skin = rig.Parts.Single(p => p.Name == "skin_body");
+        Assert.NotNull(skin.Style);
+        Assert.True(skin.Style!.Roughness <= 0.35f && skin.Style.Specular >= 0.60f && skin.Style.Clearcoat >= 0.25f);
+        double meanLuma = skin.Pixels!.Average(px => 0.299 * ((px >> 16) & 255) + 0.587 * ((px >> 8) & 255) + 0.114 * (px & 255));
+        Assert.InRange(meanLuma, 105.0, 178.0);
+
+        // Long bronze elf ears matched to warm bronze skin + SSS
+        var elfEars = rig.Parts.Single(p => p.Name == "acc_elf_ears_skin");
+        Assert.True(elfEars.Style!.Sss >= 0.65f);
+        int er = (elfEars.Color >> 16) & 255, eg = (elfEars.Color >> 8) & 255, eb = elfEars.Color & 255;
+        Assert.True(er > 140 && er > eg && eg > eb, $"Elf ears should match warm bronze skin, got RGB({er},{eg},{eb})");
+
+        // Blindfold present & disables over-hair brow/eyeline ghosting
+        Assert.Contains(rig.Parts, p => p.Name == "acc_blindfold");
+        var brow = rig.Parts.Single(p => p.Name == "face_brow");
+        Assert.Equal(0, brow.Style!.RenderLayer);
+
+        // Thigh-high fishnet stockings (BLEND, skin preserved underneath!) + 3D white ruffled top lace
+        var fishnet = rig.Parts.Single(p => p.Name == "outfit_fishnet_stockings");
+        Assert.Equal("BLEND", fishnet.Alpha);
+        float kneeY = rig.Rest["leftLowerLeg"].Y;
+        Assert.True(CountTrisInYBand(skin, kneeY - 0.12f, kneeY + 0.18f) > 50, "Skin under thigh-high fishnet stockings must be preserved!");
+        Assert.Contains(rig.Parts, p => p.Name == "outfit_stocking_lace");
+
+        // Signature Lyra sculpted parts
+        Assert.Contains(rig.Parts, p => p.Name == "acc_twintail_scrunchie_red");
+        Assert.Contains(rig.Parts, p => p.Name == "acc_twintail_scrunchie_lace");
+        Assert.Contains(rig.Parts, p => p.Name == "acc_headband_lace");
+        Assert.Contains(rig.Parts, p => p.Name == "outfit_harness");
+        Assert.Contains(rig.Parts, p => p.Name == "outfit_harness_metal");
+        Assert.Contains(rig.Parts, p => p.Name == "outfit_wrist_shackles");
+        Assert.Contains(rig.Parts, p => p.Name == "outfit_ankle_shackles");
+        Assert.Contains(rig.Parts, p => p.Name == "acc_thigh_garter");
+
+        // Shoe soles flush at y == 0
+        var sole = rig.Parts.Single(p => p.Name == "outfit_shoes_sole");
+        Assert.InRange(sole.Vertices.Min(v => v.Y), -0.005f, 0.005f);
     }
 
     static int CountTrisInYBand(Surface s, float yMin, float yMax)
