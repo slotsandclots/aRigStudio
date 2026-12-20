@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The editor's core (projects, meshes, joints, skinning, glTF export) built on its own,
+    without WPF, so it compiles and is tested on Linux and in CI. The source files stay in
+    Studio, where the desktop app compiles them too; this project only links to them.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Studio</RootNamespace>
+    <AssemblyName>aRigStudio.Engine</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Studio/Scene.cs;../Studio/Polygon.cs;../Studio/MeshTools.cs;../Studio/Clay.cs;../Studio/Rig.cs;../Studio/Export.cs" LinkBase="Studio" />
+    <EmbeddedResource Include="../Studio/Characters/*.glb" LogicalName="%(Filename).glb" />
+    <InternalsVisibleTo Include="aRigStudio.Engine.Tests" />
+  </ItemGroup>
+</Project>
