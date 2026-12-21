@@ -12,9 +12,9 @@ public sealed class Scene
 {
     // 2 since skin points can follow up to four joints. Format 1 projects open unchanged: their
     // two-joint weights are already valid four-joint weights, so the upgrade only moves the number.
-    // Recipe snapshots require format 3 so older editors cannot discard them.
-    // All other projects continue to save in format 2.
-    public const int StandardFormat = 2, Newest = 3;
+    // Older editors discard unknown fields on save. Use the earliest format
+    // that preserves the recipe (3) and any non-neutral face sculpt (4).
+    public const int StandardFormat = 2, RecipeFormat = 3, SculptFormat = 4, Newest = SculptFormat;
     public int Format { get; set; } = StandardFormat;
     public string Model { get; set; } = "Mira";
     public List<Prop> Props { get; set; } = [];
@@ -59,7 +59,8 @@ public sealed class Scene
     public static readonly JsonSerializerOptions Options = new() { IncludeFields = true };
     public string Pack()
     {
-        Format = Design == null ? StandardFormat : Newest;
+        Format = Design == null ? StandardFormat :
+            Design.Face == Design.Face.NeutralShape() ? RecipeFormat : SculptFormat;
         return JsonSerializer.Serialize(this, Options);
     }
     public static Scene Read(string json)
@@ -69,7 +70,7 @@ public sealed class Scene
             s.End is < 1 or > 2400 || s.Keys.Any(k => k.Key < 0 || k.Key > s.End || k.Value == null || k.Value.Keys.Any(key => !Animated(key))))
             throw new InvalidDataException("Unsupported project version, model or timeline.");
         foreach (var p in s.Props) p.Check();
-        if ((s.Format == Newest) != (s.Design != null) ||
+        if ((s.Format >= RecipeFormat) != (s.Design != null) ||
             s.Design != null && (string.IsNullOrWhiteSpace(s.Recipe) || s.Design.Body == null ||
             s.Design.Face?.Eyes == null || s.Design.Hair == null || s.Design.Outfit == null || s.Design.Accessories == null))
             throw new InvalidDataException("Incomplete character design.");

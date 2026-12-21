@@ -2,6 +2,22 @@ namespace Studio.Tests;
 
 public class DesignEditingTests
 {
+    [Fact]
+    public void OnlyNonNeutralSculptsRequireFormatFour()
+    {
+        var scene = new Scene { Model = "Empty", Recipe = "study", Design = new CharacterRecipe() };
+        var original = scene.Pack();
+        Assert.Equal(3, Scene.Read(original).Format);
+        scene.Design.Face.ChinDepth = -.5f;
+        var sculpt = Scene.Read(scene.Pack());
+        Assert.Equal(4, sculpt.Format);
+        Assert.Equal(-.5f, sculpt.Design!.Face.ChinDepth);
+        sculpt.Design.Face = sculpt.Design.Face.NeutralShape();
+        Assert.Equal(original, sculpt.Pack());
+        Assert.Throws<InvalidDataException>(() => Scene.Read("""{"Format":4}"""));
+        Assert.Throws<InvalidDataException>(() => Scene.Read("""{"Format":5,"Recipe":"study","Design":{}}"""));
+    }
+
     static Surface Part(Rig rig, string name) => rig.Parts.Single(p => p.Name == name);
     static V[] Geometry(Rig rig) => rig.Parts.Where(p => p.MaterialGroup == "Face")
         .SelectMany(p => p.Indices.Distinct().Select(i => p.Vertices[i])).ToArray();
