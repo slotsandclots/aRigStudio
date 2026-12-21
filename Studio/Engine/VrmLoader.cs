@@ -1228,7 +1228,65 @@ public static class VrmLoader
             if (bustSubVerts.Count > 20)
                 TaubinSmoothSubset(bodyPart, bustSubVerts, iterations: 2, lambda: 0.24f, mu: -0.25f);
 
+            ShapeArm(bodyPart, boneWorld, bIdx["leftUpperArm"], bIdx["leftLowerArm"], bIdx["leftHand"]);
+            ShapeArm(bodyPart, boneWorld, bIdx["rightUpperArm"], bIdx["rightLowerArm"], bIdx["rightHand"]);
             RecomputeWeldedSmoothNormals(bodyPart);
+        }
+    }
+
+    static void ShapeArm(Surface skin, V[] joints, int upper, int lower, int hand)
+    {
+        V elbow = joints[lower], wrist = joints[hand];
+        float length = V.Distance(elbow, wrist);
+        if (length < 1e-4f) return;
+        float side = MathF.Sign(wrist.X - elbow.X);
+
+        for (int i = 0; i < skin.Vertices.Length; i++)
+        {
+            V p = skin.Vertices[i];
+            // Signed distance along the outstretched arm in forearm lengths.
+            float t = side * (p.X - elbow.X) / length;
+            if (t <= -.60f || t >= .80f) continue;
+            int start = 4 * i;
+            int a = -1, b = -1, free = -1;
+            for (int k = start; k < start + 4; k++)
+            {
+                if (skin.Weights[k] == 0) free = k;
+                else if (skin.Bones[k] == upper) a = k;
+                else if (skin.Bones[k] == lower) b = k;
+            }
+            if (a < 0 && b < 0) continue;
+
+            // The inside (+Z) needs a longer transition to avoid folding through
+            // itself. Keep any chest or hand contribution in its original slot.
+            float front = (p.Z - elbow.Z) / length;
+            if (t < .60f)
+            {
+                float width = .24f + .40f * SmoothStep(-.12f, .12f, front);
+                float blend = SmoothStep(-width, width, t);
+                float amount = SmoothStep(.60f, .32f, MathF.Abs(t));
+                float oldLower = b < 0 ? 0 : skin.Weights[b];
+                float total = oldLower + (a < 0 ? 0 : skin.Weights[a]);
+                float next = oldLower + amount * (total * blend - oldLower);
+                if (a < 0 && next < total) a = free;
+                if (b < 0 && next > 0) b = free;
+                if (a >= 0 && b >= 0)
+                {
+                    skin.Bones[a] = (ushort)upper;
+                    skin.Bones[b] = (ushort)lower;
+                    skin.Weights[a] = total - next;
+                    skin.Weights[b] = next;
+                }
+            }
+
+            // Define the back of the elbow and the fuller muscle just below it.
+            // Use position alone so texture seams get the same displacement.
+            float tip = SmoothStep(.18f, 0, MathF.Abs(t)) * SmoothStep(0, -.13f, front);
+            float belly = SmoothStep(.02f, .32f, t) * SmoothStep(.80f, .32f, t);
+            V axis = V.Lerp(elbow, wrist, t);
+            p.Y += (p.Y - axis.Y) * .10f * belly;
+            p.Z += (p.Z - axis.Z) * .07f * belly - .018f * length * tip;
+            skin.Vertices[i] = p;
         }
     }
 
