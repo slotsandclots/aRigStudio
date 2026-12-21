@@ -279,6 +279,7 @@ public sealed partial class Session
     partial void RunRenderCommand(string[] w, string rest, ref bool handled);
     partial void RunRecipeCommand(string[] w, string rest, ref bool handled);
     partial void RunRigCommand(string[] w, string rest, ref bool handled);
+    partial void RunModelingCommand(string[] w, string rest, ref bool handled);
     void Load(Scene next)
     {
         Rig? rig = null;
@@ -540,6 +541,7 @@ public sealed partial class Session
                     RunRenderCommand(w, rest, ref handled);
                     if (!handled) RunRecipeCommand(w, rest, ref handled);
                     if (!handled) RunRigCommand(w, rest, ref handled);
+                    if (!handled) RunModelingCommand(w, rest, ref handled);
                     if (handled) break;
                 }
                 throw Problem($"Unknown instruction \"{w[0]}\". Instructions: new, open, figure, fit, shape, paint, hair, set, reset, color, face, turn, raise, curl, grip, reach, pose, wave, frame, key, undo, save, export, sheet, picture, list.");

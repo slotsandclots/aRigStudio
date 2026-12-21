@@ -3,18 +3,52 @@ namespace Studio;
 public partial class Editor
 {
     Point start, last;
-    bool moved, edit, whole, reshape;
+    bool moved, edit, whole, reshape, paintingWeights;
     string draggedJoint = "";
+    bool weightPainting;
+    string weightPaintMode = "Add";
+    float weightPaintStrength = 0.45f, weightPaintTarget = 1.0f;
+
+    List<int> ActiveFaceSelection(Prop p)
+    {
+        var list = new HashSet<int>();
+        if (View.Face >= 0 && View.Face < p.Faces.Count) list.Add(View.Face);
+        foreach (int fi in View.SelectedFaces)
+            if (fi >= 0 && fi < p.Faces.Count) list.Add(fi);
+        return list.OrderBy(i => i).ToList();
+    }
+
+    void PaintWeightAt(Prop p, Point pt)
+    {
+        if (p.Skin == null || string.IsNullOrEmpty(bone)) return;
+        var hit = View.Pick(pt);
+        if (hit.id != p.Id || hit.face < 0) return;
+        V center = View.SurfaceAt(pt);
+        float radius = size / View.Unit;
+        string modeNow = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? "Smooth"
+            : Keyboard.Modifiers.HasFlag(ModifierKeys.Control) ? "Subtract" : weightPaintMode;
+        int n = WeightPaint.PaintDab(p, bone, center, radius, weightPaintStrength, weightPaintTarget, modeNow, symmetry, rig.Posed[p.Id]);
+        if (n > 0) Draw(true);
+    }
+
     void StartDrag(object sender, MouseButtonEventArgs e)
     {
         Stop(); Keyboard.ClearFocus(); View.CaptureMouse();
         start = last = e.GetPosition(View); moved = false;
         whole = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
-        edit = false; draggedJoint = "";
+        edit = false; paintingWeights = false; draggedJoint = "";
         if (mode == "Sculpt" && !EditingPortrait && e.ChangedButton == MouseButton.Left && !Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)
             && Current is { } sculpt && View.Pick(start) is { face: >= 0 } hit && hit.id == selected)
         {
-            BeginStroke(sculpt, start, View.Pick(start).face, whole ? "Smooth" : tool, Keyboard.Modifiers.HasFlag(ModifierKeys.Control));
+            BeginStroke(sculpt, start, hit.face, whole && tool != "Mask" ? "Smooth" : tool, Keyboard.Modifiers.HasFlag(ModifierKeys.Control));
+            return;
+        }
+        if (mode == "Rig" && weightPainting && e.ChangedButton == MouseButton.Left && !Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)
+            && Current is { Skin: not null } wp && View.Pick(start) is { face: >= 0 } wpHit && wpHit.id == wp.Id)
+        {
+            Remember();
+            paintingWeights = true;
+            PaintWeightAt(wp, start);
             return;
         }
         if (mode == "Rig" && e.ChangedButton == MouseButton.Left)
@@ -23,17 +57,23 @@ public partial class Editor
         {
             View.Vertex = View.PickVertex(start);
             var pick = View.Pick(start);
-            edit = whole ? Current.Skin == null : reshape && (View.Vertex >= 0 || (pick.id == selected && pick.face == View.Face));
+            bool overSel = pick.id == selected && (pick.face == View.Face || View.SelectedFaces.Contains(pick.face));
+            edit = whole ? Current.Skin == null : reshape && (View.Vertex >= 0 || overSel);
         }
     }
     void MoveDrag(object sender, MouseEventArgs e)
     {
-        if (mode == "Sculpt" && !EditingPortrait) { View.Hover = e.GetPosition(View); View.InvalidateVisual(); }
+        if ((mode == "Sculpt" && !EditingPortrait) || (mode == "Rig" && weightPainting)) { View.Hover = e.GetPosition(View); View.InvalidateVisual(); }
         if (!View.IsMouseCaptured) return;
         Point pt = e.GetPosition(View);
         if (!moved && (pt - start).Length < 3) return;
         float dx = (float)(pt.X - last.X), dy = (float)(pt.Y - last.Y);
         var previous = last; last = pt;
+        if (paintingWeights && Current is { Skin: not null } wp)
+        {
+            if (e.LeftButton == MouseButtonState.Pressed) PaintWeightAt(wp, pt);
+            moved = true; return;
+        }
         if (stroke is { } st)
         {
             if (e.LeftButton == MouseButtonState.Pressed) ContinueStroke(st, previous, pt);
@@ -63,14 +103,17 @@ public partial class Editor
                         scene.Values[k] = scene.Get(k) + delta[i];
                     }
                 }
-                else if (View.Face >= 0)
+                else if (View.Face >= 0 || View.SelectedFaces.Count > 0)
                 {
-                    foreach (var j in p.Faces[View.Face])
-                        if (View.Vertex < 0 || View.Vertex == j)
-                        {
-                            if (TryMovePoint(rig.ForPoint(p, j), p.Points[j], delta, out var next)) p.Points[j] = next;
-                            else Say("This joint angle prevents a safe edit. Try a straighter pose.");
-                        }
+                    var movedVerts = new HashSet<int>();
+                    foreach (int fi in ActiveFaceSelection(p))
+                        foreach (var j in p.Faces[fi])
+                            if (View.Vertex < 0 || View.Vertex == j) movedVerts.Add(j);
+                    foreach (var j in movedVerts)
+                    {
+                        if (TryMovePoint(rig.ForPoint(p, j), p.Points[j], delta, out var next)) p.Points[j] = next;
+                        else Say("This joint angle prevents a safe edit. Try a straighter pose.");
+                    }
                 }
             }
             Edited(whole); moved = true; return;
@@ -92,6 +135,7 @@ public partial class Editor
     }
     void EndDrag(object sender, MouseButtonEventArgs e)
     {
+        if (paintingWeights) { paintingWeights = false; View.ReleaseMouseCapture(); Inspect(); return; }
         if (stroke != null) { stroke = null; View.ReleaseMouseCapture(); Inspect(); return; }
         View.ReleaseMouseCapture();
         if (moved) { if (edit || draggedJoint != "") Inspect(); return; }
@@ -110,13 +154,35 @@ public partial class Editor
             return;
         }
         if (mode == "Model" && View.Vertex >= 0) { Refresh(); return; }
-        var item = View.Pick(start); ClearFace();
-        if (item.id == "") { Refresh(); return; }
+        var item = View.Pick(start);
+        bool ctrlSel = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+        bool altLoop = Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
         if (item.face >= 0 && mode == "Model")
         {
-            selected = item.id; View.Face = item.face; Switch("Model");
+            if (item.id != selected || (!ctrlSel && !altLoop)) ClearFace();
+            selected = item.id;
+            if (altLoop && Current is { } loopProp)
+            {
+                View.Face = item.face;
+                View.SelectedFaces.UnionWith(loopProp.SelectFaceLoop(item.face));
+            }
+            else if (ctrlSel)
+            {
+                if (View.Face >= 0) View.SelectedFaces.Add(View.Face);
+                if (!View.SelectedFaces.Add(item.face)) View.SelectedFaces.Remove(item.face);
+                View.Face = View.SelectedFaces.Contains(item.face) ? item.face : View.SelectedFaces.FirstOrDefault(-1);
+            }
+            else
+            {
+                View.Face = item.face;
+                View.SelectedFaces.Add(item.face);
+            }
+            Switch("Model");
+            return;
         }
-        else if (mode == "Materials") { material = item.id; Refresh(); }
+        ClearFace();
+        if (item.id == "") { Refresh(); return; }
+        if (mode == "Materials") { material = item.id; Refresh(); }
         else Say("Choose Materials to tint a surface or Model to edit a mesh.");
     }
     // The reach itself lives in Batch.cs so the no-mouse mode poses limbs the same way.

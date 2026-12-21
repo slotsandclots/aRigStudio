@@ -268,16 +268,31 @@ public partial class Editor
         B(row, "Tint", () => { material = p.Id; Switch("Materials"); });
         B(row, "Sculpt", () => Switch("Sculpt"));
         B(row, "Delete", () => Change(() => { scene.Props.Remove(p); scene.Drop(p.Id); ClearFace(); }));
-        if (View.Face >= 0)
+        if (View.Face >= 0 || View.SelectedFaces.Count > 0)
         {
-            Section(Inspector, $"Face {View.Face + 1}    /    {p.Faces.Count}");
-            Hint(reshape ? "Drag the face or a corner to reshape the mesh." : "Choose Reshape mesh to drag corners or faces.");
+            var selFaces = ActiveFaceSelection(p);
+            string heading = selFaces.Count > 1
+                ? $"{selFaces.Count} faces selected   /   {p.Faces.Count}"
+                : $"Face {View.Face + 1}    /    {p.Faces.Count}";
+            Section(Inspector, heading);
+            Hint(reshape ? "Drag to move selected faces. Ctrl+Click toggles faces; Alt+Click selects a quad loop." : "Choose Reshape mesh to drag faces. Ctrl+Click adds faces; Alt+Click selects a loop.");
+            var selRow = Row();
+            B(selRow, "Select loop", () => { if (View.Face >= 0) { View.SelectedFaces.UnionWith(p.SelectFaceLoop(View.Face)); Refresh(); } });
+            B(selRow, "Grow", () => { var grown = p.GrowFaceSelection(selFaces); View.SelectedFaces.UnionWith(grown); Refresh(); });
+            B(selRow, "Select all", () => { for (int fi = 0; fi < p.Faces.Count; fi++) View.SelectedFaces.Add(fi); if (View.Face < 0 && p.Faces.Count > 0) View.Face = 0; Refresh(); });
+            B(selRow, "Clear", () => { ClearFace(); Refresh(); });
             row = Row();
-            B(row, "Extrude", () => Change(() => { p.Extrude(View.Face, .075f); View.Vertex = -1; }), true);
-            B(row, "Inset", () => Change(() => { p.Extrude(View.Face, 0, .25f); View.Vertex = -1; }));
-            B(row, "Flip", () => Change(() => Array.Reverse(p.Faces[View.Face])));
-            if (p.Faces.Count > 1) B(row, "Remove face", () => Change(() => { p.Faces.RemoveAt(View.Face); ClearFace(); }));
-            B(row, "Deselect", () => { ClearFace(); Refresh(); });
+            B(row, "Extrude", () => Change(() => { p.ExtrudeFaces(selFaces, .075f); View.Vertex = -1; }), true);
+            B(row, "Inset", () => Change(() => { p.ExtrudeFaces(selFaces, 0f, .25f); View.Vertex = -1; }));
+            B(row, "Bevel", () => Change(() => { p.BevelFaces(selFaces, .20f, .012f); View.Vertex = -1; }));
+            B(row, "Loop cut", () => Change(() => { int cuts = p.LoopCut(View.Face >= 0 ? View.Face : selFaces[0]); ClearFace(); Say($"Inserted loop cut across {cuts} quads."); }));
+            B(row, "Subdivide sel", () => Change(() => { int s = p.SubdivideFaces(selFaces); ClearFace(); Say($"Locally subdivided {s} faces."); }));
+            B(row, "Flip", () => Change(() => { foreach (int fi in selFaces) Array.Reverse(p.Faces[fi]); }));
+            if (p.Faces.Count > selFaces.Count) B(row, "Remove", () => Change(() =>
+            {
+                foreach (int fi in selFaces.OrderByDescending(i => i)) p.Faces.RemoveAt(fi);
+                ClearFace();
+            }));
             if (View.Vertex >= 0)
             {
                 int i = View.Vertex;
@@ -306,7 +321,23 @@ public partial class Editor
                 }
             }
         }
-        else Hint(p.Skin == null ? "Click a face to extrude or inset it. Shift + drag moves the object." : "Select a face, then click a corner to edit its joint weights.");
+        else Hint(p.Skin == null ? "Click a face to edit, Ctrl+Click for multi-select, Alt+Click for a quad loop. Shift + drag moves the object." : "Select a face to edit mesh or vertex weights.");
+
+        Section(Inspector, "Modifiers & outfit modeling");
+        var modRow = Row();
+        B(modRow, "Mirror X", () => Change(() => { p.MirrorX(); ClearFace(); Say($"Mirrored across X=0 ({p.Points.Count:N0} pts)."); }));
+        B(modRow, "Solidify 8mm", () => Change(() => { p.Solidify(0.008f); ClearFace(); Say($"Solidified double-sided shell ({p.Faces.Count:N0} faces)."); }));
+        B(modRow, "Voxel remesh", () => Change(() => { p.VoxelRemesh(0.022f); ClearFace(); Say($"Voxel remeshed ({p.Points.Count:N0} pts, {p.Faces.Count:N0} quads)."); }));
+        if (rig.Parts.Count > 0)
+            B(modRow, "Shrinkwrap to body", () => Change(() =>
+            {
+                var bodyTargets = rig.Parts.Where(s => s.Name == "skin_body").ToList();
+                if (bodyTargets.Count == 0) bodyTargets = rig.Parts;
+                var sel = View.SelectedFaces.Count > 0 ? View.SelectedFaces : null;
+                int n = p.ShrinkwrapTo(bodyTargets, rig.World[p.Id], 0.004f, sel, 1);
+                Say($"Shrinkwrapped {n} vertices onto character body (+4mm).");
+            }), true);
+
         if (p.Skin != null)
         {
             Section(Inspector, "Skin binding");
@@ -317,6 +348,12 @@ public partial class Editor
             }));
             Hint("If the surface creases where it bends, smooth the weights. Each click evens out how neighbouring points follow the joints. A few clicks are usually enough: many clicks make limbs soft and thin where they bend. Ctrl+Z undoes a click.");
             B(Inspector, "Smooth weights", () => Change(() => p.Skin.Relax(p, 2)));
+            if (rig.Parts.Count > 0)
+                B(Inspector, "Transfer weights from character", () => Change(() =>
+                {
+                    int n = WeightPaint.TransferFromCharacter(p, rig, rig.World[p.Id]);
+                    Say($"Transferred smooth 4-bone weights from character onto {n} vertices.");
+                }));
             return;
         }
         if (rig.Bones.Count > 0)
@@ -335,6 +372,17 @@ public partial class Editor
                         foreach (string k in d.Keys.Where(k => k.Contains(p.Id)).ToArray()) d.Remove(k);
                 });
             });
+            if (rig.Parts.Count > 0)
+                B(Inspector, "Transfer weights from character", () =>
+                {
+                    if (Confirm()) Change(() =>
+                    {
+                        int n = WeightPaint.TransferFromCharacter(p, rig, rig.World[p.Id]);
+                        foreach (var d in scene.Keys.Values.Append(scene.Values))
+                            foreach (string k in d.Keys.Where(k => k.Contains(p.Id)).ToArray()) d.Remove(k);
+                        Say($"Bound & transferred character weights onto {n} vertices.");
+                    });
+                }, true);
             Section(Inspector, "Attach to bone");
             Choose(rig.Bones.Select(b => b.Name).Prepend("World"), p.Parent == "" ? "World" : p.Parent, v =>
             {
@@ -413,6 +461,28 @@ public partial class Editor
         if (Hands.Has(rig, true) || Hands.Has(rig, false)) Hint("Pick a grip, or slide a finger from straight (0%) to fully closed (100%).");
         Section(Inspector, "Selected joint");
         Choose(rig.Bones.Select(b => b.Name), bone, v => { bone = v; Refresh(); });
+        if (Current is { Skin: not null } skinnedProp)
+        {
+            Section(Inspector, "Weight paint");
+            B(Inspector, weightPainting ? "Weight paint   •   On" : "Weight paint   •   Off", () =>
+            {
+                weightPainting = !weightPainting;
+                Refresh();
+                if (weightPainting) Say($"Weight painting \"{bone}\" (blue=0%, red=100%). Drag on mesh to paint.");
+            }, weightPainting);
+            if (weightPainting)
+            {
+                var wpRow = Row();
+                foreach (string wm in WeightPaint.Modes)
+                    B(wpRow, wm, () => { weightPaintMode = wm; Inspect(); }, weightPaintMode == wm);
+                Setting("Brush radius", size, 6, 180, v => { size = v; View.Radius = v; View.InvalidateVisual(); }, "0 px");
+                Setting("Strength", weightPaintStrength, 0.05f, 1f, v => weightPaintStrength = v);
+                Setting("Target weight", weightPaintTarget, 0f, 1f, v => weightPaintTarget = v);
+                B(Inspector, symmetry ? "Mirror X   •   On" : "Mirror X   •   Off", () => { symmetry = !symmetry; Refresh(); }, symmetry);
+                B(Inspector, "Smooth all weights", () => Change(() => skinnedProp.Skin.Relax(skinnedProp, 2)));
+                Hint("Blue = 0%, Cyan = 25%, Green = 50%, Yellow = 75%, Red = 100%. Alt+drag orbits.");
+            }
+        }
         Hint("Drag a hand or foot to bend the limb. Click a joint for precise rotation. New joints follow the selected joint.");
         Axes("Rotation", "r", bone, -180, 180);
         B(Inspector, "Reset joint", () => Change(() => { foreach (char a in "xyz") { scene.Values.Remove("r/" + bone + "/" + a); scene.Values.Remove("t/" + bone + "/" + a); } Edited(); }));
