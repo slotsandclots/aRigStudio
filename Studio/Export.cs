@@ -157,41 +157,20 @@ public static class Export
             Mat4 = Buffer
         };
         var propMorphs = AppendProps(s, g, nodes, materials, meshes, accessors, ids, bound, bufDel, PaintTexture, Add);
-        // Sample at the editor's frame rate so Euler turns and facial curves play consistently.
+        // Clips are sampled at the editor's frame rate so Euler turns and facial curves play consistently.
         var origins = rig.Base.Concat(s.Joints).ToDictionary(x => x.Name, x => x.Offset);
-        var times = Enumerable.Range(0, s.End + 1).Select(i => (float)i / Scene.Fps).ToArray();
-        var tracks = new List<Dictionary<string, float>>();
-        var animated = s.Tracks();
-        if (s.Keys.Count > 0) foreach (int i in Enumerable.Range(0, times.Length))
+        var clips = s.ExportClips();
+        // The meshes above took their shape weights from the pose on screen.
+        var shapes = propMorphs.Where(p => ids.ContainsKey(p.PropId)).Select(p =>
         {
-            s.Seek(i, animated); tracks.Add(new(s.Values));
-        }
-        var channels = new JsonArray(); var samplers = new JsonArray();
-        int input = -1;
-        void Channel(int node, string path, Func<float[]> read)
-        {
-            if (tracks.Count == 0) return;
-            var values = new List<float>();
-            float[]? first = null;
-            bool changes = false;
-            foreach (var track in tracks)
-            {
-                s.Values = track;
-                var v = read();
-                first ??= v;
-                if (!first.SequenceEqual(v)) changes = true;
-                values.AddRange(v);
-            }
-            s.Values = tracks[0];
-            if (!changes) return;
-            if (input < 0) input = Buffer(times, "SCALAR", 5126, 0, [0], [times[^1]]);
-            var type = path == "weights" ? "SCALAR" : path == "rotation" ? "VEC4" : "VEC3";
-            int output = Buffer(values.ToArray(), type, 5126);
-            accessors[output]!["count"] = path == "weights" ? values.Count : times.Length;
-            channels.Add(J(new { sampler = samplers.Count, target = new { node, path } }));
-            samplers.Add(J(new { input, output, interpolation = "LINEAR" }));
-        }
-        if (tracks.Count > 0) s.Values = tracks[0];
+            float[] Weights() => p.TargetNames.Select(k => s.Get(Prop.ShapeKeyParam(p.PropId, k), 0f)).ToArray();
+            return new Moving(ids[p.PropId], "weights", Weights, Weights());
+        }).ToArray();
+        // Outside any animation, the file rests in the first frame of the clip being edited.
+        var frames = clips.First(c => c.Active).Frames();
+        if (frames.Count > 0) s.Values = frames[0];
+        var moving = new List<Moving>();
+        void Moves(int node, string path, Func<float[]> read) => moving.Add(new(node, path, read, read()));
         foreach (var (id, i) in ids)
         {
             if (bound.Contains(id)) continue;
@@ -200,8 +179,8 @@ public static class Export
             nodes[i]!["translation"] = J(Position());
             nodes[i]!["rotation"] = J(Rotation());
             nodes[i]!["scale"] = J(XYZ(s.Scale(id)));
-            Channel(i, "translation", Position);
-            Channel(i, "rotation", Rotation);
+            Moves(i, "translation", Position);
+            Moves(i, "rotation", Rotation);
         }
         if (rig.Expressions.Length > 0)
         {
@@ -209,20 +188,11 @@ public static class Export
             if (morphMesh >= 0 && morphNode >= 0)
             {
                 meshes[morphMesh]!["weights"] = J(rig.Face(s));
-                Channel(morphNode, "weights", () => rig.Face(s));
+                Moves(morphNode, "weights", () => rig.Face(s));
             }
         }
-        foreach (var (propId, targetNames) in propMorphs)
-        {
-            if (!ids.TryGetValue(propId, out int propNode)) continue;
-            Channel(propNode, "weights", () => targetNames.Select(k => s.Get(Prop.ShapeKeyParam(propId, k), 0f)).ToArray());
-        }
-        if (channels.Count > 0) g["animations"] = new JsonArray(new JsonObject
-        {
-            ["name"] = s.Clip,
-            ["channels"] = channels,
-            ["samplers"] = samplers
-        });
+        moving.AddRange(shapes);
+        AddAnimations(g, s, clips, frames, moving, accessors, Buffer);
         // Engine exports gather the character's materials into a handful. If that cannot be done
         // the file is left as it was, and says so, which is still a complete export.
         if (profile.MergeMaterials && rig.Base.Count > 0)
@@ -231,6 +201,57 @@ public static class Export
         var finalBoneNames = RenameNodesForProfile(g, nodes, rig, s, ids, profile);
         AppendSpringBoneExtras(g, s, rig, ids, finalBoneNames);
         return PackGlb(g, bin);
+    }
+
+    // One thing an animation can move, and the value the file holds for it when nothing plays.
+    sealed record Moving(int Node, string Path, Func<float[]> Read, float[] Rest);
+
+    // Writes each clip that has keys as its own named animation, sampled at every frame.
+    static void AddAnimations(JsonNode g, Scene s, List<ExportClip> clips, List<Dictionary<string, float>> current, List<Moving> moving,
+        JsonArray accessors, Func<float[], string, int, int, float[]?, float[]?, int> buffer)
+    {
+        var rest = s.Values;
+        var animations = new JsonArray();
+        foreach (var clip in clips)
+        {
+            var frames = clip.Active ? current : clip.Frames();
+            if (frames.Count == 0) continue;
+            var channels = new JsonArray(); var samplers = new JsonArray();
+            int input = -1;
+            void Channel(Moving m, bool always = false)
+            {
+                var values = new List<float>();
+                float[]? first = null;
+                bool changes = always;
+                foreach (var pose in frames)
+                {
+                    s.Values = pose;
+                    var v = m.Read();
+                    first ??= v;
+                    if (!first.SequenceEqual(v)) changes = true;
+                    values.AddRange(v);
+                }
+                // A part that stays still needs no channel, unless this clip holds it somewhere
+                // else than the file does: otherwise the edited clip's pose would show through.
+                if (!changes && (clips.Count == 1 || first!.SequenceEqual(m.Rest))) return;
+                if (input < 0)
+                {
+                    var times = Enumerable.Range(0, frames.Count).Select(i => (float)i / Scene.Fps).ToArray();
+                    input = buffer(times, "SCALAR", 5126, 0, [0], [times[^1]]);
+                }
+                var type = m.Path == "weights" ? "SCALAR" : m.Path == "rotation" ? "VEC4" : "VEC3";
+                int output = buffer(values.ToArray(), type, 5126, 0, null, null);
+                accessors[output]!["count"] = m.Path == "weights" ? values.Count : frames.Count;
+                channels.Add(J(new { sampler = samplers.Count, target = new { node = m.Node, path = m.Path } }));
+                samplers.Add(J(new { input, output, interpolation = "LINEAR" }));
+            }
+            foreach (var m in moving) Channel(m);
+            // Next to other clips, a held pose still has to arrive under its own name.
+            if (channels.Count == 0 && clips.Count > 1 && moving.Count > 0) Channel(moving[0], always: true);
+            if (channels.Count > 0) animations.Add(new JsonObject { ["name"] = clip.Name, ["channels"] = channels, ["samplers"] = samplers });
+        }
+        s.Values = rest;
+        if (animations.Count > 0) g["animations"] = animations;
     }
 
     static byte[] BuildProceduralOrGroupedGlb(Scene original, Rig rig, ExportProfile profile, bool groupMaterials)
@@ -421,44 +442,18 @@ public static class Export
 
         // 4. Pose + 24 fps animations.
         var origins = rig.Base.Concat(s.Joints).ToDictionary(x => x.Name, x => x.Offset);
-        var times = Enumerable.Range(0, s.End + 1).Select(i => (float)i / Scene.Fps).ToArray();
-        var tracks = new List<Dictionary<string, float>>();
-        var animated = s.Tracks();
-        if (s.Keys.Count > 0)
+        var clips = s.ExportClips();
+        // The meshes above took their shape weights from the pose on screen.
+        var shapes = propMorphs.Where(p => ids.ContainsKey(p.PropId)).Select(p =>
         {
-            foreach (int i in Enumerable.Range(0, times.Length))
-            {
-                s.Seek(i, animated);
-                tracks.Add(new(s.Values));
-            }
-        }
-        var channels = new JsonArray();
-        var samplersArr = new JsonArray();
-        int input = -1;
-        void Channel(int node, string path, Func<float[]> read)
-        {
-            if (tracks.Count == 0) return;
-            var values = new List<float>();
-            float[]? first = null;
-            bool changes = false;
-            foreach (var track in tracks)
-            {
-                s.Values = track;
-                var v = read();
-                first ??= v;
-                if (!first.SequenceEqual(v)) changes = true;
-                values.AddRange(v);
-            }
-            s.Values = tracks[0];
-            if (!changes) return;
-            if (input < 0) input = Buffer(times, "SCALAR", 5126, 0, [0], [times[^1]]);
-            var type = path == "weights" ? "SCALAR" : path == "rotation" ? "VEC4" : "VEC3";
-            int output = Buffer(values.ToArray(), type, 5126);
-            accessors[output]!["count"] = path == "weights" ? values.Count : times.Length;
-            channels.Add(J(new { sampler = samplersArr.Count, target = new { node, path } }));
-            samplersArr.Add(J(new { input, output, interpolation = "LINEAR" }));
-        }
-        if (tracks.Count > 0) s.Values = tracks[0];
+            float[] Weights() => p.TargetNames.Select(k => s.Get(Prop.ShapeKeyParam(p.PropId, k), 0f)).ToArray();
+            return new Moving(ids[p.PropId], "weights", Weights, Weights());
+        }).ToArray();
+        // Outside any animation, the file rests in the first frame of the clip being edited.
+        var frames = clips.First(c => c.Active).Frames();
+        if (frames.Count > 0) s.Values = frames[0];
+        var moving = new List<Moving>();
+        void Moves(int node, string path, Func<float[]> read) => moving.Add(new(node, path, read, read()));
         foreach (var (id, i) in ids)
         {
             if (bound.Contains(id)) continue;
@@ -467,28 +462,16 @@ public static class Export
             nodes[i]!["translation"] = J(Position());
             nodes[i]!["rotation"] = J(Rotation());
             nodes[i]!["scale"] = J(XYZ(s.Scale(id)));
-            Channel(i, "translation", Position);
-            Channel(i, "rotation", Rotation);
+            Moves(i, "translation", Position);
+            Moves(i, "rotation", Rotation);
         }
         if (morphCount > 0 && morphMeshIndex >= 0 && morphNodeIndex >= 0)
         {
             meshes[morphMeshIndex]!["weights"] = J(rig.Face(s));
-            Channel(morphNodeIndex, "weights", () => rig.Face(s));
+            Moves(morphNodeIndex, "weights", () => rig.Face(s));
         }
-        foreach (var (propId, targetNames) in propMorphs)
-        {
-            if (!ids.TryGetValue(propId, out int propNode)) continue;
-            Channel(propNode, "weights", () => targetNames.Select(k => s.Get(Prop.ShapeKeyParam(propId, k), 0f)).ToArray());
-        }
-        if (channels.Count > 0)
-        {
-            g["animations"] = new JsonArray(new JsonObject
-            {
-                ["name"] = s.Clip,
-                ["channels"] = channels,
-                ["samplers"] = samplersArr
-            });
-        }
+        moving.AddRange(shapes);
+        AddAnimations(g, s, clips, frames, moving, accessors, Buffer);
 
         // 5. Engine profile bone renaming + extras.springBones metadata.
         var finalBoneNames = RenameNodesForProfile(g, nodes, rig, s, ids, profile);

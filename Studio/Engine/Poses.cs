@@ -236,9 +236,10 @@ public static class Poses
     // and facial blink/smile specifically designed to excite spring physics on hair, ears, and tail.
     public static void ShowcaseAnim(Scene scene, Rig rig)
     {
-        scene.Keys.Clear();
+        scene.ClearKeys();
         scene.End = 72;
         scene.Clip = "Showcase";
+        scene.TidyClips();
 
         var bones = BoneSet(rig);
         bool hasBlink = rig.Expressions.Contains("EYE_Close");

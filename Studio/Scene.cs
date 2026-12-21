@@ -110,6 +110,8 @@ public sealed partial class Scene
     public static bool Animated(string k) => k.StartsWith("r/") || k.StartsWith("t/") || k.StartsWith("f/") || k.StartsWith("m/");
     public void Key(int frame)
     {
+        // Recording over a key keeps its easing. A new key starts without any.
+        if (!Keys.ContainsKey(frame)) SetEase(frame, Easing.Linear);
         Keys[frame] = Values.Where(x => Animated(x.Key)).ToDictionary();
         Pending = false;
         BeforePose = null;
@@ -129,6 +131,7 @@ public sealed partial class Scene
     {
         var tracks = Tracks();
         if (!Keys.Remove(frame)) return;
+        SetEase(frame, Easing.Linear);
         foreach (string k in tracks) Values.Remove(k);
         Seek(frame);
     }
@@ -136,12 +139,8 @@ public sealed partial class Scene
     {
         Playhead = (int)t;
         if (Keys.Count == 0) return;
-        var a = Keys.LastOrDefault(k => k.Key <= t, Keys.First());
-        var b = Keys.FirstOrDefault(k => k.Key >= t, Keys.Last());
-        float f = a.Key == b.Key ? 0 : (t - a.Key) / (b.Key - a.Key);
         // A transform added after recording began stays constant until it has its own keys.
-        foreach (string k in tracks ?? Tracks())
-            Values[k] = float.Lerp(a.Value.GetValueOrDefault(k), b.Value.GetValueOrDefault(k), f);
+        Easing.Sample(Keys, Eases, t, tracks ?? Tracks(), Values);
     }
     // Lifts an arm from straight out to the side: 90 is straight up, negative lowers it. A real
     // shoulder barely rises at first, so the collarbone joins in above 30 degrees and gives up to
@@ -172,8 +171,9 @@ public sealed partial class Scene
     public M Local(string id, V origin) => M.CreateScale(Scale(id)) * M.CreateFromQuaternion(Rotation(id)) * M.CreateTranslation(origin + Move(id));
     public void Drop(string id)
     {
-        foreach (var d in Keys.Values.Append(Values))
-            foreach (string k in d.Keys.Where(k => k.Contains("/" + id + "/")).ToArray()) d.Remove(k);
+        foreach (var d in AllPoses())
+            foreach (string k in d.Keys.Where(k => Mentions(k, id)).ToArray()) d.Remove(k);
+        foreach (var clip in OtherClips ?? []) clip.Known.Remove(id);
         Colors.Remove(id);
     }
 }
