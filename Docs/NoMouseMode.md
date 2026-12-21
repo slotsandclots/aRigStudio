@@ -208,6 +208,11 @@ Chest, waist and hips reshape the body and the clothes on it together. `reset ha
 
 ### Animation
 
+For a showcase character with at least two poses, use `physics hair soft` or
+`physics hair flow` to animate the hair. It replaces existing hair rotations
+and records the character's motion at every frame. Use `undo` to return to
+your original keys. Try `recipe lyra`, `showcase-anim`, then `physics hair flow`.
+
 | Instruction | What it does |
 | --- | --- |
 | `wave` | Loads the wave example, replacing the current animation. |

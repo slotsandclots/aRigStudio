@@ -34,11 +34,24 @@ public sealed partial class Session
         if (cmd == "physics")
         {
             if (w.Length < 2)
-                throw Problem("Write it like this: physics settle [steps]   or   physics bake [warmup]   or   physics clear");
+                throw Problem("Try physics settle [steps], physics hair [soft|flow], physics bake [warmup] or physics clear.");
             NeedCharacter("physics");
             string sub = w[1].ToLowerInvariant();
             switch (sub)
             {
+                case "hair":
+                {
+                    if (w.Length > 3 || (w.Length == 3 && !Same(w[2], "soft") && !Same(w[2], "flow")))
+                        throw Problem("Write it like this: physics hair soft   or   physics hair flow");
+                    if (!SpringSolver.HasHair(Scene, Rig) || Scene.Keys.Count < 2)
+                        throw Problem("Record two poses on a character with movable hair first.");
+                    if (Scene.Pending) throw Problem("Save or discard the current pose before adding hair movement.");
+                    Remember();
+                    SpringSolver.BakeHair(Scene, Rig, w.Length == 3 && Same(w[2], "soft"));
+                    Say("Added hair movement across the clip.");
+                    handled = true;
+                    return;
+                }
                 case "settle":
                 {
                     if (w.Length > 3) throw Problem("Write it like this: physics settle [steps]");
@@ -71,7 +84,7 @@ public sealed partial class Session
                     return;
                 }
                 default:
-                    throw Problem($"Unknown physics action \"{w[1]}\". Use: physics settle [steps], physics bake [warmup], or physics clear.");
+                    throw Problem($"Unknown physics action \"{w[1]}\". Try physics settle [steps], physics hair [soft|flow], physics bake [warmup] or physics clear.");
             }
         }
 

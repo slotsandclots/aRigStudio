@@ -141,12 +141,34 @@ public partial class Editor
                 throw new InvalidOperationException("Enter 1 to 2400 frames. Remove later keys before shortening a clip.");
             Change(() => scene.End = n);
         });
+        if (SpringSolver.HasHair(scene, rig))
+        {
+            Section(Inspector, "Hair movement");
+            Hint("Record two poses first. This replaces hair rotations and adds a key on every frame. Undo to restore the original keys.");
+            var hair = Row();
+            B(hair, "Subtle", () => AddHairMotion(true));
+            B(hair, "Flowing", () => AddHairMotion(false));
+            B(Inspector, "Load turn example", () => ReplaceClip(() =>
+            {
+                Stop();
+                Poses.ShowcaseAnim(scene, rig);
+                SpringSolver.BakeHair(scene, rig);
+            }));
+        }
         Section(Inspector, "Create motion");
         Hint("1. Pose a character in Rig or position a shape in Model.\n\n2. Press I to save your first key.\n\n3. Click later on the timeline and change the pose. With Auto key off, press I again.\n\n4. Press Space to play and pause. Drag gold diamonds to change timing.");
         B(Inspector, "Go to rig", () => Switch("Rig"));
         if (rig.Base.Count > 0) B(Inspector, "Load wave example", () => ReplaceClip(Wave), true);
         B(Inspector, "Clear keys", () => ReplaceClip(() => scene.Keys.Clear()));
         Hint("One clip per project. Positions, rotations and facial expressions animate. Shape, size and material changes apply across the clip.");
+    }
+    void AddHairMotion(bool soft)
+    {
+        Stop();
+        if (!Settle()) return;
+        if (scene.Keys.Count < 2) { Say("Record at least two poses first."); return; }
+        Change(() => SpringSolver.BakeHair(scene, rig, soft));
+        Say("Added hair movement. Press Space to preview or Ctrl+Z to undo.");
     }
     void ReplaceClip(Action action)
     {

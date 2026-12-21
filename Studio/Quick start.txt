@@ -120,6 +120,12 @@ Arrow keys step through frames. Space plays and pauses. The timeline uses
 24 frames per second. One project holds one clip. Save As makes a separate take.
 Size, geometry, skin weights and material edits apply to the entire clip.
 
+For a showcase character, open Animate and choose Load turn example.
+Press Space to see the hair follow the turn. To use your own motion, save at
+least two poses first, then choose Subtle or Flowing. This replaces hair
+rotations and records a key on every frame, including the body and face.
+Undo with Ctrl+Z before changing the timing of your original poses.
+
 Keep your work
 
 Use Save for the editable .arig project. Use Browse autosaves to recover one

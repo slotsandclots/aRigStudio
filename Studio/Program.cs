@@ -133,6 +133,17 @@ public partial class Editor
         var restored = Scene.Read(scene.Pack()); rig.Update(restored);
         Require(V.Distance(mesh.Points[^1], rig.Posed[mesh.Id][^1]) > .05f, "Lost skin on save");
         Scene.Write("checks/Bound.glb", Export.Glb(restored, rig));
+        LoadScene(new() { Model = "Empty" }, null);
+        LoadRecipeCharacter("nyx");
+        Poses.ShowcaseAnim(scene, rig);
+        Switch("Animate");
+        Go(24);
+        int keyCount = scene.Keys.Count;
+        AddHairMotion(false);
+        Require(scene.Keys.Count == scene.End + 1 && scene.Playhead == 24, "Hair movement");
+        Capture("hair-motion");
+        History(undo, redo);
+        Require(scene.Keys.Count == keyCount, "Undo hair movement");
         LoadScene(new() { Model = "Mira" }, null); Wave(); Go(24); Switch("Animate"); Capture("wave");
         Scene.Write("checks/Wave.glb", Export.Glb(scene, rig));
         scene.Save("checks/Wave.arig");
