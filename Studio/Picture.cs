@@ -240,6 +240,7 @@ public sealed class Painter
         bool hasExt = !rs.Silhouette && (rs.Look != RenderLook.Classic || rs.Ao > 0.005f);
         bool bilinear = rs.Bilinear;
         var light = AnimeShader.GetLight(rs.Light, rs.LightAzimuth);
+        V classicKey = classic ? ClassicKey(rs, light) : default;
 
         Array.Fill(fb.Depth, float.NegativeInfinity);
         Array.Clear(fb.Hit);
@@ -324,7 +325,7 @@ public sealed class Painter
                 scrPos[i] = ProjPoint(part.World[i], out camPos[i], out invW[i]);
                 var n = V.TransformNormal(part.Directions[i], cam);
                 camNorm[i] = n.LengthSquared() > 1e-12f ? V.Normalize(n) : V.UnitZ;
-                if (classic) cShade[i] = ClassicLight(camNorm[i]);
+                if (classic) cShade[i] = ClassicLight(camNorm[i], classicKey);
             }
 
             prepared.Add(new PreparedSurface(part, key, group, mat, camPos, scrPos, invW, camNorm, cShade, isBlend));
@@ -376,7 +377,7 @@ public sealed class Painter
                 return cn.LengthSquared() > 1e-12f ? V.Normalize(cn) : V.UnitZ;
             }).ToArray() : null;
 
-            float[]? smoothShade = (classic && smoothNorms != null) ? smoothNorms.Select(ClassicLight).ToArray() : null;
+            float[]? smoothShade = (classic && smoothNorms != null) ? smoothNorms.Select(n => ClassicLight(n, classicKey)).ToArray() : null;
             int propGroup = table.Count;
             int layer = table.Count;
             var customPaint = !hair ? p.PaintSurface() : null;
@@ -396,7 +397,7 @@ public sealed class Painter
                     faceNorm = n.Z < 0 ? -n : n;
                     if (faceNorm.LengthSquared() > 1e-12f) faceNorm = V.Normalize(faceNorm);
                     else faceNorm = V.UnitZ;
-                    if (classic) l = ClassicLight(faceNorm);
+                    if (classic) l = ClassicLight(faceNorm, classicKey);
                 }
                 var paint = hair || (portrait != null && p.PortraitFront(f)) ? portrait : (hasCustomFaceUvs ? customPaint : null);
                 var faceUvs = paint == customPaint && hasCustomFaceUvs ? p.FaceUvs![i] : null;
@@ -917,6 +918,7 @@ public sealed class Painter
 
         bool bilinear = rs.Bilinear;
         bool classic = rs.Look == RenderLook.Classic;
+        V classicKey = classic ? ClassicKey(rs, light) : default;
         int minScreenY = h, maxScreenY = -1;
 
         V ProjRefl(V world, out V camPos, out float invW)
@@ -1029,7 +1031,7 @@ public sealed class Painter
                         int shaded;
                         if (classic)
                         {
-                            shaded = AnimeShader.PackRgb(albedo * ClassicLight(n));
+                            shaded = AnimeShader.PackRgb(albedo * ClassicLight(n, classicKey));
                         }
                         else
                         {
@@ -1418,7 +1420,15 @@ public sealed class Painter
         return (r << 16) | (g << 8) | b;
     }
 
-    static float ClassicLight(V n) => Math.Clamp(.80f + .29f * V.Dot(n, new(-.42f, .66f, .62f)), .55f, 1.06f);
+    static V ClassicKey(RenderSettings rs, in AnimeShader.LightRig light)
+    {
+        if (rs.Light != LightPreset.Studio) return light.KeyDir;
+        // Preserve the original Classic studio direction and intensity at zero rotation.
+        V studio = new(-.42f, .66f, .62f);
+        return V.TransformNormal(studio, M.CreateRotationY(rs.LightAzimuth * (MathF.PI / 180f)));
+    }
+
+    static float ClassicLight(V n, V key) => Math.Clamp(.80f + .29f * V.Dot(n, key), .55f, 1.06f);
     static int Tint(int c, int t) => (((c >> 16 & 255) * (t >> 16 & 255) / 255) << 16) + (((c >> 8 & 255) * (t >> 8 & 255) / 255) << 8) + (c & 255) * (t & 255) / 255;
     static int Shade(int c, float l) => Math.Min(255, (int)((c >> 16 & 255) * l)) * 65536 + Math.Min(255, (int)((c >> 8 & 255) * l)) * 256 + Math.Min(255, (int)((c & 255) * l));
 
