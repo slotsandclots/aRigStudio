@@ -379,6 +379,8 @@ public sealed class Painter
             float[]? smoothShade = (classic && smoothNorms != null) ? smoothNorms.Select(ClassicLight).ToArray() : null;
             int propGroup = table.Count;
             int layer = table.Count;
+            var customPaint = !hair ? p.PaintSurface() : null;
+            bool hasCustomFaceUvs = customPaint != null && p.FaceUvs != null && p.FaceUvs.Count == p.Faces.Count;
             if (hair) table.Add((owner, -2));
 
             for (int i = 0; i < p.Faces.Count; i++)
@@ -396,12 +398,14 @@ public sealed class Painter
                     else faceNorm = V.UnitZ;
                     if (classic) l = ClassicLight(faceNorm);
                 }
-                var paint = hair || (portrait != null && p.PortraitFront(f)) ? portrait : null;
+                var paint = hair || (portrait != null && p.PortraitFront(f)) ? portrait : (hasCustomFaceUvs ? customPaint : null);
+                var faceUvs = paint == customPaint && hasCustomFaceUvs ? p.FaceUvs![i] : null;
                 int baseCol = paint == null ? col : 0xffffff;
                 bool isWeightView = !hair && WeightPaintBone.Length > 0 && owner == Selected && p.Skin != null;
                 if (isWeightView)
                 {
                     paint = null;
+                    faceUvs = null;
                     baseCol = WeightPaint.HeatColor(WeightPaint.FaceWeight(p, i, WeightPaintBone));
                 }
                 else if (!hair && Sculpting && owner == Selected && p.Mask is { Length: > 0 })
@@ -416,19 +420,22 @@ public sealed class Painter
                 void DrawFace(int a, int b, int c)
                 {
                     int ia = f[a], ib = f[b], ic = f[c];
+                    Vector2 uva = faceUvs != null ? faceUvs[a] : (paint?.Uv.Length > 0 ? paint.Uv[ia] : default);
+                    Vector2 uvb = faceUvs != null ? faceUvs[b] : (paint?.Uv.Length > 0 ? paint.Uv[ib] : default);
+                    Vector2 uvc = faceUvs != null ? faceUvs[c] : (paint?.Uv.Length > 0 ? paint.Uv[ic] : default);
                     if (classic)
                     {
-                        TriangleClassic(fb, verts[ia], verts[ib], verts[ic], invW[ia], invW[ib], invW[ic],
+                        TriangleClassicUv(fb, verts[ia], verts[ib], verts[ic], invW[ia], invW[ib], invW[ic],
                             key, baseCol, paint,
                             smoothShade?[ia] ?? l, smoothShade?[ib] ?? l, smoothShade?[ic] ?? l,
-                            ia, ib, ic, isSel, persp, bilinear, false, 1f);
+                            uva, uvb, uvc, isSel, persp, bilinear, false, 1f);
                     }
                     else
                     {
                         V na = smoothNorms?[ia] ?? faceNorm;
                         V nb = smoothNorms?[ib] ?? faceNorm;
                         V nc = smoothNorms?[ic] ?? faceNorm;
-                        var mat = hair ? propMat : (paint != null ? new AnimeShader.PreparedMaterial(new MaterialStyle
+                        var mat = hair ? propMat : (paint != null && paint == portrait ? new AnimeShader.PreparedMaterial(new MaterialStyle
                         {
                             Roughness = 0.72f, Specular = 0.05f, Rim = 0.28f, Sss = 0.55f, ShadowTint = 0xdfa6a8, ShadowShift = 0.08f
                         }, "skin_face") : propMat);
@@ -437,9 +444,7 @@ public sealed class Painter
                             camPos[ia], camPos[ib], camPos[ic],
                             invW[ia], invW[ib], invW[ic],
                             na, nb, nc,
-                            paint?.Uv.Length > 0 ? paint.Uv[ia] : default,
-                            paint?.Uv.Length > 0 ? paint.Uv[ib] : default,
-                            paint?.Uv.Length > 0 ? paint.Uv[ic] : default,
+                            uva, uvb, uvc,
                             key, propGroup, AnimeShader.UnpackRgb(baseCol), paint, mat, rs, light,
                             persp, distD, bilinear, false, false, isSel);
                     }

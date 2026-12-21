@@ -155,6 +155,34 @@ public partial class Editor
         B(maskRow, "Grow", () => Change(() => { p.GrowMask(false); }));
         B(maskRow, "Subdivide unmasked", () => Change(() => { p.SubdivideUnmasked(); ClearFace(); }));
 
+        Section(Inspector, "Shape keys (morph targets)");
+        var skHeadRow = Row();
+        B(skHeadRow, "Basis", () => { p.ActiveShapeKey = null; Refresh(); }, string.IsNullOrEmpty(p.ActiveShapeKey));
+        foreach (string sk in p.ShapeKeyNames())
+        {
+            string key = sk;
+            B(skHeadRow, key, () => { p.ActiveShapeKey = key; scene.Values[Prop.ShapeKeyParam(p.Id, key)] = 1f; Refresh(); },
+                string.Equals(p.ActiveShapeKey, key, StringComparison.Ordinal));
+        }
+        Field("NewShapeKey", name => Change(() =>
+        {
+            p.AddShapeKey(name);
+            p.ActiveShapeKey = name.Trim();
+            scene.Values[Prop.ShapeKeyParam(p.Id, name.Trim())] = 1f;
+            Say($"Created shape key \"{name.Trim()}\". Sculpt strokes now edit this morph target.");
+        }));
+        foreach (string sk in p.ShapeKeyNames())
+        {
+            string key = sk;
+            Slide(key, Prop.ShapeKeyParam(p.Id, key), 0f, 1f, 0f);
+            var skActions = Row();
+            B(skActions, $"Reset {key}", () => Change(() => { p.ResetShapeKey(key); }));
+            B(skActions, $"Delete {key}", () => Change(() => { p.RemoveShapeKey(key); scene.Values.Remove(Prop.ShapeKeyParam(p.Id, key)); }));
+        }
+        Hint(string.IsNullOrEmpty(p.ActiveShapeKey)
+            ? "Editing Basis mesh. Add or pick a shape key to sculpt non-destructive morph targets exported to GLB."
+            : $"Sculpting shape key \"{p.ActiveShapeKey}\" (Basis is locked). Switch back to Basis anytime.");
+
         Section(Inspector, "Surface & Voxel Remesh");
         row = Row();
         B(row, "Subdivide", () => Change(() => { p.Subdivide(); ClearFace(); }));
@@ -199,7 +227,8 @@ public partial class Editor
         Remember();
         strokeTravel = 0;
         p.Pairs();
-        stroke = new(p, p.Neighbors(), View.SurfaceAt(pt), face, brush, inverse, p.Points.ToArray());
+        var startPts = string.IsNullOrEmpty(p.ActiveShapeKey) ? p.Points.ToArray() : p.EvaluateShapeKeys(scene, includeActivePreview: true);
+        stroke = new(p, p.Neighbors(), View.SurfaceAt(pt), face, brush, inverse, startPts);
         if (brush != "Grab") Stamp(stroke, pt, V.Zero);
     }
     static V Reflect(V v) => new(-v.X, v.Y, v.Z);
@@ -232,7 +261,8 @@ public partial class Editor
         var matrix = p.Skin == null ? rig.World[p.Id] : M.Identity;
         if (!M.Invert(matrix, out var inv)) return;
         float radius = size / View.Unit;
-        V[] source = grab ? s.Initial : p.Points.ToArray();
+        V[] currentPts = string.IsNullOrEmpty(p.ActiveShapeKey) ? p.Points.ToArray() : p.EvaluateShapeKeys(scene, includeActivePreview: true);
+        V[] source = grab ? s.Initial : currentPts;
         V[] world = source.Select(v => V.Transform(v, matrix)).ToArray();
         V[] normals = p.Normals(world);
         V plane = p.Normal(face, world);
@@ -303,7 +333,16 @@ public partial class Editor
             }
             if (unmatched) Say("Some points have no matching partner. Only the brushed side changed there.");
         }
-        foreach (var (i, value) in changes) p.Points[i] = source[i] + value.delta;
+        if (!string.IsNullOrEmpty(p.ActiveShapeKey))
+        {
+            var keyArr = p.AddShapeKey(p.ActiveShapeKey);
+            foreach (var (i, value) in changes)
+                keyArr[i] = (source[i] + value.delta) - p.Points[i];
+        }
+        else
+        {
+            foreach (var (i, value) in changes) p.Points[i] = source[i] + value.delta;
+        }
         p.Smooth = true;
         if (redraw) Draw(true);
     }
