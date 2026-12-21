@@ -773,4 +773,48 @@ public class RenderTests : IDisposable
         Assert.Equal(0, harshBlackPixels);
         Assert.True(softSlatePixels >= 1, $"Expected delicate cool silver-slate interior strand line on silver hair (found {softSlatePixels})");
     }
+
+    [Fact]
+    public void Phase4DualLobeSkinGetsSculptedCreviceValleyAndUpperDomeContrastWithoutCheekArtifacts()
+    {
+        // Build two curved skin hemispheres meeting at x = 0 to form a concave 3D cleavage valley.
+        var rig = new Rig("Empty");
+        var style = new MaterialStyle { Roughness = 0.62f, Specular = 0.10f, Rim = 0.25f, ShadowTint = 0, Outline = true };
+        rig.Parts.Add(MakeSphere("skin_body", new(-0.11f, 0.90f, 0f), 0.13f, 0xFFE2D4, style, rings: 20, segs: 28));
+        rig.Parts.Add(MakeSphere("skin_body", new(0.11f, 0.90f, 0f), 0.13f, 0xFFE2D4, style, rings: 20, segs: 28));
+
+        var scene = new Scene
+        {
+            Model = "Empty",
+            Render = new RenderSettings
+            {
+                Look = RenderLook.Anime, Light = LightPreset.Studio, Outlines = true,
+                OutlineWidth = 1.0f, OutlineColor = 0x161220, Ao = 0.70f
+            }
+        };
+        var painter = new Painter { Spin = 0, Tilt = 0, Grid = false, Center = new(0, 0.90f, 0), Zoom = 3.2f };
+        painter.Draw(scene, rig, 160, 160);
+
+        // 1. Center cleavage valley (x=80, y=80) is distinctly sculpted darker than upper lobe dome (x=54, y=64) while staying warm (R > B).
+        var (vr, vg, vb) = Unpack(painter.Rgb[80 * 160 + 80]);
+        var (ur, ug, ub) = Unpack(painter.Rgb[64 * 160 + 54]);
+        var (lr, lg, lb) = Unpack(painter.Rgb[106 * 160 + 54]);
+        Assert.True(ur > vr + 20, $"Cleavage valley should be sculpted deeper than upper bust dome (upperR={ur}, valleyR={vr})");
+        Assert.True(ur > lr + 20, $"Upper bust dome should be brighter than underbust curve (upperR={ur}, underR={lr})");
+        Assert.True(vr > vb + 8, $"Cleavage crevice shading must remain warm skin-tinted, not muddy grey: RGB({vr},{vg},{vb})");
+
+        // 2. A single smooth convex skin sphere (cheek/face) must have ZERO dark interior outline artifacts across its center.
+        var faceRig = new Rig("Empty");
+        faceRig.Parts.Add(MakeSphere("skin_face", new(0, 0.90f, 0f), 0.22f, 0xFFE2D4, style, rings: 24, segs: 32));
+        painter.Zoom = 2.2f;
+        painter.Draw(scene, faceRig, 160, 160);
+        int darkCheekPixels = 0;
+        for (int y = 65; y <= 95; y++)
+            for (int x = 65; x <= 95; x++)
+            {
+                var (r, g, b) = Unpack(painter.Rgb[y * 160 + x]);
+                if (r < 140) darkCheekPixels++;
+            }
+        Assert.Equal(0, darkCheekPixels);
+    }
 }
