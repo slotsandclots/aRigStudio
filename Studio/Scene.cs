@@ -92,7 +92,7 @@ public sealed class Scene
         Write(path, System.Text.Encoding.UTF8.GetBytes(json));
     }
     // Keys store a complete pose. Shape and material edits remain global.
-    public static bool Animated(string k) => k.StartsWith("r/") || k.StartsWith("t/") || k.StartsWith("f/");
+    public static bool Animated(string k) => k.StartsWith("r/") || k.StartsWith("t/") || k.StartsWith("f/") || k.StartsWith("m/");
     public void Key(int frame)
     {
         Keys[frame] = Values.Where(x => Animated(x.Key)).ToDictionary();

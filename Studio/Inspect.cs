@@ -432,6 +432,37 @@ public partial class Editor
         }
         B(Inspector, "Restore original", () => Change(() => scene.Colors.Remove(material)));
         Hint("Textured surfaces keep their original pattern. White removes the tint.");
+
+        if (scene.Props.FirstOrDefault(p => p.Id == material) is { } paintProp)
+        {
+            Section(Inspector, "UV Unwrap & 3D Texture Paint");
+            var uvRow = Row();
+            foreach (var (lbl, proj) in new[] { ("Front/Back", "frontback"), ("Box", "box"), ("Cylindrical", "cylindrical"), ("Spherical", "spherical") })
+                B(uvRow, lbl, () => Change(() => { paintProp.UnwrapUvs(proj); Say($"Unwrapped \"{paintProp.Name}\" UVs ({lbl})."); }));
+            B(Inspector, texturePainting ? "3D Texture paint   •   On" : "3D Texture paint   •   Off", () =>
+            {
+                texturePainting = !texturePainting;
+                if (texturePainting && !paintProp.HasPaintTexture)
+                {
+                    Remember();
+                    int baseRgb = Convert.ToInt32(hex, 16);
+                    paintProp.InitTexturePaint(512, baseRgb, "frontback");
+                }
+                Refresh();
+                if (texturePainting) Say($"3D texture painting \"{paintProp.Name}\" with #{hex}. Drag on mesh to paint.");
+            }, texturePainting);
+            if (texturePainting)
+            {
+                var tpRow = Row();
+                foreach (string tm in TexturePaint.Modes)
+                    B(tpRow, tm, () => { texturePaintMode = tm; Inspect(); }, texturePaintMode == tm);
+                Setting("Brush radius", size, 6, 180, v => { size = v; View.Radius = v; View.InvalidateVisual(); }, "0 px");
+                Setting("Strength", texturePaintStrength, 0.05f, 1f, v => texturePaintStrength = v);
+                B(Inspector, symmetry ? "Mirror X   •   On" : "Mirror X   •   Off", () => { symmetry = !symmetry; Refresh(); }, symmetry);
+                B(Inspector, "Reset paint canvas", () => Change(() => { paintProp.InitTexturePaint(512, Convert.ToInt32(hex, 16), "frontback"); }));
+                Hint("Pick any palette color above and paint directly on the 3D mesh. Alt+drag orbits.");
+            }
+        }
     }
     void Skeleton()
     {

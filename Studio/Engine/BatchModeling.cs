@@ -182,6 +182,100 @@ public sealed partial class Session
                 handled = true;
                 return;
             }
+            case "unwrap":
+            {
+                var p = NeedProp("unwrap");
+                string proj = w.Length >= 2 ? w[1] : "frontback";
+                Remember();
+                p.UnwrapUvs(proj);
+                Say($"Unwrapped \"{p.Name}\" UVs ({proj}, {p.FaceUvs?.Count ?? 0} faces).");
+                handled = true;
+                return;
+            }
+            case "texpaint-init":
+            {
+                var p = NeedProp("texpaint-init");
+                int sz = w.Length >= 2 ? (int)Number(w[1]) : 512;
+                int rgb = w.Length >= 3 ? RecipeColor.Parse(w[2], 0xD8DCE4) : 0xD8DCE4;
+                string proj = w.Length >= 4 ? w[3] : "frontback";
+                Remember();
+                p.InitTexturePaint(sz, rgb, proj);
+                Say($"Initialized {sz}x{sz} 3D texture paint canvas on \"{p.Name}\".");
+                handled = true;
+                return;
+            }
+            case "texpaint-dab":
+            {
+                var p = NeedProp("texpaint-dab");
+                if (w.Length < 8) throw Problem("Write it like this: texpaint-dab <mode> <hex> <x> <y> <z> <radius> <strength>");
+                string tpMode = w[1];
+                int rgb = RecipeColor.Parse(w[2], 0xFF4060);
+                V center = new(Number(w[3]), Number(w[4]), Number(w[5]));
+                float rad = Number(w[6]), str = Number(w[7]);
+                Remember();
+                int n = TexturePaint.PaintDab(p, center, rad, rgb, str, tpMode, true, Rig.Posed[p.Id]);
+                Say($"Painted {n} texels on \"{p.Name}\" ({tpMode} #{rgb:X6}).");
+                handled = true;
+                return;
+            }
+            case "shapekey-add":
+            {
+                var p = NeedProp("shapekey-add");
+                if (w.Length < 2) throw Problem("Write it like this: shapekey-add Smile");
+                Remember();
+                p.AddShapeKey(w[1]);
+                p.ActiveShapeKey = w[1];
+                Scene.Values[Prop.ShapeKeyParam(p.Id, w[1])] = 1f;
+                Rig.Update(Scene);
+                Say($"Added shape key \"{w[1]}\" on \"{p.Name}\".");
+                handled = true;
+                return;
+            }
+            case "shapekey-edit":
+            {
+                var p = NeedProp("shapekey-edit");
+                if (w.Length < 2) throw Problem("Write it like this: shapekey-edit Smile   (or: shapekey-edit basis)");
+                p.ActiveShapeKey = Same(w[1], "basis") ? null : w[1];
+                if (p.ActiveShapeKey != null) p.AddShapeKey(p.ActiveShapeKey);
+                Say(p.ActiveShapeKey == null ? $"Switched \"{p.Name}\" to Basis editing." : $"Editing shape key \"{p.ActiveShapeKey}\".");
+                handled = true;
+                return;
+            }
+            case "shapekey-set":
+            {
+                var p = NeedProp("shapekey-set");
+                if (w.Length < 3) throw Problem("Write it like this: shapekey-set Smile 0.8");
+                float val = Math.Clamp(Number(w[2]), 0f, 1f);
+                Remember();
+                Scene.Values[Prop.ShapeKeyParam(p.Id, w[1])] = val;
+                Posed();
+                Say($"Set shape key \"{w[1]}\" to {val:0.##}.");
+                handled = true;
+                return;
+            }
+            case "shapekey-reset":
+            {
+                var p = NeedProp("shapekey-reset");
+                if (w.Length < 2) throw Problem("Write it like this: shapekey-reset Smile");
+                Remember();
+                p.ResetShapeKey(w[1]);
+                Rig.Update(Scene);
+                Say($"Reset shape key \"{w[1]}\".");
+                handled = true;
+                return;
+            }
+            case "shapekey-remove":
+            {
+                var p = NeedProp("shapekey-remove");
+                if (w.Length < 2) throw Problem("Write it like this: shapekey-remove Smile");
+                Remember();
+                p.RemoveShapeKey(w[1]);
+                Scene.Values.Remove(Prop.ShapeKeyParam(p.Id, w[1]));
+                Rig.Update(Scene);
+                Say($"Removed shape key \"{w[1]}\".");
+                handled = true;
+                return;
+            }
         }
     }
 }

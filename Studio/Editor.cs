@@ -275,11 +275,21 @@ public partial class Editor : Window
     {
         if (update) rig.Update(scene);
         if (Previewing) { UpdatePreview(); return; }
-        View.Sculpting = mode == "Sculpt"; View.WeightPainting = mode == "Rig" && weightPainting && Current?.Skin != null;
+        View.Sculpting = mode == "Sculpt";
+        View.WeightPainting = mode == "Rig" && weightPainting && Current?.Skin != null;
+        View.TexturePainting = mode == "Materials" && texturePainting && scene.Props.Any(p => p.Id == material);
         View.WeightPaintBone = View.WeightPainting ? bone : "";
         View.Radius = size; View.Mirror = symmetry && !EditingPortrait;
         if (EditingPortrait) View.Hover = null;
-        if (View.Sculpting && Current is { Skin: not null } clay) rig.Posed[clay.Id] = clay.Points.ToArray();
+        if (View.Sculpting && Current is { } clay)
+        {
+            if (clay.Skin != null) rig.Posed[clay.Id] = clay.EvaluateShapeKeys(scene, includeActivePreview: true);
+            else if (!string.IsNullOrEmpty(clay.ActiveShapeKey))
+            {
+                var wMat = rig.World[clay.Id];
+                rig.Posed[clay.Id] = clay.EvaluateShapeKeys(scene, includeActivePreview: true).Select(v => V.Transform(v, wMat)).ToArray();
+            }
+        }
         View.Selected = mode == "Materials" ? material : selected;
         View.ShowRig = mode == "Rig"; View.Bone = bone; View.Render(scene, rig);
     }

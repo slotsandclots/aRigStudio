@@ -3,11 +3,11 @@ namespace Studio;
 public partial class Editor
 {
     Point start, last;
-    bool moved, edit, whole, reshape, paintingWeights;
+    bool moved, edit, whole, reshape, paintingWeights, paintingTexture;
     string draggedJoint = "";
-    bool weightPainting;
-    string weightPaintMode = "Add";
-    float weightPaintStrength = 0.45f, weightPaintTarget = 1.0f;
+    bool weightPainting, texturePainting;
+    string weightPaintMode = "Add", texturePaintMode = "Brush";
+    float weightPaintStrength = 0.45f, weightPaintTarget = 1.0f, texturePaintStrength = 0.80f;
 
     List<int> ActiveFaceSelection(Prop p)
     {
@@ -31,12 +31,42 @@ public partial class Editor
         if (n > 0) Draw(true);
     }
 
+    void PaintTextureAt(Prop p, Point pt)
+    {
+        var hit = View.Pick(pt);
+        if (hit.id != p.Id || hit.face < 0) return;
+        V center = View.SurfaceAt(pt);
+        float radius = size / View.Unit;
+        string hex = scene.Colors.GetValueOrDefault(p.Id, "94B8EB");
+        int rgb = Convert.ToInt32(hex, 16);
+        if (texturePaintMode == "Eyedropper")
+        {
+            int sampled = TexturePaint.SampleColorAt(p, center, rig.Posed[p.Id]);
+            scene.Colors[p.Id] = sampled.ToString("X6");
+            texturePaintMode = "Brush";
+            Refresh();
+            Say($"Sampled color #{sampled:X6}.");
+            return;
+        }
+        string modeNow = Keyboard.Modifiers.HasFlag(ModifierKeys.Control) ? "Erase" : texturePaintMode;
+        int n = TexturePaint.PaintDab(p, center, radius, rgb, texturePaintStrength, modeNow, symmetry, rig.Posed[p.Id]);
+        if (n > 0) Draw(false);
+    }
+
     void StartDrag(object sender, MouseButtonEventArgs e)
     {
         Stop(); Keyboard.ClearFocus(); View.CaptureMouse();
         start = last = e.GetPosition(View); moved = false;
         whole = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
-        edit = false; paintingWeights = false; draggedJoint = "";
+        edit = false; paintingWeights = false; paintingTexture = false; draggedJoint = "";
+        if (mode == "Materials" && texturePainting && e.ChangedButton == MouseButton.Left && !Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)
+            && scene.Props.FirstOrDefault(p => p.Id == material) is { } tp && View.Pick(start) is { face: >= 0 } tpHit && tpHit.id == tp.Id)
+        {
+            Remember();
+            paintingTexture = true;
+            PaintTextureAt(tp, start);
+            return;
+        }
         if (mode == "Sculpt" && !EditingPortrait && e.ChangedButton == MouseButton.Left && !Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)
             && Current is { } sculpt && View.Pick(start) is { face: >= 0 } hit && hit.id == selected)
         {
@@ -63,12 +93,17 @@ public partial class Editor
     }
     void MoveDrag(object sender, MouseEventArgs e)
     {
-        if ((mode == "Sculpt" && !EditingPortrait) || (mode == "Rig" && weightPainting)) { View.Hover = e.GetPosition(View); View.InvalidateVisual(); }
+        if ((mode == "Sculpt" && !EditingPortrait) || (mode == "Rig" && weightPainting) || (mode == "Materials" && texturePainting)) { View.Hover = e.GetPosition(View); View.InvalidateVisual(); }
         if (!View.IsMouseCaptured) return;
         Point pt = e.GetPosition(View);
         if (!moved && (pt - start).Length < 3) return;
         float dx = (float)(pt.X - last.X), dy = (float)(pt.Y - last.Y);
         var previous = last; last = pt;
+        if (paintingTexture && scene.Props.FirstOrDefault(p => p.Id == material) is { } tp)
+        {
+            if (e.LeftButton == MouseButtonState.Pressed) PaintTextureAt(tp, pt);
+            moved = true; return;
+        }
         if (paintingWeights && Current is { Skin: not null } wp)
         {
             if (e.LeftButton == MouseButtonState.Pressed) PaintWeightAt(wp, pt);
@@ -135,6 +170,7 @@ public partial class Editor
     }
     void EndDrag(object sender, MouseButtonEventArgs e)
     {
+        if (paintingTexture) { paintingTexture = false; View.ReleaseMouseCapture(); Inspect(); return; }
         if (paintingWeights) { paintingWeights = false; View.ReleaseMouseCapture(); Inspect(); return; }
         if (stroke != null) { stroke = null; View.ReleaseMouseCapture(); Inspect(); return; }
         View.ReleaseMouseCapture();

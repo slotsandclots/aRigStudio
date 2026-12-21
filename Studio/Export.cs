@@ -1587,19 +1587,25 @@ public static class Export
             addNode(p.Id, p.Name, p.Parent);
             string color = s.Colors.GetValueOrDefault(p.Id, "94B8EB");
             var hairMap = hairMaps.GetValueOrDefault(p);
-            var map = hairMap ?? p.PortraitSurface(Convert.ToInt32(color, 16));
-            if (map != null && map.Uv.Length != p.Points.Count)
+            var portraitMap = hairMap == null ? p.PortraitSurface(Convert.ToInt32(color, 16)) : null;
+            var customPaint = hairMap == null && portraitMap == null ? p.PaintSurface() : null;
+            bool hasFaceUvs = customPaint != null && p.FaceUvs != null && p.FaceUvs.Count == p.Faces.Count;
+            var map = hairMap ?? portraitMap ?? (hasFaceUvs ? customPaint : null);
+            if (map != null && !hasFaceUvs && map.Uv.Length != p.Points.Count)
                 throw new InvalidDataException("Texture coordinates must match the mesh points.");
-            // Portraits mask the back of the head. Hair uses its map on every face.
-            var front = map == null || hairMap != null ? null : p.Faces.Select(p.PortraitFront).ToArray();
+            // Portraits mask the back of the head. Hair and 3D-painted props use their map on every face.
+            var front = map == null || hairMap != null || hasFaceUvs ? null : p.Faces.Select(p.PortraitFront).ToArray();
             var uv = map == null ? null : new List<Vector2>();
             var backCopies = new Dictionary<int, int>();
             var influences = new List<Influence>();
+            var srcVertIndices = new List<int>();
             var pos = new List<V>(); var normals = new List<V>(); var indices = new List<int>();
             V low = new(float.MaxValue), high = new(float.MinValue);
-            if (p.Smooth)
+            var smoothNorms = p.Smooth ? p.Normals(p.Points) : null;
+            if (p.Smooth && !hasFaceUvs)
             {
-                pos.AddRange(p.Points); normals.AddRange(p.Normals(p.Points));
+                pos.AddRange(p.Points); normals.AddRange(smoothNorms!);
+                for (int vi = 0; vi < p.Points.Count; vi++) srcVertIndices.Add(vi);
                 if (p.Skin != null) influences.AddRange(p.Skin.Weights);
                 if (hairMap != null) uv!.AddRange(hairMap.Uv);
                 else if (map != null)
@@ -1618,7 +1624,7 @@ public static class Export
                 if (backCopies.TryGetValue(j, out int copy)) return copy;
                 copy = pos.Count;
                 backCopies.Add(j, copy);
-                pos.Add(pos[j]); normals.Add(normals[j]); uv.Add(Vector2.Zero);
+                pos.Add(pos[j]); normals.Add(normals[j]); uv.Add(Vector2.Zero); srcVertIndices.Add(j);
                 if (p.Skin != null) influences.Add(influences[j]);
                 return copy;
             }
@@ -1626,7 +1632,7 @@ public static class Export
             {
                 var f = p.Faces[i]; int start = pos.Count;
                 bool back = front != null && !front[i];
-                if (p.Smooth)
+                if (p.Smooth && !hasFaceUvs)
                 {
                     foreach (var (a, b, c) in Polygon.Triangles(p, i))
                     {
@@ -1635,11 +1641,14 @@ public static class Export
                     }
                     continue;
                 }
-                var n = p.Normal(i);
-                foreach (int j in f)
+                var flatN = smoothNorms == null ? p.Normal(i) : default;
+                for (int k = 0; k < f.Length; k++)
                 {
-                    var v = p.Points[j]; pos.Add(v); normals.Add(n);
-                    uv?.Add(back ? Vector2.Zero : map!.Uv[j]);
+                    int j = f[k];
+                    var v = p.Points[j]; pos.Add(v); normals.Add(smoothNorms != null ? smoothNorms[j] : flatN);
+                    srcVertIndices.Add(j);
+                    if (hasFaceUvs) uv!.Add(p.FaceUvs![i][k]);
+                    else uv?.Add(back ? Vector2.Zero : map!.Uv[j]);
                     if (p.Skin != null) influences.Add(p.Skin.Weights[j]);
                     low = V.Min(v, low); high = V.Max(v, high);
                 }
@@ -1673,6 +1682,37 @@ public static class Export
                 primitive["attributes"]!["JOINTS_0"] = jointAccessor;
                 primitive["attributes"]!["WEIGHTS_0"] = buf.Vec4(weights, "VEC4", 5126, 34962, null, null);
             }
+            // Export authored Prop.ShapeKeys as native glTF 2.0 morph targets!
+            JsonArray? propTargetNames = null;
+            float[]? propMorphWeights = null;
+            if (p.ShapeKeys is { Count: > 0 } skMap)
+            {
+                var targets = new JsonArray();
+                propTargetNames = new JsonArray();
+                var wList = new List<float>();
+                foreach (string skName in p.ShapeKeyNames())
+                {
+                    var srcDeltas = skMap[skName];
+                    if (srcDeltas.Length != p.Points.Count) continue;
+                    var outDeltas = new V[pos.Count];
+                    V dMin = new(float.MaxValue), dMax = new(float.MinValue);
+                    for (int vi = 0; vi < pos.Count; vi++)
+                    {
+                        V d = srcDeltas[srcVertIndices[vi]];
+                        outDeltas[vi] = d;
+                        dMin = V.Min(dMin, d); dMax = V.Max(dMax, d);
+                    }
+                    int tAcc = buf.Vec3(outDeltas, "VEC3", 5126, 34962, XYZ(dMin), XYZ(dMax));
+                    targets.Add(J(new { POSITION = tAcc }));
+                    propTargetNames.Add(skName);
+                    wList.Add(s.Get(Prop.ShapeKeyParam(p.Id, skName), 0f));
+                }
+                if (targets.Count > 0)
+                {
+                    primitive["targets"] = targets;
+                    propMorphWeights = wList.ToArray();
+                }
+            }
             var material = J(new
             {
                 name = p.Name,
@@ -1692,7 +1732,13 @@ public static class Export
             }
             materials.Add(material);
             nodes[ids[p.Id]]!["mesh"] = meshes.Count;
-            meshes.Add(J(new { name = p.Name, primitives = new[] { primitive } }));
+            var meshObj = J(new { name = p.Name, primitives = new[] { primitive } });
+            if (propTargetNames != null && propMorphWeights != null)
+            {
+                meshObj["weights"] = J(propMorphWeights);
+                meshObj["extras"] = new JsonObject { ["targetNames"] = propTargetNames };
+            }
+            meshes.Add(meshObj);
         }
     }
 

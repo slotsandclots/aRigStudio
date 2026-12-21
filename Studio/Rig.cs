@@ -280,7 +280,8 @@ public sealed partial class Rig
         foreach (var p in s.Props)
         {
             World.Add(p.Id, s.Local(p.Id, default) * Parent(p.Parent));
-            Posed[p.Id] = p.Points.Select((v, i) => V.Transform(v, ForPoint(p, i))).ToArray();
+            var morphed = p.EvaluateShapeKeys(s, includeActivePreview: false);
+            Posed[p.Id] = morphed.Select((v, i) => V.Transform(v, ForPoint(p, i))).ToArray();
         }
         var face = Face(s);
         Style(s);
