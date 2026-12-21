@@ -220,6 +220,16 @@ Once a project has an animation, a pose or face change is recorded at the curren
 
 `undo` takes back the last change. `undo 3` takes back the last three. Every instruction above counts as one change. Saving and making pictures do not.
 
+### Editable islands
+
+`island` adds a small island at the origin of the current scene. It keeps the existing objects and animation. Use `new Empty` first for a standalone landscape. Blender is optional for this workflow.
+
+Use `island 42 7 6` to choose a layout number (0–9999), approximate beach radius in metres (4–12), and number of trees (0–12), in that order. Changing the layout varies the shore and scenery. The centre is level at ground height. The lagoon is decorative solid geometry.
+
+The result is a collection of editable meshes. `undo` removes the whole addition immediately after generation. Mesh commands work on the last rock. Use `list` for individual surface names and `color Meadow #86C478` to recolour the grass. With one generated figure in an Empty scene, `fit`, `shape`, `paint` and `hair` still target that figure alongside scenery.
+
+`render overview island.png 1200 800` frames a whole scene from above at an angle. See [the example](examples/island.txt).
+
 ### Save and look
 
 | Instruction | What it does |

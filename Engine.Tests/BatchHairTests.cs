@@ -43,7 +43,13 @@ public class BatchHairTests
         Assert.Throws<InvalidOperationException>(() => s.Run("hair on"));
         Assert.Null(s.Scene.Props[0].Hair);
         s.Scene.Props.Add(new Figure().Create(true));
+        // A cube or landscape is unambiguous. Only the figure should get hair.
+        s.Run("hair on");
+        Assert.Null(s.Scene.Props[0].Hair);
+        Assert.NotNull(s.Scene.Props[1].Hair);
+        s.Scene.Props.Add(new Figure().Create(true));
         Assert.Throws<InvalidOperationException>(() => s.Run("hair on"));
+        Assert.Null(s.Scene.Props[2].Hair);
     }
 
     [Fact]

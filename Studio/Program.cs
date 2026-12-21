@@ -95,6 +95,17 @@ public partial class Editor
         Require(scene.Model == "Wren" && rig.Base.Count >= 23 && rig.Parts.Count > 0, "Wren starter");
         CloseUp(); Capture("wren-face");
         Camera(MathF.PI, .1f); Capture("wren-back");
+        var beforeIsland = scene.Pack();
+        AddIsland(42, 7, 6);
+        Require(Current?.Name == "Meadow" && mode == "Model" && View.Zoom < .4f, "Island selection and framing");
+        string withIsland = scene.Pack();
+        History(undo, redo);
+        Require(scene.Pack() == beforeIsland, "Undo island without changing character");
+        History(redo, undo);
+        Require(scene.Pack() == withIsland, "Redo island");
+        LoadScene(Scene.Read(withIsland), null);
+        Require(View.Zoom < .4f && View.Tilt > .4f, "Reopen at landscape scale");
+        Capture("island");
         // A turnaround sheet of every built-in character, made the way the no-mouse mode makes them.
         foreach (string model in Scene.Starters)
         {

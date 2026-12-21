@@ -346,7 +346,7 @@ public sealed partial class Session
 
     void RunCustomRender(string[] w)
     {
-        if (w.Length < 3) throw Problem("Write it like this: render <view|sheet|bust|back34|feet|lowangle|silhouette> <file.png> [w h]");
+        if (w.Length < 3) throw Problem("Write it like this: render <view|sheet|overview|bust|back34|feet|lowangle|silhouette> <file.png> [w h]");
         string viewRaw = Simple(w[1]);
         int outW = 900, outH = 1200, pw = 0, ph = 0;
         bool hasDims = w.Length >= 5
@@ -365,7 +365,7 @@ public sealed partial class Session
             file = string.Join(' ', w.Skip(2));
         }
         if (string.IsNullOrWhiteSpace(file))
-            throw Problem("Write it like this: render <view|sheet|bust|back34|feet|lowangle|silhouette> <file.png> [w h]");
+            throw Problem("Write it like this: render <view|sheet|overview|bust|back34|feet|lowangle|silhouette> <file.png> [w h]");
 
         Rig.Update(Scene);
         string dest = PathOf(file);
@@ -377,6 +377,17 @@ public sealed partial class Session
             var (pixels, sw, sh) = Sheet.Turnaround(Scene, Rig, panelH);
             Scene.Write(dest, Png.Write(pixels, sw, sh));
             Say($"Rendered turnaround sheet ({sw}x{sh}) to {file}");
+            return;
+        }
+
+        if (viewRaw == "overview")
+        {
+            var points = Rig.Parts.SelectMany(p => p.World).Concat(Rig.Posed.Values.SelectMany(v => v));
+            var (center, zoom) = SceneOverview.Frame(points, Scene.Render, outW, outH);
+            var canvas = new Painter { Spin = SceneOverview.Spin, Tilt = SceneOverview.Tilt, Grid = false, Center = center, Zoom = zoom };
+            canvas.Draw(Scene, Rig, outW, outH);
+            Scene.Write(dest, Png.Write(canvas.Rgb, outW, outH));
+            Say($"Rendered overview ({outW}x{outH}) to {file}");
             return;
         }
 
@@ -411,7 +422,7 @@ public sealed partial class Session
         string mapped = viewRaw == "3q" ? "threequarter" : viewRaw;
         var stdEntry = Sheet.Views.FirstOrDefault(v => Same(v.Name, mapped));
         if (stdEntry.Name == null)
-            throw Problem($"Unknown render view \"{w[1]}\". Use: sheet, bust, back34, feet, lowangle, silhouette, or {string.Join(", ", Sheet.Views.Select(v => v.Name))}.");
+            throw Problem($"Unknown render view \"{w[1]}\". Use: sheet, overview, bust, back34, feet, lowangle, silhouette, or {string.Join(", ", Sheet.Views.Select(v => v.Name))}.");
 
         bool showFloorSpace = (Scene.Render?.FloorReflection == true || Scene.Render?.CastShadow == true)
             && stdEntry.Name is "front" or "left" or "back" or "right" or "threequarter";

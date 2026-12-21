@@ -91,6 +91,14 @@ Scroll down in Model for position, rotation and size. Distances are in metres.
 Import OBJ reads geometry only. Materials, textures and rigs are not imported.
 Use clean simple faces. Self-crossing outlines can give unexpected results.
 
+Add a landscape
+
+Choose Add island to place a small island around the centre of the scene.
+Start in Empty studio for scenery alone. Change the seed for a different
+layout or adjust the radius and tree count. The water is a solid model.
+Pick a piece on the left to reshape or recolour it. To try another layout,
+press Ctrl+Z immediately after adding the island, then choose Add island again.
+
 Rig your own mesh
 
 In Rig, add a joint. Add another to make a chain. Position them with the
