@@ -200,18 +200,25 @@ public partial class Editor : Window
         recipe.Body.Waist = Math.Clamp(recipe.Body.Waist * waistMul, 0.68f, 1.25f);
         recipe.Body.Hips = Math.Clamp(recipe.Body.Hips * hipsMul, 0.80f, 1.55f);
         recipe.Body.LegThickness = Math.Clamp(recipe.Body.LegThickness * thighMul, 0.78f, 1.45f);
+        ApplyBodyDesign(recipe, curves: true);
+        Say($"Rebuilt {CharacterLabel} with the current proportions.");
+    }
+    void ApplyBodyDesign(CharacterRecipe recipe, bool curves)
+    {
         var rebuilt = CharacterBuilder.Build(recipe);
         Remember();
         scene.Design = recipe;
-        foreach (var k in new[] { "chest", "waist", "hips" }) scene.Values.Remove(k);
+        if (curves) scene.Values.Remove("chest");
+        scene.Values.Remove("waist");
+        scene.Values.Remove("hips");
         foreach (var leg in new[] { "leftUpperLeg", "rightUpperLeg" })
             foreach (char a in "xz") scene.Values.Remove("s/" + leg + "/" + a);
         scene.Springs = rebuilt.Springs;
         scene.Colliders = rebuilt.Colliders;
         rig = rebuilt;
-        if (SpringSolver.AllChains(scene, rig).Count > 0) SpringSolver.SolveStatic(scene, rig, 24);
+        if (scene.Keys.Count == 0 && SpringSolver.AllChains(scene, rig).Count > 0)
+            SpringSolver.SolveStatic(scene, rig, 24);
         Refresh();
-        Say($"Rebuilt {CharacterLabel} recipe with curves (bust {recipe.Body.Bust:0.00}, waist {recipe.Body.Waist:0.00}, hips {recipe.Body.Hips:0.00}).");
     }
     static float LensFov(float focalMm) => 2f * MathF.Atan(12f / Math.Clamp(focalMm, 12f, 300f)) * (180f / MathF.PI);
     void LoadScene(Scene next, string? path, Rig? prebuilt = null)

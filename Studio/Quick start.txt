@@ -2,6 +2,10 @@ aRigStudio   |   Windows preview
 
 Start here
 
+For an existing showcase character, choose Character, then Shape hips.
+Try Balanced, choose Apply and refit clothing, then check the side view.
+Ctrl+Z restores the previous shape. Your recorded motion stays in place.
+
 Keep the characters and vendor folders beside aRigStudio.exe and double-click it.
 You can work offline. Choose Celeste or Vesper for a detailed, dressed character.
 In Character, choose Sculpt face. Try Soft or Angular and adjust the eyes,
