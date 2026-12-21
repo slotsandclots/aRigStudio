@@ -531,6 +531,9 @@ public sealed partial class Session
                 Scene.Write(PathOf(file), Png.Write(Sheet.Picture(Scene, Rig, view, 900, 1200), 900, 1200));
                 Say($"Picture ({view}) saved as {file}");
                 break;
+            case "island":
+                RunIslandCommand(w);
+                break;
             case "list":
                 Count(0, 0, "list");
                 Describe();
@@ -545,7 +548,7 @@ public sealed partial class Session
                     if (!handled) RunPropCommand(w, rest, ref handled);
                     if (handled) break;
                 }
-                throw Problem($"Unknown instruction \"{w[0]}\". Instructions: new, open, recipe, sculpt-face, figure, fit, shape, paint, hair, set, reset, color, face, turn, raise, curl, grip, reach, pose, wave, frame, key, undo, save, export, sheet, picture, prop, build-prop, list.");
+                throw Problem($"Unknown instruction \"{w[0]}\". Instructions: new, open, recipe, sculpt-face, figure, fit, shape, paint, hair, set, reset, color, face, turn, raise, curl, grip, reach, pose, wave, frame, key, undo, save, export, sheet, picture, prop, island, build-prop, list.");
         }
     }
     // Words are separated by spaces. A # starts a comment unless it begins a colour such as #7D3A2C.
@@ -605,9 +608,10 @@ public sealed partial class Session
     }
     Prop PortraitTarget()
     {
-        if (Scene.Model != "Empty" || Scene.Props is not [{ Portrait: not null, FaceAnchors: not null } body])
+        var figures = Scene.Props.Where(p => p.Portrait != null && p.FaceAnchors != null).Take(2).ToArray();
+        if (Scene.Model != "Empty" || figures.Length != 1)
             throw Problem("Use a scene with one portrait-enabled figure or head study. Start a new one with figure.");
-        return body;
+        return figures[0];
     }
     void FitFigure()
     {

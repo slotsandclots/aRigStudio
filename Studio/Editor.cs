@@ -44,6 +44,16 @@ public partial class Editor : Window
         B(Library, "Lyra    /    Showcase", () => LoadRecipeCharacter("lyra"));
         foreach (string name in Scene.Starters) B(Library, name + "    /    Character", () => New(name));
         B(Library, "Empty studio", () => New("Empty"));
+        B(Library, "Add island", ShowIslandDialog, false, "Add an editable island to the current scene.");
+        // Leave room for the scene list above the library on short screens.
+        if (Library.Parent is DockPanel sidebar)
+            sidebar.SizeChanged += (_, e) =>
+            {
+                if (!e.HeightChanged) return;
+                foreach (var button in Library.Children.OfType<Button>())
+                    if (e.NewSize.Height < 570) button.Padding = new(8, 1, 8, 1);
+                    else button.ClearValue(PaddingProperty);
+            };
         B(Views, "Front", () => Camera(0, 0)); B(Views, "Side", () => Camera(-MathF.PI / 2, 0));
         B(Views, "Fit", Fit); B(Views, "Face", CloseUp);
         B(Display, "Grid", () => { View.Grid = !View.Grid; Draw(); });
@@ -232,7 +242,13 @@ public partial class Editor : Window
         bone = "head"; material = rig.Parts.FirstOrDefault()?.Name ?? "hair";
         mode = HasCharacter ? "Character" : "Model";
         ClearFace(); Camera(-.23f, .13f); Refresh();
-        if (Current?.Blueprint != null) Fit();
+        // A character-sized view can hide almost all of a landscape on reopen.
+        if (rig.Posed.Values.Any(points => points.Any(p => Math.Abs(p.X) > 3 || Math.Abs(p.Z) > 3)))
+        {
+            FrameLandscape(rig.Posed.Values.SelectMany(v => v).Concat(rig.Parts.SelectMany(p => p.World)));
+            Draw(true);
+        }
+        else if (Current?.Blueprint != null) Fit();
         Say("Scene loaded. Double-click a slider to reset it.");
     }
     const string Filter = "aRigStudio project (*.arig)|*.arig";

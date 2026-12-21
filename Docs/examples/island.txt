@@ -1,0 +1,5 @@
+new Empty
+island 42 7 6
+render overview Cedar.png 1200 800
+save Cedar.arig
+export Cedar.glb
