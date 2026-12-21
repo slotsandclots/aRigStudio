@@ -28,7 +28,11 @@ public sealed partial class Session
             case "remesh":
             {
                 var p = NeedProp("remesh");
-                float voxel = w.Length >= 2 ? Number(w[1]) : 0.022f;
+                bool force = w.Skip(1).Any(a => Same(a, "force"));
+                string? sizeArg = w.Skip(1).FirstOrDefault(a => !Same(a, "force"));
+                float voxel = sizeArg != null ? Number(sizeArg) : 0.022f;
+                if (p.HasPaintTexture && !force)
+                    throw Problem($"\"{p.Name}\" has a painted texture that remesh will clear. Run \"remesh {(sizeArg ?? "0.022")} force\" to clear the painting and continue.");
                 Remember();
                 p.VoxelRemesh(voxel);
                 Rig.Update(Scene);
@@ -90,6 +94,9 @@ public sealed partial class Session
             case "mirror-x":
             {
                 var p = NeedProp("mirror-x");
+                bool force = w.Skip(1).Any(a => Same(a, "force"));
+                if (p.HasPaintTexture && !force)
+                    throw Problem($"\"{p.Name}\" has a painted texture that mirror-x will clear. Run \"mirror-x force\" to clear the painting and continue.");
                 Remember();
                 p.MirrorX();
                 Rig.Update(Scene);
@@ -100,7 +107,11 @@ public sealed partial class Session
             case "solidify":
             {
                 var p = NeedProp("solidify");
-                float thickness = w.Length >= 2 ? Number(w[1]) : 0.008f;
+                bool force = w.Skip(1).Any(a => Same(a, "force"));
+                string? thickArg = w.Skip(1).FirstOrDefault(a => !Same(a, "force"));
+                float thickness = thickArg != null ? Number(thickArg) : 0.008f;
+                if (p.HasPaintTexture && !force)
+                    throw Problem($"\"{p.Name}\" has a painted texture that solidify will clear. Run \"solidify {(thickArg ?? "0.008")} force\" to clear the painting and continue.");
                 Remember();
                 p.Solidify(thickness);
                 Rig.Update(Scene);
@@ -235,6 +246,7 @@ public sealed partial class Session
             {
                 var p = NeedProp("shapekey-edit");
                 if (w.Length < 2) throw Problem("Write it like this: shapekey-edit Smile   (or: shapekey-edit basis)");
+                Remember();
                 p.ActiveShapeKey = Same(w[1], "basis") ? null : w[1];
                 if (p.ActiveShapeKey != null) p.AddShapeKey(p.ActiveShapeKey);
                 Say(p.ActiveShapeKey == null ? $"Switched \"{p.Name}\" to Basis editing." : $"Editing shape key \"{p.ActiveShapeKey}\".");

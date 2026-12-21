@@ -10,7 +10,8 @@ public partial class Prop
     public Dictionary<string, V[]>? ShapeKeys { get; set; }
 
     // Active shape key currently being sculpted or vertex-edited (null = editing Basis mesh).
-    [JsonIgnore] public string? ActiveShapeKey { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ActiveShapeKey { get; set; }
 
     public static string ShapeKeyParam(string propId, string keyName) => $"m/{propId}/{keyName}";
 
@@ -80,12 +81,44 @@ public partial class Prop
         return result;
     }
 
-    // Keeps ShapeKeys synchronized when topology changes (clears stale mismatched arrays cleanly).
-    internal void SyncShapeKeysAfterTopologyChange()
+    // Drops any optional per-vertex / per-face arrays whose length no longer matches the mesh,
+    // guaranteeing no prop is ever left in a half-valid state after any edit or file load.
+    internal void SanitizeAfterTopologyChange()
     {
-        if (ShapeKeys == null) return;
-        foreach (string k in ShapeKeys.Keys.ToArray())
-            if (ShapeKeys[k].Length != Points.Count) ShapeKeys.Remove(k);
-        if (ShapeKeys.Count == 0) { ShapeKeys = null; ActiveShapeKey = null; }
+        if (Mask != null && Mask.Length != Points.Count)
+            Mask = null;
+
+        if (ShapeKeys != null)
+        {
+            foreach (string k in ShapeKeys.Keys.ToArray())
+                if (ShapeKeys[k] == null || ShapeKeys[k].Length != Points.Count)
+                    ShapeKeys.Remove(k);
+            if (ShapeKeys.Count == 0)
+            {
+                ShapeKeys = null;
+                ActiveShapeKey = null;
+            }
+            else if (ActiveShapeKey != null && !ShapeKeys.ContainsKey(ActiveShapeKey))
+            {
+                ActiveShapeKey = null;
+            }
+        }
+        else
+        {
+            ActiveShapeKey = null;
+        }
+
+        if (FaceUvs != null)
+        {
+            bool valid = FaceUvs.Count == Faces.Count;
+            if (valid)
+            {
+                for (int i = 0; i < Faces.Count; i++)
+                    if (FaceUvs[i] == null || FaceUvs[i].Length != Faces[i].Length) { valid = false; break; }
+            }
+            if (!valid) ClearPaintTexture();
+        }
     }
+
+    internal void SyncShapeKeysAfterTopologyChange() => SanitizeAfterTopologyChange();
 }

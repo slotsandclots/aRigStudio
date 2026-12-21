@@ -21,6 +21,15 @@ public partial class Prop
         FaceUvs != null && FaceUvs.Count == Faces.Count &&
         (PaintPixels != null || !string.IsNullOrEmpty(PaintPng));
 
+    public void ClearPaintTexture()
+    {
+        FaceUvs = null;
+        PaintPng = null;
+        PaintPixels = null;
+        PaintWidth = 0;
+        PaintHeight = 0;
+    }
+
     public void EnsurePaintLoaded()
     {
         if (PaintPixels != null && PaintWidth > 0 && PaintHeight > 0) return;

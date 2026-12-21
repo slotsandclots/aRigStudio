@@ -111,6 +111,9 @@ public partial class Editor : Window
         redo.Clear(); dirty = true; TitleBar();
     }
     void Change(Action edit) { Remember(); edit(); Refresh(); }
+    bool ConfirmPaintClear(Prop p, string action) =>
+        !p.HasPaintTexture ||
+        MessageBox.Show(this, $"{action} will rebuild the mesh and clear the painted texture on \"{p.Name}\". Continue?", action, MessageBoxButton.YesNo) == MessageBoxResult.Yes;
     void History(Stack<string> from, Stack<string> to)
     {
         if (from.Count == 0) return;

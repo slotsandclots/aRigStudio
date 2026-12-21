@@ -155,7 +155,7 @@ public static class Export
             Int32 = Buffer,
             Mat4 = Buffer
         };
-        AppendProps(s, g, nodes, materials, meshes, accessors, ids, bound, bufDel, PaintTexture, Add);
+        var propMorphs = AppendProps(s, g, nodes, materials, meshes, accessors, ids, bound, bufDel, PaintTexture, Add);
         // Sample at the editor's frame rate so Euler turns and facial curves play consistently.
         var origins = rig.Base.Concat(s.Joints).ToDictionary(x => x.Name, x => x.Offset);
         var times = Enumerable.Range(0, s.End + 1).Select(i => (float)i / Scene.Fps).ToArray();
@@ -210,6 +210,11 @@ public static class Export
                 meshes[morphMesh]!["weights"] = J(rig.Face(s));
                 Channel(morphNode, "weights", () => rig.Face(s));
             }
+        }
+        foreach (var (propId, targetNames) in propMorphs)
+        {
+            if (!ids.TryGetValue(propId, out int propNode)) continue;
+            Channel(propNode, "weights", () => targetNames.Select(k => s.Get(Prop.ShapeKeyParam(propId, k), 0f)).ToArray());
         }
         if (channels.Count > 0) g["animations"] = new JsonArray(new JsonObject
         {
@@ -410,7 +415,7 @@ public static class Export
 
         // 3. Serialize custom Props.
         var bound = new HashSet<string>();
-        AppendProps(s, g, nodes, materials, meshes, accessors, ids, bound, bufDel, PortraitTexture, AddNode);
+        var propMorphs = AppendProps(s, g, nodes, materials, meshes, accessors, ids, bound, bufDel, PortraitTexture, AddNode);
 
         // 4. Pose + 24 fps animations.
         var origins = rig.Base.Concat(s.Joints).ToDictionary(x => x.Name, x => x.Offset);
@@ -467,6 +472,11 @@ public static class Export
         {
             meshes[morphMeshIndex]!["weights"] = J(rig.Face(s));
             Channel(morphNodeIndex, "weights", () => rig.Face(s));
+        }
+        foreach (var (propId, targetNames) in propMorphs)
+        {
+            if (!ids.TryGetValue(propId, out int propNode)) continue;
+            Channel(propNode, "weights", () => targetNames.Select(k => s.Get(Prop.ShapeKeyParam(propId, k), 0f)).ToArray());
         }
         if (channels.Count > 0)
         {
@@ -1560,7 +1570,7 @@ public static class Export
         return sparseAccIdx;
     }
 
-    static void AppendProps(
+    static List<(string PropId, string[] TargetNames)> AppendProps(
         Scene s,
         JsonNode g,
         JsonArray nodes,
@@ -1573,6 +1583,7 @@ public static class Export
         Func<Surface, int> portraitTexture,
         Action<string, string, string> addNode)
     {
+        var exportedMorphs = new List<(string PropId, string[] TargetNames)>();
         // Append only to the export copy, after the objects that parent unskinned hair.
         var hairMaps = new Dictionary<Prop, Surface>();
         foreach (var owner in s.Props.ToArray())
@@ -1685,15 +1696,17 @@ public static class Export
             // Export authored Prop.ShapeKeys as native glTF 2.0 morph targets!
             JsonArray? propTargetNames = null;
             float[]? propMorphWeights = null;
+            List<string>? exportedKeyOrder = null;
             if (p.ShapeKeys is { Count: > 0 } skMap)
             {
                 var targets = new JsonArray();
                 propTargetNames = new JsonArray();
+                exportedKeyOrder = [];
                 var wList = new List<float>();
                 foreach (string skName in p.ShapeKeyNames())
                 {
                     var srcDeltas = skMap[skName];
-                    if (srcDeltas.Length != p.Points.Count) continue;
+                    if (srcDeltas == null || srcDeltas.Length != p.Points.Count) continue;
                     var outDeltas = new V[pos.Count];
                     V dMin = new(float.MaxValue), dMax = new(float.MinValue);
                     for (int vi = 0; vi < pos.Count; vi++)
@@ -1705,12 +1718,14 @@ public static class Export
                     int tAcc = buf.Vec3(outDeltas, "VEC3", 5126, 34962, XYZ(dMin), XYZ(dMax));
                     targets.Add(J(new { POSITION = tAcc }));
                     propTargetNames.Add(skName);
+                    exportedKeyOrder.Add(skName);
                     wList.Add(s.Get(Prop.ShapeKeyParam(p.Id, skName), 0f));
                 }
                 if (targets.Count > 0)
                 {
                     primitive["targets"] = targets;
                     propMorphWeights = wList.ToArray();
+                    exportedMorphs.Add((p.Id, exportedKeyOrder.ToArray()));
                 }
             }
             var material = J(new
@@ -1740,6 +1755,7 @@ public static class Export
             }
             meshes.Add(meshObj);
         }
+        return exportedMorphs;
     }
 
     static byte[] PackGlb(JsonNode g, MemoryStream bin)
