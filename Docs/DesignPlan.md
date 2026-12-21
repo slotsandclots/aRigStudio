@@ -159,7 +159,7 @@ Rebuilding the rest of Blender by hand would take years, so Noble decided to use
 Stage 1 comes first; the others can then run partly side by side. Stages marked (B) lean mostly on Blender.
 
 1. **Foundation:** a graphics-card viewport, GLB and FBX import, scenes with many objects, and a recorded import test in Unreal and Unity. Also the Blender bridge itself.
-2. **Object generator (B):** object recipes that Claude can write from a description, a starter prop library with sliders (crates, barrels, furniture, lamps, doors, weapons, bottles), and game-ready output with UVs, materials, distance versions (LODs) and collision shapes. First proof: one prop, made through Blender, exported as a GLB with its turnaround sheet.
+2. **Object generator (B):** object recipes that Claude can write from a description, a starter prop library with sliders (crates, barrels, furniture, lamps, doors, weapons, bottles), and game-ready output with UVs, materials, distance versions (LODs) and collision shapes. First proof: one prop, made through Blender, exported as a GLB with its turnaround sheet. **Done Dec 21:** the motel ice machine (`props/motel-ice-machine.json`), built by the `build-prop` instruction through `Blender/build_prop.py`. Still to come: sliders, LODs and collision shapes.
 3. **Modeling toolkit (B):** edit-mode tools, curves, retopology and UV unwrapping, reached through recipes and instructions rather than a copy of Blender's interface.
 4. **Clothing that drapes (B):** garments from sewn panels, cloth simulation, trousers, dresses, coats, hoodies and capes, and fit on any body.
 5. **Materials and textures (B):** texture painting, baking, and node materials exported as matching setups for Unreal and Unity, in both art styles.

@@ -1,0 +1,3 @@
+# Builds the motel ice machine prop in Blender (props/motel-ice-machine.json).
+# Saves motel-ice-machine.glb and motel-ice-machine-sheet.png next to this file.
+build-prop motel-ice-machine
