@@ -15,7 +15,7 @@ public class DesignEditingTests
         sculpt.Design.Face = sculpt.Design.Face.NeutralShape();
         Assert.Equal(original, sculpt.Pack());
         Assert.Throws<InvalidDataException>(() => Scene.Read("""{"Format":4}"""));
-        Assert.Throws<InvalidDataException>(() => Scene.Read("""{"Format":5,"Recipe":"study","Design":{}}"""));
+        Assert.Throws<InvalidDataException>(() => Scene.Read("{\"Format\":" + (Scene.Newest + 1) + ",\"Recipe\":\"study\",\"Design\":{}}"));
     }
 
     static Surface Part(Rig rig, string name) => rig.Parts.Single(p => p.Name == name);

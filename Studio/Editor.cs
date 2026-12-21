@@ -17,6 +17,9 @@ public partial class Editor : Window
     int frame;
     bool dirty;
     Prop? Current => scene.Props.Find(p => p.Id == selected);
+    // Locked and hidden objects can be selected in the scene list, but not changed.
+    bool Blocked(Prop? p) => p != null && (scene.IsLocked(p) || scene.IsHidden(p));
+    string FirstObject() => (scene.Props.Find(p => !Blocked(p)) ?? scene.Props.FirstOrDefault())?.Id ?? "";
     bool HasCharacter => scene.Model != "Empty" || scene.Recipe != null || rig.Base.Count > 0;
     string CharacterLabel => scene.Recipe != null ? Pretty(Path.GetFileNameWithoutExtension(scene.Recipe)) : scene.Model;
     readonly Stack<string> undo = new(), redo = new();
@@ -133,9 +136,11 @@ public partial class Editor : Window
         var restored = prev.SameCharacter(scene) ? rig : prev.BuildRig(Path.GetDirectoryName(file));
         to.Push(scene.Pack()); from.Pop();
         rig = restored;
+        // A copied pose holds positions measured from what each object was attached to.
+        if (prev.Props.Any(p => scene.Props.Find(x => x.Id == p.Id) is { } now && now.Parent != p.Parent)) copied = null;
         scene = prev; dirty = true; ClearFace();
         if (Current == null && mode is "Model" or "Sculpt")
-            selected = scene.Props.FirstOrDefault(p => p.Id == portraitId)?.Id ?? scene.Props.FirstOrDefault()?.Id ?? "";
+            selected = scene.Props.FirstOrDefault(p => p.Id == portraitId)?.Id ?? FirstObject();
         Refresh();
         if (EditingPortrait && scene.Props.Count == 1 && View.Zoom < 2) FocusHead(Current!);
     }
@@ -238,7 +243,7 @@ public partial class Editor : Window
         nextRig.Update(next);
         scene = next; rig = nextRig; file = path; session = Guid.NewGuid().ToString("N"); copied = null;
         designingFace = false;
-        undo.Clear(); redo.Clear(); dirty = false; frame = scene.Playhead; selected = scene.Props.FirstOrDefault()?.Id ?? "";
+        undo.Clear(); redo.Clear(); dirty = false; frame = scene.Playhead; selected = FirstObject();
         bone = "head"; material = rig.Parts.FirstOrDefault()?.Name ?? "hair";
         mode = HasCharacter ? "Character" : "Model";
         ClearFace(); Camera(-.23f, .13f); Refresh();
@@ -302,9 +307,10 @@ public partial class Editor : Window
     {
         if (update) rig.Update(scene);
         if (Previewing) { UpdatePreview(); return; }
-        View.Sculpting = mode == "Sculpt";
-        View.WeightPainting = mode == "Rig" && weightPainting && Current?.Skin != null;
-        View.TexturePainting = mode == "Materials" && texturePainting && scene.Props.Any(p => p.Id == material);
+        bool blocked = Blocked(Current);
+        View.Sculpting = mode == "Sculpt" && !blocked;
+        View.WeightPainting = mode == "Rig" && weightPainting && Current?.Skin != null && !blocked;
+        View.TexturePainting = mode == "Materials" && texturePainting && scene.Props.Find(p => p.Id == material) is { } painted && !Blocked(painted);
         View.WeightPaintBone = View.WeightPainting ? bone : "";
         View.Radius = size; View.Mirror = symmetry && !EditingPortrait;
         if (EditingPortrait) View.Hover = null;
@@ -330,7 +336,7 @@ public partial class Editor : Window
     {
         if (Previewing) { previewDesign = null; UpdatePreview(); return; }
         var pts = rig.Parts.SelectMany(x => x.World).Concat(rig.Posed.Values.SelectMany(v => v)).Concat(
-            scene.Props.SelectMany(p => HairPoints(p))).ToArray();
+            scene.Shown().SelectMany(p => HairPoints(p))).ToArray();
         if (pts.Length == 0) { Camera(-.4f, .3f); return; }
         V min = pts.Aggregate(V.Min), max = pts.Aggregate(V.Max);
         View.Center = (min + max) / 2;
@@ -359,7 +365,7 @@ public partial class Editor : Window
         if (Previewing) previewDesign = null;
         if (mode != "Model") reshape = false;
         if (mode != "Model") ClearFace();
-        if (mode is "Model" or "Sculpt" && Current == null) selected = scene.Props.FirstOrDefault()?.Id ?? "";
+        if (mode is "Model" or "Sculpt" && Current == null) selected = FirstObject();
         if (mode == "Character") selected = "";
         Refresh();
         Say(mode switch
@@ -368,7 +374,7 @@ public partial class Editor : Window
             "Sculpt" => "Drag on the mesh to sculpt. Mirror X works across the object's local centre.",
             "Model" => "Select a face to extrude or inset it. Shift + drag moves the selected object.",
             "Materials" => "Select a surface to tint it. Pick white to remove a texture tint.",
-            "Animate" => "Press I to record a pose. Drag a gold diamond to change its timing.",
+            "Animate" => "Press I to record a pose. Drag a key to change its timing.",
             _ => "Adjust proportions and styling. Choose Materials to tint a surface."
         });
     }
@@ -388,11 +394,7 @@ public partial class Editor : Window
             B(Tree, "◇   " + CharacterLabel, () => Switch("Character"), selected == "");
             Text(Tree, $"{rig.Base.Count} bones   ·   {rig.Expressions.Length} shapes", Dim).FontSize = 12;
         }
-        foreach (var p in scene.Props)
-        {
-            string label = p.Name.Length > 19 ? p.Name[..17] + "…" : p.Name;
-            B(Tree, "▱   " + label, () => { selected = p.Id; ClearFace(); Switch(mode == "Sculpt" ? "Sculpt" : "Model"); }, p.Id == selected, p.Name);
-        }
+        ShowObjects();
         if (!HasCharacter && scene.Props.Count == 0) Text(Tree, "Build a figure in Sculpt or add individual shapes in Model.", Dim);
         Section(Tree, "Recovery");
         B(Tree, "Browse autosaves", () =>
@@ -406,5 +408,68 @@ public partial class Editor : Window
             mode == "Sculpt" && Current != null ? "Alt + drag to orbit    •    Shift to smooth    •    Wheel to zoom" :
             mode == "Model" && reshape ? "Reshape   /   Drag a selected face or point" : "Drag to orbit     •     Right drag to pan     •     Wheel to zoom";
         Inspect(); Timeline(); Draw();
+    }
+    // Groups folded shut in the list. This only tidies the view, so it is not saved.
+    readonly HashSet<string> folded = [];
+    // Groups first, then loose objects, with attached objects set in under what they follow.
+    void ShowObjects()
+    {
+        var ids = scene.Props.Select(p => p.Id).ToHashSet();
+        var children = scene.Props.ToLookup(p => p.Parent);
+        var hidden = scene.HiddenIds();
+        void Row(Prop p, int depth)
+        {
+            var row = new DockPanel { Margin = new(Math.Min(depth, 5) * 12, 0, 0, 0) };
+            Tree.Children.Add(row);
+            bool locked = scene.IsLocked(p);
+            Toggles(row, "this object", hidden.Contains(p.Id), locked,
+                () => ToggleHidden(p), () => ToggleLocked(p));
+            var name = new TextBlock { Text = p.Name, TextTrimming = TextTrimming.CharacterEllipsis, Width = 86 - Math.Min(depth, 5) * 12 };
+            var pick = B(row, "", () => { selected = p.Id; ClearFace(); Switch(mode == "Sculpt" ? "Sculpt" : "Model"); }, p.Id == selected, p.Name);
+            pick.Content = name;
+            if (hidden.Contains(p.Id)) name.Opacity = .5;
+            foreach (var child in children[p.Id]) Row(child, depth + 1);
+        }
+        var roots = scene.Props.FindAll(p => !ids.Contains(p.Parent));
+        foreach (var g in scene.Groups ?? [])
+        {
+            var row = new DockPanel();
+            Tree.Children.Add(row);
+            Toggles(row, "everything in this group", g.Hidden, g.Locked,
+                () => Change(() => { g.Hidden = !g.Hidden; ClearFace(); }), () => Change(() => { g.Locked = !g.Locked; ClearFace(); }));
+            bool shut = folded.Contains(g.Id);
+            var open = B(row, "", () => { if (!folded.Remove(g.Id)) folded.Add(g.Id); Refresh(); }, false, g.Name + (shut ? "   Click to show its objects" : "   Click to fold it shut"));
+            open.Background = Brushes.Transparent;
+            open.Content = new TextBlock { Text = (shut ? "▸  " : "▾  ") + g.Name, TextTrimming = TextTrimming.CharacterEllipsis, Width = 86, Opacity = g.Hidden ? .5 : 1 };
+            if (!shut) foreach (var p in roots) if (p.Group == g.Id) Row(p, 1);
+        }
+        foreach (var p in roots) if (p.Group == null) Row(p, 0);
+    }
+    // The eye and padlock at the end of a line in the scene list.
+    void Toggles(DockPanel row, string what, bool hidden, bool locked, Action hide, Action hold)
+    {
+        void Add(string symbol, string tip, bool on, Action action)
+        {
+            var b = B(row, symbol, action, false, tip);
+            b.FontFamily = new("Segoe MDL2 Assets"); b.FontWeight = FontWeights.Normal;
+            b.Padding = new(5, 7, 5, 7); b.Margin = new(0, 2, 2, 2);
+            b.Foreground = on ? Ink("F5B65E") : Dim;
+            System.Windows.Automation.AutomationProperties.SetName(b, tip);
+            DockPanel.SetDock(b, Dock.Right);
+        }
+        Add(locked ? "\uE72E" : "\uE785", (locked ? "Unlock " : "Lock ") + what, locked, hold);
+        Add(hidden ? "\uED1A" : "\uE7B3", (hidden ? "Show " : "Hide ") + what, hidden, hide);
+    }
+    void ToggleHidden(Prop p)
+    {
+        if (!p.Hidden && scene.WhyHidden(p) is { } why) { Say(why + " Show that instead."); return; }
+        Change(() => { p.Hidden = !p.Hidden; if (p.Id == selected) ClearFace(); });
+        Say(!p.Hidden ? scene.WhyHidden(p) ?? $"\"{p.Name}\" shows again." : $"\"{p.Name}\" is hidden. It is left out of pictures and exports.");
+    }
+    void ToggleLocked(Prop p)
+    {
+        if (!p.Locked && scene.WhyLocked(p) is { } why) { Say(why + " Unlock that instead."); return; }
+        Change(() => { p.Locked = !p.Locked; if (p.Id == selected) ClearFace(); });
+        Say(!p.Locked ? scene.WhyLocked(p) ?? $"\"{p.Name}\" is unlocked." : $"\"{p.Name}\" is locked. It cannot be selected in the view or changed, but still shows and exports.");
     }
 }

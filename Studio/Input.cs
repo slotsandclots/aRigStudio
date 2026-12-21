@@ -60,7 +60,7 @@ public partial class Editor
         whole = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
         edit = false; paintingWeights = false; paintingTexture = false; draggedJoint = "";
         if (mode == "Materials" && texturePainting && e.ChangedButton == MouseButton.Left && !Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)
-            && scene.Props.FirstOrDefault(p => p.Id == material) is { } tp && View.Pick(start) is { face: >= 0 } tpHit && tpHit.id == tp.Id)
+            && scene.Props.FirstOrDefault(p => p.Id == material) is { } tp && !Blocked(tp) && View.Pick(start) is { face: >= 0 } tpHit && tpHit.id == tp.Id)
         {
             Remember();
             paintingTexture = true;
@@ -68,13 +68,13 @@ public partial class Editor
             return;
         }
         if (mode == "Sculpt" && !EditingPortrait && e.ChangedButton == MouseButton.Left && !Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)
-            && Current is { } sculpt && View.Pick(start) is { face: >= 0 } hit && hit.id == selected)
+            && Current is { } sculpt && !Blocked(sculpt) && View.Pick(start) is { face: >= 0 } hit && hit.id == selected)
         {
             BeginStroke(sculpt, start, hit.face, whole && tool != "Mask" ? "Smooth" : tool, Keyboard.Modifiers.HasFlag(ModifierKeys.Control));
             return;
         }
         if (mode == "Rig" && weightPainting && e.ChangedButton == MouseButton.Left && !Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)
-            && Current is { Skin: not null } wp && View.Pick(start) is { face: >= 0 } wpHit && wpHit.id == wp.Id)
+            && Current is { Skin: not null } wp && !Blocked(wp) && View.Pick(start) is { face: >= 0 } wpHit && wpHit.id == wp.Id)
         {
             Remember();
             paintingWeights = true;
@@ -83,7 +83,7 @@ public partial class Editor
         }
         if (mode == "Rig" && e.ChangedButton == MouseButton.Left)
             draggedJoint = View.PickJoint(start);
-        if (e.ChangedButton == MouseButton.Left && mode == "Model" && Current != null)
+        if (e.ChangedButton == MouseButton.Left && mode == "Model" && Current != null && !Blocked(Current))
         {
             View.Vertex = View.PickVertex(start);
             var pick = View.Pick(start);
@@ -159,6 +159,13 @@ public partial class Editor
         }
         moved = true; Draw();
     }
+    // A locked object lets clicks through to nothing, so it cannot be picked up by accident.
+    bool SayLocked(Point pt)
+    {
+        if (scene.Props.Find(p => p.Id == View.Pick(pt).id) is not { } p || scene.WhyLocked(p) is not { } why) return false;
+        Say(why + " Unlock it in the scene list to select it here.");
+        return true;
+    }
     static bool TryMovePoint(M m, V point, V delta, out V result)
     {
         result = point;
@@ -179,6 +186,7 @@ public partial class Editor
         if (Previewing) return;
         if (mode == "Sculpt")
         {
+            if (SayLocked(start)) return;
             var target = View.Pick(start);
             if (target.face >= 0) { selected = target.id; Refresh(); }
             return;
@@ -190,6 +198,7 @@ public partial class Editor
             return;
         }
         if (mode == "Model" && View.Vertex >= 0) { Refresh(); return; }
+        if (SayLocked(start)) return;
         var item = View.Pick(start);
         bool ctrlSel = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
         bool altLoop = Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);

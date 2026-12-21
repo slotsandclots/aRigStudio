@@ -1,16 +1,39 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace Studio;
 
 // "build-prop motel-ice-machine" builds a prop recipe in Blender and saves its GLB and turnaround
-// sheet next to the instructions. The scene being edited is left alone.
+// sheet next to the instructions. "with width=0.6 drawers=3" changes the recipe's settings, and
+// "prop-settings" lists the recipes or one recipe's settings. The scene being edited is left alone.
 public sealed partial class Session
 {
     partial void RunPropCommand(string[] w, string rest, ref bool handled)
     {
+        if (Same(w[0], "prop-settings"))
+        {
+            handled = true;
+            if (w.Length > 1) DescribeProp(rest); else ListProps();
+            return;
+        }
         if (!Same(w[0], "build-prop")) return;
         handled = true;
         if (w.Length < 2) throw Problem("Write it like this: build-prop motel-ice-machine   (or: build-prop motel-ice-machine as lobby-ice)");
+        // "with" only starts the settings when a name=value follows it, since a file name may hold the word too.
+        string changes = "";
+        int with = Array.FindIndex(w, 1, word => Same(word, "with"));
+        while (with > 0 && !(with + 1 < w.Length && w[with + 1].Contains('=') || with + 2 < w.Length && w[with + 2].StartsWith('=')))
+            with = with + 1 < w.Length ? Array.FindIndex(w, with + 1, word => Same(word, "with")) : -1;
+        if (with > 0)
+        {
+            if (with == 1) throw Problem("Name the prop first, like this: build-prop bedside-table with width=0.6");
+            int end = Array.FindIndex(w, with + 1, word => Same(word, "as"));
+            if (end < 0) end = w.Length;
+            changes = string.Join(' ', w[(with + 1)..end]);
+            w = [.. w[..with], .. w[end..]];
+            rest = string.Join(' ', w.Skip(1));
+        }
+        else if (Same(w[^1], "with")) throw Problem("Say what to change after \"with\", like this: build-prop bedside-table with width=0.6");
         string name = rest, output;
         int split = Array.FindLastIndex(w, word => Same(word, "as"));
         if (split > 1 && split < w.Length - 1)
@@ -22,11 +45,63 @@ public sealed partial class Session
         if (output.EndsWith(".glb", StringComparison.OrdinalIgnoreCase)) output = output[..^4];
 
         string recipe = PropRecipe.FindPath(name, Folder);
+        // A wrong setting is explained even where Blender is missing.
+        var plan = PropRecipe.Open(File.ReadAllText(recipe));
+        var asked = ReadChanges(plan, changes);
+        var values = PropSettings.Values(plan.Settings, asked);
+        PropSettings.Resolve(plan.Recipe, values);
         string blender = BlenderBridge.Find() ?? throw Problem(BlenderBridge.Missing);
         string glb = output + ".glb", sheet = output + "-sheet.png";
-        var made = PropBuilder.Build(recipe, PathOf(glb), PathOf(sheet), blender, Folder);
+        var made = PropBuilder.Build(recipe, PathOf(glb), PathOf(sheet), blender, Folder, settings: values);
         string size = string.Join(" x ", made.Size.Select(s => s.ToString("0.##", CultureInfo.InvariantCulture)));
-        Say($"Built \"{made.Name}\" in Blender {made.Blender}: {made.Points.ToString("N0", CultureInfo.InvariantCulture)} points, {made.Triangles.ToString("N0", CultureInfo.InvariantCulture)} triangles, " +
+        string changed = asked.Count == 0 ? "" : " with " + string.Join(", ", asked.Select(a => $"{a.Key} {PropSettings.Named(plan.Settings, a.Key).Show(a.Value)}"));
+        Say($"Built \"{made.Name}\"{changed} in Blender {made.Blender}: {made.Points.ToString("N0", CultureInfo.InvariantCulture)} points, {made.Triangles.ToString("N0", CultureInfo.InvariantCulture)} triangles, " +
             $"{size} m (wide x tall x deep), {made.Materials.Length} materials. Saved {glb} and its turnaround sheet {sheet}.");
+    }
+
+    // "width=1.2 size=Extra large shelves = 4": a value runs up to the next name=.
+    internal static Dictionary<string, double> ReadChanges(PropPlan plan, string text)
+    {
+        var asked = new Dictionary<string, double>();
+        if (text.Length == 0) return asked;
+        var found = Regex.Matches(text, @"([A-Za-z][\w-]*)\s*=\s*([^=]*?)(?=\s+[A-Za-z][\w-]*\s*=|$)");
+        if (found.Count == 0 || found[0].Index > 0 || found.Sum(m => m.Value.Length) + found.Count - 1 != text.Length)
+            throw Problem($"Could not read \"{text}\". Write each setting as name=value, like this: build-prop bedside-table with width=0.6 drawers=3");
+        foreach (Match m in found)
+        {
+            var setting = PropSettings.Named(plan.Settings, m.Groups[1].Value);
+            if (m.Groups[2].Length == 0) throw Problem($"Give {setting.Name} a value, like this: {setting.Name}={setting.Show(setting.Default).Replace(" ", "")}");
+            if (!asked.TryAdd(setting.Name, setting.Read(m.Groups[2].Value))) throw Problem($"{setting.Name} is given twice.");
+        }
+        return asked;
+    }
+
+    void ListProps()
+    {
+        var paths = PropRecipe.Library(Folder);
+        if (paths.Count == 0) throw Problem("There are no prop recipes here. They live in the props folder.");
+        Say($"Prop recipes ({paths.Count}). \"prop-settings NAME\" shows what can be adjusted.");
+        foreach (string path in paths)
+        {
+            string name = Path.GetFileNameWithoutExtension(path);
+            try
+            {
+                var plan = PropRecipe.Open(File.ReadAllText(path));
+                Say($"  {name}: {plan.Name}. " + (plan.Settings.Count == 0 ? "No settings." : $"Settings: {string.Join(", ", plan.Settings.Select(s => s.Name))}."));
+            }
+            // One bad file should not hide the others.
+            catch (InvalidDataException e) { Say($"  {name}: can't be read. {e.Message}"); }
+        }
+    }
+
+    void DescribeProp(string name)
+    {
+        string path = PropRecipe.FindPath(name, Folder), file = Path.GetFileNameWithoutExtension(path);
+        var plan = PropRecipe.Open(File.ReadAllText(path));
+        if (plan.Settings.Count == 0) { Say($"\"{plan.Name}\" has no settings. Build it with: build-prop {file}"); return; }
+        Say($"Settings of \"{plan.Name}\":");
+        foreach (var s in plan.Settings) Say($"  {s.Name}: {s.Label}. {(s.IsChoice ? "Choose from" : "From")} {s.Range()}. Starts at {s.Show(s.Default)}.");
+        var first = plan.Settings[0];
+        Say($"Build it with: build-prop {file} with {first.Name}={first.Show(first.High).Replace(" ", "")}");
     }
 }

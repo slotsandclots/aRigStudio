@@ -221,6 +221,59 @@ your original keys. Try `recipe lyra`, `showcase-anim`, then `physics hair flow`
 
 Once a project has an animation, a pose or face change is recorded at the current frame, as the editor does with **Auto key** on.
 
+`ease` sets how the movement leaves a key on its way to the next one. `ease 24 smooth` changes the key at frame 24, and `ease all smooth` changes every key in the clip.
+
+| Kind | Movement |
+| --- | --- |
+| `linear` | Steady. This is the default. |
+| `smooth` | Starts and stops gently. |
+| `in` | Starts slowly. |
+| `out` | Stops slowly. |
+| `hold` | Stays still, then jumps at the next key. |
+| `overshoot` | Goes a little too far and settles back. |
+
+A new key placed inside a `hold` also holds, so whatever was waiting keeps waiting. A new key anywhere else starts as `linear`.
+
+### Several clips in one project
+
+A clip is one named animation, such as a walk or a wave. Each clip has its own keys, length, frame and pose. Shape, size and colours are shared by all of them. An exported GLB holds every clip that has keys, each under its own name.
+
+| Instruction | What it does |
+| --- | --- |
+| `clip list` | Lists the clips and says which one is in use. |
+| `clip new Walk` | Starts another clip from the current pose, 72 frames long and without keys. `key` now records into it. |
+| `clip copy Run` | Copies the clip in use, with its keys and easing, and switches to the copy. |
+| `clip rename Jog` | Renames the clip in use. Names must differ by more than capitals, spaces, hyphens or underscores. |
+| `clip use Walk` | Switches to another clip. |
+| `clip delete Walk` | Removes a clip. The only clip cannot be deleted. |
+| `clip length 48` | Sets the length of the clip in use, from 1 to 2400 frames at 24 a second. It cannot be shorter than its last key. |
+
+An object's place belongs to each clip, so moving it in one clip does not move it in the others. `physics` changes only the clip in use.
+
+### Objects in the scene
+
+Names can contain spaces. If two objects share a name, use the number from `object list`, as in `object delete number 2`. Leave the name out to use the object you last selected or added.
+
+| Instruction | What it does |
+| --- | --- |
+| `object list` | Shows every object with its number, what it is attached to, its group, and whether it is selected, hidden or locked. |
+| `object select Crate` | Chooses the object that mesh instructions such as `extrude-faces` work on. Until you choose one, they work on the last object. |
+| `object add cube as Toy box at 1 0 2` | Adds a cube, sphere, cylinder, cone or plane. The name and place are optional. |
+| `object rename Crate to Big crate` | Changes a name. `object rename group Boxes to Storage` renames a group. |
+| `object duplicate Crate` | Copies the object and everything attached to it, slightly to one side. |
+| `object delete Crate` | Removes the object. Things attached to it stay where they are. |
+| `object move Crate 1 0 2` | Puts it at that spot, in metres. `object move Crate by 0 0.5 0` nudges it. An attached object is measured from what it is attached to. |
+| `object turn Crate 0 45 0` | Sets its rotation in degrees. |
+| `object scale Crate 2` | Sets its size. `object scale Crate 1 2 1` sets each direction separately. |
+| `object attach Lamp to Table` | The lamp stays in place and follows the table from then on. A joint works too, as in `object attach Hat to head`. If an object and a joint share a name, write `joint head`. |
+| `object detach Lamp` | Lets it go, in the same place. |
+| `object group Table into Furniture` | Puts it in a named folder. Groups organise, hide and lock. They do not move things. |
+| `object ungroup Table` | Takes it out. `object ungroup group Furniture` removes the folder and keeps its objects. |
+| `object hide Table` | Leaves it, and anything attached to it, out of pictures and exports. `object show Table` brings it back. |
+| `object lock Table` | It still shows and exports, but cannot be changed. `object unlock Table` undoes this. |
+
+`hide`, `show`, `lock` and `unlock` work on a whole group too, as in `object hide group Furniture`. Attach an object before you animate it, because one that already moves by itself cannot be attached or detached. A locked object still follows whatever it is attached to.
+
 ### Undo
 
 `undo` takes back the last change. `undo 3` takes back the last three. Every instruction above counts as one change. Saving and making pictures do not.
@@ -231,7 +284,7 @@ Once a project has an animation, a pose or face change is recorded at the curren
 
 Use `island 42 7 6` to choose a layout number (0–9999), approximate beach radius in metres (4–12), and number of trees (0–12), in that order. Changing the layout varies the shore and scenery. The centre is level at ground height. The lagoon is decorative solid geometry.
 
-The result is a collection of editable meshes. `undo` removes the whole addition immediately after generation. Mesh commands work on the last rock. Use `list` for individual surface names and `color Meadow #86C478` to recolour the grass. With one generated figure in an Empty scene, `fit`, `shape`, `paint` and `hair` still target that figure alongside scenery.
+The result is a collection of editable meshes. `undo` removes the whole addition immediately after generation. Mesh commands work on the last rock until you choose another piece with `object select`. Use `list` for individual surface names and `color Meadow #86C478` to recolour the grass. With one generated figure in an Empty scene, `fit`, `shape`, `paint` and `hair` still target that figure alongside scenery.
 
 `render overview island.png 1200 800` frames a whole scene from above at an angle. See [the example](examples/island.txt).
 
@@ -240,7 +293,7 @@ The result is a collection of editable meshes. `undo` removes the whole addition
 | Instruction | What it does |
 | --- | --- |
 | `save hero.arig` | Saves the editable project. |
-| `export hero.glb` | Exports a GLB file with the editor's own bone names, for Blender and other tools. |
+| `export hero.glb` | Exports a GLB file with the editor's own bone names, for Blender and other tools. Every clip with keys is included. |
 | `export hero.glb for unreal` | The same character with Unreal Engine bone names and its materials gathered into a handful. `for unity` does the same with Unity bone names. |
 | `sheet hero.png` | Saves the turnaround sheet. |
 | `picture face hero-face.png` | Saves one larger view: `front`, `left`, `back`, `right`, `above`, `below`, `face` or `threequarter`. `leftHand` and `rightHand` give a close look at one hand's grip from the front, from the thumb side and from underneath. The hand is shown with the arm straight out, whatever the pose, so nothing hides it. |
@@ -252,6 +305,9 @@ The result is a collection of editable meshes. `undo` removes the whole addition
 | --- | --- |
 | `build-prop motel-ice-machine` | Hands the prop recipe `props/motel-ice-machine.json` to Blender, which builds it with rounded edges and cut-outs. Saves `motel-ice-machine.glb` and a turnaround sheet, `motel-ice-machine-sheet.png`, next to the instruction file. The scene being edited is not changed, and there is nothing to undo. |
 | `build-prop my-crate.json as crate-v2` | The same for any recipe file, saving `crate-v2.glb` and `crate-v2-sheet.png`. |
+| `prop-settings` | Lists every prop recipe and what can be adjusted on each one. Works without Blender. |
+| `prop-settings bedside-table` | Shows how far each setting of that prop goes, or which choices it has, and an example line to build it. |
+| `build-prop bedside-table with width=0.7 drawers=3 as wide-table` | Builds the prop with those changes. Anything you leave out stays at its starting value. Choices go by name, such as `open=open` or `goods=potions`. A value the prop was not made for stops with a message saying what is allowed. |
 
 This needs Blender 4.2 or newer installed (tested with 5.2 LTS); see `Blender/README.md`. Without
 it, the instruction stops and says so, and everything else still works. `props/README.md`

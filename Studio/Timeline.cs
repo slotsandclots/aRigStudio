@@ -11,6 +11,7 @@ public partial class Editor
     Button play = null!;
     Button auto = null!;
     Dictionary<string, float>? copied;
+    string? copiedEase;
     int? movingKey;
     double keyStart;
     bool Settle()
@@ -29,11 +30,11 @@ public partial class Editor
         B(Keys, "◆   Add key", Insert, true, "Save this pose   I");
         B(Keys, "Remove", () => { if (Settle() && scene.Keys.ContainsKey(frame)) Change(() => scene.RemoveKey(frame)); });
         auto = B(Keys, "Auto key", () => { if (Settle()) Change(() => scene.AutoKey = !scene.AutoKey); });
-        B(Keys, "Copy", () => { copied = scene.Values.Where(k => Scene.Animated(k.Key)).ToDictionary(); Say("Pose copied. Choose a frame and press Paste."); });
+        B(Keys, "Copy", () => { copied = scene.Values.Where(k => Scene.Animated(k.Key)).ToDictionary(); copiedEase = !scene.Pending && scene.Keys.ContainsKey(frame) ? scene.EaseAt(frame) : null; Say("Pose copied. Choose a frame and press Paste."); });
         B(Keys, "Paste", () =>
         {
             if (copied == null) { Say("Copy a pose first."); return; }
-            if (Settle()) Change(() => { foreach (var k in scene.Tracks()) scene.Values.Remove(k); scene.Keys[frame] = new(copied); scene.Seek(frame); });
+            if (Settle()) Change(() => scene.PasteKey(frame, copied, copiedEase));
         });
         B(Keys, "‹", () => Go(scene.Keys.Keys.LastOrDefault(i => i < frame, 0)), false, "Previous key");
         B(Keys, "›", () => Go(scene.Keys.Keys.FirstOrDefault(i => i > frame, scene.End)), false, "Next key");
@@ -68,7 +69,7 @@ public partial class Editor
             if (movingKey is int source && source != dest && Math.Abs(e.GetPosition(Ruler).X - keyStart) >= 5)
             {
                 if (scene.Keys.ContainsKey(dest)) { Say("That frame already has a key."); TimeIndicator(); }
-                else Change(() => { scene.Keys[dest] = scene.Keys[source]; scene.Keys.Remove(source); scene.Seek(dest); });
+                else Change(() => { scene.MoveKey(source, dest); scene.Seek(dest); });
             }
             movingKey = null;
             TimeIndicator();
@@ -82,7 +83,7 @@ public partial class Editor
     void Insert()
     {
         Change(() => scene.Key(frame));
-        Say("Pose saved at frame " + frame + ". Drag a gold diamond to move a key.");
+        Say("Pose saved at frame " + frame + ". Drag its diamond to move it.");
     }
     void Stop()
     {
@@ -115,7 +116,8 @@ public partial class Editor
         auto.Background = scene.AutoKey ? Ink("F5B65E") : Ink("353C4D");
         auto.Foreground = scene.AutoKey ? Dark : Brushes.White;
         if (scene.Pending) ClipTitle.Text += "  •  Unsaved pose";
-        KeyInfo.Text = $"{scene.Keys.Count} keys   ·   {scene.End / 24f:0.##} s";
+        KeyInfo.Text = $"{scene.Keys.Count} keys   ·   {scene.End / 24f:0.##} s" +
+            (scene.ClipCount > 1 ? $"   ·   clip {scene.ClipSlot + 1} of {scene.ClipCount}" : "");
         Ruler.Children.Clear();
         int step = 1; while (X(step) - X(0) < 42 && step < scene.End) step *= 2;
         void Mark(UIElement element, double x, double y)
@@ -127,20 +129,32 @@ public partial class Editor
             Mark(new TextBlock { Text = i.ToString(), FontSize = 11, Foreground = Dim }, X(i) - 4, 3);
             Mark(new Border { Background = Ink("323745"), Height = 40, Width = 1 }, X(i), 23);
         }
+        // Gold keys lead steadily to the next one, green keys are eased, and a green square holds.
         foreach (int i in scene.Keys.Keys)
-            Mark(new Rectangle { Width = 10, Height = 10, Fill = Ink("F5B65E"), RenderTransformOrigin = new(.5, .5), RenderTransform = new RotateTransform(45) }, X(i) - 5, 36);
+        {
+            string ease = scene.EaseAt(i);
+            Mark(new Rectangle
+            {
+                Width = 10, Height = 10, Fill = ease == Easing.Linear ? Ink("F5B65E") : Mint,
+                ToolTip = ease == Easing.Linear ? null : Easing.Label(ease),
+                RenderTransformOrigin = new(.5, .5), RenderTransform = new RotateTransform(ease == Easing.Hold ? 0 : 45)
+            }, X(i) - 5, 36);
+        }
         cursor.Height = Math.Max(1, Ruler.ActualHeight); Mark(cursor, X(frame) - 1, 0); TimeIndicator();
     }
     void AnimationPanel()
     {
-        Section(Inspector, "Clip name"); Field(scene.Clip, v => Change(() => scene.Clip = v));
+        ClipPanel();
+        Section(Inspector, "Clip name");
+        Field(scene.Clip, v => { string name = scene.CheckClipName(v, renaming: true); Change(() => scene.RenameClip(name)); });
         Section(Inspector, "Length in frames");
         Field(scene.End.ToString(), v =>
         {
-            if (!int.TryParse(v, out int n) || n < Math.Max(scene.Keys.Keys.LastOrDefault(), 1) || n > 2400)
-                throw new InvalidOperationException("Enter 1 to 2400 frames. Remove later keys before shortening a clip.");
-            Change(() => scene.End = n);
+            if (!int.TryParse(v, out int n)) throw new InvalidOperationException("Enter the length as a whole number of frames, 24 to a second.");
+            scene.CheckLength(n);
+            Change(() => scene.SetLength(n));
         });
+        EasingPanel();
         if (SpringSolver.HasHair(scene, rig))
         {
             Section(Inspector, "Hair movement");
@@ -156,11 +170,73 @@ public partial class Editor
             }));
         }
         Section(Inspector, "Create motion");
-        Hint("1. Pose a character in Rig or position a shape in Model.\n\n2. Press I to save your first key.\n\n3. Click later on the timeline and change the pose. With Auto key off, press I again.\n\n4. Press Space to play and pause. Drag gold diamonds to change timing.");
+        Hint("1. Pose a character in Rig or position a shape in Model.\n\n2. Press I to save your first key.\n\n3. Click later on the timeline and change the pose. With Auto key off, press I again.\n\n4. Press Space to play and pause. Drag a key to change its timing.");
         B(Inspector, "Go to rig", () => Switch("Rig"));
         if (rig.Base.Count > 0) B(Inspector, "Load wave example", () => ReplaceClip(Wave), true);
-        B(Inspector, "Clear keys", () => ReplaceClip(() => scene.Keys.Clear()));
-        Hint("One clip per project. Positions, rotations and facial expressions animate. Shape, size and material changes apply across the clip.");
+        B(Inspector, "Clear keys", () => ReplaceClip(scene.ClearKeys));
+        Hint("Each clip has its own keys, length and pose. Positions, rotations and facial expressions animate. Shape, size and material changes apply to every clip. Export puts every clip that has keys into the same file, under its own name.");
+    }
+    void ClipPanel()
+    {
+        Section(Inspector, scene.ClipCount == 1 ? "Clip" : $"Clip   /   {scene.ClipCount} in this project");
+        Choose(scene.ClipNames(), scene.Clip, ShowClip);
+        var row = Row();
+        B(row, "New clip", AddClip, false, "Start another animation from the current pose");
+        B(row, "Duplicate", DuplicateClip, false, "Copy this clip, with its keys, to a new one");
+        if (scene.ClipCount > 1) B(row, "Delete", DeleteClip, false, "Remove this clip. Ctrl+Z brings it back");
+    }
+    // A pose that is not recorded yet belongs to the clip being left, so ask about it first.
+    void ShowClip(string name)
+    {
+        Stop();
+        if (name == scene.Clip) return;
+        if (!Settle()) { Inspect(); return; }
+        Change(() => scene.UseClip(name));
+        Say($"Editing \"{scene.Clip}\".");
+    }
+    void AddClip()
+    {
+        Stop();
+        if (!Settle()) return;
+        Change(() => scene.NewClip(scene.NextTake()));
+        Say($"Started \"{scene.Clip}\" from the current pose. Press I to save its first key.");
+    }
+    void DuplicateClip()
+    {
+        Stop();
+        if (!Settle()) return;
+        string from = scene.Clip, name = from.Length > 50 ? from[..50] : from;
+        Change(() => scene.CopyClip(scene.FreeClipName(name + " copy")));
+        Say($"Copied \"{from}\". You are now editing \"{scene.Clip}\".");
+    }
+    void DeleteClip()
+    {
+        Stop();
+        if (!Settle()) return;
+        string gone = scene.Clip;
+        Change(() => scene.DeleteClip(gone));
+        Say($"Deleted \"{gone}\". Press Ctrl+Z to bring it back.");
+    }
+    void EasingPanel()
+    {
+        if (scene.Keys.Count == 0) return;
+        int key = frame;
+        Section(Inspector, scene.Keys.ContainsKey(key) ? $"Movement after the key at frame {key}" : "Movement between keys");
+        if (!scene.Keys.ContainsKey(key)) { Hint("Go to a key on the timeline to choose how the movement leaves it."); return; }
+        Choose(Easing.All.Select(e => e.Label), Easing.Label(scene.EaseAt(key)), v => SetEasing([key], Easing.All.First(e => e.Label == v).Kind));
+        if (scene.Keys.Count > 1) B(Inspector, "Use for every key", () => SetEasing([.. scene.Keys.Keys], scene.EaseAt(key)));
+        if (key == scene.Keys.Keys.Last()) Hint("This is the last key, so its movement shows once there is a later key.");
+    }
+    void SetEasing(int[] keys, string kind)
+    {
+        Stop();
+        if (!Settle()) { Inspect(); return; }
+        Change(() =>
+        {
+            foreach (int k in keys) scene.SetEase(k, kind);
+            scene.Seek(frame);
+        });
+        Say(keys.Length > 1 ? $"Every key: {Easing.Label(kind).ToLowerInvariant()}." : $"After frame {keys[0]}: {Easing.Label(kind).ToLowerInvariant()}.");
     }
     void AddHairMotion(bool soft)
     {
@@ -173,7 +249,7 @@ public partial class Editor
     void ReplaceClip(Action action)
     {
         if (scene.Keys.Count > 0 && MessageBox.Show(this, "Replace the current animation keys?", "Animation", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
-        Change(() => { scene.Pending = false; action(); });
+        Change(() => { scene.Pending = false; action(); scene.TidyClips(); });
     }
     void Wave() { Posing.Wave(scene, rig.Expressions.Length > 0); frame = 0; }
 }

@@ -98,9 +98,9 @@ public static class Sheet
     static (V[] All, V[]? Head) Points(Scene scene, Rig rig)
     {
         var pts = rig.Parts.SelectMany(p => p.World).Concat(rig.Posed.Values.SelectMany(v => v)).ToList();
-        var subject = scene.Model == "Empty" ? scene.Props.FirstOrDefault(p => p.Portrait != null) : null;
+        var subject = scene.Model == "Empty" ? scene.Shown().Find(p => p.Portrait != null) : null;
         var head = subject == null ? null : rig.Posed[subject.Id].Where((_, i) => subject.FaceAnchors![i].Y > -.17f).ToList();
-        foreach (var owner in scene.Props)
+        foreach (var owner in scene.Shown())
         {
             if (owner.Hair is not { Visible: true } || owner.BuildHair() is not { } hair) continue;
             var transform = owner.HairTransform(rig);
@@ -112,7 +112,8 @@ public static class Sheet
             float chin = head.Min(v => V.Dot(v, up));
             head.AddRange(strands.Where(v => V.Dot(v, up) >= chin));
         }
-        if (pts.Count == 0) throw new InvalidOperationException("There is nothing to show yet. Start a character or add a mesh first.");
+        if (pts.Count == 0)
+            throw new InvalidOperationException(scene.Props.Count > 0 ? "Everything in this scene is hidden. Show an object first." : "There is nothing to show yet. Start a character or add a mesh first.");
         return (pts.ToArray(), head?.ToArray());
     }
     // The picture scale (pixels per metre) that fits everything into the panel from this side,
@@ -280,6 +281,10 @@ public sealed partial class Session
     partial void RunRigCommand(string[] w, string rest, ref bool handled);
     partial void RunModelingCommand(string[] w, string rest, ref bool handled);
     partial void RunPropCommand(string[] w, string rest, ref bool handled);
+    partial void RunClipCommand(string[] w, string rest, ref bool handled);
+    partial void RunObjectCommand(string[] w, string rest, ref bool handled);
+    partial void DescribeClips();
+    partial void DescribeObjects();
     void Load(Scene next)
     {
         LoadRig(next, next.BuildRig(Folder));
@@ -353,7 +358,7 @@ public sealed partial class Session
                 Count(1, 1, "new Mira");
                 string model = Scene.Starters.Append("Empty").FirstOrDefault(m => Same(m, w[1]))
                     ?? throw Problem($"There is no built-in character called \"{w[1]}\". Use one of: {string.Join(", ", Scene.Starters)}, or Empty.");
-                Remember();
+                Remember(); ForgetSelection();
                 var fresh = new Scene { Model = model };
                 Load(fresh);
                 if (model != "Empty") { Posing.Rest(Scene, Rig, true); Rig.Update(Scene); }
@@ -364,7 +369,7 @@ public sealed partial class Session
                 string project = PathOf(rest);
                 var opened = Scene.Read(File.ReadAllText(project));
                 var openedRig = opened.BuildRig(Path.GetDirectoryName(project));
-                Remember();
+                Remember(); ForgetSelection();
                 LoadRig(opened, openedRig);
                 Say($"Opened {rest} ({Scene.Model}).");
                 break;
@@ -381,6 +386,7 @@ public sealed partial class Session
             case "color":
             case "colour":
                 Count(2, 2, "color hair #7D3A2C   (or: color hair original)");
+                if (!Rig.Parts.Any(p => Same(p.Name, w[1])) && Scene.Props.Find(p => Same(p.Name, w[1])) is { } tinted) NeedUnlocked(tinted);
                 Remember(); Colour(w[1], w[2]);
                 break;
             case "face":
@@ -546,9 +552,11 @@ public sealed partial class Session
                     if (!handled) RunRigCommand(w, rest, ref handled);
                     if (!handled) RunModelingCommand(w, rest, ref handled);
                     if (!handled) RunPropCommand(w, rest, ref handled);
+                    if (!handled) RunClipCommand(w, rest, ref handled);
+                    if (!handled) RunObjectCommand(w, rest, ref handled);
                     if (handled) break;
                 }
-                throw Problem($"Unknown instruction \"{w[0]}\". Instructions: new, open, recipe, sculpt-face, figure, fit, shape, paint, hair, set, reset, color, face, turn, raise, curl, grip, reach, pose, wave, frame, key, undo, save, export, sheet, picture, prop, island, build-prop, list.");
+                throw Problem($"Unknown instruction \"{w[0]}\". Instructions: new, open, recipe, sculpt-face, figure, fit, shape, paint, hair, set, reset, color, face, turn, raise, curl, grip, reach, pose, wave, frame, key, undo, save, export, sheet, picture, prop, island, build-prop, prop-settings, clip, ease, object, list.");
         }
     }
     // Words are separated by spaces. A # starts a comment unless it begins a colour such as #7D3A2C.
@@ -602,7 +610,7 @@ public sealed partial class Session
             };
         }
         var body = plan.Create();
-        Remember();
+        Remember(); ForgetSelection();
         Load(new Scene { Model = "Empty", Props = [body], Colors = { [body.Id] = "F7CDBB" } });
         Say("Started a new figure. Use fit to add its skeleton.");
     }
@@ -611,6 +619,8 @@ public sealed partial class Session
         var figures = Scene.Props.Where(p => p.Portrait != null && p.FaceAnchors != null).Take(2).ToArray();
         if (Scene.Model != "Empty" || figures.Length != 1)
             throw Problem("Use a scene with one portrait-enabled figure or head study. Start a new one with figure.");
+        NeedUnlocked(figures[0]);
+        if (Scene.WhyHidden(figures[0]) is { } why) throw Problem(why + " Show it before editing it.");
         return figures[0];
     }
     void FitFigure()
@@ -619,8 +629,9 @@ public sealed partial class Session
         if (body.Blueprint is not { } plan || body.Skin != null || Rig.Bones.Count != 0)
             throw Problem("Fit needs a full figure without a skeleton.");
         if (body.Parent != "" || Scene.Local(body.Id, default) != M.Identity ||
-            Scene.Keys.Values.Any(k => k.Keys.Any(n => n.Contains(body.Id))))
+            Scene.Animates(body))
             throw Problem("Fit the figure before moving, scaling or animating it.");
+        Scene.NeedBindable(body);
         Remember();
         Scene.Joints = plan.Skeleton();
         Rig.Update(Scene);
@@ -819,6 +830,7 @@ public sealed partial class Session
         else if (Scene.Props is [{ Portrait: not null } subject]) DescribeHair(subject.Hair);
         Say("Surfaces: " + string.Join(", ", Rig.Parts.Select(p => p.Name).Concat(Scene.Props.Select(p => p.Name)).Distinct().DefaultIfEmpty("none")) + ".");
         Say("Joints: " + string.Join(", ", Rig.Bones.Select(b => b.Name).DefaultIfEmpty("none")) + ".");
+        DescribeClips(); DescribeObjects();
     }
 
     // Runs an instruction file and writes what happened next to it, as <file>.log.txt.

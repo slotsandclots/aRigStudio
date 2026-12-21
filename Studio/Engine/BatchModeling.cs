@@ -2,9 +2,14 @@ namespace Studio;
 
 public sealed partial class Session
 {
-    Prop NeedProp(string what) =>
-        Scene.Props.LastOrDefault()
-        ?? throw Problem($"Add a mesh or figure first before using {what}.");
+    // The object chosen with "object select", or the last one when none was chosen (BatchObjects.cs).
+    Prop NeedProp(string what)
+    {
+        var p = Target() ?? throw Problem($"Add a mesh or figure first before using {what}.");
+        NeedUnlocked(p);
+        if (Scene.WhyHidden(p) is { } why) throw Problem(why + " Show it before editing it.");
+        return p;
+    }
 
     partial void RunModelingCommand(string[] w, string rest, ref bool handled)
     {
@@ -184,9 +189,13 @@ public sealed partial class Session
             case "weight-transfer":
             {
                 var p = NeedProp("weight-transfer");
+                Scene.NeedBindable(p);
                 Remember();
+                // Transferring detaches the object, so note the group it had through its parent first.
+                string? group = Scene.GroupOf(p)?.Id;
                 int n = WeightPaint.TransferFromCharacter(p, Rig, Rig.World[p.Id]);
-                foreach (var d in Scene.Keys.Values.Append(Scene.Values))
+                p.Group = group;
+                foreach (var d in Scene.AllPoses())
                     foreach (string k in d.Keys.Where(k => k.Contains(p.Id)).ToArray()) d.Remove(k);
                 Rig.Update(Scene);
                 Say($"Transferred character weights onto {n} vertices of \"{p.Name}\".");
@@ -281,8 +290,7 @@ public sealed partial class Session
                 var p = NeedProp("shapekey-remove");
                 if (w.Length < 2) throw Problem("Write it like this: shapekey-remove Smile");
                 Remember();
-                p.RemoveShapeKey(w[1]);
-                Scene.Values.Remove(Prop.ShapeKeyParam(p.Id, w[1]));
+                Scene.RemoveShapeKey(p, w[1]);
                 Rig.Update(Scene);
                 Say($"Removed shape key \"{w[1]}\".");
                 handled = true;

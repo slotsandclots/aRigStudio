@@ -9,7 +9,7 @@ internal static class SceneOverview
     {
         var camera = Painter.Camera(Spin, Tilt);
         var projected = points.Select(v => V.TransformNormal(v, camera)).ToArray();
-        if (projected.Length == 0) throw new InvalidOperationException("Add a character or object first.");
+        if (projected.Length == 0) throw new InvalidOperationException("Add a character or object first, or show one that is hidden.");
         V centre = (projected.Aggregate(V.Min) + projected.Aggregate(V.Max)) / 2;
         float halfWidth = width * .46f, halfHeight = height * .46f - Math.Min(controls, height * .2f);
         // Points closer to a perspective camera need extra room on the screen.
