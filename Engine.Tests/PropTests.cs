@@ -53,6 +53,19 @@ public class PropTests : IDisposable
         Assert.Empty(BlenderBridge.Installed(Path.Combine(folder, "nothing here")));
     }
 
+    [Theory]
+    [InlineData(null, "auto"), InlineData("Cycles", "cycles"), InlineData(" eevee ", "eevee"), InlineData("vray", "auto")]
+    public void TheRendererCanBePickedByHand(string? setting, string expected)
+    {
+        string? before = Environment.GetEnvironmentVariable(PropBuilder.RendererSetting);
+        try
+        {
+            Environment.SetEnvironmentVariable(PropBuilder.RendererSetting, setting);
+            Assert.Equal(expected, PropBuilder.Renderer());
+        }
+        finally { Environment.SetEnvironmentVariable(PropBuilder.RendererSetting, before); }
+    }
+
     [Fact]
     public void TheBlenderScriptShipsUnderTheGpl()
     {

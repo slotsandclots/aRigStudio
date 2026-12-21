@@ -27,6 +27,7 @@ public sealed partial class Session
         var made = PropBuilder.Build(recipe, PathOf(glb), PathOf(sheet), blender, Folder);
         string size = string.Join(" x ", made.Size.Select(s => s.ToString("0.##", CultureInfo.InvariantCulture)));
         Say($"Built \"{made.Name}\" in Blender {made.Blender}: {made.Points.ToString("N0", CultureInfo.InvariantCulture)} points, {made.Triangles.ToString("N0", CultureInfo.InvariantCulture)} triangles, " +
-            $"{size} m (wide x tall x deep), {made.Materials.Length} materials. Saved {glb} and its turnaround sheet {sheet}.");
+            $"{size} m (wide x tall x deep), {made.Materials.Length} materials. Saved {glb} and its turnaround sheet {sheet}" +
+            (made.Renderer == "CYCLES" ? ", drawn with Cycles on the processor." : "."));
     }
 }

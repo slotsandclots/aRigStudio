@@ -12,9 +12,25 @@ this order:
 
 1. The `ARIGSTUDIO_BLENDER` setting (an environment variable), if it is set, pointing at `blender.exe`.
 2. The newest `C:\Program Files\Blender Foundation\Blender x.y\blender.exe`, then a per-user or Steam install.
-3. On a Mac, `/Applications/Blender.app`; anywhere, a `blender` program on the PATH.
+3. On a Mac, `/Applications/Blender.app`; on Linux, `~/.local/blender/blender` (where `scripts/get-blender.sh` puts it) or `/opt/blender/blender`; anywhere, a `blender` program on the PATH.
 
 If none is found, the `build-prop` instruction says so in plain words and nothing else is affected.
+
+## In the cloud
+
+A cloud session starts on a fresh Linux machine with no Blender. Run this once per session:
+
+```sh
+sh scripts/get-blender.sh
+```
+
+It downloads Blender 5.2.6 LTS from blender.org, checks it against Blender's published checksums,
+unpacks it into `~/.local/blender` and adds any missing system libraries. The session's network
+settings must allow download.blender.org.
+
+Cloud machines have no graphics card, so EEVEE cannot draw the sheet there. aRigStudio notices
+and draws it again with Cycles on the processor, which looks nearly the same and takes about half
+a minute more. `ARIGSTUDIO_RENDERER=cycles` (or `eevee`) picks one by hand.
 
 ## Scripts
 
