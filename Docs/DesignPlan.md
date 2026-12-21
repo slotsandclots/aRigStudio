@@ -183,7 +183,7 @@ Stage 1 comes first; the others can then run partly side by side. Stages marked 
 
 ## Rules for the team
 
-- Follow Noble's goals above. Codex's notes in `CLAUDE.md` still apply.
+- Follow Noble's goals above.
 - Keep the editor engine-neutral. Unreal and Unity are targets, not dependencies.
 - Only original designs, and outside assets only when their licence allows use in a character-creation tool. Record where each came from.
 - Every feature gets an automated check, and anything visual gets a turnaround sheet in the test output.
