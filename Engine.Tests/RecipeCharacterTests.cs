@@ -369,13 +369,28 @@ public class RecipeCharacterTests
         float cleavageDepth = shapedM.BustPeakZ - shapedM.SternumZ;
         Assert.True(cleavageDepth >= minCleavageDepth, $"{name} cleavage depth {cleavageDepth * 1000f:F1}mm < {minCleavageDepth * 1000f:F1}mm");
 
-        // 2. Curvy hourglass hip-to-waist ratio clearly wider than slim base
-        float curvyRatio = shapedM.HipRadiusX / MathF.Max(0.05f, shapedM.WaistRadiusX);
+        // Keep a moderate taper in new starting designs. Hip and thigh sliders
+        // overlap at the pelvis, so check the resulting geometry together.
+        Assert.InRange(shapedM.HipRadiusX / shapedM.WaistRadiusX, 1.50f, 1.72f);
+        Assert.True(shapedM.ThighRadius > slimM.ThighRadius);
+
+        // Exercise the previous, wider sculpt separately. Artists must still
+        // be able to build that shape and reopen existing recipe snapshots.
+        (recipe.Body.Hips, recipe.Body.Thighs, recipe.Body.Glutes, recipe.Body.Waist) = name switch
+        {
+            "lyra" => (1.28f, 1.30f, 1.28f, .89f),
+            "nyx" => (1.22f, 1.26f, 1.24f, .90f),
+            "celeste" => (1.24f, 1.26f, 1.24f, .90f),
+            "vesper" => (1.24f, 1.20f, 1.24f, .92f),
+            _ => throw new ArgumentException(name)
+        };
+        var wide = BodyMetrics.Measure(VrmLoader.LoadBase(recipe.Body, recipe.Face));
+        float curvyRatio = wide.HipRadiusX / MathF.Max(0.05f, wide.WaistRadiusX);
         float slimRatio = slimM.HipRadiusX / MathF.Max(0.05f, slimM.WaistRadiusX);
         Assert.True(curvyRatio > slimRatio + 0.25f, $"{name} hip/waist ratio {curvyRatio:F2} not curvier than slim {slimRatio:F2}");
 
         // 3. Tapered plush thighs: upper/mid thigh fuller than slim base while ankles remain slender!
-        Assert.True(shapedM.ThighRadius > slimM.ThighRadius + 0.008f, $"{name} thigh radius {shapedM.ThighRadius:F3} not plusher than slim {slimM.ThighRadius:F3}");
+        Assert.True(wide.ThighRadius > slimM.ThighRadius + 0.008f, $"{name} thigh radius {wide.ThighRadius:F3} not plusher than slim {slimM.ThighRadius:F3}");
 
         // 4. Full character build includes leftBust & rightBust soft-body bones + damped SpringChains + valid normalized weights
         var rig = CharacterBuilder.BuildByName(name);

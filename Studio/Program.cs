@@ -148,6 +148,20 @@ public partial class Editor
         Require(reopened.BuildRig().Procedural, "Lost embedded design");
         History(undo, redo);
         Require(scene.Design!.Body.Hips == originalHips, "Undo body change");
+        Poses.ShowcaseAnim(scene, rig);
+        Go(24);
+        string animation = JsonSerializer.Serialize(scene.Keys);
+        ApplyHipShape(.96f, 1.08f, 1.14f, 1.13f);
+        HipPanel();
+        Capture("hip-shape");
+        ApplyHipShape(.96f, 1.08f, 1.14f, 1.13f);
+        var balanced = Scene.Read(scene.Pack());
+        Require(balanced.Design!.Body.Hips == 1.08f && balanced.Design.Body.Thighs == 1.13f &&
+            balanced.Design.Body.Glutes == 1.14f && balanced.Design.Body.Waist == .96f, "Lost hip adjustments");
+        Require(balanced.Playhead == 24 && JsonSerializer.Serialize(balanced.Keys) == animation, "Body refit changed motion");
+        History(undo, redo);
+        History(undo, redo);
+        Require(scene.Design!.Body.Hips == originalHips, "Undo hip adjustment");
         LoadScene(new() { Model = "Mira" }, null);
         CheckClay(Capture, Require);
         LoadScene(new() { Model = "Empty" }, null);
