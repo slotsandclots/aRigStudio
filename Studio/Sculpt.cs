@@ -97,10 +97,11 @@ public partial class Editor
     {
         if (Current is not { Blueprint: { } plan, Skin: null } p || scene.Joints.Count > 0 || rig.Base.Count > 0) return;
         if (p.Parent != "" || scene.Scale(p.Id) != V.One || scene.Move(p.Id) != V.Zero || scene.Rotation(p.Id) != Quaternion.Identity ||
-           scene.Keys.Values.Any(k => k.Keys.Any(n => n.Contains(p.Id))))
+           scene.Animates(p))
         {
             Say("Reset the figure's position, rotation and scale before adding its skeleton."); return;
         }
+        scene.NeedBindable(p);
         Remember();
         scene.Joints = plan.Skeleton(); rig.Update(scene);
         p.Skin = plan.Bind(p, rig);
@@ -177,7 +178,7 @@ public partial class Editor
             Slide(key, Prop.ShapeKeyParam(p.Id, key), 0f, 1f, 0f);
             var skActions = Row();
             B(skActions, $"Reset {key}", () => Change(() => { p.ResetShapeKey(key); }));
-            B(skActions, $"Delete {key}", () => Change(() => { p.RemoveShapeKey(key); scene.Values.Remove(Prop.ShapeKeyParam(p.Id, key)); }));
+            B(skActions, $"Delete {key}", () => Change(() => { scene.RemoveShapeKey(p, key); }));
         }
         Hint(string.IsNullOrEmpty(p.ActiveShapeKey)
             ? "Editing Basis mesh. Add or pick a shape key to sculpt non-destructive morph targets exported to GLB."

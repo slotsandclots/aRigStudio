@@ -17,11 +17,11 @@ public class DesignEditingTests
         Assert.Throws<InvalidDataException>(() => Scene.Read("""{"Format":4}"""));
         sculpt.Design.Body.Calves = 1.12f;
         var legs = Scene.Read(sculpt.Pack());
-        Assert.Equal(5, legs.Format);
+        Assert.Equal(Scene.CalfFormat, legs.Format);
         Assert.Equal(1.12f, legs.Design!.Body.Calves);
         sculpt.Design.Body.Calves = 1;
         Assert.Equal(original, sculpt.Pack());
-        Assert.Throws<InvalidDataException>(() => Scene.Read("""{"Format":6,"Recipe":"study","Design":{}}"""));
+        Assert.Throws<InvalidDataException>(() => Scene.Read("{\"Format\":" + (Scene.Newest + 1) + ",\"Recipe\":\"study\",\"Design\":{}}"));
     }
 
     static Surface Part(Rig rig, string name) => rig.Parts.Single(p => p.Name == name);

@@ -102,10 +102,12 @@ public static class BlenderBridge
 // Prop recipes (props/*.json, described in props/README.md): a prop built from simple parts that
 // Blender bevels, cuts and joins. aRigStudio checks the outline here so a typing mistake is
 // explained before Blender starts; the Blender script checks every value again as it builds.
+// "aRigStudio prop 2" adds the newer shapes and adjustable settings (PropSettings.cs). Recipes that
+// use them have to say so, because an aRigStudio from before them would build something else.
 public static class PropRecipe
 {
-    public const string Format = "aRigStudio prop 1";
-    public static readonly string[] Shapes = ["box", "cylinder", "text"];
+    public const string Format = "aRigStudio prop 1", NewFormat = "aRigStudio prop 2";
+    public static readonly string[] Shapes = ["box", "cylinder", "text"], NewShapes = ["sphere", "cone", "spin", "sweep"];
 
     public static string FindPath(string nameOrPath, string? baseDir = null)
     {
@@ -118,32 +120,68 @@ public static class PropRecipe
             ?? throw new FileNotFoundException($"Could not find the prop recipe \"{nameOrPath}\". Prop recipes live in the props folder.");
     }
 
+    // The recipes an instruction can name without a folder, in the order FindPath looks for them.
+    public static List<string> Library(string? baseDir = null)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return CharacterRecipe.SearchRoots(baseDir).Select(root => Path.Combine(root, "props")).Where(Directory.Exists)
+            .SelectMany(folder => Directory.GetFiles(folder, "*.json").OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+            .Where(path => seen.Add(Path.GetFileName(path))).ToList();
+    }
+
     // The prop's name and how many parts it has, or a plain explanation of what is wrong.
     public static (string Name, int Parts) Check(string json)
     {
+        var plan = Open(json);
+        return (plan.Name, ((JsonArray)plan.Recipe["parts"]!).Count);
+    }
+
+    // Reads and checks a recipe. Its formulas are tried with every setting at its starting value.
+    public static PropPlan Open(string json)
+    {
         JsonNode? root;
-        try { root = JsonNode.Parse(json); }
+        try { root = JsonNode.Parse(json, null, new JsonDocumentOptions { AllowDuplicateProperties = false }); }
+        catch (JsonException e) when (e.LineNumber == null || e.Message.Contains("uplicate"))
+        {
+            throw new InvalidDataException("The prop recipe gives the same field twice in one group. " + e.Message);
+        }
         catch (JsonException e) { throw new InvalidDataException($"The prop recipe is not valid JSON (line {e.LineNumber + 1}). Look for a missing comma or bracket there."); }
         if (root is not JsonObject recipe) throw new InvalidDataException("A prop recipe should be one group in { }.");
         string format = Text(recipe["format"]) ?? Format;
-        if (format != Format) throw new InvalidDataException($"This recipe is \"{format}\"; this aRigStudio reads \"{Format}\".");
+        if (format != Format && format != NewFormat) throw new InvalidDataException($"This recipe is \"{format}\"; this aRigStudio reads \"{Format}\" and \"{NewFormat}\".");
+        bool newer = format == NewFormat;
+        const string change = "which needs \"format\": \"" + NewFormat + "\" at the top of the recipe.";
         string name = Text(recipe["name"]) is { Length: > 0 } n ? n : throw new InvalidDataException("The prop recipe needs a \"name\", such as \"Motel ice machine\".");
         var materials = recipe["materials"] as JsonObject ?? [];
         if (recipe["parts"] is not JsonArray { Count: > 0 } parts) throw new InvalidDataException("The prop recipe needs a list of \"parts\".");
         for (int i = 0; i < parts.Count; i++)
         {
             if (parts[i] is not JsonObject part) throw new InvalidDataException($"Part {i + 1} should be a group in {{ }}.");
-            string label = Text(part["name"]) is { Length: > 0 } called ? $"Part \"{called}\"" : $"Part {i + 1}";
+            string label = PropSettings.PartName(part, i);
             string shape = Text(part["shape"]) ?? "";
-            if (!Shapes.Contains(shape)) throw new InvalidDataException($"{label} has shape \"{shape}\". Shapes: {string.Join(", ", Shapes)}.");
+            if (!Shapes.Contains(shape) && !NewShapes.Contains(shape)) throw new InvalidDataException($"{label} has shape \"{shape}\". Shapes: {string.Join(", ", Shapes.Concat(NewShapes))}.");
+            if (!newer)
+                foreach (string used in (part["cuts"] as JsonArray ?? []).Select(cut => Text((cut as JsonObject)?["shape"]) ?? "").Prepend(shape))
+                    if (NewShapes.Contains(used)) throw new InvalidDataException($"{label} has shape \"{used}\", {change}");
             if (Text(part["material"]) is { } material && !materials.ContainsKey(material))
                 throw new InvalidDataException($"{label} uses material \"{material}\", which the recipe does not list under \"materials\".");
         }
-        return (name, parts.Count);
+        if (!newer)
+        {
+            if (recipe.ContainsKey("settings")) throw new InvalidDataException($"This recipe has \"settings\", {change}");
+            if (PropSettings.FirstFormula(recipe) is { } where) throw new InvalidDataException($"{where}, {change}");
+            return new(name, recipe, [], false);
+        }
+        var settings = PropSettings.Read(recipe);
+        PropSettings.Resolve(recipe, PropSettings.Values(settings));
+        return new(name, recipe, settings, true);
     }
 
     static string? Text(JsonNode? node) => node is JsonValue v && v.TryGetValue(out string? s) ? s.Trim() : null;
 }
+
+// A checked recipe and the settings it offers.
+public sealed record PropPlan(string Name, JsonObject Recipe, List<PropSetting> Settings, bool Newer);
 
 // What Blender reports about a prop it built.
 public sealed record PropReport(string Name, string Blender, string? Renderer, int Points, int Triangles, float[] Size, string[] Materials, string[] Views);
@@ -160,15 +198,24 @@ public static class PropBuilder
     const int Label = 34;
 
     // Builds the prop in Blender, saves the GLB and a turnaround sheet, and returns Blender's report.
-    public static PropReport Build(string recipePath, string glbPath, string sheetPath, string blender, string? baseDir = null, int panelHeight = 720)
+    // Settings that are not named keep the recipe's own values.
+    public static PropReport Build(string recipePath, string glbPath, string sheetPath, string blender, string? baseDir = null, int panelHeight = 720,
+        IReadOnlyDictionary<string, double>? settings = null)
     {
-        PropRecipe.Check(File.ReadAllText(recipePath));
+        var plan = PropRecipe.Open(File.ReadAllText(recipePath));
+        var values = PropSettings.Values(plan.Settings, settings);
         int ph = Math.Clamp(panelHeight, 200, 2000), pw = ph * 3 / 5;
         string work = Path.Combine(Path.GetTempPath(), "arig-prop-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(work);
         try
         {
             string report = Path.Combine(work, "report.json"), views = Path.Combine(work, "views");
+            // Blender gets a copy with the formulas worked out. Recipes without them go as they are.
+            if (plan.Newer)
+            {
+                recipePath = Path.Combine(work, "recipe.json");
+                File.WriteAllText(recipePath, PropSettings.Resolve(plan.Recipe, values).ToJsonString());
+            }
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(glbPath))!);
             var (code, lines) = BlenderBridge.Run(blender, BlenderBridge.Script("build_prop.py", baseDir),
                 ["--recipe", recipePath, "--glb", Path.GetFullPath(glbPath), "--views", views, "--report", report,

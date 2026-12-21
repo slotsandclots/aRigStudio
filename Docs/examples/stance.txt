@@ -19,6 +19,8 @@ mirror-pose left
 turn spine 9 0 0
 turn head -8 9 0
 key 40
+ease 8 smooth
+ease 40 smooth
 hold-feet
 physics hair soft
 frame 0

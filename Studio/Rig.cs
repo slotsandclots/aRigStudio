@@ -277,9 +277,13 @@ public sealed partial class Rig
             if (i < Base.Count) matrices[i] = Inverse[i] * mat;
         }
         Posed.Clear();
-        foreach (var p in s.Props)
+        var hidden = s.HiddenIds();
+        // An object can be attached to another one, whose place has to be known first.
+        foreach (var p in s.Ordered())
         {
             World.Add(p.Id, s.Local(p.Id, default) * Parent(p.Parent));
+            // Hidden objects keep a place but no drawn points, so nothing measures or frames them.
+            if (hidden.Contains(p.Id)) continue;
             var morphed = p.EvaluateShapeKeys(s, includeActivePreview: false);
             Posed[p.Id] = morphed.Select((v, i) => V.Transform(v, ForPoint(p, i))).ToArray();
         }

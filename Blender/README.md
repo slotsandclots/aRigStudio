@@ -22,6 +22,11 @@ If none is found, the `build-prop` instruction says so in plain words and nothin
 | --- | --- |
 | `build_prop.py` | Builds a prop recipe (`props/*.json`, see `props/README.md`), saves a GLB, and renders eight views that aRigStudio lays out as a turnaround sheet. |
 
+Recipes with settings (`"aRigStudio prop 2"`, see `props/README.md`) reach the script with their
+formulas already worked out, so it only ever reads plain numbers. Build those through aRigStudio.
+The script shows newer recipes at a lower exposure, so colours on their sheets look closer to
+the ones written in the recipe. Older recipes keep their brighter pictures.
+
 aRigStudio runs a script like this; you can run it by hand the same way:
 
 ```powershell

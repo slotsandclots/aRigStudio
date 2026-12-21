@@ -355,7 +355,7 @@ public sealed class Painter
         }
 
         // 3. Pass 2: Scene Props (figures / editor primitives / editable layered hair).
-        foreach (var p in s.Props)
+        foreach (var p in s.Shown())
         {
             int col = Convert.ToInt32(s.Colors.GetValueOrDefault(p.Id, "94B8EB"), 16);
             DrawMesh(p, r.Posed[p.Id], col, p.PortraitSurface(col), p.Id, false);
@@ -594,7 +594,7 @@ public sealed class Painter
             }
         }
         foreach (var part in r.Parts) ScanVerts(part.World);
-        foreach (var p in s.Props) ScanVerts(r.Posed[p.Id]);
+        foreach (var p in s.Shown()) ScanVerts(r.Posed[p.Id]);
         if (!any) return;
 
         float floorY = MathF.Abs(minY) < 0.08f ? minY : 0f;
@@ -614,7 +614,7 @@ public sealed class Painter
             }
         }
         foreach (var part in r.Parts) ScanFeet(part.World);
-        foreach (var p in s.Props) ScanFeet(r.Posed[p.Id]);
+        foreach (var p in s.Shown()) ScanFeet(r.Posed[p.Id]);
 
         V leftFoot = leftCnt > 0 ? leftSum / leftCnt : new(midX + 0.09f, floorY, midZ);
         V rightFoot = rightCnt > 0 ? rightSum / rightCnt : new(midX - 0.09f, floorY, midZ);
@@ -819,7 +819,7 @@ public sealed class Painter
             for (int t = 0; t < idx.Length; t += 3)
                 ProjectTri(part.World[idx[t]], part.World[idx[t + 1]], part.World[idx[t + 2]]);
         }
-        foreach (var p in s.Props)
+        foreach (var p in s.Shown())
         {
             var pts = r.Posed[p.Id];
             for (int f = 0; f < p.Faces.Count; f++)

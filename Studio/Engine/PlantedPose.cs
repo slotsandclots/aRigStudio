@@ -33,7 +33,7 @@ internal static class PlantedPose
         if (scene.Pending) throw new InvalidOperationException("Record or discard your current pose first.");
         var bones = rig.Bones.ToDictionary(b => b.Name);
         var tracks = scene.Tracks();
-        var sample = new Scene { Values = new(scene.Values), Keys = scene.Keys };
+        var sample = new Scene { Values = new(scene.Values), Keys = scene.Keys, Eases = scene.Eases };
         var baked = new SortedDictionary<int, Dictionary<string, float>>();
         int start = scene.Keys.First().Key, end = scene.Keys.Last().Key;
         var world = new Dictionary<string, M>();
@@ -59,6 +59,16 @@ internal static class PlantedPose
         }
         beforeApply?.Invoke();
         scene.Keys = baked;
+        // Curves were sampled above. Preserve step changes until their exact key
+        // instead of interpolating them across the final frame of a held pose.
+        scene.Eases = null;
+        int previous = start;
+        foreach (int key in sample.Keys.Keys)
+        {
+            if (sample.EaseAt(previous) == Easing.Hold)
+                for (int i = previous; i < key; i++) scene.SetEase(i, Easing.Hold);
+            previous = key;
+        }
         scene.Seek(scene.Playhead);
     }
 

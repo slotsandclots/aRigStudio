@@ -1,0 +1,48 @@
+{
+  "format": "aRigStudio prop 2",
+  "name": "Motel luggage cart",
+  "style": "stylized realistic",
+  "about": "A birdcage luggage cart: a carpeted deck with a rubber bumper, four casters and two crossing brass hoops that carry a hanging rail. Original design.",
+  "settings": [
+    { "name": "length", "label": "Length in metres", "default": 1.05, "low": 0.85, "high": 1.35 },
+    { "name": "width", "label": "Width, front to back, in metres", "default": 0.6, "low": 0.5, "high": 0.75 },
+    { "name": "height", "label": "Height in metres", "default": 1.82, "low": 1.5, "high": 2.0 },
+    { "name": "rails", "label": "Side rails", "default": 1, "low": 0, "high": 2, "step": 1 }
+  ],
+  "materials": {
+    "brass":   { "color": "#CDA255", "metal": 1.0, "rough": 0.24 },
+    "carpet":  { "color": "#7A1F2B", "rough": 0.95 },
+    "rubber":  { "color": "#1B1C1E", "rough": 0.80 },
+    "deck":    { "color": "#3A2A22", "rough": 0.60 },
+    "steel":   { "color": "#9BA1A6", "metal": 1.0, "rough": 0.38 },
+    "wheel":   { "color": "#4A4C50", "rough": 0.70 }
+  },
+  "parts": [
+    { "name": "Deck", "shape": "box", "size": ["=length - 0.03", 0.05, "=width - 0.03"], "at": [0, 0.215, 0], "bevel": 0.012, "material": "deck" },
+    { "name": "Carpet", "shape": "box", "size": ["=length - 0.06", 0.02, "=width - 0.06"], "at": [0, 0.244, 0], "bevel": 0.007, "material": "carpet" },
+    { "name": "Bumper", "shape": "sweep", "size": [0.026, 0.042], "loop": true, "bend": 0.05, "path": [["=-length / 2 + 0.013", 0, "=-width / 2 + 0.013"], ["=length / 2 - 0.013", 0, "=-width / 2 + 0.013"], ["=length / 2 - 0.013", 0, "=width / 2 - 0.013"], ["=-length / 2 + 0.013", 0, "=width / 2 - 0.013"]],
+      "at": [0, 0.213, 0], "bevel": 0.008, "material": "rubber" },
+    { "name": "Deck trim", "shape": "sweep", "size": [0.02, 0.01], "loop": true, "bend": 0.045, "path": [["=-length / 2 + 0.022", 0, "=-width / 2 + 0.022"], ["=length / 2 - 0.022", 0, "=-width / 2 + 0.022"], ["=length / 2 - 0.022", 0, "=width / 2 - 0.022"], ["=-length / 2 + 0.022", 0, "=width / 2 - 0.022"]],
+      "at": [0, 0.24, 0], "bevel": 0.003, "material": "brass" },
+
+    { "name": "Hoops", "shape": "sweep", "radius": 0.016, "sides": 16, "bend": 0.3, "path": [["=-length / 2 + 0.06", 0, "=-width / 2 + 0.06"], ["=-length / 2 + 0.06", "=height - 0.32", "=-width / 2 + 0.06"], ["=length / 2 - 0.06", "=height - 0.32", "=width / 2 - 0.06"], ["=length / 2 - 0.06", 0, "=width / 2 - 0.06"]],
+      "at": [0, 0.235, 0], "mirror": "x", "material": "brass" },
+    { "name": "Post flange", "shape": "spin", "sides": 16, "profile": [[0, 0], [0.036, 0], [0.036, 0.006], [0.022, 0.014], [0.022, 0.04], [0, 0.04]], "at": ["=length / 2 - 0.06", 0.25, "=width / 2 - 0.06"], "mirror": "xz", "bevel": 0.002, "bevelSegments": 2, "material": "brass" },
+    { "name": "Crown", "shape": "spin", "smooth": true, "sides": 20, "profile": [[0, 0], [0.034, 0], [0.034, 0], [0.034, 0.03], [0.034, 0.03], [0.02, 0.042], [0.014, 0.056], [0.027, 0.08], [0.02, 0.102], [0, 0.11]],
+      "at": [0, "=height - 0.11", 0], "material": "brass" },
+    { "name": "Hanging rail", "shape": "cylinder", "axis": "x", "radius": 0.012, "length": "=length - 0.4", "at": [0, "=height - 0.16", 0], "bevel": 0.002, "material": "steel" },
+    { "name": "Rail knob", "shape": "sphere", "radius": 0.019, "at": ["=length / 2 - 0.2", "=height - 0.16", 0], "mirror": "x", "material": "brass" },
+    { "name": "Rail hanger", "shape": "cylinder", "radius": 0.007, "length": 0.08, "at": [0, "=height - 0.13", 0], "material": "brass" },
+
+    { "name": "End rail", "shape": "cylinder", "axis": "z", "radius": 0.011, "length": "=width - 0.12", "at": ["=length / 2 - 0.06", 0.52, 0], "when": "=rails", "repeat": { "count": "=max(1, rails)", "step": [0, 0.3, 0] }, "mirror": "x", "material": "brass" },
+    { "name": "End rail collar", "shape": "sphere", "sides": 14, "radius": 0.023, "at": ["=length / 2 - 0.06", 0.52, "=width / 2 - 0.06"], "when": "=rails", "repeat": { "count": "=max(1, rails)", "step": [0, 0.3, 0] }, "mirror": "xz", "material": "brass" },
+    { "name": "Back rail", "shape": "cylinder", "axis": "x", "radius": 0.011, "length": "=length - 0.12", "at": [0, 0.52, "=0.06 - width / 2"], "when": "=rails", "repeat": { "count": "=max(1, rails)", "step": [0, 0.3, 0] }, "material": "brass" },
+
+    { "name": "Caster plate", "shape": "box", "size": [0.09, 0.008, 0.07], "at": ["=length / 2 - 0.12", 0.187, "=width / 2 - 0.11"], "mirror": "xz", "bevel": 0.002, "material": "steel" },
+    { "name": "Caster swivel", "shape": "cylinder", "sides": 14, "radius": 0.026, "length": 0.03, "at": ["=length / 2 - 0.12", 0.17, "=width / 2 - 0.11"], "mirror": "xz", "bevel": 0.004, "material": "steel" },
+    { "name": "Caster fork", "shape": "sweep", "size": [0.05, 0.006], "bend": 0.012, "path": [[0, -0.105, -0.027], [0, 0, -0.027], [0, 0, 0.027], [0, -0.105, 0.027]], "at": ["=length / 2 - 0.12", 0.16, "=width / 2 - 0.11"], "mirror": "xz", "bevel": 0.0015, "bevelSegments": 1, "material": "steel" },
+    { "name": "Tyre", "shape": "spin", "axis": "z", "smooth": true, "sides": 24, "profile": [[0.045, -0.016], [0.045, -0.016], [0.062, -0.015], [0.07, 0], [0.062, 0.015], [0.045, 0.016]], "at": ["=length / 2 - 0.12", 0.07, "=width / 2 - 0.11"], "mirror": "xz", "material": "rubber" },
+    { "name": "Hub", "shape": "cylinder", "axis": "z", "sides": 20, "radius": 0.043, "length": 0.038, "at": ["=length / 2 - 0.12", 0.07, "=width / 2 - 0.11"], "mirror": "xz", "bevel": 0.004, "material": "wheel" },
+    { "name": "Axle", "shape": "cylinder", "axis": "z", "radius": 0.009, "length": 0.07, "sides": 6, "at": ["=length / 2 - 0.12", 0.07, "=width / 2 - 0.11"], "mirror": "xz", "bevel": 0.002, "material": "steel" }
+  ]
+}

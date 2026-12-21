@@ -99,12 +99,13 @@ public sealed class Viewport : FrameworkElement
                 dc.DrawEllipse(j.name == Bone ? Brushes.Orange : Brushes.White, edge, Pt(j.screen), size, size);
             }
         }
-        if (scene.Props.FirstOrDefault(p => p.Id == Selected) is { } prop && Face >= 0 && Face < prop.Faces.Count)
+        // A hidden object has no drawn points, so its corners are not marked either.
+        if (scene.Props.FirstOrDefault(p => p.Id == Selected) is { } prop && Face >= 0 && Face < prop.Faces.Count && rig.Posed.TryGetValue(prop.Id, out var corners))
         {
             var f = prop.Faces[Face];
             foreach (int id in f)
             {
-                var v = Project(rig.Posed[prop.Id][id]);
+                var v = Project(corners[id]);
                 if (!canvas.InFront(v, 2 / Unit)) continue;
                 points.Add((v, id));
                 dc.DrawEllipse(id == Vertex ? Brushes.Orange : mint, edge, Pt(v), 4, 4);

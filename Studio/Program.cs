@@ -29,6 +29,9 @@ public static class Program
 }
 public partial class Editor
 {
+    partial void CheckClipEditing(Action<string> capture, Action<bool, string> require);
+    partial void CheckObjectTree(Action<string> capture, Action<bool, string> require);
+    partial void CheckPropSettings(Action<string> capture, Action<bool, string> require);
     public void Check()
     {
         Directory.CreateDirectory("checks");
@@ -210,6 +213,9 @@ public partial class Editor
         Require(scene.Design!.Body.Hips == originalHips, "Undo hip adjustment");
         LoadScene(new() { Model = "Mira" }, null);
         CheckClay(Capture, Require);
+        CheckClipEditing(Capture, Require);
+        CheckObjectTree(Capture, Require);
+        CheckPropSettings(Capture, Require);
         LoadScene(new() { Model = "Empty" }, null);
         LoadRecipeCharacter("vesper");
         designingFace = true;

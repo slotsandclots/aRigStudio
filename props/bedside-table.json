@@ -1,0 +1,39 @@
+{
+  "format": "aRigStudio prop 2",
+  "name": "Motel bedside table",
+  "style": "stylized realistic",
+  "about": "A mid-century motel bedside table: a walnut case on splayed, brass-tipped legs, with a pale laminate top and brass bar pulls. Original design.",
+  "settings": [
+    { "name": "width", "label": "Width in metres", "default": 0.5, "low": 0.4, "high": 0.75 },
+    { "name": "height", "label": "Height in metres", "default": 0.6, "low": 0.5, "high": 0.75 },
+    { "name": "depth", "label": "Depth in metres", "default": 0.4, "low": 0.32, "high": 0.5 },
+    { "name": "drawers", "label": "Drawers", "default": 2, "low": 1, "high": 3, "step": 1 }
+  ],
+  "materials": {
+    "walnut":     { "color": "#6B3F26", "rough": 0.42 },
+    "walnut_mid": { "color": "#835033", "rough": 0.40 },
+    "shadow":     { "color": "#2A1A12", "rough": 0.80 },
+    "laminate":   { "color": "#D9CDB4", "rough": 0.30 },
+    "brass":      { "color": "#C79A4B", "metal": 1.0, "rough": 0.28 }
+  },
+  "parts": [
+    { "name": "Case", "shape": "box", "size": ["=width", "=height - 0.2", "=depth - 0.012"], "at": [0, "=height / 2 + 0.076", -0.006], "bevel": 0.005, "material": "walnut",
+      "cuts": [ { "shape": "box", "size": ["=width - 0.036", "=height - 0.236", 0.06], "at": [0, "=height / 2 + 0.076", "=depth / 2 - 0.012"] } ] },
+    { "name": "Shadow gap", "shape": "box", "size": ["=width - 0.034", "=height - 0.234", 0.006], "at": [0, "=height / 2 + 0.076", "=depth / 2 - 0.041"], "material": "shadow" },
+    { "name": "Drawer front", "shape": "box", "size": ["=width - 0.046", "=(height - 0.24) / drawers - 0.008", 0.03], "at": [0, "=0.196 + (height - 0.24) / drawers / 2", "=depth / 2 - 0.025"],
+      "repeat": { "count": "=drawers", "step": [0, "=(height - 0.24) / drawers", 0] }, "bevel": 0.004, "material": "walnut_mid" },
+    { "name": "Bar pull", "shape": "sweep", "radius": 0.0045, "bend": 0.011, "path": [["=-width * 0.13", 0, -0.006], ["=-width * 0.13", 0, 0.024], ["=width * 0.13", 0, 0.024], ["=width * 0.13", 0, -0.006]],
+      "at": [0, "=0.196 + (height - 0.24) / drawers / 2", "=depth / 2 - 0.01"], "repeat": { "count": "=drawers", "step": [0, "=(height - 0.24) / drawers", 0] }, "material": "brass" },
+    { "name": "Pull washer", "shape": "cylinder", "axis": "z", "radius": 0.0095, "length": 0.006, "at": ["=width * 0.13", "=0.196 + (height - 0.24) / drawers / 2", "=depth / 2 - 0.0085"],
+      "repeat": { "count": "=drawers", "step": [0, "=(height - 0.24) / drawers", 0] }, "mirror": "x", "bevel": 0.0015, "material": "brass" },
+
+    { "name": "Top", "shape": "box", "size": ["=width + 0.02", 0.024, "=depth + 0.012"], "at": [0, "=height - 0.012", 0.0], "bevel": 0.005, "material": "laminate" },
+    { "name": "Top edge band", "shape": "box", "size": ["=width + 0.0225", 0.007, "=depth + 0.0145"], "at": [0, "=height - 0.013", 0.0], "bevel": 0.001, "material": "brass" },
+
+    { "name": "Leg rail", "shape": "box", "size": ["=width - 0.11", 0.022, "=depth - 0.11"], "at": [0, 0.168, 0], "bevel": 0.003, "material": "shadow" },
+    { "name": "Leg", "shape": "cone", "radius": 0.011, "topRadius": 0.02, "length": 0.2, "at": ["=width / 2 - 0.038", 0.08, "=depth / 2 - 0.045"], "turn": [-9, 0, 9], "mirror": "xz", "material": "walnut",
+      "cuts": [ { "shape": "box", "size": [0.2, 0.2, 0.2], "at": ["=width / 2 - 0.038", -0.06, "=depth / 2 - 0.045"], "mirror": "xz" } ] },
+    { "name": "Brass tip", "shape": "cone", "radius": 0.0125, "topRadius": 0.0148, "length": 0.05, "at": ["=width / 2 - 0.0285", 0.02, "=depth / 2 - 0.0355"], "turn": [-9, 0, 9], "mirror": "xz", "material": "brass",
+      "cuts": [ { "shape": "box", "size": [0.2, 0.2, 0.2], "at": ["=width / 2 - 0.0285", -0.1, "=depth / 2 - 0.0355"], "mirror": "xz" } ] }
+  ]
+}

@@ -3,6 +3,36 @@ namespace Studio.Tests;
 public class StanceCommandTests
 {
     [Theory]
+    [InlineData(Easing.Smooth)]
+    [InlineData(Easing.Hold)]
+    public void HoldRespectsTimingAndLeavesOtherClipsAlone(string ease)
+    {
+        var editor = new Session();
+        editor.Run("new Mira");
+        var scene = editor.Scene;
+        scene.Key(0);
+        scene.Values["r/head/y"] = 32;
+        scene.Key(16);
+        scene.SetEase(0, ease);
+        var name = scene.Clip;
+        scene.CopyClip("Practice");
+        scene.Seek(4);
+        float quarter = scene.Get("r/head/y");
+        editor.Run("hold-feet");
+        Assert.Equal(quarter, scene.Get("r/head/y"));
+        Assert.Equal(17, scene.Keys.Count);
+        if (ease == Easing.Hold)
+        {
+            scene.Seek(15.5f);
+            Assert.Equal(0, scene.Get("r/head/y"));
+        }
+        var copy = Scene.Read(scene.Pack());
+        copy.UseClip(name);
+        Assert.Equal(2, copy.Keys.Count);
+        Assert.Equal(ease, copy.EaseAt(0));
+    }
+
+    [Theory]
     [InlineData("new Mira")]
     [InlineData("recipe vesper")]
     public void BendAndMirrorSurviveRecordingAndUndo(string start)

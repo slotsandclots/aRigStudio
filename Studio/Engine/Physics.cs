@@ -218,20 +218,14 @@ public static class SpringSolver
         foreach (var (k, v) in scene.Values)
             if (!IsSpringRotKey(k, springSet)) baseValues[k] = v;
 
+        var baseEases = scene.Eases;
         var baseTracks = baseKeys.Values.SelectMany(d => d.Keys).Distinct().ToArray();
 
         void ApplyBasePoseAt(int frame)
         {
             scene.Values.Clear();
             foreach (var (k, v) in baseValues) scene.Values[k] = v;
-            if (baseKeys.Count > 0)
-            {
-                var a = baseKeys.LastOrDefault(k => k.Key <= frame, baseKeys.First());
-                var b = baseKeys.FirstOrDefault(k => k.Key >= frame, baseKeys.Last());
-                float f = a.Key == b.Key ? 0f : (float)(frame - a.Key) / (b.Key - a.Key);
-                foreach (string k in baseTracks)
-                    scene.Values[k] = float.Lerp(a.Value.GetValueOrDefault(k), b.Value.GetValueOrDefault(k), f);
-            }
+            Easing.Sample(baseKeys, baseEases, frame, baseTracks, scene.Values);
         }
 
         // Only loop hair when the rest of the pose closes. Allow roundoff and full turns.
@@ -263,7 +257,8 @@ public static class SpringSolver
         // Open clips still start from rest.
         foreach (var st in states) st.PrevTip = st.CurrTip;
 
-        scene.Keys.Clear();
+        // Every frame gets its own key with the easing already in it.
+        scene.Keys.Clear(); scene.Eases = null;
         for (int frame = start; frame <= scene.End; frame++)
         {
             ApplyBasePoseAt(SampleFrame(frame));
