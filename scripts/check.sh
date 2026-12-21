@@ -16,5 +16,14 @@ rm -rf output/no-mouse && mkdir -p output/no-mouse
 cp Docs/examples/*.txt output/no-mouse/
 dotnet build Cli/aRigStudio.Cli.csproj -c Release
 for file in output/no-mouse/*.txt; do
+  # Props are built by Blender. Without it, the only acceptable failure is the plain
+  # "not installed" message.
+  if grep -q '^build-prop' "$file"; then
+    if ! dotnet Cli/bin/Release/net10.0/aRigStudio.Cli.dll run "$file"; then
+      grep -q 'Blender is not installed' "$file.log.txt"
+      echo "Blender is not installed here, so $(basename "$file") was skipped."
+    fi
+    continue
+  fi
   dotnet Cli/bin/Release/net10.0/aRigStudio.Cli.dll run "$file"
 done

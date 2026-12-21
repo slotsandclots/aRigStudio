@@ -231,6 +231,24 @@ Once a project has an animation, a pose or face change is recorded at the curren
 | `picture face hero-face.png` | Saves one larger view: `front`, `left`, `back`, `right`, `above`, `below`, `face` or `threequarter`. `leftHand` and `rightHand` give a close look at one hand's grip from the front, from the thumb side and from underneath. The hand is shown with the arm straight out, whatever the pose, so nothing hides it. |
 | `list` | Writes the current settings, face shapes, surfaces and joints to the log. |
 
+### Props made in Blender
+
+| Instruction | What it does |
+| --- | --- |
+| `build-prop motel-ice-machine` | Hands the prop recipe `props/motel-ice-machine.json` to Blender, which builds it with rounded edges and cut-outs. Saves `motel-ice-machine.glb` and a turnaround sheet, `motel-ice-machine-sheet.png`, next to the instruction file. The scene being edited is not changed, and there is nothing to undo. |
+| `build-prop my-crate.json as crate-v2` | The same for any recipe file, saving `crate-v2.glb` and `crate-v2-sheet.png`. |
+
+This needs Blender 4.2 or newer installed (tested with 5.2 LTS); see `Blender/README.md`. Without
+it, the instruction stops and says so, and everything else still works. `props/README.md`
+describes how to write a recipe. [motel-ice-machine.txt](examples/motel-ice-machine.txt) is a
+complete example.
+
+A prop's sheet has the same layout and backdrop as a character's, with a back three-quarter view
+in place of the face close-up. Blender draws the pictures in its realistic renderer, so they show
+the stylized realistic look rather than the anime look.
+
+Not to be confused with `prop cube`, which adds a simple shape to the scene for modelling.
+
 ## Not in the no-mouse mode yet
 
 Freehand sculpting, mesh editing and fitting arbitrary meshes to a skeleton still need the editor window.

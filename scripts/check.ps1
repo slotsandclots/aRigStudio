@@ -26,6 +26,14 @@ try {
     $run = Start-Process -FilePath ..\Desktop\aRigStudio.exe -ArgumentList 'run', 'checks\no-mouse.txt' -WindowStyle Hidden -Wait -PassThru
     if (Test-Path checks/no-mouse.txt.log.txt) { Get-Content checks/no-mouse.txt.log.txt }
     if ($run.ExitCode -ne 0 -or -not (Test-Path checks/mira-after.png)) { throw 'No-mouse mode failed' }
+    # A prop built by Blender, when Blender is installed (Blender/README.md). Without it the
+    # instruction must stop with its plain "not installed" message and nothing else.
+    Copy-Item ..\Docs\examples\motel-ice-machine.txt checks\prop.txt
+    $prop = Start-Process -FilePath ..\Desktop\aRigStudio.exe -ArgumentList 'run', 'checks\prop.txt' -WindowStyle Hidden -Wait -PassThru
+    $said = if (Test-Path checks/prop.txt.log.txt) { Get-Content checks/prop.txt.log.txt -Raw } else { '' }
+    Write-Host $said
+    if ($said -match 'Blender is not installed') { Write-Host 'Blender is not installed here, so the prop check was skipped.' }
+    elseif ($prop.ExitCode -ne 0 -or -not (Test-Path checks/motel-ice-machine.glb) -or -not (Test-Path checks/motel-ice-machine-sheet.png)) { throw 'Blender prop build failed' }
     Write-Host 'Rendered screenshots and exported files are in Studio/checks.'
 } finally { Pop-Location }
 
