@@ -859,7 +859,11 @@ public static class GarmentGenerator
         float topY = m.HipsY + 0.032f;
         float baseLen = Math.Clamp(spec.Length, 0.14f, 0.55f);
         float flare = Math.Clamp(spec.Flare, 0.12f, 0.70f);
-        int segs = 48;
+        // Sample every tip and notch of the ten-tooth hem, including the pleat
+        // crests between them. A 48-segment ring cuts off most of these points.
+        const int teeth = 10, segmentsPerTooth = 8;
+        bool jagged = spec.Jagged > 0.005f;
+        int segs = jagged ? teeth * segmentsPerTooth : 48;
         int rings = 10;
 
         int hipsB = m.BoneIdx("hips");
@@ -872,7 +876,7 @@ public static class GarmentGenerator
         float hipRx = m.HipRadiusX + 0.018f;
         float hipRz = MathF.Max(0.132f, m.HipRadiusX * 0.88f) + 0.018f;
 
-        float HemDropAt(float az)
+        float HemDropAt(float az, int segment)
         {
             float len = baseLen;
             if (asym)
@@ -881,9 +885,10 @@ public static class GarmentGenerator
                 float backDrop = MathF.Max(0f, -MathF.Cos(az));
                 len *= 1f - spec.Asymmetry * 0.42f * leftExpose + spec.Asymmetry * 0.30f * backDrop;
             }
-            if (spec.Jagged > 0.005f)
+            if (jagged)
             {
-                float tooth = MathF.Abs(((az / MathF.Tau * 10f) % 1f + 1f) % 1f * 2f - 1f);
+                float phase = (segment % segmentsPerTooth) / (float)segmentsPerTooth;
+                float tooth = MathF.Abs(phase * 2f - 1f);
                 len += (tooth - 0.5f) * spec.Jagged * 0.14f;
             }
             return len;
@@ -901,11 +906,25 @@ public static class GarmentGenerator
                 for (int s = 0; s <= segs; s++)
                 {
                     float u = (float)s / segs;
-                    float az = u * MathF.Tau;
-                    float hemLen = HemDropAt(az);
+                    // The texture wraps from 1 to 0, but position and pose must match exactly.
+                    float az = s == segs ? 0f : u * MathF.Tau;
+                    float hemLen = HemDropAt(az, s);
                     float y = topY - hemLen * vf;
+                    if (flipWinding && r == rings) y -= 0.003f; // Expose the contrasting folded edge.
 
-                    float hipBlend = MathF.Sin(Math.Clamp(vf * 1.4f, 0f, 1f) * MathF.PI * 0.5f);
+                    float hipProgress = Math.Clamp(vf * 1.4f, 0f, 1f);
+                    if (asym && hipProgress < 1f)
+                    {
+                        // The long panels would otherwise stay waist-sized too far
+                        // down the seat. Fit the upper 12.5 cm by actual drop, fading
+                        // back to the original drape toward the front and lower skirt.
+                        float drop = hemLen * vf;
+                        float advance = MathF.Max(0f, drop / 0.125f - hipProgress);
+                        float sideAndBack = 1f - MathF.Max(0f, MathF.Cos(az));
+                        float taper = 1f - hipProgress;
+                        hipProgress = MathF.Min(1f, hipProgress + advance * sideAndBack * taper * taper * taper);
+                    }
+                    float hipBlend = MathF.Sin(hipProgress * MathF.PI * 0.5f);
                     float rx = float.Lerp(topRx, hipRx, hipBlend) + flare * 0.14f * vf * vf + radOffset;
                     float rz = float.Lerp(topRz, hipRz, hipBlend) + flare * 0.14f * vf * vf + radOffset;
 
@@ -942,6 +961,14 @@ public static class GarmentGenerator
                 }
         }
 
+        // Smooth across the texture seam only. Keep the fold's sharp edge separate.
+        void SmoothWrap(Surface part, int first, int step = 1)
+        {
+            int last = first + segs * step;
+            V sum = part.Normals[first] + part.Normals[last];
+            part.Normals[first] = part.Normals[last] = sum.LengthSquared() > 1e-10f ? V.Normalize(sum) : part.Normals[first];
+        }
+
         AddSkirtShell(outerMb, 0f, flipWinding: false);
         var (tex, tw, th) = BuildSkirtTexture(512, 512, mainRgb, patRgb, accentRgb, spec.Pattern ?? "chevron");
         var outerStyle = new MaterialStyle
@@ -955,33 +982,32 @@ public static class GarmentGenerator
             ShadowTint = RecipeColor.Scale(mainRgb, 0.48f),
             Outline = true
         };
-        rig.Parts.Add(outerMb.ToSurface("outfit_skirt", "Outfit", 0xffffff, outerStyle, tex, tw, th, "OPAQUE", twoSided: false, recomputeNormals: true));
+        var skirt = outerMb.ToSurface("outfit_skirt", "Outfit", 0xffffff, outerStyle, tex, tw, th, "OPAQUE", twoSided: false, recomputeNormals: true);
+        for (int r = 0; r <= rings; r++) SmoothWrap(skirt, r * (segs + 1));
+        rig.Parts.Add(skirt);
 
         if (!string.IsNullOrWhiteSpace(spec.Lining))
         {
             AddSkirtShell(innerMb, -0.0045f, flipWinding: true);
             int rimBase = innerMb.Vertices.Count;
+            // Copy the actual cloth edges, including their exact joint weights, so
+            // the fold stays closed as either leg moves.
+            void AddRimVertex(MeshBuilder cloth, int i, float v)
+            {
+                innerMb.Vertices.Add(cloth.Vertices[i]);
+                innerMb.Normals.Add(-V.UnitY);
+                innerMb.Uvs.Add(new Vector2(cloth.Uvs[i].X, v));
+                for (int k = i * 4; k < i * 4 + 4; k++)
+                {
+                    innerMb.Bones.Add(cloth.Bones[k]);
+                    innerMb.Weights.Add(cloth.Weights[k]);
+                }
+            }
             for (int s = 0; s <= segs; s++)
             {
-                float u = (float)s / segs;
-                float az = u * MathF.Tau;
-                float hemLen = HemDropAt(az);
-                float y = topY - hemLen;
-                float rxOut = hipRx + flare * 0.14f;
-                float rzOut = hipRz + flare * 0.14f;
-                if (spec.Pleats > 0 && spec.PleatDepth > 0.001f)
-                {
-                    float pleat = MathF.Sin(az * spec.Pleats) * spec.PleatDepth * 0.045f;
-                    rxOut += pleat; rzOut += pleat;
-                }
-                V pOut = new(MathF.Sin(az) * rxOut, y, m.BackSpineZ + MathF.Cos(az) * rzOut);
-                V pIn = new(MathF.Sin(az) * (rxOut - 0.0055f), y - 0.003f, m.BackSpineZ + MathF.Cos(az) * (rzOut - 0.0055f));
-                float sideX = MathF.Sin(az);
-                float lW = 0.72f * Math.Clamp(sideX * 0.9f + 0.15f, 0f, 1f);
-                float rW = 0.72f * Math.Clamp(-sideX * 0.9f + 0.15f, 0f, 1f);
-                float hW = MathF.Max(0.18f, 1f - lW - rW);
-                innerMb.AddVertex(pOut, -V.UnitY, new Vector2(u, 1f), hipsB, hW, lLegB, lW, rLegB, rW);
-                innerMb.AddVertex(pIn, -V.UnitY, new Vector2(u, 0.95f), hipsB, hW, lLegB, lW, rLegB, rW);
+                int hem = rings * (segs + 1) + s;
+                AddRimVertex(outerMb, hem, 1f);
+                AddRimVertex(innerMb, hem, 0.95f);
             }
             for (int s = 0; s < segs; s++)
             {
@@ -998,7 +1024,11 @@ public static class GarmentGenerator
                 ShadowTint = RecipeColor.Scale(liningRgb, 0.55f),
                 Outline = true
             };
-            rig.Parts.Add(innerMb.ToSurface("outfit_skirt_lining", "Outfit", liningRgb, liningStyle, recomputeNormals: true));
+            var lining = innerMb.ToSurface("outfit_skirt_lining", "Outfit", liningRgb, liningStyle, recomputeNormals: true);
+            for (int r = 0; r <= rings; r++) SmoothWrap(lining, r * (segs + 1));
+            SmoothWrap(lining, rimBase, 2);
+            SmoothWrap(lining, rimBase + 1, 2);
+            rig.Parts.Add(lining);
         }
 
         if (!string.IsNullOrWhiteSpace(spec.BeltColor) || !string.IsNullOrWhiteSpace(spec.Waistband))
