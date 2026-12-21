@@ -137,6 +137,18 @@ public partial class Editor
         Scene.Write("checks/Wave.glb", Export.Glb(scene, rig));
         scene.Save("checks/Wave.arig");
         Capture("final");
+        LoadScene(new() { Model = "Empty" }, null);
+        LoadRecipeCharacter("lyra");
+        scene.Recipe = "user-design-without-external-file";
+        float originalHips = scene.Design!.Body.Hips;
+        scene.Values["hips"] = .95f;
+        RebuildRecipeWithCurves();
+        var reopened = Scene.Read(scene.Pack());
+        Require(reopened.Design!.Body.Hips == originalHips * .95f, "Lost rebuilt body on save");
+        Require(reopened.BuildRig().Procedural, "Lost embedded design");
+        History(undo, redo);
+        Require(scene.Design!.Body.Hips == originalHips, "Undo body change");
+        LoadScene(new() { Model = "Mira" }, null);
         CheckClay(Capture, Require);
         LoadScene(new() { Model = "Empty" }, null);
         LoadRecipeCharacter("vesper");

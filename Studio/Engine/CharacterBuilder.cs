@@ -7,6 +7,14 @@ public static class CharacterBuilder
         var rig = VrmLoader.LoadBase(recipe.Body, recipe.Face, vrmPath);
         var metrics = BodyMetrics.Measure(rig);
 
+        // Append damped soft-body bust bones (leftBust/rightBust) BEFORE garments so lifted bodysuits/corsets
+        // inherit exact bust weights with ZERO sternum tearing or poke-through!
+        if (recipe.Body.Bust >= 1.25f)
+        {
+            AddSoftBodyBustBones(rig, recipe.Body, metrics);
+            metrics = BodyMetrics.Measure(rig);
+        }
+
         HairGenerator.Generate(rig, recipe, metrics);
         GarmentGenerator.Generate(rig, recipe, metrics);
         AccessoryGenerator.Generate(rig, recipe, metrics);
@@ -18,6 +26,98 @@ public static class CharacterBuilder
         // and on reopen. Only the face and its expressions change.
         if (recipe.Face != recipe.Face.NeutralShape()) rig.ShapeDesignFace(recipe.Face);
         return rig;
+    }
+
+    static void AddSoftBodyBustBones(Rig rig, BodySpec body, BodyMetrics m)
+    {
+        var skin = rig.Parts.Find(p => p.Name == "skin_body");
+        if (skin == null || !m.BoneIndices.TryGetValue("upperChest", out int uChestIdx)) return;
+
+        V uChestP = m.Bone("upperChest");
+        float bx = Math.Clamp(m.BustPeakX, 0.048f, 0.088f);
+        float by = m.BustPeakY;
+        float bz = MathF.Max(uChestP.Z + 0.025f, m.BustPeakZ - 0.048f);
+
+        int lBustIdx = rig.Base.Count;
+        V lRoot = new(bx, by, bz);
+        rig.Base.Add(new Joint("leftBust", "upperChest", lRoot - uChestP));
+        rig.Rest["leftBust"] = lRoot;
+
+        int rBustIdx = rig.Base.Count;
+        V rRoot = new(-bx, by, bz);
+        rig.Base.Add(new Joint("rightBust", "upperChest", rRoot - uChestP));
+        rig.Rest["rightBust"] = rRoot;
+
+        rig.Springs.Add(new SpringChain
+        {
+            Name = "leftBust_spring",
+            Bones = ["leftBust"],
+            Stiffness = 0.72f,
+            Drag = 0.45f,
+            Gravity = 0.22f,
+            Radius = 0.045f,
+            MaxAngle = 8f
+        });
+        rig.Springs.Add(new SpringChain
+        {
+            Name = "rightBust_spring",
+            Bones = ["rightBust"],
+            Stiffness = 0.72f,
+            Drag = 0.45f,
+            Gravity = 0.22f,
+            Radius = 0.045f,
+            MaxAngle = 8f
+        });
+
+        // Smoothly blend up to 0.55 soft-body weight on left/right breast globe vertices
+        // (strictly 0.0 in the center sternum valley |x| < 0.018m so sternum NEVER tears!)
+        var torsoSet = new HashSet<int> { m.BoneIdx("chest"), uChestIdx, m.BoneIdx("spine") };
+        float rx = 0.072f + 0.015f * MathF.Max(0f, body.Bust - 1f);
+        float ry = 0.068f + 0.015f * MathF.Max(0f, body.Bust - 1f);
+        for (int i = 0; i < skin.Vertices.Length; i++)
+        {
+            V v = skin.Vertices[i];
+            if (v.Z < m.BackSpineZ + 0.03f) continue;
+            float absX = MathF.Abs(v.X);
+            if (absX < 0.018f) continue;
+            if (BodyMetrics.BoneWeightSum(skin, i, torsoSet) < 0.50f) continue;
+
+            bool isLeft = v.X > 0f;
+            float dx = (absX - bx) / rx;
+            float dy = (v.Y - by) / ry;
+            float r2 = dx * dx + dy * dy;
+            if (r2 >= 1.15f) continue;
+
+            float fall = MathF.Pow(1f - r2 / 1.15f, 1.5f);
+            float centerGuard = Math.Clamp((absX - 0.018f) / 0.022f, 0f, 1f);
+            float frontGuard = Math.Clamp((v.Z - (m.BackSpineZ + 0.045f)) / 0.055f, 0f, 1f);
+            float bw = Math.Clamp(0.55f * fall * centerGuard * frontGuard, 0f, 0.55f);
+            if (bw < 0.015f) continue;
+
+            // Blend new bust bone cleanly into the 4-bone skin slot while preserving normalized sum == 1.0f!
+            int o = i * 4;
+            int minSlot = 0;
+            float minW = skin.Weights[o];
+            for (int k = 1; k < 4; k++)
+                if (skin.Weights[o + k] < minW) { minW = skin.Weights[o + k]; minSlot = k; }
+
+            float keepScale = 1f - bw;
+            float remSum = 0f;
+            for (int k = 0; k < 4; k++)
+            {
+                if (k == minSlot) continue;
+                skin.Weights[o + k] *= keepScale;
+                remSum += skin.Weights[o + k];
+            }
+            if (remSum > 1e-5f)
+            {
+                float normRem = (1f - bw) / remSum;
+                for (int k = 0; k < 4; k++)
+                    if (k != minSlot) skin.Weights[o + k] *= normRem;
+            }
+            skin.Bones[o + minSlot] = (ushort)(isLeft ? lBustIdx : rBustIdx);
+            skin.Weights[o + minSlot] = bw;
+        }
     }
 
     public static Rig BuildFromFile(string path, string? vrmPath = null)
@@ -88,6 +188,7 @@ public sealed class BodyMetrics
     public float NeckY, NeckRadius;
     public float ShoulderX, UpperChestY, ChestY, WaistY, HipsY, CrotchY;
     public float BustFrontZ, BackSpineZ;
+    public float BustPeakX, BustPeakY, BustPeakZ, SternumZ;
     public float ChestRadiusX, WaistRadiusX, HipRadiusX;
     public float ThighLength, ThighRadius, KneeY, AnkleY;
     public float ArmStartX, ElbowX, WristX, ArmY, ArmRadius;
@@ -194,16 +295,40 @@ public sealed class BodyMetrics
             if (wr > 0.05f) m.WaistRadiusX = wr;
             float hr = MaxXBand(m.HipsY - 0.04f, 0.035f, 0.22f);
             if (hr > 0.08f) m.HipRadiusX = hr;
-            float bz = MaxZBand(m.UpperChestY + 0.01f, 0.045f, 0.14f);
+            float bz = MaxZBand(m.UpperChestY + 0.01f, 0.065f, 0.16f);
             if (bz > 0.02f) m.BustFrontZ = bz;
 
-            // Measure thigh radius around mid-left thigh
+            // Measure sculpted dual-lobe bust peak & sternum valley directly from shaped skin_body
+            m.BustPeakX = 0.060f;
+            m.BustPeakY = m.UpperChestY + 0.020f;
+            m.BustPeakZ = m.BustFrontZ;
+            m.SternumZ = m.BustFrontZ - 0.015f;
+            float bestBustZ = -10f;
+            foreach (var v in bodySkin.Vertices)
+            {
+                if (v.Y >= m.ChestY - 0.02f && v.Y <= m.NeckY - 0.02f && v.X >= 0.025f && v.X <= 0.145f && v.Z > bestBustZ)
+                {
+                    bestBustZ = v.Z;
+                    m.BustPeakX = v.X;
+                    m.BustPeakY = v.Y;
+                    m.BustPeakZ = v.Z;
+                }
+            }
+            float bestSternumZ = -10f;
+            foreach (var v in bodySkin.Vertices)
+            {
+                if (MathF.Abs(v.X) <= 0.014f && MathF.Abs(v.Y - m.BustPeakY) <= 0.025f && v.Z > bestSternumZ)
+                    bestSternumZ = v.Z;
+            }
+            if (bestSternumZ > -5f) m.SternumZ = bestSternumZ;
+
+            // Measure thigh radius around mid-left thigh (strictly within 15cm of leg centerline!)
             V lHip = m.Bone("leftUpperLeg"), lKnee = m.Bone("leftLowerLeg");
             float midThighY = (lHip.Y + lKnee.Y) * 0.52f;
             float midThighX = (lHip.X + lKnee.X) * 0.52f;
             float maxTr = 0;
             foreach (var v in bodySkin.Vertices)
-                if (v.X > 0.005f && MathF.Abs(v.Y - midThighY) < 0.025f)
+                if (v.X > 0.005f && MathF.Abs(v.X - midThighX) < 0.15f && MathF.Abs(v.Y - midThighY) < 0.025f)
                     maxTr = MathF.Max(maxTr, MathF.Sqrt((v.X - midThighX) * (v.X - midThighX) + (v.Z - lHip.Z) * (v.Z - lHip.Z)));
             if (maxTr > 0.03f) m.ThighRadius = maxTr;
 

@@ -90,13 +90,22 @@ public sealed class BodySpec
     public float LegThickness { get; set; } = 1.0f;
     public float Waist { get; set; } = 0.90f;
     public float Bust { get; set; } = 1.05f;
+    public float Cleavage { get; set; } = 0.0f;
+    public float BustLift { get; set; } = 0.0f;
     public float Hips { get; set; } = 1.05f;
+    public float Thighs { get; set; } = 1.0f;
+    public float Glutes { get; set; } = 1.0f;
     public float Shoulders { get; set; } = 0.96f;
     public string Skin { get; set; } = "#FFE4D8";
     public string SkinShadow { get; set; } = "#DBA4A4";
     public string RimColor { get; set; } = "#FFFFFF";
     public float Sss { get; set; } = 0.62f;
     public string SssColor { get; set; } = "#E86C58";
+    public float SkinRoughness { get; set; } = 0.72f;
+    public float SkinSpecular { get; set; } = 0.06f;
+    public float SkinClearcoat { get; set; } = 0f;
+    public string? ArmDecal { get; set; }
+    public string? ArmDecalColor { get; set; }
 }
 
 public sealed record FaceSpec
@@ -143,6 +152,9 @@ public sealed class HairSpec
     public int Seed { get; set; } = 11;
     public int Flyaways { get; set; } = 5;
     public string? Band { get; set; }
+    public string? TieColor { get; set; }
+    public string? TieAccentColor { get; set; }
+    public bool RuffledTie { get; set; } = false;
     public BangsSpec Bangs { get; set; } = new();
     public SideLocksSpec Sides { get; set; } = new();
     public BackLocksSpec Back { get; set; } = new();
@@ -162,6 +174,7 @@ public sealed class BangsSpec
     public float Thick { get; set; } = 0.011f;
     public float Length { get; set; } = 0.145f;
     public bool Choppy { get; set; } = false;
+    public bool Blunt { get; set; } = false;
 }
 
 public sealed class SideLocksSpec
@@ -222,6 +235,12 @@ public sealed class BodysuitSpec
     public float Anisotropy { get; set; } = 0.72f;
     public bool Strapless { get; set; } = true;
     public bool HighCut { get; set; } = true;
+    public bool ScallopedBustTrim { get; set; } = false;
+    public string? SideLacingColor { get; set; }
+    public string? BustPanelColor { get; set; }
+    public bool Harness { get; set; } = false;
+    public string? HarnessColor { get; set; }
+    public string? HarnessMetalColor { get; set; }
 }
 
 public sealed class CorsetSpec
@@ -294,6 +313,10 @@ public sealed class GlovesSpec
     public string? SheenColor { get; set; }
     public float Clearcoat { get; set; } = 0f;
     public float Anisotropy { get; set; } = 0.72f;
+    public string? StudColor { get; set; }
+    public bool Shackles { get; set; } = false;
+    public string? ShackleColor { get; set; }
+    public string? ShackleMetalColor { get; set; }
 }
 
 public sealed class SleevesSpec
@@ -319,6 +342,9 @@ public sealed class StockingsSpec
     public float Opacity { get; set; } = 0.62f;
     public float Sheen { get; set; } = 0.38f;
     public string? SheenColor { get; set; }
+    public float MeshScale { get; set; } = 1.0f;
+    public bool RuffledTopLace { get; set; } = false;
+    public string? LaceColor { get; set; }
 }
 
 public sealed class ShoesSpec
@@ -336,6 +362,8 @@ public sealed class ShoesSpec
     public float Clearcoat { get; set; } = 0.90f;
     public float ClearcoatRoughness { get; set; } = 0.06f;
     public float Anisotropy { get; set; } = 0.72f;
+    public bool AnkleShackles { get; set; } = false;
+    public string? ShackleColor { get; set; }
 }
 
 public sealed class AccessorySpec
@@ -351,6 +379,7 @@ public sealed class AccessorySpec
     public float HeightOffset { get; set; } = 0.06f;
     public float Tilt { get; set; } = 18f;
     public float CockAngle { get; set; } = 22f;
+    public float ForwardCurve { get; set; } = 0f;
     public float Emissive { get; set; } = 1.4f;
     public float Clearcoat { get; set; } = 0f;
     public float ClearcoatRoughness { get; set; } = 0.07f;

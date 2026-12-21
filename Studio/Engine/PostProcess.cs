@@ -108,23 +108,27 @@ public static class PostProcess
         }
     }
 
-    // Fast multi-tap depth-buffer SSAO darkening crevices (under chin, bangs, collarbone, pleats, fingers)
-    // with shadow-tinted occlusion (never muddy black!) + edge-preserving bilateral smooth.
+    // Fast 12-tap tangent-plane-biased depth SSAO: suppresses false muddiness on smooth convex cheeks
+    // while crisply darkening concave anatomical crevices (cleavage valley, underbust, under-chin,
+    // collarbone, bangs, skirt pleats, fingers) with skin-tone-adaptive warm occlusion.
     public static void ApplySsao(
-        int[] rgb, float[] depth, int[] hit, byte[]? skinMask,
-        int w, int h, float strength, float scale, in AnimeShader.LightRig light)
+        int[] rgb, float[] depth, int[] hit, V[]? normals, byte[]? skinMask,
+        int w, int h, float strength, float scale, float unit, in AnimeShader.LightRig light)
     {
         strength = Math.Clamp(strength, 0f, 1.5f);
         if (strength <= 0.005f || w < 8 || h < 8) return;
 
         var rawAo = new float[w * h];
-        float r1 = 4.2f * scale;
-        float r2 = 10.5f * scale;
+        float r0 = 2.4f * scale;
+        float r1 = 5.4f * scale;
+        float r2 = 11.0f * scale;
+        float invUnit = unit > 1f ? 1f / unit : 0.002f;
 
-        // 8-tap rotated Poisson offsets (unit circle directions).
-        (float x, float y)[] dirs = [
-            (1.00f, 0.00f), (0.71f, 0.71f), (0.00f, 1.00f), (-0.71f, 0.71f),
-            (-1.00f, 0.00f), (-0.71f, -0.71f), (0.00f, -1.00f), (0.71f, -0.71f)
+        // 12-tap rotated multi-ring offsets (tight crevice ring + mid + broad anatomical ambient ring).
+        (float x, float y, float r)[] taps = [
+            (1.000f,  0.000f, r0), (0.000f,  1.000f, r0), (-1.000f,  0.000f, r0), (0.000f, -1.000f, r0),
+            (0.707f,  0.707f, r1), (-0.707f, 0.707f, r1), (-0.707f, -0.707f, r1), (0.707f, -0.707f, r1),
+            (0.924f,  0.383f, r2), (-0.383f, 0.924f, r2), (-0.924f, -0.383f, r2), (0.383f, -0.924f, r2)
         ];
 
         void ComputeRow(int y)
@@ -137,42 +141,54 @@ public static class PostProcess
                 float z0 = depth[i];
                 if (!float.IsFinite(z0)) continue;
 
+                V n0 = normals != null ? normals[i] : V.UnitZ;
+                bool usePlaneBias = normals != null && n0.Z > 0.18f;
+                float invNz = usePlaneBias ? 1f / MathF.Max(0.24f, n0.Z) : 0f;
+
                 // 4x4 per-pixel angle rotation eliminates directional banding.
                 float ang = (((x & 3) * 4 + (y & 3)) * 0.392699f);
                 float ca = MathF.Cos(ang), sa = MathF.Sin(ang);
 
                 float occ = 0f;
-                for (int k = 0; k < 8; k++)
+                for (int k = 0; k < 12; k++)
                 {
-                    float rad = (k & 1) == 0 ? r1 : r2;
-                    float dx = (dirs[k].x * ca - dirs[k].y * sa) * rad;
-                    float dy = (dirs[k].x * sa + dirs[k].y * ca) * rad;
+                    float dx = (taps[k].x * ca - taps[k].y * sa) * taps[k].r;
+                    float dy = (taps[k].x * sa + taps[k].y * ca) * taps[k].r;
                     int sx = Math.Clamp(x + (int)MathF.Round(dx), 0, w - 1);
                     int sy = Math.Clamp(y + (int)MathF.Round(dy), 0, h - 1);
                     int si = sy * w + sx;
                     if (hit[si] == 0) continue;
+
                     float dz = depth[si] - z0;
-                    // Neighbor is nearer to camera within realistic anatomical crevice radius (0.004m..0.11m).
-                    if (dz > 0.0045f && dz < 0.115f)
+                    if (usePlaneBias)
                     {
-                        float rangeFade = 1f - AnimeShader.SmoothStep(0.055f, 0.115f, dz);
-                        float nearWeight = AnimeShader.SmoothStep(0.0045f, 0.022f, dz);
-                        occ += nearWeight * rangeFade;
+                        // Subtract local tangent plane slope so smooth tilted cheeks never darken falsely,
+                        // while genuine concave valleys (cleavage, underbust, under-chin) pop crisply!
+                        float dzPlane = -(n0.X * (dx * invUnit) - n0.Y * (dy * invUnit)) * invNz;
+                        dz -= Math.Clamp(dzPlane, -0.025f, 0.025f);
+                    }
+                    if (dz > 0.0032f && dz < 0.115f)
+                    {
+                        float rangeFade = 1f - AnimeShader.SmoothStep(0.052f, 0.115f, dz);
+                        float nearWeight = AnimeShader.SmoothStep(0.0032f, 0.018f, dz);
+                        float ringBoost = k < 4 ? 1.25f : 1.0f;
+                        occ += nearWeight * rangeFade * ringBoost;
                     }
                 }
-                rawAo[i] = Math.Clamp(occ * (1f / 5.2f), 0f, 1f);
+                rawAo[i] = Math.Clamp(occ * (1f / 6.8f), 0f, 1f);
             }
         }
 
         if (h >= 200) Parallel.For(0, h, ComputeRow);
         else for (int y = 0; y < h; y++) ComputeRow(y);
 
-        // Edge-preserving 3x3 bilateral smooth + tinted crevice multiply.
+        // Edge-preserving 3x3 bilateral smooth + skin-tone-adaptive warm crevice multiply.
         V clothAoTint = new(
             Math.Clamp(light.Ambient.X * 0.54f, 0.28f, 0.65f),
             Math.Clamp(light.Ambient.Y * 0.52f, 0.26f, 0.63f),
             Math.Clamp(light.Ambient.Z * 0.66f, 0.34f, 0.76f));
-        V skinAoTint = new(0.76f, 0.48f, 0.52f);
+        V fairSkinAoTint = new(0.77f, 0.49f, 0.51f);
+        V bronzeSkinAoTint = new(0.64f, 0.38f, 0.29f);
 
         void ApplyRow(int y)
         {
@@ -191,17 +207,27 @@ public static class PostProcess
                     {
                         if (dx == 0 && dy == 0) continue;
                         int ni = nr + x + dx;
-                        if (hit[ni] == 0 || MathF.Abs(depth[ni] - z0) > 0.025f) continue;
+                        if (hit[ni] == 0 || MathF.Abs(depth[ni] - z0) > 0.022f) continue;
                         sum += rawAo[ni];
                         wSum += 1f;
                     }
                 }
-                float ao = (sum / wSum) * strength * 0.72f;
+                float ao = (sum / wSum) * strength * 0.78f;
                 if (ao <= 0.004f) continue;
 
                 V c = AnimeShader.UnpackRgb(rgb[i]);
-                V tint = (skinMask != null && skinMask[i] != 0) ? skinAoTint : clothAoTint;
-                V mult = V.Lerp(V.One, tint, Math.Clamp(ao, 0f, 0.85f));
+                V tint;
+                if (skinMask != null && skinMask[i] != 0)
+                {
+                    float lum = 0.2126f * c.X + 0.7152f * c.Y + 0.0722f * c.Z;
+                    float tanMix = 1f - AnimeShader.SmoothStep(0.42f, 0.76f, lum);
+                    tint = V.Lerp(fairSkinAoTint, bronzeSkinAoTint, tanMix);
+                }
+                else
+                {
+                    tint = clothAoTint;
+                }
+                V mult = V.Lerp(V.One, tint, Math.Clamp(ao, 0f, 0.86f));
                 rgb[i] = AnimeShader.PackRgb(c * mult);
             }
         }
