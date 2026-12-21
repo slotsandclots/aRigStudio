@@ -172,6 +172,17 @@ public static class SpringSolver
     // Runs a damped multi-frame Verlet simulation across frames 0..scene.End at 24 fps
     // (with warmup at frame 0), baking smooth spring-bone rotations into Scene.Keys.
     public static void BakeToScene(Scene scene, Rig rig, int warmupFrames = 12)
+        => Bake(scene, rig, warmupFrames, hairOnly: false, soft: false);
+
+    public static bool HasHair(Scene scene, Rig rig) =>
+        BuildStates(AllChains(scene, rig), rig.Base.Concat(scene.Joints).ToList()).Any(s => s.IsHair);
+
+    // Bake only hair. Other spring tracks (including posed ears and tails)
+    // are sampled with the original body animation, never resimulated.
+    public static void BakeHair(Scene scene, Rig rig, bool soft = false)
+        => Bake(scene, rig, 12, hairOnly: true, soft);
+
+    static void Bake(Scene scene, Rig rig, int warmupFrames, bool hairOnly, bool soft)
     {
         var chains = AllChains(scene, rig);
         if (chains.Count == 0) return;
@@ -179,6 +190,24 @@ public static class SpringSolver
 
         var allBones = rig.Base.Concat(scene.Joints).ToList();
         var states = BuildStates(chains, allBones);
+        if (hairOnly)
+        {
+            states.RemoveAll(s => !s.IsHair);
+            if (states.Count == 0) throw new InvalidOperationException("Choose a character with movable hair.");
+            if (scene.Keys.Count < 2) throw new InvalidOperationException("Record at least two poses before adding hair movement.");
+            if (scene.Pending) throw new InvalidOperationException("Save or discard the current pose before adding hair movement.");
+            if (soft)
+                foreach (var st in states)
+                {
+                    var c = st.Chain;
+                    st.Chain = new SpringChain
+                    {
+                        Name = c.Name, Bones = c.Bones, Radius = c.Radius, Gravity = c.Gravity,
+                        Drag = MathF.Max(.58f, c.Drag), Stiffness = c.Stiffness * 1.35f,
+                        MaxAngle = MathF.Min(12, c.MaxAngle)
+                    };
+                }
+        }
         if (states.Count == 0) return;
 
         var springSet = states.Select(s => s.Joint.Name).ToHashSet();
@@ -220,7 +249,7 @@ public static class SpringSolver
 
         int warmup = Math.Clamp(warmupFrames, 0, 120);
         for (int w = 0; w < warmup; w++)
-            StepSimulation(scene, states, colliders, world, substeps: 2, staticSettle: true, finalExactClearance: w == warmup - 1);
+            StepSimulation(scene, states, colliders, world, substeps: 2, staticSettle: !hairOnly, finalExactClearance: w == warmup - 1);
 
         // Zero velocity right after static warmup so frame 0 begins cleanly from rest equilibrium.
         foreach (var st in states) st.PrevTip = st.CurrTip;
@@ -548,7 +577,9 @@ public static class SpringSolver
                         float capRad = Math.Clamp(SegmentPostColliderCapDeg(st, staticSettle), 1f, 179f) * (MathF.PI / 180f);
                         V smoothDir = ClampAngle(restDir, smoothedBuf[k], capRad);
                         st.SolvedDir = smoothDir;
-                        ApplyDirectionToBone(scene, st, smoothDir, parentWorld, scene.Scale(st.Joint.Name), world);
+                        // Smoothing corrects the same substep. Advancing history again
+                        // here would replace inertia with the tiny smoothing correction.
+                        ApplyDirectionToBone(scene, st, smoothDir, parentWorld, scene.Scale(st.Joint.Name), world, advance: staticSettle);
                     }
                 }
                 idx += Math.Max(1, len);
@@ -556,11 +587,11 @@ public static class SpringSolver
         }
     }
 
-    static void ApplyDirectionToBone(Scene scene, BoneState st, V dir, M parentWorld, V scale, Dictionary<string, M> world)
+    static void ApplyDirectionToBone(Scene scene, BoneState st, V dir, M parentWorld, V scale, Dictionary<string, M> world, bool advance = true)
     {
         V head = V.Transform(st.Joint.Offset + scene.Move(st.Joint.Name), parentWorld);
         V finalTip = head + dir * st.Length;
-        st.PrevTip = st.CurrTip;
+        if (advance) st.PrevTip = st.CurrTip;
         st.CurrTip = finalTip;
 
         Quaternion localRot = st.BaseRot;
