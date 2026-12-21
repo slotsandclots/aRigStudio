@@ -72,19 +72,40 @@ public partial class Editor
             case "Sculpt": Heading.Text = Current == null ? "New sculpture" : "Sculpt"; SculptPanel(); break;
             case "Character": Character(); break;
             case "Model": Model(); break;
-            case "Materials": Materials(); break;
+            case "Materials": SceneLighting(); Materials(); break;
             case "Rig": Skeleton(); break;
             default: AnimationPanel(); break;
         }
     }
+    void UpdateRender(Action<RenderSettings> edit) =>
+        Change(() => edit(scene.Render ??= new RenderSettings()));
+
+    void SceneLighting()
+    {
+        var rs = scene.Render ?? new RenderSettings();
+        Section(Inspector, "Scene lighting");
+        var lookRow = Row();
+        foreach (var look in new[] { RenderLook.Classic, RenderLook.Anime, RenderLook.Soft })
+            B(lookRow, look.ToString(), () => UpdateRender(r => r.Look = look), rs.Look == look);
+
+        static string Label(LightPreset light) => light switch
+        {
+            LightPreset.GoldenHour => "Golden hour",
+            LightPreset.BlueHour => "Blue hour",
+            _ => light.ToString()
+        };
+        var lights = new[] { LightPreset.Studio, LightPreset.Dramatic, LightPreset.GoldenHour, LightPreset.BlueHour, LightPreset.Chiaroscuro, LightPreset.Overcast, LightPreset.Front, LightPreset.Rim, LightPreset.Soft };
+        Choose(lights.Select(Label), Label(rs.Light), v => UpdateRender(r => r.Light = lights.First(l => Label(l) == v)));
+        Slide("Rotate light", "lightAzimuth", -180, 180,
+            custom: angle => (scene.Render ??= new RenderSettings()).LightAzimuth = angle,
+            current: MathF.IEEERemainder(rs.LightAzimuth, 360));
+        Hint(rs.Silhouette ? "Turn off Silhouette in Character to see lighting." :
+            "Lights the whole scene. Double-click the slider to reset.");
+    }
+
     void StudioLookPanel()
     {
         var rs = scene.Render ?? new RenderSettings();
-        void UpdateRender(Action<RenderSettings> edit) => Change(() =>
-        {
-            scene.Render ??= new RenderSettings();
-            edit(scene.Render);
-        });
 
         Section(Inspector, "Showcase recipes");
         var recRow = Row();
@@ -93,17 +114,7 @@ public partial class Editor
         B(recRow, "Nyx", () => LoadRecipeCharacter("nyx"), string.Equals(scene.Recipe, "nyx", StringComparison.OrdinalIgnoreCase));
         B(recRow, "Lyra", () => LoadRecipeCharacter("lyra"), string.Equals(scene.Recipe, "lyra", StringComparison.OrdinalIgnoreCase));
 
-        Section(Inspector, "Studio look");
-        var lookRow = Row();
-        foreach (var lk in new[] { RenderLook.Classic, RenderLook.Anime, RenderLook.Soft })
-            B(lookRow, lk.ToString(), () => UpdateRender(r => r.Look = lk), rs.Look == lk);
-
-        Section(Inspector, "Lighting");
-        var lights = new[] { LightPreset.Studio, LightPreset.Dramatic, LightPreset.GoldenHour, LightPreset.BlueHour, LightPreset.Chiaroscuro, LightPreset.Overcast, LightPreset.Front, LightPreset.Rim, LightPreset.Soft };
-        Choose(lights.Select(l => l.ToString()), rs.Light.ToString(), v => UpdateRender(r =>
-        {
-            if (Enum.TryParse<LightPreset>(v, out var lp)) r.Light = lp;
-        }));
+        SceneLighting();
 
         Section(Inspector, "Camera lens");
         var lensRow = Row();
