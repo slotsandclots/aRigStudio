@@ -39,6 +39,8 @@ public partial class Editor : Window
         B(Library, "Create from scratch", StartFigure, true);
         B(Library, "Celeste    /    Showcase", () => LoadRecipeCharacter("celeste"));
         B(Library, "Vesper    /    Showcase", () => LoadRecipeCharacter("vesper"));
+        B(Library, "Nyx    /    Showcase", () => LoadRecipeCharacter("nyx"));
+        B(Library, "Lyra    /    Showcase", () => LoadRecipeCharacter("lyra"));
         foreach (string name in Scene.Starters) B(Library, name + "    /    Character", () => New(name));
         B(Library, "Empty studio", () => New("Empty"));
         B(Views, "Front", () => Camera(0, 0)); B(Views, "Side", () => Camera(-MathF.PI / 2, 0));
@@ -139,7 +141,11 @@ public partial class Editor : Window
     {
         if (!Leave()) return;
         var built = CharacterBuilder.BuildByName(name);
-        bool isVesper = name.Equals("vesper", StringComparison.OrdinalIgnoreCase);
+        string key = name.ToLowerInvariant();
+        bool isVesper = key == "vesper";
+        bool isNyx = key == "nyx";
+        bool isLyra = key == "lyra";
+        bool darkReflect = isVesper || isLyra;
         var next = new Scene
         {
             Model = "Empty",
@@ -148,24 +154,24 @@ public partial class Editor : Window
             Colliders = built.Colliders,
             Render = new RenderSettings
             {
-                Look = isVesper ? RenderLook.Anime : RenderLook.Soft,
+                Look = (isVesper || isNyx || isLyra) ? RenderLook.Anime : RenderLook.Soft,
                 Camera = CameraMode.Perspective,
                 Fov = LensFov(85f),
-                Light = isVesper ? LightPreset.Dramatic : LightPreset.Studio,
+                Light = darkReflect ? LightPreset.Dramatic : LightPreset.Studio,
                 Outlines = true,
-                OutlineWidth = isVesper ? 1.15f : 0.9f,
-                OutlineColor = isVesper ? 0x14101A : 0x261E34,
-                FloorShadow = !isVesper,
-                CastShadow = !isVesper,
-                FloorReflection = isVesper,
-                ReflectionBlur = isVesper,
+                OutlineWidth = isVesper || isNyx ? 1.15f : isLyra ? 1.05f : 0.9f,
+                OutlineColor = isVesper || isLyra ? 0x14101A : isNyx ? 0x18131E : 0x261E34,
+                FloorShadow = !darkReflect,
+                CastShadow = !darkReflect,
+                FloorReflection = darkReflect,
+                ReflectionBlur = darkReflect,
                 Ao = 0.55f,
-                Sss = 0.65f,
+                Sss = isNyx ? 0.35f : 0.55f,
                 BounceStrength = 0.35f,
-                EnvironmentIntensity = 0.45f,
-                Bloom = isVesper ? 0.18f : 0.35f,
-                BackgroundTop = isVesper ? 0x14151D : 0x282A34,
-                BackgroundBottom = isVesper ? 0x090A0F : 0x1C1E26
+                EnvironmentIntensity = isLyra ? 0.65f : 0.45f,
+                Bloom = isLyra ? 0.22f : isVesper ? 0.18f : isNyx ? 0.25f : 0.35f,
+                BackgroundTop = isLyra ? 0x0C0D12 : isVesper ? 0x14151D : isNyx ? 0x2F3038 : 0x282A34,
+                BackgroundBottom = isLyra ? 0x050508 : isVesper ? 0x090A0F : isNyx ? 0x1B1C22 : 0x1C1E26
             }
         };
         if (isVesper) Poses.Contrapposto(next, built);
@@ -173,6 +179,31 @@ public partial class Editor : Window
         SpringSolver.SolveStatic(next, built, 24);
         LoadScene(next, null, built);
         Say($"Loaded {Pretty(name)} showcase recipe ({built.Base.Count} bones, {built.Springs.Count} spring chains).");
+    }
+    void RebuildRecipeWithCurves()
+    {
+        if (scene.Recipe == null) return;
+        string path = CharacterRecipe.FindPath(scene.Recipe);
+        var recipe = CharacterRecipe.Load(path);
+        float bustMul = scene.Get("chest", 1f);
+        float waistMul = scene.Get("waist", 1f);
+        float hipsMul = scene.Get("hips", 1f);
+        float thighMul = scene.Get("s/leftUpperLeg/x", 1f);
+        recipe.Body.Bust = Math.Clamp(recipe.Body.Bust * bustMul, 0.70f, 2.20f);
+        recipe.Body.Waist = Math.Clamp(recipe.Body.Waist * waistMul, 0.68f, 1.25f);
+        recipe.Body.Hips = Math.Clamp(recipe.Body.Hips * hipsMul, 0.80f, 1.55f);
+        recipe.Body.LegThickness = Math.Clamp(recipe.Body.LegThickness * thighMul, 0.78f, 1.45f);
+        Remember();
+        var rebuilt = CharacterBuilder.Build(recipe);
+        foreach (var k in new[] { "chest", "waist", "hips" }) scene.Values.Remove(k);
+        foreach (var leg in new[] { "leftUpperLeg", "rightUpperLeg" })
+            foreach (char a in "xz") scene.Values.Remove("s/" + leg + "/" + a);
+        scene.Springs = rebuilt.Springs;
+        scene.Colliders = rebuilt.Colliders;
+        rig = rebuilt;
+        if (SpringSolver.AllChains(scene, rig).Count > 0) SpringSolver.SolveStatic(scene, rig, 24);
+        Refresh();
+        Say($"Rebuilt {CharacterLabel} recipe with curves (bust {recipe.Body.Bust:0.00}, waist {recipe.Body.Waist:0.00}, hips {recipe.Body.Hips:0.00}).");
     }
     static float LensFov(float focalMm) => 2f * MathF.Atan(12f / Math.Clamp(focalMm, 12f, 300f)) * (180f / MathF.PI);
     void LoadScene(Scene next, string? path, Rig? prebuilt = null)

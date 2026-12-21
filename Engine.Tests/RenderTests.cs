@@ -663,4 +663,158 @@ public class RenderTests : IDisposable
         Assert.Equal((180, 240), Png.Read(File.ReadAllBytes(Path.Combine(folder, "out", "lowangle.png"))) switch { var p => (p.w, p.h) });
         Assert.Equal((180, 240), Png.Read(File.ReadAllBytes(Path.Combine(folder, "out", "sil.png"))) switch { var p => (p.w, p.h) });
     }
+
+    [Fact]
+    public void Phase3TanBronzeSkinGetsMahoganyShadowsAndSatinSpecular()
+    {
+        var rig = new Rig("Empty");
+        var bronzeSphere = MakeSphere("skin_body", new(0, 0.9f, 0), 0.35f, 0xA87258,
+            new MaterialStyle { Roughness = 0.72f, Specular = 0.05f, Rim = 0.25f, ShadowTint = 0, Outline = false });
+        rig.Parts.Add(bronzeSphere);
+
+        var scene = new Scene
+        {
+            Model = "Empty",
+            Render = new RenderSettings { Look = RenderLook.Anime, Light = LightPreset.Dramatic, Outlines = false }
+        };
+        var painter = new Painter { Spin = 0, Tilt = 0, Grid = false, Center = new(0, 0.9f, 0), Zoom = 1.6f };
+        painter.Draw(scene, rig, 160, 160);
+
+        // Shadow side (lower-right of sphere) must be warm mahogany/terracotta (R > G > B), never chalky pink or grey.
+        var (sr, sg, sb) = Unpack(painter.Rgb[102 * 160 + 110]);
+        Assert.True(sr > sg + 12 && sg > sb + 4,
+            $"Expected warm mahogany/terracotta shadow on bronze skin (R > G > B), got RGB({sr},{sg},{sb})");
+
+        long SumBrightness()
+        {
+            long s = 0;
+            for (int i = 0; i < painter.Rgb.Length; i++)
+            {
+                if (!painter.Covered(i % 160, i / 160)) continue;
+                var (r, g, b) = Unpack(painter.Rgb[i]);
+                s += r + g + b;
+            }
+            return s;
+        }
+        long matteSum = SumBrightness();
+        bronzeSphere.Style!.Roughness = 0.26f;
+        bronzeSphere.Style.Specular = 0.65f;
+        painter.Draw(scene, rig, 160, 160);
+        long satinSum = SumBrightness();
+        Assert.True(satinSum > matteSum + 25000,
+            $"Satin bronze skin specular should visibly brighten highlight rolloff (matte={matteSum}, satin={satinSum})");
+    }
+
+    [Fact]
+    public void Phase3HairRibbonOverlapGetsCrispStrandOutlineAndFishnetHasZeroWhiteHalo()
+    {
+        var hairRig = new Rig("Empty");
+        var backLock = MakeQuad("hair_back", -0.35f, 0.55f, 0.35f, 1.25f, 0.000f, 0xA578E8,
+            new MaterialStyle { RenderLayer = 1, ReceiveShadow = false, Outline = true, Rim = 0, HairRing = 0 });
+        var frontLock = MakeQuad("hair_front", -0.05f, 0.55f, 0.35f, 1.25f, 0.012f, 0xA578E8,
+            new MaterialStyle { RenderLayer = 1, ReceiveShadow = false, Outline = true, Rim = 0, HairRing = 0 });
+        hairRig.Parts.Add(backLock);
+        hairRig.Parts.Add(frontLock);
+
+        var scene = new Scene
+        {
+            Model = "Empty",
+            Render = new RenderSettings { Look = RenderLook.Soft, Outlines = true, OutlineWidth = 1.0f, OutlineColor = 0x161220 }
+        };
+        var painter = new Painter { Spin = 0, Tilt = 0, Grid = false, Center = new(0, 0.9f, 0), Zoom = 1.8f };
+        painter.Draw(scene, hairRig, 140, 140);
+
+        int darkStrandPixels = 0;
+        for (int x = 50; x <= 80; x++)
+        {
+            var (r, g, b) = Unpack(painter.Rgb[70 * 140 + x]);
+            if (r < 115 && b < 170) darkStrandPixels++;
+        }
+        Assert.True(darkStrandPixels >= 1, $"Expected crisp interior hair-strand outline at 12mm lock overlap (found {darkStrandPixels})");
+
+        var fishnet = new Surface { Name = "outfit_fishnet", W = 4, H = 4, LinearClamp = true, Pixels = new int[16] };
+        for (int y = 0; y < 4; y++)
+            for (int x = 0; x < 4; x++)
+                fishnet.Pixels[y * 4 + x] = (x == y) ? unchecked((int)0xFF14141C) : 0x00FFFFFF;
+        int sampled = AnimeShader.SampleBilinearAlphaAware(fishnet, new Vector2(0.30f, 0.25f));
+        var (fr, fg, fb) = Unpack(sampled);
+        Assert.True((sampled >>> 24) > 30 && fr < 40 && fg < 40 && fb < 45,
+            $"Alpha-aware sampler must keep dark fishnet thread dark without white halo bleed: ARGB=0x{sampled:X8}");
+    }
+
+    [Fact]
+    public void Phase3Iter2SilverWhiteHairGetsCoolSlateInteriorOutlinesInsteadOfPitchBlack()
+    {
+        var rig = new Rig("Empty");
+        // Overlapping bright silver-white twin-tail ribbons (#EDF2F8) separated by 14mm.
+        var backSilver = MakeQuad("hair_back", -0.35f, 0.55f, 0.35f, 1.25f, 0.000f, 0xEDF2F8,
+            new MaterialStyle { RenderLayer = 1, ReceiveShadow = false, Outline = true, Rim = 0, HairRing = 0 });
+        var frontSilver = MakeQuad("hair_front", -0.05f, 0.55f, 0.35f, 1.25f, 0.014f, 0xEDF2F8,
+            new MaterialStyle { RenderLayer = 1, ReceiveShadow = false, Outline = true, Rim = 0, HairRing = 0 });
+        rig.Parts.Add(backSilver);
+        rig.Parts.Add(frontSilver);
+
+        var scene = new Scene
+        {
+            Model = "Empty",
+            Render = new RenderSettings { Look = RenderLook.Anime, Outlines = true, OutlineWidth = 1.1f, OutlineColor = 0x14101A }
+        };
+        var painter = new Painter { Spin = 0, Tilt = 0, Grid = false, Center = new(0, 0.9f, 0), Zoom = 1.8f };
+        painter.Draw(scene, rig, 140, 140);
+
+        // Scan interior ribbon overlap edge at y=70, x=55..75: should have cool slate shading (not pitch-black < 80, and cool B >= R).
+        int softSlatePixels = 0, harshBlackPixels = 0;
+        for (int x = 55; x <= 75; x++)
+        {
+            var (r, g, b) = Unpack(painter.Rgb[70 * 140 + x]);
+            if (r < 85 && g < 85 && b < 85) harshBlackPixels++;
+            else if (r < 215 && b >= r) softSlatePixels++;
+        }
+        Assert.Equal(0, harshBlackPixels);
+        Assert.True(softSlatePixels >= 1, $"Expected delicate cool silver-slate interior strand line on silver hair (found {softSlatePixels})");
+    }
+
+    [Fact]
+    public void Phase4DualLobeSkinGetsSculptedCreviceValleyAndUpperDomeContrastWithoutCheekArtifacts()
+    {
+        // Build two curved skin hemispheres meeting at x = 0 to form a concave 3D cleavage valley.
+        var rig = new Rig("Empty");
+        var style = new MaterialStyle { Roughness = 0.62f, Specular = 0.10f, Rim = 0.25f, ShadowTint = 0, Outline = true };
+        rig.Parts.Add(MakeSphere("skin_body", new(-0.11f, 0.90f, 0f), 0.13f, 0xFFE2D4, style, rings: 20, segs: 28));
+        rig.Parts.Add(MakeSphere("skin_body", new(0.11f, 0.90f, 0f), 0.13f, 0xFFE2D4, style, rings: 20, segs: 28));
+
+        var scene = new Scene
+        {
+            Model = "Empty",
+            Render = new RenderSettings
+            {
+                Look = RenderLook.Anime, Light = LightPreset.Studio, Outlines = true,
+                OutlineWidth = 1.0f, OutlineColor = 0x161220, Ao = 0.70f
+            }
+        };
+        var painter = new Painter { Spin = 0, Tilt = 0, Grid = false, Center = new(0, 0.90f, 0), Zoom = 3.2f };
+        painter.Draw(scene, rig, 160, 160);
+
+        // 1. Center cleavage valley (x=80, y=80) is distinctly sculpted darker than upper lobe dome (x=54, y=64) while staying warm (R > B).
+        var (vr, vg, vb) = Unpack(painter.Rgb[80 * 160 + 80]);
+        var (ur, ug, ub) = Unpack(painter.Rgb[64 * 160 + 54]);
+        var (lr, lg, lb) = Unpack(painter.Rgb[106 * 160 + 54]);
+        Assert.True(ur > vr + 20, $"Cleavage valley should be sculpted deeper than upper bust dome (upperR={ur}, valleyR={vr})");
+        Assert.True(ur > lr + 20, $"Upper bust dome should be brighter than underbust curve (upperR={ur}, underR={lr})");
+        Assert.True(vr > vb + 8, $"Cleavage crevice shading must remain warm skin-tinted, not muddy grey: RGB({vr},{vg},{vb})");
+
+        // 2. A single smooth convex skin sphere (cheek/face) must have ZERO dark interior outline artifacts across its center.
+        var faceRig = new Rig("Empty");
+        faceRig.Parts.Add(MakeSphere("skin_face", new(0, 0.90f, 0f), 0.22f, 0xFFE2D4, style, rings: 24, segs: 32));
+        painter.Zoom = 2.2f;
+        painter.Draw(scene, faceRig, 160, 160);
+        int darkCheekPixels = 0;
+        for (int y = 65; y <= 95; y++)
+            for (int x = 65; x <= 95; x++)
+            {
+                var (r, g, b) = Unpack(painter.Rgb[y * 160 + x]);
+                if (r < 140) darkCheekPixels++;
+            }
+        Assert.Equal(0, darkCheekPixels);
+    }
 }
