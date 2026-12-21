@@ -49,11 +49,15 @@ public static class Posing
         var turn = new Quaternion(V.Cross(a, b), 1 + V.Dot(a, b));
         if (turn.LengthSquared() < 1e-9f) return;
         var m = M.CreateFromQuaternion(Quaternion.Normalize(turn * scene.Rotation(pivot.Name)));
+        SetRotation(scene, pivot.Name, m);
+    }
+    internal static void SetRotation(Scene scene, string joint, M m)
+    {
         float pitch = MathF.Asin(Math.Clamp(-m.M32, -1, 1));
         float yaw = MathF.Atan2(m.M31, m.M33), roll = MathF.Atan2(m.M12, m.M22);
         if (Math.Abs(m.M32) > .999999f) { yaw = MathF.Atan2(-m.M13, m.M11); roll = 0; }
         var angles = new V(pitch, yaw, roll) * (180 / MathF.PI);
-        for (int i = 0; i < 3; i++) scene.Values["r/" + pivot.Name + "/" + "xyz"[i]] = angles[i];
+        for (int i = 0; i < 3; i++) scene.Values["r/" + joint + "/" + "xyz"[i]] = angles[i];
     }
     // The example clip behind "Load wave example".
     public static void Wave(Scene scene, bool smile)
@@ -72,10 +76,12 @@ public static class Posing
         }
         scene.Seek(0);
     }
-    // Clears every built-in joint's rotation. Relaxed lowers the arms; otherwise a T-pose.
+    // Straightening bent legs must also undo the pelvis drop. Keep the root placement.
     public static void Rest(Scene scene, Rig rig, bool relaxed)
     {
-        foreach (var j in rig.Base) foreach (char a in "xyz") scene.Values.Remove("r/" + j.Name + "/" + a);
+        foreach (var j in rig.Base.Count > 0 ? rig.Base : rig.Bones)
+            foreach (char a in "xyz") scene.Values.Remove("r/" + j.Name + "/" + a);
+        foreach (char a in "xyz") scene.Values.Remove("t/hips/" + a);
         if (relaxed) { scene.Values["r/leftUpperArm/z"] = -65; scene.Values["r/rightUpperArm/z"] = 65; }
     }
 }
@@ -436,7 +442,7 @@ public sealed partial class Session
                 break;
             case "pose":
                 Count(1, 1, "pose relax   (or: pose t)");
-                NeedCharacter("pose");
+                if (!PlantedPose.Available(Rig)) NeedCharacter("pose");
                 bool relaxed = Same(w[1], "relax") || Same(w[1], "relaxed");
                 if (relaxed || Same(w[1], "t") || Same(w[1], "tpose"))
                 {

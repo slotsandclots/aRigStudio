@@ -1,0 +1,27 @@
+recipe vesper
+shape-legs length 1.06 calves 1.12
+look anime
+ssaa on
+bg 182035 594254
+sculpt-face chinRoundness 0.65 chinLength -0.22 cheeks 0.16 eyeTilt 0.30
+pose relax
+turn leftLowerArm 0 -24 0
+mirror-pose left
+key 0
+key 8
+key 64
+key 72
+frame 36
+lower-hips 13
+turn leftUpperArm -18 -12 -50
+turn leftLowerArm 0 -55 18
+mirror-pose left
+turn spine 9 0 0
+turn head -8 9 0
+key 40
+hold-feet
+physics hair soft
+frame 0
+save Vesper-Bend.arig
+export Vesper-Bend-unity.glb for unity
+export Vesper-Bend-unreal.glb for unreal

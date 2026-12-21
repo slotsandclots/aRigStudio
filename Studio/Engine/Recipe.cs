@@ -94,6 +94,7 @@ public sealed class BodySpec
     public float BustLift { get; set; } = 0.0f;
     public float Hips { get; set; } = 1.05f;
     public float Thighs { get; set; } = 1.0f;
+    public float Calves { get; set; } = 1.0f;
     public float Glutes { get; set; } = 1.0f;
     public float Shoulders { get; set; } = 0.96f;
     public string Skin { get; set; } = "#FFE4D8";

@@ -225,6 +225,19 @@ Once a project has an animation, a pose or face change is recorded at the curren
 
 `undo` takes back the last change. `undo 3` takes back the last three. Every instruction above counts as one change. Saving and making pictures do not.
 
+### Leg proportions and standing poses
+
+Use [the stance example](examples/stance.txt) for an editable bend and two GLB exports.
+
+| Instruction | Effect |
+| --- | --- |
+| `shape-legs length 1.06 calves 1.12` | Refit a recipe character and clothes. Length accepts 0.85–1.28 and calves accepts 0.8–1.2. Omit either to leave it alone. Check foot contact again after changing length. |
+| `mirror-pose left` | Copy the character's left limb offsets and rotations to the right. Use `right` for the reverse or `swap` for both. Includes paired fingers and toes. |
+| `lower-hips 10` | Move the hips down another 10 cm at the current frame. Accepts 1–20 cm. The knees bend forward while both foot joints keep their position and orientation. |
+| `hold-feet` | Use the first keyed pose as the anchor. Solve both legs on every frame through the last key. If a pose is unreachable the clip stays unchanged. Undo restores the sparse keys. |
+
+Fit the skeleton on a generated figure first. For stationary poses, finish the timing and proportions before holding the feet. The solver needs unscaled leg joints. It does not detect ground or collisions, and keeps the first foot positions even if they start above the ground. Use ordinary keys for walking.
+
 ### Editable islands
 
 `island` adds a small island at the origin of the current scene. It keeps the existing objects and animation. Use `new Empty` first for a standalone landscape. Blender is optional for this workflow.

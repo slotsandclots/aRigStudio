@@ -6,6 +6,38 @@ public sealed partial class Session
     partial void RunRigCommand(string[] w, string rest, ref bool handled)
     {
         string cmd = w[0].ToLowerInvariant();
+        if (cmd == "hold-feet")
+        {
+            if (w.Length != 1) throw Problem("Use hold-feet with no arguments.");
+            PlantedPose.Hold(Scene, Rig, Remember);
+            Rig.Update(Scene);
+            Say("Held both feet at the first pose through the last key.");
+            handled = true;
+            return;
+        }
+        if (cmd == "lower-hips")
+        {
+            if (w.Length != 2 || w[1].EndsWith('%')) throw Problem("Use lower-hips 8 to lower the hips by 8 centimetres.");
+            float cm = Within("Centimetres", w[1], 1, 20);
+            PlantedPose.Lower(Scene, Rig, cm / 100, Remember);
+            Posed();
+            Say($"Lowered the hips by {cm:0.##} cm with both feet planted.");
+            handled = true;
+            return;
+        }
+        if (cmd == "mirror-pose")
+        {
+            string direction = w.Length == 2 ? w[1].ToLowerInvariant() : "";
+            if (direction is not ("left" or "right" or "swap"))
+                throw Problem("Use mirror-pose left, right or swap. Left copies the left side to the right.");
+            if (!MirrorPose.Available(Rig)) throw Problem("This skeleton needs paired limbs first.");
+            Remember();
+            MirrorPose.Apply(Scene, Rig, direction);
+            Posed();
+            Say("Mirrored the limb pose.");
+            handled = true;
+            return;
+        }
         if (cmd == "pose")
         {
             if (w.Length == 2 && Poses.IsPreset(w[1]))

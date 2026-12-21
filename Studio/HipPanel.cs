@@ -7,7 +7,7 @@ public partial class Editor
     void HipPanel()
     {
         if (scene.Design is not { } design) return;
-        Heading.Text = "Hip shape";
+        Heading.Text = "Hips and legs";
         Inspector.Children.Clear();
         InspectorScroll.ScrollToTop();
         var row = Row();
@@ -16,6 +16,8 @@ public partial class Editor
         B(row, "¾", () => Camera(-.68f, 0));
         B(row, "Side", () => Camera(-MathF.PI / 2, 0));
         Section(Inspector, "Proportions");
+        var initial = new Dictionary<Slider, float>();
+        float? ChangeTo(Slider slider) => (float)slider.Value == initial[slider] ? null : (float)slider.Value;
         Slider Shape(string label, float current, float min, float max)
         {
             var dock = new DockPanel { Margin = new(1, 5, 1, 0) };
@@ -27,6 +29,7 @@ public partial class Editor
                 IsMoveToPointEnabled = true, Margin = new(2, 2, 2, 6) };
             void Update() => value.Text = $"{slider.Value * 100:0.#}%";
             slider.ValueChanged += (_, _) => Update();
+            initial[slider] = (float)slider.Value;
             Update();
             Inspector.Children.Add(slider);
             return slider;
@@ -36,7 +39,9 @@ public partial class Editor
         var width = Shape("Hip width", body.Hips * scene.Get("hips", 1), .80f, 1.55f);
         var seat = Shape("Seat depth", body.Glutes, .80f, 1.55f);
         var thighs = Shape("Upper thighs", body.Thighs * scene.Get("s/leftUpperLeg/x", 1), .80f, 1.50f);
-        Section(Inspector, "Starting shapes");
+        var length = Shape("Leg length", body.LegLength, .85f, 1.28f);
+        var calves = Shape("Calves", body.Calves, .80f, 1.20f);
+        Section(Inspector, "Hip and thigh presets");
         var presets = Row();
         void Set(double w, double h, double s, double t) =>
             (waist.Value, width.Value, seat.Value, thighs.Value) = (w, h, s, t);
@@ -45,18 +50,34 @@ public partial class Editor
         B(presets, "Curved", () => Set(.91, 1.20, 1.21, 1.20));
         B(Inspector, "Apply and refit clothing", () =>
         {
-            ApplyHipShape((float)waist.Value, (float)width.Value, (float)seat.Value, (float)thighs.Value);
+            ApplyHipAndLegShape(ChangeTo(waist), ChangeTo(width), ChangeTo(seat), ChangeTo(thighs),
+                ChangeTo(length), ChangeTo(calves));
             HipPanel();
         }, true);
-        Hint("Apply to see your changes. This replaces the waist, hip and thigh adjustments under Curves. Ctrl+Z restores your previous shape.");
+        Hint("Apply to refit clothing across the animation. Only sliders you change replace their matching Curves adjustments. Ctrl+Z restores your previous shape.");
     }
 
     void ApplyHipShape(float waist, float width, float seat, float thighs)
+        => ApplyHipAndLegShape(waist, width, seat, thighs, null, null);
+
+    void ApplyHipAndLegShape(float? waist, float? width, float? seat, float? thighs, float? length, float? calves)
     {
         if (scene.Design == null) return;
-        var recipe = JsonSerializer.Deserialize<CharacterRecipe>(JsonSerializer.Serialize(scene.Design))!;
-        (recipe.Body.Waist, recipe.Body.Hips, recipe.Body.Glutes, recipe.Body.Thighs) = (waist, width, seat, thighs);
-        ApplyBodyDesign(recipe, curves: false);
-        Say("Updated proportions and refitted clothing.");
+        if ((waist ?? width ?? seat ?? thighs ?? length ?? calves) == null) return;
+        var recipe = LegShape.Copy(scene.Design, length, calves);
+        if (waist.HasValue) recipe.Body.Waist = waist.Value;
+        if (width.HasValue) recipe.Body.Hips = width.Value;
+        if (seat.HasValue) recipe.Body.Glutes = seat.Value;
+        if (thighs.HasValue) recipe.Body.Thighs = thighs.Value;
+        rig = LegShape.Refit(scene, rig, recipe, Remember);
+        if (waist.HasValue) scene.Values.Remove("waist");
+        if (width.HasValue) scene.Values.Remove("hips");
+        if (thighs.HasValue)
+            foreach (var leg in new[] { "leftUpperLeg", "rightUpperLeg" })
+                foreach (char axis in "xz") scene.Values.Remove($"s/{leg}/{axis}");
+        Refresh();
+        Say(length.HasValue && scene.Keys.Count > 0
+            ? "Leg length changed. For a stationary clip, use Animate → Hold feet through clip again."
+            : "Updated proportions and refitted clothing.");
     }
 }

@@ -1,9 +1,65 @@
 namespace Studio;
 
+internal static class LegShape
+{
+    internal static CharacterRecipe Copy(CharacterRecipe design, float? length, float? calves)
+    {
+        var copy = JsonSerializer.Deserialize<CharacterRecipe>(JsonSerializer.Serialize(design))!;
+        if (length.HasValue)
+        {
+            // An explicit edit supersedes the old top-level value, including on reopen.
+            copy.LegLength = null;
+            copy.Body.LegLength = length.Value;
+        }
+        if (calves.HasValue) copy.Body.Calves = calves.Value;
+        return copy;
+    }
+
+    internal static Rig Refit(Scene scene, Rig current, CharacterRecipe design, Action remember)
+    {
+        var rebuilt = CharacterBuilder.Build(design);
+        rebuilt.Update(scene);
+        // Replace generated body colliders, keeping any additional project colliders.
+        var extra = scene.Colliders?.Where(c => !current.Colliders.Any(old =>
+            old.Bone == c.Bone && old.Offset == c.Offset && old.Radius == c.Radius)).ToArray();
+        remember();
+        scene.Design = design;
+        scene.Colliders = [.. rebuilt.Colliders, .. extra ?? []];
+        return rebuilt;
+    }
+}
+
 public sealed partial class Session
 {
     partial void RunRecipeCommand(string[] w, string rest, ref bool handled)
     {
+        if (Same(w[0], "shape-legs"))
+        {
+            handled = true;
+            if (Scene.Design is not { } current || !Rig.Procedural)
+                throw Problem("Start with a recipe such as Celeste or Vesper before using shape-legs.");
+            float? length = null, calves = null;
+            foreach (var (key, raw) in Options(w))
+            {
+                switch (key)
+                {
+                    case "length" when length == null: length = Within(key, raw, .85f, 1.28f); break;
+                    case "calves" when calves == null: calves = Within(key, raw, .80f, 1.20f); break;
+                    default: throw Problem("Use length and calves at most once each. Try shape-legs length 1.05 calves 1.12.");
+                }
+            }
+            if ((length.HasValue && (length != current.Body.LegLength || current.LegLength.HasValue)) ||
+                (calves.HasValue && calves != current.Body.Calves))
+            {
+                var updated = LegShape.Copy(current, length, calves);
+                Rig = LegShape.Refit(Scene, Rig, updated, Remember);
+                Say(length.HasValue && Scene.Keys.Count > 0
+                    ? "Refitted clothing. For a stationary clip, run hold-feet again after changing leg length."
+                    : "Updated legs and refitted clothing across the animation.");
+            }
+            else Say("Leg proportions are unchanged.");
+            return;
+        }
         if (Same(w[0], "sculpt-face"))
         {
             handled = true;

@@ -141,6 +141,14 @@ public partial class Editor
                 throw new InvalidOperationException("Enter 1 to 2400 frames. Remove later keys before shortening a clip.");
             Change(() => scene.End = n);
         });
+        if (PlantedPose.Available(rig) && PlantedPose.ScaledLegs(scene))
+            Hint(PlantedPose.ScaleHint);
+        else if (PlantedPose.Available(rig))
+        {
+            Section(Inspector, "Stationary motion");
+            Hint("For bends and idle poses. Holds both feet at their first position and records every frame between the first and last keys. Finish timing first.");
+            B(Inspector, "Hold feet through clip", HoldFeet);
+        }
         if (SpringSolver.HasHair(scene, rig))
         {
             Section(Inspector, "Hair movement");
@@ -161,6 +169,14 @@ public partial class Editor
         if (rig.Base.Count > 0) B(Inspector, "Load wave example", () => ReplaceClip(Wave), true);
         B(Inspector, "Clear keys", () => ReplaceClip(() => scene.Keys.Clear()));
         Hint("One clip per project. Positions, rotations and facial expressions animate. Shape, size and material changes apply across the clip.");
+    }
+    void HoldFeet()
+    {
+        Stop();
+        if (!Settle()) return;
+        PlantedPose.Hold(scene, rig, Remember);
+        Refresh();
+        Say("Held the feet in place. Ctrl+Z restores your original keys.");
     }
     void AddHairMotion(bool soft)
     {

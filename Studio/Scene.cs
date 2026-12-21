@@ -14,7 +14,7 @@ public sealed class Scene
     // two-joint weights are already valid four-joint weights, so the upgrade only moves the number.
     // Older editors discard unknown fields on save. Use the earliest format
     // that preserves the recipe (3) and any non-neutral face sculpt (4).
-    public const int StandardFormat = 2, RecipeFormat = 3, SculptFormat = 4, Newest = SculptFormat;
+    public const int StandardFormat = 2, RecipeFormat = 3, SculptFormat = 4, CalfFormat = 5, Newest = CalfFormat;
     public int Format { get; set; } = StandardFormat;
     public string Model { get; set; } = "Mira";
     public List<Prop> Props { get; set; } = [];
@@ -63,6 +63,7 @@ public sealed class Scene
     public string Pack()
     {
         Format = Design == null ? StandardFormat :
+            Design.Body.Calves != 1 ? CalfFormat :
             Design.Face == Design.Face.NeutralShape() ? RecipeFormat : SculptFormat;
         return JsonSerializer.Serialize(this, Options);
     }

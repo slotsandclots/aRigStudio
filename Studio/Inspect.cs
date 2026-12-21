@@ -181,7 +181,7 @@ public partial class Editor
                 designingFace = true;
                 Inspect(); InspectorScroll.ScrollToTop(); FrameDesignFace(0);
             }, true);
-            B(sculpt, "Shape hips", () => { Stop(); HipPanel(); });
+            B(sculpt, "Hips & legs", () => { Stop(); HipPanel(); });
         }
         StudioLookPanel();
         if (!HasCharacter) { Section(Inspector, "Custom character"); Hint("Shape your figure in Sculpt. Pose it in Rig."); B(Inspector, "Open Sculpt", () => Switch("Sculpt"), true); return; }
@@ -483,13 +483,30 @@ public partial class Editor
             }
         }
     }
+    void LowerHips(int cm)
+    {
+        Stop();
+        rig.Update(scene);
+        PlantedPose.Lower(scene, rig, cm / 100f, Remember);
+        Edited();
+        Refresh();
+        Say($"Lowered the hips by {cm} cm. Both feet stayed in place.");
+    }
+    void MirrorLimbs(string direction)
+    {
+        Change(() => { MirrorPose.Apply(scene, rig, direction); Edited(); });
+        Say("Mirrored the limb pose at this frame.");
+    }
     void Skeleton()
     {
         Section(Inspector, "Pose tools");
         var row = Row();
-        if (rig.Base.Count > 0)
+        if (rig.Base.Count > 0 || PlantedPose.Available(rig))
         {
             B(row, "Relax", () => Preset(false)); B(row, "T-pose", () => Preset(true));
+        }
+        if (rig.Base.Count > 0)
+        {
             B(row, "A-Pose", () => ApplyPosePreset("apose"));
             B(row, "Contrapposto", () => ApplyPosePreset("contrapposto"));
             B(row, "Overhead", () => ApplyPosePreset("overhead"));
@@ -503,6 +520,24 @@ public partial class Editor
             scene.Joints.Add(new(name, bone, new(0, .2f, 0))); bone = name;
         }));
         if (rig.Bones.Count == 0) { Hint("Add a joint, then attach an object to it in Model. Add more joints to form a chain."); return; }
+        if (PlantedPose.Available(rig) && PlantedPose.ScaledLegs(scene))
+            Hint(PlantedPose.ScaleHint);
+        else if (PlantedPose.Available(rig))
+        {
+            Section(Inspector, "Lower hips with feet planted");
+            var drops = Row();
+            foreach (int cm in new[] { 2, 5, 10, 15 })
+                B(drops, $"{cm} cm", () => LowerHips(cm));
+            Hint("Each click bends both knees further at this frame. Ctrl+Z restores the previous pose.");
+        }
+        if (MirrorPose.Available(rig))
+        {
+            Section(Inspector, "Mirror limbs");
+            var mirror = Row();
+            B(mirror, "Left → Right", () => MirrorLimbs("left"));
+            B(mirror, "Right → Left", () => MirrorLimbs("right"));
+            B(mirror, "Swap", () => MirrorLimbs("swap"));
+        }
         foreach (bool left in new[] { true, false })
         {
             if (!Hands.Has(rig, left)) continue;
