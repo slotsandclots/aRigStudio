@@ -354,6 +354,7 @@ public sealed partial class Prop
             throw new InvalidDataException("Invalid joint weights.");
         if (Points.Count == 0 || Faces.Count == 0 || Faces.Any(f => f.Length < 3 || f.Any(i => i < 0 || i >= Points.Count)) ||
            Points.Any(p => !(p.Length() < 1e5f))) throw new InvalidDataException("Invalid mesh points or faces.");
+        SanitizeAfterTopologyChange();
     }
     public V Normal(int i, IReadOnlyList<V>? positions = null)
     {
@@ -371,6 +372,23 @@ public sealed partial class Prop
         V anchor = FaceAnchors == null ? default : old.Aggregate(V.Zero, (a, b) => a + FaceAnchors[b]) / old.Length;
         if (Portrait != null)
             center -= old.Aggregate(V.Zero, (a, b) => a + FaceOffset(Portrait, FaceAnchors![b])) / old.Length;
+        var maskList = Mask != null && Mask.Length == Points.Count ? new List<float>(Mask) : null;
+        var skLists = ShapeKeys != null && ShapeKeys.Count > 0
+            ? ShapeKeys.Where(kv => kv.Value != null && kv.Value.Length == Points.Count)
+                .ToDictionary(kv => kv.Key, kv => new List<V>(kv.Value), StringComparer.Ordinal)
+            : null;
+        bool carryUvs = FaceUvs != null && FaceUvs.Count == Faces.Count && FaceUvs[i].Length == old.Length;
+        Vector2[]? oldUv = carryUvs ? FaceUvs![i] : null;
+        Vector2[]? capUv = null;
+        if (oldUv != null)
+        {
+            Vector2 uvCent = default;
+            foreach (var u in oldUv) uvCent += u;
+            uvCent /= oldUv.Length;
+            capUv = new Vector2[oldUv.Length];
+            for (int k = 0; k < oldUv.Length; k++)
+                capUv[k] = inset != 0f ? Vector2.Lerp(oldUv[k], uvCent, inset) : oldUv[k];
+        }
         var cap = old.Select(j =>
         {
             V source = Points[j], offset = default;
@@ -382,15 +400,25 @@ public sealed partial class Prop
                 offset = FaceOffset(Portrait, a);
             }
             Points.Add(V.Lerp(source, center, inset) + offset + shift);
+            maskList?.Add(maskList[j]);
+            if (skLists != null)
+                foreach (var list in skLists.Values) list.Add(list[j]);
             if (Skin != null) Skin.Weights.Add(Skin.Weights[j]);
             return Points.Count - 1;
         }).ToArray();
         Faces[i] = cap;
+        if (capUv != null) FaceUvs![i] = capUv;
         for (int j = 0; j < old.Length; j++)
         {
             int k = (j + 1) % old.Length;
             Faces.Add([old[j], old[k], cap[k], cap[j]]);
+            if (oldUv != null && capUv != null)
+                FaceUvs!.Add([oldUv[j], oldUv[k], capUv[k], capUv[j]]);
         }
+        if (maskList != null) Mask = maskList.ToArray();
+        if (skLists != null)
+            ShapeKeys = skLists.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray(), StringComparer.Ordinal);
+        SanitizeAfterTopologyChange();
     }
     public static Prop Primitive(string type)
     {

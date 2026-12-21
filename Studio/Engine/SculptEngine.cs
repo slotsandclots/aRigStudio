@@ -16,8 +16,9 @@ public partial class Prop
         (0,0,1),(1,0,1),(0,1,1),(1,1,1)
     ];
 
-    // Per-vertex sculpt mask in [0, 1] (0 = fully editable, 1 = locked). Runtime editing state (not persisted in .arig).
-    [JsonIgnore] public float[]? Mask { get; set; }
+    // Per-vertex sculpt mask in [0, 1] (0 = fully editable, 1 = locked). Persisted when present.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public float[]? Mask { get; set; }
 
     public float[] EnsureMask()
     {
@@ -337,9 +338,10 @@ public partial class Prop
             for (int s = 0; s < smoothPasses; s++) { SmoothStep(0.32f); SmoothStep(-0.33f); }
         }
 
-        // 7) Preserve 4-bone Skin weights by nearest-neighbor transfer from old points!
+        // 7) Preserve 4-bone Skin weights & ShapeKeys by nearest-neighbor transfer from old points!
         var oldPts = Points;
         var oldSkin = Skin;
+        var oldShapeKeys = ShapeKeys;
         Points = newPts;
         Faces = newFaces;
         Smooth = true;
@@ -347,10 +349,51 @@ public partial class Prop
         Mask = null;
         FaceAnchors = null;
         Portrait = null;
+        ClearPaintTexture();
         Pairs();
 
         if (oldSkin != null && oldSkin.Weights.Count == oldPts.Count)
             TransferPropSkinWeights(oldPts, oldSkin, Points, oldSkin);
+
+        if (oldShapeKeys != null && oldShapeKeys.Count > 0)
+            TransferPropShapeKeys(oldPts, oldShapeKeys, Points);
+
+        SanitizeAfterTopologyChange();
+    }
+
+    void TransferPropShapeKeys(IReadOnlyList<V> srcPts, Dictionary<string, V[]> oldKeys, IReadOnlyList<V> dstPts)
+    {
+        var validKeys = oldKeys.Where(kv => kv.Value != null && kv.Value.Length == srcPts.Count).ToArray();
+        if (validKeys.Length == 0) { ShapeKeys = null; ActiveShapeKey = null; return; }
+
+        var next = new Dictionary<string, V[]>(validKeys.Length, StringComparer.Ordinal);
+        foreach (var (name, _) in validKeys) next[name] = new V[dstPts.Count];
+
+        for (int i = 0; i < dstPts.Count; i++)
+        {
+            V p = dstPts[i];
+            int b0 = 0, b1 = 0, b2 = 0;
+            float d0 = float.MaxValue, d1 = float.MaxValue, d2 = float.MaxValue;
+            for (int j = 0; j < srcPts.Count; j++)
+            {
+                float d2s = V.DistanceSquared(p, srcPts[j]);
+                if (d2s < d0) { d2 = d1; b2 = b1; d1 = d0; b1 = b0; d0 = d2s; b0 = j; }
+                else if (d2s < d1) { d2 = d1; b2 = b1; d1 = d2s; b1 = j; }
+                else if (d2s < d2) { d2 = d2s; b2 = j; }
+            }
+            float w0 = 1f / (MathF.Sqrt(d0) + 1e-4f);
+            float w1 = srcPts.Count > 1 ? 1f / (MathF.Sqrt(d1) + 1e-4f) : 0f;
+            float w2 = srcPts.Count > 2 ? 1f / (MathF.Sqrt(d2) + 1e-4f) : 0f;
+            float invSum = 1f / (w0 + w1 + w2);
+            foreach (var (name, srcArr) in validKeys)
+            {
+                V d = srcArr[b0] * w0;
+                if (w1 > 0f) d += srcArr[b1] * w1;
+                if (w2 > 0f) d += srcArr[b2] * w2;
+                next[name][i] = d * invSum;
+            }
+        }
+        ShapeKeys = next;
     }
 
     // T-junction-free local subdivision on a subset of faces (e.g. unmasked region or selected faces).
@@ -380,6 +423,12 @@ public partial class Prop
         var verts = new List<V>(Points);
         var mask = Mask != null && Mask.Length == Points.Count ? new List<float>(Mask) : null;
         var weights = Skin != null && Skin.Weights.Count == Points.Count ? new List<Influence>(Skin.Weights) : null;
+        var skLists = ShapeKeys != null && ShapeKeys.Count > 0
+            ? ShapeKeys.Where(kv => kv.Value != null && kv.Value.Length == Points.Count)
+                .ToDictionary(kv => kv.Key, kv => new List<V>(kv.Value), StringComparer.Ordinal)
+            : null;
+        bool carryUvs = FaceUvs != null && FaceUvs.Count == Faces.Count;
+        var newFaceUvs = carryUvs ? new List<Vector2[]>(Faces.Count + count * 3) : null;
         var edgeMid = new Dictionary<(int, int), int>();
 
         int AddInterpolated(IReadOnlyList<int> ids)
@@ -400,6 +449,15 @@ public partial class Prop
             verts.Add(p);
             mask?.Add(m);
             weights?.Add(Influence.From(mix!));
+            if (skLists != null)
+            {
+                foreach (var list in skLists.Values)
+                {
+                    V d = V.Zero;
+                    foreach (int id in ids) d += list[id] * inv;
+                    list.Add(d);
+                }
+            }
             return idx;
         }
 
@@ -417,39 +475,67 @@ public partial class Prop
         {
             var f = Faces[fi];
             int n = f.Length;
+            var fuv = carryUvs ? FaceUvs![fi] : null;
             if (flagged[fi])
             {
                 int center = AddInterpolated(f);
                 var mids = new int[n];
                 for (int k = 0; k < n; k++) mids[k] = GetMid(f[k], f[(k + 1) % n]);
+                Vector2 uvCenter = default;
+                Vector2[]? uvMids = null;
+                if (fuv != null && fuv.Length == n)
+                {
+                    foreach (var u in fuv) uvCenter += u;
+                    uvCenter /= n;
+                    uvMids = new Vector2[n];
+                    for (int k = 0; k < n; k++) uvMids[k] = (fuv[k] + fuv[(k + 1) % n]) * 0.5f;
+                }
                 for (int k = 0; k < n; k++)
+                {
                     newFaces.Add([f[k], mids[k], center, mids[(k + n - 1) % n]]);
+                    if (newFaceUvs != null && uvMids != null)
+                        newFaceUvs.Add([fuv![k], uvMids[k], uvCenter, uvMids[(k + n - 1) % n]]);
+                }
             }
             else
             {
                 // Check if any boundary edge was split by an adjacent flagged face -> insert T-junction-free fan!
                 var ring = new List<int>(n * 2);
+                var uvRing = fuv != null && fuv.Length == n ? new List<Vector2>(n * 2) : null;
                 bool anySplit = false;
                 for (int k = 0; k < n; k++)
                 {
                     int a = f[k], b = f[(k + 1) % n];
                     ring.Add(a);
+                    uvRing?.Add(fuv![k]);
                     if (splitEdges.Contains(EdgeKey(a, b)))
                     {
                         ring.Add(GetMid(a, b));
+                        uvRing?.Add((fuv![k] + fuv[(k + 1) % n]) * 0.5f);
                         anySplit = true;
                     }
                 }
                 if (!anySplit)
                 {
                     newFaces.Add(f);
+                    if (newFaceUvs != null && fuv != null) newFaceUvs.Add(fuv);
                 }
                 else
                 {
                     // Fan from face center to keep every transition face convex and crack-free!
                     int center = AddInterpolated(f);
+                    Vector2 uvCenter = default;
+                    if (fuv != null && fuv.Length == n)
+                    {
+                        foreach (var u in fuv) uvCenter += u;
+                        uvCenter /= n;
+                    }
                     for (int k = 0; k < ring.Count; k++)
+                    {
                         newFaces.Add([ring[k], ring[(k + 1) % ring.Count], center]);
+                        if (newFaceUvs != null && uvRing != null)
+                            newFaceUvs.Add([uvRing[k], uvRing[(k + 1) % uvRing.Count], uvCenter]);
+                    }
                 }
             }
         }
@@ -458,10 +544,14 @@ public partial class Prop
         Faces = newFaces;
         Mask = mask?.ToArray();
         if (Skin != null && weights != null) Skin.Weights = weights;
+        if (skLists != null)
+            ShapeKeys = skLists.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray(), StringComparer.Ordinal);
+        if (newFaceUvs != null) FaceUvs = newFaceUvs;
         Partners = null;
         FaceAnchors = null;
         Portrait = null;
         Pairs();
+        SanitizeAfterTopologyChange();
         return count;
     }
 
@@ -641,7 +731,7 @@ public static class SculptEngine
         }
 
         foreach (var (i, ch) in changes)
-            p.Points[i] += ch.delta;
+            p.ApplyVertexDelta(i, ch.delta);
         if (changes.Count > 0) p.Smooth = true;
         return changes.Count;
     }

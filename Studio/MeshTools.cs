@@ -85,6 +85,13 @@ public partial class Prop
         // on the refined anchors. This keeps Reset exact for nonlinear controls.
         var offsets = Portrait == null ? null : FaceAnchors!.Select(v => FaceOffset(Portrait, v)).ToArray();
         var weights = Skin == null ? null : new List<Influence>(Skin.Weights);
+        var mask = Mask != null && Mask.Length == Points.Count ? new List<float>(Mask) : null;
+        var skSrc = ShapeKeys != null && ShapeKeys.Count > 0
+            ? ShapeKeys.Where(kv => kv.Value != null && kv.Value.Length == Points.Count).ToArray()
+            : null;
+        var skDst = skSrc?.ToDictionary(kv => kv.Key, kv => new List<V>(kv.Value), StringComparer.Ordinal);
+        bool carryUvs = FaceUvs != null && FaceUvs.Count == Faces.Count;
+        var newFaceUvs = carryUvs ? new List<Vector2[]>(Faces.Count * 4) : null;
         var faces = new List<int[]>();
         var around = Enumerable.Range(0, Points.Count).Select(_ => new List<int>()).ToArray();
         var adjacent = Neighbors();
@@ -94,10 +101,12 @@ public partial class Prop
         {
             var influences = Skin == null ? null : new Dictionary<int, float>();
             V v = default, anchor = default;
+            float mVal = 0f;
             foreach (var (id, w) in terms)
             {
                 v += (Points[id] - (offsets?[id] ?? default)) * w;
                 if (anchors != null) anchor += FaceAnchors![id] * w;
+                if (mask != null) mVal += Mask![id] * w;
                 if (influences == null) continue;
                 var item = Skin!.Weights[id];
                 if (item.TwoJoints)
@@ -112,6 +121,20 @@ public partial class Prop
             if (anchors != null)
             {
                 if (to == anchors.Count) anchors.Add(anchor); else anchors[to] = anchor;
+            }
+            if (mask != null)
+            {
+                if (to == mask.Count) mask.Add(mVal); else mask[to] = mVal;
+            }
+            if (skSrc != null && skDst != null)
+            {
+                foreach (var (name, srcArr) in skSrc)
+                {
+                    V d = V.Zero;
+                    foreach (var (id, w) in terms) d += srcArr[id] * w;
+                    var list = skDst[name];
+                    if (to == list.Count) list.Add(d); else list[to] = d;
+                }
             }
             if (influences == null) return;
             // A new point between differently weighted neighbours keeps up to four of their joints.
@@ -156,8 +179,22 @@ public partial class Prop
         for (int fi = 0; fi < Faces.Count; fi++)
         {
             var f = Faces[fi];
+            var fuv = carryUvs && FaceUvs![fi].Length == f.Length ? FaceUvs[fi] : null;
+            Vector2 uvCenter = default;
+            Vector2[]? uvMids = null;
+            if (fuv != null)
+            {
+                foreach (var u in fuv) uvCenter += u;
+                uvCenter /= fuv.Length;
+                uvMids = new Vector2[fuv.Length];
+                for (int k = 0; k < fuv.Length; k++) uvMids[k] = (fuv[k] + fuv[(k + 1) % fuv.Length]) * 0.5f;
+            }
             for (int k = 0; k < f.Length; k++)
+            {
                 faces.Add([f[k], mids[Pair(f[k], f[(k + 1) % f.Length])], Points.Count + fi, mids[Pair(f[k], f[(k + f.Length - 1) % f.Length])]]);
+                if (newFaceUvs != null && uvMids != null)
+                    newFaceUvs.Add([fuv![k], uvMids[k], uvCenter, uvMids[(k + f.Length - 1) % f.Length]]);
+            }
         }
         var old = Pairs();
         var paired = new int[verts.Count]; Array.Fill(paired, -1); old.CopyTo(paired, 0);
@@ -172,6 +209,10 @@ public partial class Prop
             paired[mid] = mids.GetValueOrDefault(Pair(old[a], old[b]), -1);
         Points = verts; Faces = faces; Smooth = true; Partners = paired;
         FaceAnchors = anchors;
+        if (mask != null) Mask = mask.ToArray();
+        if (skDst != null) ShapeKeys = skDst.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray(), StringComparer.Ordinal);
+        if (newFaceUvs != null) FaceUvs = newFaceUvs;
         if (Skin != null) Skin.Weights = weights!;
+        SanitizeAfterTopologyChange();
     }
 }

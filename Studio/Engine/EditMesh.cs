@@ -100,7 +100,8 @@ public partial class Prop
 
         // Find directed perimeter boundary edges (edges belonging to exactly ONE selected face)
         var edgeCounts = new Dictionary<(int, int), int>();
-        var boundaryDirected = new List<(int a, int b)>();
+        var boundaryDirected = new List<(int a, int b, Vector2 uvA, Vector2 uvB, Vector2 capUvA, Vector2 capUvB)>();
+        bool carryUvs = FaceUvs != null && FaceUvs.Count == Faces.Count;
         foreach (int fi in sel)
         {
             var f = Faces[fi];
@@ -113,16 +114,40 @@ public partial class Prop
         foreach (int fi in sel)
         {
             var f = Faces[fi];
+            var fuv = carryUvs && FaceUvs![fi].Length == f.Length ? FaceUvs[fi] : null;
+            Vector2 uvCent = default;
+            Vector2[]? newFuv = null;
+            if (fuv != null)
+            {
+                foreach (var u in fuv) uvCent += u;
+                uvCent /= fuv.Length;
+                newFuv = new Vector2[fuv.Length];
+                for (int k = 0; k < fuv.Length; k++)
+                    newFuv[k] = inset != 0f ? Vector2.Lerp(fuv[k], uvCent, Math.Clamp(inset, -0.5f, 0.9f)) : fuv[k];
+            }
             for (int k = 0; k < f.Length; k++)
             {
                 int a = f[k], b = f[(k + 1) % f.Length];
-                if (edgeCounts[UnorderedEdge(a, b)] == 1) boundaryDirected.Add((a, b));
+                if (edgeCounts[UnorderedEdge(a, b)] == 1)
+                {
+                    int nk = (k + 1) % f.Length;
+                    boundaryDirected.Add((a, b,
+                        fuv != null ? fuv[k] : default,
+                        fuv != null ? fuv[nk] : default,
+                        newFuv != null ? newFuv[k] : default,
+                        newFuv != null ? newFuv[nk] : default));
+                }
             }
+            if (newFuv != null) FaceUvs![fi] = newFuv;
         }
 
         // Duplicate all vertices in the selected region (offset along avgNormal and optionally inset toward centroid)
         var vMap = new Dictionary<int, int>(regionVerts.Count);
         var maskList = Mask != null && Mask.Length == Points.Count ? new List<float>(Mask) : null;
+        var skLists = ShapeKeys != null && ShapeKeys.Count > 0
+            ? ShapeKeys.Where(kv => kv.Value != null && kv.Value.Length == Points.Count)
+                .ToDictionary(kv => kv.Key, kv => new List<V>(kv.Value), StringComparer.Ordinal)
+            : null;
         foreach (int v in regionVerts)
         {
             int dst = Points.Count;
@@ -132,6 +157,8 @@ public partial class Prop
             Points.Add(p + avgNormal * distance);
             maskList?.Add(maskList[v]);
             if (Skin != null) Skin.Weights.Add(Skin.Weights[v]);
+            if (skLists != null)
+                foreach (var list in skLists.Values) list.Add(list[v]);
         }
 
         // Remap selected faces onto the duplicated vertices
@@ -142,11 +169,17 @@ public partial class Prop
         }
 
         // Stitch clean perimeter side quads connecting old boundary edges to extruded boundary edges
-        foreach (var (a, b) in boundaryDirected)
+        foreach (var (a, b, uvA, uvB, capUvA, capUvB) in boundaryDirected)
+        {
             Faces.Add([a, b, vMap[b], vMap[a]]);
+            if (carryUvs) FaceUvs!.Add([uvA, uvB, capUvB, capUvA]);
+        }
 
         Mask = maskList?.ToArray();
+        if (skLists != null)
+            ShapeKeys = skLists.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray(), StringComparer.Ordinal);
         InvalidateTopologyMeta();
+        SanitizeAfterTopologyChange();
         return sel.ToList();
     }
 
@@ -197,6 +230,11 @@ public partial class Prop
         // Split every crossed edge once and orient slide consistently along the loop
         var edgeSplit = new Dictionary<(int, int), int>();
         var maskList = Mask != null && Mask.Length == Points.Count ? new List<float>(Mask) : null;
+        var skLists = ShapeKeys != null && ShapeKeys.Count > 0
+            ? ShapeKeys.Where(kv => kv.Value != null && kv.Value.Length == Points.Count)
+                .ToDictionary(kv => kv.Key, kv => new List<V>(kv.Value), StringComparer.Ordinal)
+            : null;
+        bool carryUvs = FaceUvs != null && FaceUvs.Count == Faces.Count;
 
         int SplitEdge(int a, int b, float t)
         {
@@ -206,6 +244,8 @@ public partial class Prop
             edgeSplit[key] = idx;
             Points.Add(V.Lerp(Points[a], Points[b], t));
             maskList?.Add(float.Lerp(maskList[a], maskList[b], t));
+            if (skLists != null)
+                foreach (var list in skLists.Values) list.Add(V.Lerp(list[a], list[b], t));
             if (Skin != null)
             {
                 var mix = new Dictionary<int, float>(8);
@@ -228,10 +268,25 @@ public partial class Prop
             int m23 = SplitEdge(v3, v2, slide);
             Faces[fi] = [v0, m01, m23, v3];
             Faces.Add([m01, v1, v2, m23]);
+            if (carryUvs && FaceUvs![fi].Length == 4)
+            {
+                var fuv = FaceUvs[fi];
+                Vector2 u0 = fuv[eIdx];
+                Vector2 u1 = fuv[(eIdx + 1) % 4];
+                Vector2 u2 = fuv[(eIdx + 2) % 4];
+                Vector2 u3 = fuv[(eIdx + 3) % 4];
+                Vector2 um01 = Vector2.Lerp(u0, u1, slide);
+                Vector2 um23 = Vector2.Lerp(u3, u2, slide);
+                FaceUvs[fi] = [u0, um01, um23, u3];
+                FaceUvs.Add([um01, u1, u2, um23]);
+            }
         }
 
         Mask = maskList?.ToArray();
+        if (skLists != null)
+            ShapeKeys = skLists.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray(), StringComparer.Ordinal);
         InvalidateTopologyMeta();
+        SanitizeAfterTopologyChange();
         return ring.Count;
     }
 
@@ -294,6 +349,10 @@ public partial class Prop
         int origFaceCount = Faces.Count;
         var mirrorVert = new int[origVertCount];
         var maskList = Mask != null && Mask.Length == Points.Count ? new List<float>(Mask) : null;
+        var skLists = ShapeKeys != null && ShapeKeys.Count > 0
+            ? ShapeKeys.Where(kv => kv.Value != null && kv.Value.Length == Points.Count)
+                .ToDictionary(kv => kv.Key, kv => new List<V>(kv.Value), StringComparer.Ordinal)
+            : null;
 
         for (int i = 0; i < origVertCount; i++)
         {
@@ -301,12 +360,20 @@ public partial class Prop
             if (weldCenter && MathF.Abs(p.X) <= 1e-5f)
             {
                 mirrorVert[i] = i;
+                if (skLists != null)
+                    foreach (var list in skLists.Values) list[i] = list[i] with { X = 0f };
                 continue;
             }
             int dst = Points.Count;
             mirrorVert[i] = dst;
             Points.Add(new V(-p.X, p.Y, p.Z));
             maskList?.Add(maskList[i]);
+            if (skLists != null)
+                foreach (var list in skLists.Values)
+                {
+                    V d = list[i];
+                    list.Add(new V(-d.X, d.Y, d.Z));
+                }
             if (Skin != null && boneMirror != null)
             {
                 var w = Skin.Weights[i];
@@ -325,8 +392,12 @@ public partial class Prop
         }
 
         Mask = maskList?.ToArray();
+        if (skLists != null)
+            ShapeKeys = skLists.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray(), StringComparer.Ordinal);
+        ClearPaintTexture();
         InvalidateTopologyMeta();
         Pairs();
+        SanitizeAfterTopologyChange();
     }
 
     // Solidify modifier: converts an open single-sided shell (garment, skirt, cape, collar, armor plate)
@@ -357,10 +428,16 @@ public partial class Prop
             }
 
         var maskList = Mask != null && Mask.Length == Points.Count ? new List<float>(Mask) : null;
+        var skLists = ShapeKeys != null && ShapeKeys.Count > 0
+            ? ShapeKeys.Where(kv => kv.Value != null && kv.Value.Length == Points.Count)
+                .ToDictionary(kv => kv.Key, kv => new List<V>(kv.Value), StringComparer.Ordinal)
+            : null;
         for (int i = 0; i < origVertCount; i++)
         {
             Points.Add(Points[i] + norms[i] * (thickness * sign));
             maskList?.Add(maskList[i]);
+            if (skLists != null)
+                foreach (var list in skLists.Values) list.Add(list[i]);
             if (Skin != null) Skin.Weights.Add(Skin.Weights[i]);
         }
 
@@ -390,8 +467,12 @@ public partial class Prop
         }
 
         Mask = maskList?.ToArray();
+        if (skLists != null)
+            ShapeKeys = skLists.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray(), StringComparer.Ordinal);
+        ClearPaintTexture();
         InvalidateTopologyMeta();
         Pairs();
+        SanitizeAfterTopologyChange();
     }
 
     // Shrinkwrap modifier: snaps vertices cleanly onto the closest triangle of target Surfaces (e.g. skin_body)
