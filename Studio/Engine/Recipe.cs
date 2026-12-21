@@ -90,7 +90,11 @@ public sealed class BodySpec
     public float LegThickness { get; set; } = 1.0f;
     public float Waist { get; set; } = 0.90f;
     public float Bust { get; set; } = 1.05f;
+    public float Cleavage { get; set; } = 0.0f;
+    public float BustLift { get; set; } = 0.0f;
     public float Hips { get; set; } = 1.05f;
+    public float Thighs { get; set; } = 1.0f;
+    public float Glutes { get; set; } = 1.0f;
     public float Shoulders { get; set; } = 0.96f;
     public string Skin { get; set; } = "#FFE4D8";
     public string SkinShadow { get; set; } = "#DBA4A4";

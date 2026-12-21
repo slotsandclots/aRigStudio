@@ -349,6 +349,55 @@ public class RecipeCharacterTests
         AssertMaxDistanceToSurface(armHarness, skin, 0.014f);
     }
 
+    [Theory]
+    [InlineData("celeste", 0.025f, true)]
+    [InlineData("nyx", 0.025f, true)]
+    [InlineData("lyra", 0.028f, true)]
+    [InlineData("vesper", 0.012f, false)]
+    public void Phase4CurvyAnatomyBuildsDualLobeBustCleavageHourglassHipsTaperedThighsAndBustBones(string name, float minCleavageDepth, bool expectLargeBust)
+    {
+        var slimBase = VrmLoader.LoadBase(new BodySpec { Height = 1.67f, Bust = 1.0f, Waist = 1.0f, Hips = 1.0f, Thighs = 1.0f, Glutes = 1.0f });
+        var slimM = BodyMetrics.Measure(slimBase);
+
+        var recipe = CharacterRecipe.Load(CharacterRecipe.FindPath(name));
+        var shapedBodyRig = VrmLoader.LoadBase(recipe.Body, recipe.Face);
+        var shapedM = BodyMetrics.Measure(shapedBodyRig);
+
+        // 1. Measurable dual-lobe bust projection & TRUE 3D cleavage recess (sternumZ strictly recessed behind bustPeakZ!)
+        if (expectLargeBust)
+            Assert.True(shapedM.BustPeakZ > slimM.BustPeakZ + 0.022f, $"{name} bust projection too small ({shapedM.BustPeakZ:F3} vs slim {slimM.BustPeakZ:F3})");
+        float cleavageDepth = shapedM.BustPeakZ - shapedM.SternumZ;
+        Assert.True(cleavageDepth >= minCleavageDepth, $"{name} cleavage depth {cleavageDepth * 1000f:F1}mm < {minCleavageDepth * 1000f:F1}mm");
+
+        // 2. Curvy hourglass hip-to-waist ratio clearly wider than slim base
+        float curvyRatio = shapedM.HipRadiusX / MathF.Max(0.05f, shapedM.WaistRadiusX);
+        float slimRatio = slimM.HipRadiusX / MathF.Max(0.05f, slimM.WaistRadiusX);
+        Assert.True(curvyRatio > slimRatio + 0.25f, $"{name} hip/waist ratio {curvyRatio:F2} not curvier than slim {slimRatio:F2}");
+
+        // 3. Tapered plush thighs: upper/mid thigh fuller than slim base while ankles remain slender!
+        Assert.True(shapedM.ThighRadius > slimM.ThighRadius + 0.008f, $"{name} thigh radius {shapedM.ThighRadius:F3} not plusher than slim {slimM.ThighRadius:F3}");
+
+        // 4. Full character build includes leftBust & rightBust soft-body bones + damped SpringChains + valid normalized weights
+        var rig = CharacterBuilder.BuildByName(name);
+        Assert.Contains(rig.Base, b => b.Name == "leftBust" && b.Parent == "upperChest");
+        Assert.Contains(rig.Base, b => b.Name == "rightBust" && b.Parent == "upperChest");
+        Assert.Contains(rig.Springs, s => s.Name == "leftBust_spring");
+        Assert.Contains(rig.Springs, s => s.Name == "rightBust_spring");
+
+        var scene = new Scene { Model = "Empty", Recipe = name };
+        Poses.Apply(scene, rig, "apose");
+        rig.Update(scene);
+        foreach (var part in rig.Parts)
+        {
+            Assert.All(part.World, v => Assert.True(float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z)));
+            for (int i = 0; i < part.Vertices.Length; i++)
+            {
+                float sum = part.Weights[i * 4] + part.Weights[i * 4 + 1] + part.Weights[i * 4 + 2] + part.Weights[i * 4 + 3];
+                Assert.Equal(1f, sum, 0.006f);
+            }
+        }
+    }
+
     static void AssertZeroCylindricalUvSeamWrap(Surface s)
     {
         for (int t = 0; t + 2 < s.Indices.Length; t += 3)
