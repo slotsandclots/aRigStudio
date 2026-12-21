@@ -15,6 +15,12 @@ public class DesignEditingTests
         sculpt.Design.Face = sculpt.Design.Face.NeutralShape();
         Assert.Equal(original, sculpt.Pack());
         Assert.Throws<InvalidDataException>(() => Scene.Read("""{"Format":4}"""));
+        sculpt.Design.Body.Calves = 1.12f;
+        var legs = Scene.Read(sculpt.Pack());
+        Assert.Equal(Scene.CalfFormat, legs.Format);
+        Assert.Equal(1.12f, legs.Design!.Body.Calves);
+        sculpt.Design.Body.Calves = 1;
+        Assert.Equal(original, sculpt.Pack());
         Assert.Throws<InvalidDataException>(() => Scene.Read("{\"Format\":" + (Scene.Newest + 1) + ",\"Recipe\":\"study\",\"Design\":{}}"));
     }
 

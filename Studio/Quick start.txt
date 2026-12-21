@@ -2,9 +2,22 @@ aRigStudio   |   Windows preview
 
 Start here
 
-For an existing showcase character, choose Character, then Shape hips.
+For an existing showcase character, choose Character, then Hips & legs.
 Try Balanced, choose Apply and refit clothing, then check the side view.
-Ctrl+Z restores the previous shape. Your recorded motion stays in place.
+Ctrl+Z restores the previous shape. Calves changes the muscle below the knee.
+Leg length moves the knees and hips. Your recorded keys stay in place.
+After changing leg length, check foot contact again. Save a new copy if you
+change calf size, since older editors cannot open that project.
+
+For a knee bend, choose Rig and lower the hips by 5 or 10 cm. Use Mirror
+limbs to copy a pose to the opposite side or swap both sides. Relax returns
+the hips to standing height. If you changed Thighs under Curves, rebuild
+the character with curves before planting the feet.
+
+To keep both feet fixed throughout an idle or a bend, record at least two
+keys. In Animate, choose Hold feet through clip. This uses the feet at the
+first key and adds a key on every frame up to the last key. Use Ctrl+Z to
+restore your timing. Walking clips need the feet to move, so skip this step.
 
 Keep the characters and vendor folders beside aRigStudio.exe and double-click it.
 You can work offline. Choose Celeste or Vesper for a detailed, dressed character.

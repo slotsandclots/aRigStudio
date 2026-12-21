@@ -109,6 +109,26 @@ public partial class Editor
         LoadScene(Scene.Read(withIsland), null);
         Require(View.Zoom < .4f && View.Tilt > .4f, "Reopen at landscape scale");
         Capture("island");
+        LoadScene(new() { Model = "Mira" }, null);
+        Switch("Rig");
+        var feet = rig.World["rightFoot"].Translation;
+        scene.Values["r/leftLowerArm/y"] = 42;
+        scene.Key(0);
+        Go(12);
+        LowerHips(10);
+        Require(scene.Keys.ContainsKey(12) && V.Distance(feet, rig.World["rightFoot"].Translation) < .0001f,
+            "Keep the feet planted while keying a bend");
+        MirrorLimbs("left");
+        Require(scene.Get("r/rightLowerArm/y") == -42, "Mirror to right arm");
+        Capture("planted-pose");
+        History(undo, redo);
+        Require(scene.Get("r/rightLowerArm/y") == 0, "Undo mirror");
+        HoldFeet();
+        Require(scene.Keys.Count == 13, "Plant the feet between two keys");
+        History(undo, redo);
+        Require(scene.Keys.Count == 2, "Undo foot planting");
+        History(undo, redo);
+        Require(!scene.Keys.ContainsKey(12) && scene.Get("t/hips/y") == 0, "Undo planted pose");
         // A turnaround sheet of every built-in character, made the way the no-mouse mode makes them.
         foreach (string model in Scene.Starters)
         {
@@ -176,6 +196,10 @@ public partial class Editor
         Poses.ShowcaseAnim(scene, rig);
         Go(24);
         string animation = JsonSerializer.Serialize(scene.Keys);
+        ApplyHipAndLegShape(null, null, null, null, 1.04f, 1.12f);
+        Require(scene.Design!.Body.Calves == 1.12f && scene.Design.Body.LegLength == 1.04f &&
+            JsonSerializer.Serialize(scene.Keys) == animation, "Leg refit with animation");
+        History(undo, redo);
         ApplyHipShape(.96f, 1.08f, 1.14f, 1.13f);
         HipPanel();
         Capture("hip-shape");

@@ -216,25 +216,16 @@ public partial class Editor : Window
         recipe.Body.Waist = Math.Clamp(recipe.Body.Waist * waistMul, 0.68f, 1.25f);
         recipe.Body.Hips = Math.Clamp(recipe.Body.Hips * hipsMul, 0.80f, 1.55f);
         recipe.Body.LegThickness = Math.Clamp(recipe.Body.LegThickness * thighMul, 0.78f, 1.45f);
-        ApplyBodyDesign(recipe, curves: true);
-        Say($"Rebuilt {CharacterLabel} with the current proportions.");
-    }
-    void ApplyBodyDesign(CharacterRecipe recipe, bool curves)
-    {
-        var rebuilt = CharacterBuilder.Build(recipe);
-        Remember();
-        scene.Design = recipe;
-        if (curves) scene.Values.Remove("chest");
+        rig = LegShape.Refit(scene, rig, recipe, Remember);
+        scene.Values.Remove("chest");
         scene.Values.Remove("waist");
         scene.Values.Remove("hips");
         foreach (var leg in new[] { "leftUpperLeg", "rightUpperLeg" })
             foreach (char a in "xz") scene.Values.Remove("s/" + leg + "/" + a);
-        scene.Springs = rebuilt.Springs;
-        scene.Colliders = rebuilt.Colliders;
-        rig = rebuilt;
         if (scene.Keys.Count == 0 && SpringSolver.AllChains(scene, rig).Count > 0)
             SpringSolver.SolveStatic(scene, rig, 24);
         Refresh();
+        Say($"Rebuilt {CharacterLabel} with the current proportions.");
     }
     static float LensFov(float focalMm) => 2f * MathF.Atan(12f / Math.Clamp(focalMm, 12f, 300f)) * (180f / MathF.PI);
     void LoadScene(Scene next, string? path, Rig? prebuilt = null)

@@ -154,6 +154,14 @@ public partial class Editor
             scene.CheckLength(n);
             Change(() => scene.SetLength(n));
         });
+        if (PlantedPose.Available(rig) && PlantedPose.ScaledLegs(scene))
+            Hint(PlantedPose.ScaleHint);
+        else if (PlantedPose.Available(rig))
+        {
+            Section(Inspector, "Stationary motion");
+            Hint("For bends and idle poses. Holds both feet at their first position and records every frame between the first and last keys. Finish timing first.");
+            B(Inspector, "Hold feet through clip", HoldFeet);
+        }
         EasingPanel();
         if (SpringSolver.HasHair(scene, rig))
         {
@@ -237,6 +245,14 @@ public partial class Editor
             scene.Seek(frame);
         });
         Say(keys.Length > 1 ? $"Every key: {Easing.Label(kind).ToLowerInvariant()}." : $"After frame {keys[0]}: {Easing.Label(kind).ToLowerInvariant()}.");
+    }
+    void HoldFeet()
+    {
+        Stop();
+        if (!Settle()) return;
+        PlantedPose.Hold(scene, rig, Remember);
+        Refresh();
+        Say("Held the feet in place. Ctrl+Z restores your original keys.");
     }
     void AddHairMotion(bool soft)
     {

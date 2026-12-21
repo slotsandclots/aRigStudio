@@ -898,6 +898,7 @@ public static class VrmLoader
         float bustLift = Math.Clamp(spec.BustLift, -0.5f, 0.5f);
         float hipsAmt = Math.Clamp(spec.Hips, 0.80f, 1.55f) - 1f;
         float thighsAmt = Math.Clamp(spec.Thighs, 0.80f, 1.50f) - 1f;
+        float calvesAmt = Math.Clamp(spec.Calves, 0.80f, 1.20f) - 1f;
         float glutesAmt = Math.Clamp(spec.Glutes, 0.80f, 1.55f) - 1f;
         float legThick = Math.Clamp(spec.LegThickness, 0.85f, 1.20f);
 
@@ -1230,9 +1231,36 @@ public static class VrmLoader
             if (bustSubVerts.Count > 20)
                 TaubinSmoothSubset(bodyPart, bustSubVerts, iterations: 2, lambda: 0.24f, mu: -0.25f);
 
+            if (MathF.Abs(calvesAmt) > 0f)
+            {
+                ShapeCalf(bodyPart, lKnee, lAnkle, bIdx["leftLowerLeg"], calvesAmt);
+                ShapeCalf(bodyPart, rKnee, rAnkle, bIdx["rightLowerLeg"], calvesAmt);
+            }
             ShapeArm(bodyPart, boneWorld, bIdx["leftUpperArm"], bIdx["leftLowerArm"], bIdx["leftHand"]);
             ShapeArm(bodyPart, boneWorld, bIdx["rightUpperArm"], bIdx["rightLowerArm"], bIdx["rightHand"]);
             RecomputeWeldedSmoothNormals(bodyPart);
+        }
+    }
+
+    static void ShapeCalf(Surface skin, V knee, V ankle, int shin, float amount)
+    {
+        float span = knee.Y - ankle.Y;
+        if (span < 1e-4f) return;
+        for (int i = 0; i < skin.Vertices.Length; i++)
+        {
+            V p = skin.Vertices[i];
+            float t = (knee.Y - p.Y) / span;
+            if (t <= .14f || t >= .82f || p.X * knee.X <= 0 || WeightOf(skin, i, shin) <= .5f) continue;
+
+            // The muscle peaks high on the shin and tapers slowly into the Achilles tendon.
+            V axis = V.Lerp(knee, ankle, t);
+            float swell = amount * SmoothStep(.14f, .35f, t) * SmoothStep(.82f, .35f, t);
+            float depth = (p.Z - axis.Z) / span;
+            // Keep the shin ridge (+Z) and ease off near the midline on already thick legs.
+            float clearance = SmoothStep(.005f, .022f, MathF.Abs(p.X));
+            p.X += (p.X - axis.X) * swell * SmoothStep(.04f, -.06f, depth) * clearance;
+            p.Z += (p.Z - axis.Z) * swell * SmoothStep(0f, -.08f, depth);
+            skin.Vertices[i] = p;
         }
     }
 
@@ -1592,7 +1620,7 @@ public static class VrmLoader
         }
     }
 
-    static float WeightOf(Surface s, int v, int b0, int b1, int b2)
+    static float WeightOf(Surface s, int v, int b0, int b1 = -1, int b2 = -1)
     {
         float sum = 0;
         for (int k = 0; k < 4; k++)

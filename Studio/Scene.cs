@@ -14,8 +14,8 @@ public sealed partial class Scene
     // two-joint weights are already valid four-joint weights, so the upgrade only moves the number.
     // Older editors discard unknown fields on save. Use the earliest format
     // that preserves the recipe (3), any non-neutral face sculpt (4), and several clips, eased
-    // keys or an object tree (5, with or without a recipe).
-    public const int StandardFormat = 2, RecipeFormat = 3, SculptFormat = 4, StudioFormat = 5, Newest = StudioFormat;
+    // keys or an object tree (5), and non-neutral calf shaping (6).
+    public const int StandardFormat = 2, RecipeFormat = 3, SculptFormat = 4, StudioFormat = 5, CalfFormat = 6, Newest = CalfFormat;
     // Each feature that older editors would lose says here whether this project uses it.
     partial void UsesClips(ref bool used);
     partial void UsesObjectTree(ref bool used);
@@ -73,7 +73,7 @@ public sealed partial class Scene
     {
         bool newer = false;
         UsesClips(ref newer); UsesObjectTree(ref newer);
-        Format = newer ? StudioFormat : Design == null ? StandardFormat :
+        Format = Design != null && Design.Body.Calves != 1 ? CalfFormat : newer ? StudioFormat : Design == null ? StandardFormat :
             Design.Face == Design.Face.NeutralShape() ? RecipeFormat : SculptFormat;
         return JsonSerializer.Serialize(this, Options);
     }
@@ -84,7 +84,7 @@ public sealed partial class Scene
             s.End is < 1 or > 2400 || s.Keys.Any(k => k.Key < 0 || k.Key > s.End || k.Value == null || k.Value.Keys.Any(key => !Animated(key))))
             throw new InvalidDataException("Unsupported project version, model or timeline.");
         foreach (var p in s.Props) p.Check();
-        if (s.Format < RecipeFormat && s.Design != null || s.Format is RecipeFormat or SculptFormat && s.Design == null ||
+        if (s.Format < RecipeFormat && s.Design != null || s.Format is RecipeFormat or SculptFormat or CalfFormat && s.Design == null ||
             s.Design != null && (string.IsNullOrWhiteSpace(s.Recipe) || s.Design.Body == null ||
             s.Design.Face?.Eyes == null || s.Design.Hair == null || s.Design.Outfit == null || s.Design.Accessories == null))
             throw new InvalidDataException("Incomplete character design.");

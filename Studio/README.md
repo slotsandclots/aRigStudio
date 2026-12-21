@@ -14,6 +14,8 @@ Distribute the whole publish folder. The executable includes the runtime and fou
 
 Showcase projects use format 3 to save a snapshot of their editable recipe. A face sculpt raises this to format 4 so an older editor cannot silently discard the changes. Resetting all nine controls to zero restores format 3 on save. Format 5 is used, with or without a recipe, once a project has a second animation clip, an eased key, an object attached to another object, a group, or a hidden or locked object. Removing all of those goes back to the earlier format. A project can reopen without its original JSON, using the generator and licensed base shipped with this version. Files with just a recipe path resolve it relative to the project first and capture its settings on the next save. Other projects continue to use format 2.
 
+Non-neutral calf shaping uses format 6. Returning calf size to 100% uses the earliest format that preserves the remaining edits. Older projects default to neutral calves. Mirrored poses and planted feet are saved as ordinary joint channels.
+
 ## Regression checks
 
 From the Studio directory run the following with no other test instance active. The test writes to checks in its working directory.
