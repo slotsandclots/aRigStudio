@@ -1,5 +1,3 @@
-using System.Runtime.CompilerServices;
-
 namespace Studio;
 
 // Damped Verlet + angular constraint Spring-Bone / PhysBone solver for dynamic hair, ears,
@@ -7,10 +5,6 @@ namespace Studio;
 // smoothing, and 24fps keyframe baking.
 public static class SpringSolver
 {
-    // Tracks spring bones whose current Scene.Values rotations were written by SpringSolver
-    // (as opposed to intentional artist/preset poses like Poses.Contrapposto's S-curved tail).
-    static readonly ConditionalWeakTable<Scene, HashSet<string>> PhysicsOwned = new();
-
     sealed class BoneState
     {
         public required Joint Joint;
@@ -92,8 +86,9 @@ public static class SpringSolver
     // Marks bones as artist-posed (not physics-generated) so SolveStatic preserves intentional curves.
     internal static void MarkAuthored(Scene scene, IEnumerable<string> bones)
     {
-        if (!PhysicsOwned.TryGetValue(scene, out var owned)) return;
-        foreach (string b in bones) owned.Remove(b);
+        if (scene.PhysicsOwned is not { } owned) return;
+        owned.ExceptWith(bones);
+        if (owned.Count == 0) scene.PhysicsOwned = null;
     }
 
     // Zeroes out spring-bone rotations (`r/<bone>/*`) in Scene.Values and Scene.Keys.
@@ -102,8 +97,7 @@ public static class SpringSolver
         var chains = AllChains(scene, rig);
         if (chains.Count == 0) return;
         var boneSet = chains.SelectMany(c => c.Bones).ToHashSet();
-        if (PhysicsOwned.TryGetValue(scene, out var owned))
-            foreach (string b in boneSet) owned.Remove(b);
+        MarkAuthored(scene, boneSet);
 
         foreach (string bone in boneSet)
         {
@@ -132,13 +126,11 @@ public static class SpringSolver
         var states = BuildStates(chains, allBones);
         if (states.Count == 0) return;
 
-        var owned = PhysicsOwned.GetOrCreateValue(scene);
-
         // Preserve non-zero artist-authored poses (e.g. contrapposto S-curve tail) that weren't written by physics.
         foreach (var st in states)
         {
             string b = st.Joint.Name;
-            bool isOwnedByPhysics = owned.Contains(b);
+            bool isOwnedByPhysics = scene.PhysicsOwned?.Contains(b) == true;
             V curEuler = scene.Vector("r/" + b + "/");
             if (!isOwnedByPhysics && curEuler.LengthSquared() > 1e-4f)
             {
@@ -165,7 +157,7 @@ public static class SpringSolver
 
         WriteEulerToDict(scene.Values, states);
         foreach (var st in states)
-            if (!st.PreserveAuthored) owned.Add(st.Joint.Name);
+            if (!st.PreserveAuthored) (scene.PhysicsOwned ??= []).Add(st.Joint.Name);
         rig.Update(scene);
     }
 
@@ -242,8 +234,25 @@ public static class SpringSolver
             }
         }
 
-        // Initialize at frame 0 and run warmup steps so frame 0 starts cleanly settled.
-        ApplyBasePoseAt(0);
+        // Only loop hair when the rest of the pose closes. Allow roundoff and full turns.
+        bool loop = false;
+        if (hairOnly)
+        {
+            var first = baseKeys.First().Value;
+            var last = baseKeys.Last().Value;
+            loop = baseTracks.All(k =>
+            {
+                float delta = last.GetValueOrDefault(k) - first.GetValueOrDefault(k);
+                return k.StartsWith("r/", StringComparison.Ordinal)
+                    ? MathF.Abs(MathF.IEEERemainder(delta, 360f)) < .0001f
+                    : MathF.Abs(delta) < .000001f;
+            });
+        }
+
+        // Lead into frame zero with two seconds of motion, skipping the duplicate end pose.
+        int start = loop ? -2 * Scene.Fps : 0;
+        int SampleFrame(int frame) => frame < 0 ? (frame % scene.End + scene.End) % scene.End : frame;
+        ApplyBasePoseAt(SampleFrame(start));
         var world = ComputeBoneWorld(scene, allBones);
         InitRestTips(states, world);
 
@@ -251,22 +260,24 @@ public static class SpringSolver
         for (int w = 0; w < warmup; w++)
             StepSimulation(scene, states, colliders, world, substeps: 2, staticSettle: !hairOnly, finalExactClearance: w == warmup - 1);
 
-        // Zero velocity right after static warmup so frame 0 begins cleanly from rest equilibrium.
+        // Open clips still start from rest.
         foreach (var st in states) st.PrevTip = st.CurrTip;
 
         scene.Keys.Clear();
-        for (int frame = 0; frame <= scene.End; frame++)
+        for (int frame = start; frame <= scene.End; frame++)
         {
-            ApplyBasePoseAt(frame);
+            ApplyBasePoseAt(SampleFrame(frame));
             world = ComputeBoneWorld(scene, allBones);
             StepSimulation(scene, states, colliders, world, substeps: 2, staticSettle: false, finalExactClearance: false);
+            if (frame < 0) continue;
 
             WriteEulerToDict(scene.Values, states);
             scene.Key(frame);
         }
 
-        var owned = PhysicsOwned.GetOrCreateValue(scene);
-        foreach (var st in states) owned.Add(st.Joint.Name);
+        // Match the seam exactly without changing any authored tracks.
+        if (loop) WriteEulerToDict(scene.Keys[0], states);
+        (scene.PhysicsOwned ??= []).UnionWith(springSet);
 
         scene.Seek(Math.Clamp(origPlayhead, 0, scene.End));
         rig.Update(scene);

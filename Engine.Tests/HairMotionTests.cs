@@ -3,6 +3,75 @@ namespace Studio.Tests;
 public class HairMotionTests
 {
     [Theory]
+    [InlineData("celeste", false)]
+    [InlineData("lyra", true)]
+    public void ContinuousTurnClosesWithMotionFromThePreviousCycle(string name, bool soft)
+    {
+        var editor = new Session();
+        editor.Run("recipe " + name);
+        editor.Run("showcase-anim");
+        var scene = editor.Scene;
+        int end = scene.End;
+        // Two uninterrupted turns followed by a different pose make an open reference clip.
+        var reference = Scene.Read(scene.Pack());
+        reference.End = 2 * end + 1;
+        foreach (var (frame, key) in scene.Keys) reference.Keys[end + frame] = new(key);
+        reference.Keys[reference.End] = new(reference.Keys[0]) { ["r/head/y"] = 30 };
+        SpringSolver.BakeHair(reference, editor.Rig, soft);
+        SpringSolver.BakeHair(scene, editor.Rig, soft);
+
+        var tracks = scene.Keys[0].Keys.Where(k => k.StartsWith("r/hair_") || k.StartsWith("r/twintail_")).ToArray();
+        float Gap(int frame, Scene other, int otherFrame) =>
+            tracks.Max(k => MathF.Abs(scene.Keys[frame][k] - other.Keys[otherFrame][k]));
+        Assert.Equal(0f, Gap(0, scene, end));
+        Assert.True(Gap(0, reference, 0) > .05f); // The open clip still starts at rest.
+        for (int i = 0; i <= 3; i++)
+            Assert.InRange(Gap(i, reference, end + i), 0f, .05f);
+    }
+
+    [Fact]
+    public void RestoringABakePreservesHowHairSettles()
+    {
+        var editor = new Session();
+        editor.Run("recipe celeste");
+        editor.Run("showcase-anim");
+        editor.Scene.Seek(24);
+        string before = editor.Scene.Pack();
+        editor.Run("physics hair flow");
+        var baked = editor.Scene;
+        string redo = baked.Pack();
+        editor.Run("undo");
+        Assert.Equal(before, editor.Scene.Pack());
+        var restored = Scene.Read(redo);
+        Assert.NotEmpty(restored.PhysicsOwned!);
+        Assert.All(restored.PhysicsOwned!, bone => Assert.StartsWith("hair_", bone));
+        SpringSolver.SolveStatic(baked, editor.Rig);
+        SpringSolver.SolveStatic(restored, editor.Rig);
+        foreach (var (key, value) in baked.Values.Where(kv => kv.Key.StartsWith("r/hair_")))
+            Assert.Equal(value, restored.Values[key]);
+    }
+
+    [Fact]
+    public void NeutralAndClearedProjectsOmitSimulationOwnership()
+    {
+        var neutral = Scene.Read("""{"Format":2,"Model":"Mira"}""");
+        Assert.DoesNotContain("PhysicsOwned", neutral.Pack());
+        Assert.Equal(2, neutral.Format);
+
+        var editor = new Session();
+        editor.Run("recipe nyx");
+        editor.Run("physics settle");
+        string settled = editor.Scene.Pack();
+        editor.Run("physics clear");
+        Assert.DoesNotContain("PhysicsOwned", editor.Scene.Pack());
+        editor.Run("undo");
+        Assert.Equal(settled, editor.Scene.Pack());
+        Assert.NotEmpty(editor.Scene.PhysicsOwned!);
+        Poses.APose(editor.Scene, editor.Rig);
+        Assert.DoesNotContain("PhysicsOwned", editor.Scene.Pack());
+    }
+
+    [Theory]
     [InlineData("nyx", false)]
     [InlineData("nyx", true)]
     [InlineData("lyra", false)]
