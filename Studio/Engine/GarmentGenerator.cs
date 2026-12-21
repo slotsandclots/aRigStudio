@@ -16,9 +16,9 @@ public static class GarmentGenerator
         // bodysuit, corset) NEVER split open hairline cracks or trigger false UV-seam crease speckles!
         var weldedNormals = ComputeWeldedNormals(skinBody);
 
-        // 1) Glossy Fitted Bunny Bodysuit (Celeste)
+        // 1) Glossy Fitted Bunny Bodysuit (Celeste, Nyx, Lyra)
         if (outfit.Bodysuit is { } suit)
-            BuildBodysuit(rig, skinBody, weldedNormals, culledTris, suit, m, sets);
+            BuildBodysuit(rig, skinBody, weldedNormals, culledTris, suit, recipe.Body, m, sets);
 
         // 2) Glossy Studded Corset Bodice (Vesper)
         if (outfit.Corset is { } corset)
@@ -71,6 +71,8 @@ public static class GarmentGenerator
         public RegionSets(BodyMetrics m)
         {
             Torso = [m.BoneIdx("hips"), m.BoneIdx("spine"), m.BoneIdx("chest"), m.BoneIdx("upperChest")];
+            if (m.BoneIndices.TryGetValue("leftBust", out int lBustB)) Torso.Add(lBustB);
+            if (m.BoneIndices.TryGetValue("rightBust", out int rBustB)) Torso.Add(rBustB);
             LeftArm = [];
             RightArm = [];
             foreach (var (name, idx) in m.BoneIndices)
@@ -319,28 +321,39 @@ public static class GarmentGenerator
         return new ClippedShell(surf, boundaryPts);
     }
 
-    static void BuildBodysuit(Rig rig, Surface skin, V[] weldedNormals, bool[] culledTris, BodysuitSpec spec, BodyMetrics m, RegionSets sets)
+    static void BuildBodysuit(Rig rig, Surface skin, V[] weldedNormals, bool[] culledTris, BodysuitSpec spec, BodySpec body, BodyMetrics m, RegionSets sets)
     {
         int mainRgb = RecipeColor.Parse(spec.Color, 0x3E245E);
         int trimRgb = RecipeColor.Parse(spec.Trim, 0xF0C869);
         int accentRgb = RecipeColor.Parse(spec.Accent, 0xF6F2EE);
 
-        float bustTop = m.UpperChestY + 0.068f;
+        float cleav = Math.Clamp(body.Cleavage, 0f, 1f);
+        bool curvyBust = body.Bust >= 1.30f;
+        // Deep anime plunge sweetheart neckline on curvy busts: reveals lush upper bust swell & center cleavage valley
+        // while cradling the full curved lower & mid bust (Asuna p8FzC, Karin pt7NO, Elf pvNJR)!
+        float bustTop = curvyBust
+            ? MathF.Min(m.UpperChestY + 0.056f, m.BustPeakY + 0.038f)
+            : m.UpperChestY + 0.068f;
         float backTop = m.UpperChestY + 0.025f;
         float crotchY = m.CrotchY - 0.036f;
 
+        // Never clip wide curvy hips with an X box! Filter strictly by Y & arm bone weight!
         bool Eligible(int i, V v, V n) =>
-            v.Y < m.NeckY - 0.010f && v.Y > crotchY - 0.08f && MathF.Abs(v.X) < m.ArmStartX + 0.08f;
+            v.Y < m.NeckY - 0.010f && v.Y > crotchY - 0.09f && BodyMetrics.BoneWeightSum(skin, i, sets.Arms) < 0.55f;
 
-        // Smooth analytical SDF for sweetheart neckline, curved armhole & high-cut bunny leg arch (zero sawtooth!)
+        // Smooth analytical SDF for plunge sweetheart neckline, curved armhole & high-cut bunny leg arch (zero sawtooth!)
         float SuitSdf(int i, V v, V n)
         {
             float armW = BodyMetrics.BoneWeightSum(skin, i, sets.Arms);
             float dArm = (0.24f - armW) * 0.16f;
             float xAbs = MathF.Abs(v.X);
-            float sweetheartDip = 0.028f * MathF.Exp(-(xAbs / 0.042f) * (xAbs / 0.042f));
+            float dipDepth = curvyBust ? (0.030f + 0.034f * cleav) : 0.028f;
+            float dipWidth = curvyBust ? 0.044f : 0.042f;
+            float sweetheartDip = dipDepth * MathF.Exp(-(xAbs / dipWidth) * (xAbs / dipWidth));
+            // Subtle upward cup crest right over each breast apex on curvy plunge leotards!
+            float cupCrest = curvyBust ? 0.010f * MathF.Exp(-MathF.Pow((xAbs - m.BustPeakX) / 0.045f, 2f)) : 0f;
             float frontBoost = Math.Clamp((v.Z - m.BackSpineZ) / 0.06f, 0f, 1f);
-            float yMax = float.Lerp(backTop, bustTop - sweetheartDip, frontBoost);
+            float yMax = float.Lerp(backTop, bustTop + cupCrest - sweetheartDip, frontBoost);
 
             float hipFrac = Math.Clamp(xAbs / MathF.Max(0.08f, m.HipRadiusX), 0f, 1.2f);
             float highCutRise = spec.HighCut ? 0.095f * MathF.Pow(hipFrac, 1.50f) : 0.04f * hipFrac;
@@ -385,20 +398,23 @@ public static class GarmentGenerator
 
         if (!spec.ScallopedBustTrim && !spec.Harness)
         {
-            // Sculpted 3D Gold Star-Clasp Emblem & Waist Chevron Accents (Celeste)
+            // Sculpted 3D Gold Star-Clasp Emblem & Waist Chevron Accents projected flush onto lifted bodysuit (Celeste)
             var trimMb = new MeshBuilder();
-            V claspPos = new(0f, bustTop - 0.036f, SampleFrontZ(skin, 0f, bustTop - 0.036f, m.BustFrontZ) + 0.006f);
+            float dipY = bustTop - (curvyBust ? (0.038f + 0.034f * cleav) : 0.036f);
+            var claspHit = ProjectOntoSurface(suitSurf ?? skin, new V(0f, dipY, m.BustFrontZ + 0.04f));
+            V claspPos = new V(0f, claspHit.Point.Y, claspHit.Point.Z) + claspHit.Normal * 0.0045f;
             AddStarClasp(trimMb, claspPos, 0.017f, 0.005f, uChestBone);
             for (int s = -1; s <= 1; s += 2)
             {
                 for (int k = 0; k < 5; k++)
                 {
                     float f = k / 4f;
-                    float ang = s * f * 0.48f;
-                    float y = float.Lerp(m.WaistY - 0.024f, m.WaistY + 0.012f, f);
-                    float x = MathF.Sin(ang) * (m.WaistRadiusX + 0.006f);
-                    float z = SampleFrontZ(skin, x, y, m.BustFrontZ * 0.78f) + 0.0055f;
-                    trimMb.AddSphere(new V(x, y, z), 0.0040f, 0.0040f, 0.0040f, 6, 8, chestBone);
+                    float ang = s * f * 0.44f;
+                    float y = float.Lerp(m.WaistY - 0.030f, m.WaistY - 0.002f, f);
+                    float x = MathF.Sin(ang) * (m.WaistRadiusX + 0.005f);
+                    // Query near waist Z (NOT bust Z) so pearls hug the cinched waist cleanly!
+                    var pHit = ProjectOntoSurface(suitSurf ?? skin, new V(x, y, m.BackSpineZ + 0.14f));
+                    trimMb.AddSphere(pHit.Point + pHit.Normal * 0.0030f, 0.0038f, 0.0038f, 0.0038f, 6, 8, chestBone);
                 }
             }
             var metalStyle = new MaterialStyle
@@ -411,7 +427,9 @@ public static class GarmentGenerator
                 RimColor = 0xFFF4D0,
                 Outline = true
             };
-            rig.Parts.Add(trimMb.ToSurface("outfit_bodysuit_trim", "Outfit", trimRgb, metalStyle));
+            var trimSurf = trimMb.ToSurface("outfit_bodysuit_trim", "Outfit", trimRgb, metalStyle);
+            CopyNearestSkinWeights(trimSurf, suitSurf ?? skin);
+            rig.Parts.Add(trimSurf);
         }
 
         // 3D Sculpted White Scalloped Sweetheart Bust Lace Trim contoured directly onto lifted bodysuit (Nyx)
@@ -477,7 +495,8 @@ public static class GarmentGenerator
             skin, weldedNormals, culledTris, "outfit_corset", 0.0044f,
             Eligible, CorsetSdf, cullMargin: 0.008f,
             CorsetUv, 0xffffff, style, tex, tw, th, "OPAQUE", addHemRim: true);
-        if (clipped is { } res) rig.Parts.Add(res.Surface);
+        Surface? corsetSurf = null;
+        if (clipped is { } res) { corsetSurf = res.Surface; rig.Parts.Add(corsetSurf); }
 
         if (spec.Halter)
         {
@@ -486,8 +505,9 @@ public static class GarmentGenerator
             int neckB = m.BoneIdx("neck");
             for (int side = -1; side <= 1; side += 2)
             {
-                V p0 = new(side * 0.048f, topY - 0.012f, m.BustFrontZ - 0.006f);
-                V p1 = new(side * 0.046f, m.NeckY + 0.006f, m.BackSpineZ + 0.042f);
+                var h0 = ProjectOntoSurface(corsetSurf ?? skin, new V(side * 0.048f, topY - 0.012f, m.BustFrontZ + 0.04f));
+                V p0 = h0.Point + h0.Normal * 0.0025f;
+                V p1 = new(side * 0.046f, m.NeckY + 0.006f, m.BackSpineZ + 0.046f);
                 V p2 = new(side * (m.NeckRadius + 0.003f), m.NeckY + 0.032f, m.BackSpineZ + 0.012f);
                 V p3 = new(0f, m.NeckY + 0.034f, m.BackSpineZ - m.NeckRadius - 0.002f);
                 AddStrapRibbon(halterMb, p0, p1, p2, p3, 0.014f, 0.0035f, uChest, neckB);
@@ -508,9 +528,9 @@ public static class GarmentGenerator
                     float f = row / 6f;
                     float y = float.Lerp(topY - 0.025f, botY + 0.012f, f);
                     float x = side * float.Lerp(0.052f, 0.036f, f);
-                    float z = SampleFrontZ(skin, x, y, m.BustFrontZ * 0.85f) + 0.0068f;
+                    var sHit = ProjectOntoSurface(corsetSurf ?? skin, new V(x, y, m.BustFrontZ + 0.05f));
                     int bone = f < 0.35f ? uChest : f < 0.70f ? chest : spine;
-                    hardwareMb.AddSphere(new V(x, y, z), 0.0040f, 0.0040f, 0.0040f, 6, 8, bone);
+                    hardwareMb.AddSphere(sHit.Point + sHit.Normal * 0.0028f, 0.0040f, 0.0040f, 0.0040f, 6, 8, bone);
                 }
             }
             var brassStyle = new MaterialStyle
@@ -523,7 +543,9 @@ public static class GarmentGenerator
                 RimColor = 0xFFEBC0,
                 Outline = true
             };
-            rig.Parts.Add(hardwareMb.ToSurface("outfit_corset_hardware", "Outfit", brassRgb, brassStyle));
+            var hwSurf = hardwareMb.ToSurface("outfit_corset_hardware", "Outfit", brassRgb, brassStyle);
+            CopyNearestSkinWeights(hwSurf, corsetSurf ?? skin);
+            rig.Parts.Add(hwSurf);
         }
     }
 
@@ -844,10 +866,11 @@ public static class GarmentGenerator
         int lLegB = m.BoneIdx("leftUpperLeg");
         int rLegB = m.BoneIdx("rightUpperLeg");
 
-        float topRx = m.HipRadiusX * 0.86f + 0.010f;
-        float topRz = 0.098f + 0.010f;
+        // Cinch skirt top waistband & red hip belt snugly onto the actual waist-to-upper-hip radius (NO floating hula-hoop!)
+        float topRx = float.Lerp(m.WaistRadiusX, m.HipRadiusX, 0.40f) + 0.010f;
+        float topRz = float.Lerp(m.WaistRadiusX * 0.84f, MathF.Max(0.115f, m.HipRadiusX * 0.74f), 0.42f) + 0.010f;
         float hipRx = m.HipRadiusX + 0.018f;
-        float hipRz = 0.118f + 0.016f;
+        float hipRz = MathF.Max(0.132f, m.HipRadiusX * 0.88f) + 0.018f;
 
         float HemDropAt(float az)
         {
@@ -1968,7 +1991,7 @@ public static class GarmentGenerator
         }
 
         // 1) Center Sternum Silver O-Ring + Surface-Conformal Collarbone & Under-Bust Harness Straps
-        float ringY = m.UpperChestY + 0.050f;
+        float ringY = MathF.Max(m.BustPeakY + 0.022f, m.UpperChestY + 0.044f);
         var sternumHit = ProjectOntoSurface(skin, new V(0f, ringY, m.BustFrontZ + 0.04f));
         V sternumN = V.Normalize(new V(0f, sternumHit.Normal.Y, MathF.Max(0.4f, sternumHit.Normal.Z)));
         V sternumRing = new V(0f, sternumHit.Point.Y, sternumHit.Point.Z) + sternumN * 0.0065f;
@@ -2436,11 +2459,47 @@ public static class GarmentGenerator
         var norms = surf.Normals;
         var idx = surf.Indices;
 
+        bool sliceBiasY = string.IsNullOrEmpty(surf.Name);
         for (int t = 0; t + 2 < idx.Length; t += 3)
         {
             int ia = idx[t], ib = idx[t + 1], ic = idx[t + 2];
             V a = verts[ia], b = verts[ib], c = verts[ic];
-            V cp = ClosestPointOnTri(query, a, b, c, out float wa, out float wb, out float wc);
+            V cp; float wa, wb, wc;
+            if (sliceBiasY)
+            {
+                // Exact horizontal plane y == query.Y intersection with triangle (0.0mm vertical error on curvy thigh slices!)
+                float qy = query.Y;
+                float minY = MathF.Min(a.Y, MathF.Min(b.Y, c.Y));
+                float maxY = MathF.Max(a.Y, MathF.Max(b.Y, c.Y));
+                if (qy < minY || qy > maxY) continue;
+                V e0 = default, e1 = default; int hits = 0;
+                void CrossEdge(V p0, V p1)
+                {
+                    if ((p0.Y <= qy && p1.Y >= qy) || (p1.Y <= qy && p0.Y >= qy))
+                    {
+                        float denom = p1.Y - p0.Y;
+                        float f = MathF.Abs(denom) > 1e-7f ? Math.Clamp((qy - p0.Y) / denom, 0f, 1f) : 0.5f;
+                        V pt = V.Lerp(p0, p1, f);
+                        if (hits == 0) { e0 = pt; hits = 1; }
+                        else if ((pt - e0).LengthSquared() > 1e-10f) { e1 = pt; hits = 2; }
+                    }
+                }
+                CrossEdge(a, b); CrossEdge(b, c); if (hits < 2) CrossEdge(c, a);
+                if (hits == 0) continue;
+                if (hits == 1) cp = e0;
+                else
+                {
+                    V seg = e1 - e0;
+                    float segLen2 = seg.LengthSquared();
+                    float s = segLen2 > 1e-10f ? Math.Clamp(V.Dot(query - e0, seg) / segLen2, 0f, 1f) : 0f;
+                    cp = e0 + seg * s;
+                }
+                wa = wb = wc = 1f / 3f;
+            }
+            else
+            {
+                cp = ClosestPointOnTri(query, a, b, c, out wa, out wb, out wc);
+            }
             float d2 = (cp - query).LengthSquared();
             if (d2 < bestD2)
             {
