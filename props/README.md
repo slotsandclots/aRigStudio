@@ -5,7 +5,11 @@ parts. Blender bevels the edges, cuts the openings, joins everything into one me
 GLB, and aRigStudio makes a turnaround sheet. Recipes are plain text, so Claude can write one from
 a description and change it on request.
 
-Build one with the no-mouse instruction `build-prop`:
+In the Windows editor, choose **Build an object**, pick a recipe and choose where to save the model.
+Blender builds it in the background while you work. The editor shows an eight-view preview when the
+model and sheet are ready. Your current scene stays open and the object is saved separately.
+
+You can also use the no-mouse instruction `build-prop`.
 
 ```
 build-prop motel-ice-machine
@@ -73,3 +77,11 @@ Any part can also have:
 | Recipe | What it is |
 | --- | --- |
 | `motel-ice-machine.json` | A free-standing motel ice machine in the stylized realistic look, for Last Stop Motel. Original design. |
+| `lantern-walk.json` | Tidebell Quay timber walkway, 3 m wide × 1.58 m tall × 3 m deep. Deck height is 0.32 m. |
+| `lantern-post.json` | Matching amber lantern, 1.08 m wide × 3.31 m tall × 0.99 m deep, on a 0.58 m square foot. |
+
+Build both with `Docs/examples/lantern-walk.txt`. Both origins are centred at ground level.
+Repeat the walk every 3 m along Z so the half uprights meet. For a level landing at Y = 0,
+set the walk to Y = -0.32 m. Place lanterns on the landing at X = ±1.35 m, Z = 1.9 m
+relative to the last walk centre at the +Z end. The glass glows on its own. Add a warm
+light at the core (2.25 m above the foot) if the game needs light on nearby surfaces.
