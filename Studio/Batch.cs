@@ -98,9 +98,9 @@ public static class Sheet
     static (V[] All, V[]? Head) Points(Scene scene, Rig rig)
     {
         var pts = rig.Parts.SelectMany(p => p.World).Concat(rig.Posed.Values.SelectMany(v => v)).ToList();
-        var subject = scene.Model == "Empty" ? scene.Props.FirstOrDefault(p => p.Portrait != null) : null;
+        var subject = scene.Model == "Empty" ? scene.Shown().Find(p => p.Portrait != null) : null;
         var head = subject == null ? null : rig.Posed[subject.Id].Where((_, i) => subject.FaceAnchors![i].Y > -.17f).ToList();
-        foreach (var owner in scene.Props)
+        foreach (var owner in scene.Shown())
         {
             if (owner.Hair is not { Visible: true } || owner.BuildHair() is not { } hair) continue;
             var transform = owner.HairTransform(rig);
@@ -112,7 +112,8 @@ public static class Sheet
             float chin = head.Min(v => V.Dot(v, up));
             head.AddRange(strands.Where(v => V.Dot(v, up) >= chin));
         }
-        if (pts.Count == 0) throw new InvalidOperationException("There is nothing to show yet. Start a character or add a mesh first.");
+        if (pts.Count == 0)
+            throw new InvalidOperationException(scene.Props.Count > 0 ? "Everything in this scene is hidden. Show an object first." : "There is nothing to show yet. Start a character or add a mesh first.");
         return (pts.ToArray(), head?.ToArray());
     }
     // The picture scale (pixels per metre) that fits everything into the panel from this side,
@@ -357,7 +358,7 @@ public sealed partial class Session
                 Count(1, 1, "new Mira");
                 string model = Scene.Starters.Append("Empty").FirstOrDefault(m => Same(m, w[1]))
                     ?? throw Problem($"There is no built-in character called \"{w[1]}\". Use one of: {string.Join(", ", Scene.Starters)}, or Empty.");
-                Remember();
+                Remember(); ForgetSelection();
                 var fresh = new Scene { Model = model };
                 Load(fresh);
                 if (model != "Empty") { Posing.Rest(Scene, Rig, true); Rig.Update(Scene); }
@@ -368,7 +369,7 @@ public sealed partial class Session
                 string project = PathOf(rest);
                 var opened = Scene.Read(File.ReadAllText(project));
                 var openedRig = opened.BuildRig(Path.GetDirectoryName(project));
-                Remember();
+                Remember(); ForgetSelection();
                 LoadRig(opened, openedRig);
                 Say($"Opened {rest} ({Scene.Model}).");
                 break;
@@ -385,6 +386,7 @@ public sealed partial class Session
             case "color":
             case "colour":
                 Count(2, 2, "color hair #7D3A2C   (or: color hair original)");
+                if (!Rig.Parts.Any(p => Same(p.Name, w[1])) && Scene.Props.Find(p => Same(p.Name, w[1])) is { } tinted) NeedUnlocked(tinted);
                 Remember(); Colour(w[1], w[2]);
                 break;
             case "face":
@@ -608,7 +610,7 @@ public sealed partial class Session
             };
         }
         var body = plan.Create();
-        Remember();
+        Remember(); ForgetSelection();
         Load(new Scene { Model = "Empty", Props = [body], Colors = { [body.Id] = "F7CDBB" } });
         Say("Started a new figure. Use fit to add its skeleton.");
     }
@@ -617,6 +619,7 @@ public sealed partial class Session
         var figures = Scene.Props.Where(p => p.Portrait != null && p.FaceAnchors != null).Take(2).ToArray();
         if (Scene.Model != "Empty" || figures.Length != 1)
             throw Problem("Use a scene with one portrait-enabled figure or head study. Start a new one with figure.");
+        NeedUnlocked(figures[0]);
         return figures[0];
     }
     void FitFigure()
@@ -625,8 +628,9 @@ public sealed partial class Session
         if (body.Blueprint is not { } plan || body.Skin != null || Rig.Bones.Count != 0)
             throw Problem("Fit needs a full figure without a skeleton.");
         if (body.Parent != "" || Scene.Local(body.Id, default) != M.Identity ||
-            Scene.Keys.Values.Any(k => k.Keys.Any(n => n.Contains(body.Id))))
+            Scene.Animates(body))
             throw Problem("Fit the figure before moving, scaling or animating it.");
+        Scene.NeedBindable(body);
         Remember();
         Scene.Joints = plan.Skeleton();
         Rig.Update(Scene);

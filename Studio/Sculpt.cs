@@ -97,10 +97,11 @@ public partial class Editor
     {
         if (Current is not { Blueprint: { } plan, Skin: null } p || scene.Joints.Count > 0 || rig.Base.Count > 0) return;
         if (p.Parent != "" || scene.Scale(p.Id) != V.One || scene.Move(p.Id) != V.Zero || scene.Rotation(p.Id) != Quaternion.Identity ||
-           scene.Keys.Values.Any(k => k.Keys.Any(n => n.Contains(p.Id))))
+           scene.Animates(p))
         {
             Say("Reset the figure's position, rotation and scale before adding its skeleton."); return;
         }
+        scene.NeedBindable(p);
         Remember();
         scene.Joints = plan.Skeleton(); rig.Update(scene);
         p.Skin = plan.Bind(p, rig);

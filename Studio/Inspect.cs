@@ -66,6 +66,7 @@ public partial class Editor
     void Inspect()
     {
         Inspector.Children.Clear();
+        if (mode == "Sculpt" && Blocked(Current)) { Heading.Text = "Sculpt"; BlockedPanel(Current!); return; }
         Heading.Text = mode switch { "Character" => "Character studio", "Model" => "Mesh tools", "Materials" => "Material tint", "Rig" => "Skeleton & pose", _ => "Animation clip" };
         switch (mode)
         {
@@ -253,7 +254,7 @@ public partial class Editor
         Remember(); scene.Props.Add(p); selected = p.Id; ClearFace();
         if (!imported)
         {
-            foreach (var d in scene.Keys.Values.Append(scene.Values))
+            foreach (var d in scene.AllPoses())
             {
                 d["t/" + p.Id + "/y"] = HasCharacter ? .85f : 0;
                 d["t/" + p.Id + "/x"] = HasCharacter ? .55f : 0;
@@ -268,6 +269,7 @@ public partial class Editor
         var row = Row();
         foreach (var n in new[] { "Cube", "Sphere", "Cylinder", "Cone", "Plane" }) B(row, n, () => Add(Prop.Primitive(n)));
         if (Current is not { } p) { Hint("Add a shape or import an OBJ file. Click a face to edit it."); return; }
+        if (Blocked(p)) { BlockedPanel(p); return; }
         row = Row();
         B(row, "Orbit view", () => { reshape = false; Refresh(); }, !reshape);
         B(row, "Reshape mesh", () => { reshape = true; Refresh(); }, reshape);
@@ -276,20 +278,12 @@ public partial class Editor
         row = Row();
         B(row, "Duplicate", () => Change(() =>
         {
-            var copy = JsonSerializer.Deserialize<Prop>(JsonSerializer.Serialize(p, Scene.Options), Scene.Options)!;
-            copy.Id = Guid.NewGuid().ToString("N"); copy.Name += " copy"; scene.Props.Add(copy);
-            foreach (var d in scene.Keys.Values.Append(scene.Values))
-            {
-                foreach (var kv in d.Where(k => k.Key.Contains(p.Id)).ToArray()) d[kv.Key.Replace(p.Id, copy.Id)] = kv.Value;
-                if (p.Skin == null) d["t/" + copy.Id + "/x"] = d.GetValueOrDefault("t/" + p.Id + "/x") + .22f;
-            }
-            if (copy.Skin != null) copy.Points = copy.Points.Select(v => v + V.UnitX * .22f).ToList();
-            if (scene.Colors.TryGetValue(p.Id, out var c)) scene.Colors[copy.Id] = c;
-            selected = copy.Id; ClearFace();
+            selected = scene.Duplicate(p).Id; ClearFace();
         }));
         B(row, "Tint", () => { material = p.Id; Switch("Materials"); });
         B(row, "Sculpt", () => Switch("Sculpt"));
-        B(row, "Delete", () => Change(() => { scene.Props.Remove(p); scene.Drop(p.Id); ClearFace(); }));
+        B(row, "Delete", () => DeleteObject(p));
+        ObjectLinks(p);
         if (View.Face >= 0 || View.SelectedFaces.Count > 0)
         {
             var selFaces = ActiveFaceSelection(p);
@@ -388,41 +382,46 @@ public partial class Editor
         {
             Section(Inspector, "Bind to skeleton");
             Hint("Use the current pose and the two nearest joints for each vertex. This replaces object transforms and their keys.");
-            bool Confirm() => !scene.Keys.Values.Any(d => d.Keys.Any(k => k.Contains(p.Id))) ||
+            bool Confirm() => !scene.Animates(p) ||
                 MessageBox.Show(this, "Replace this object's animated transforms with its new binding?", "Replace animation", MessageBoxButton.YesNo) == MessageBoxResult.Yes;
             B(Inspector, "Bind with automatic weights", () =>
             {
+                scene.NeedBindable(p);
                 if (Confirm()) Change(() =>
                 {
                     p.Skin = Skin.Bind(p, rig);
-                    p.Parent = "";
-                    foreach (var d in scene.Keys.Values.Append(scene.Values))
+                    scene.Unhang(p);
+                    foreach (var d in scene.AllPoses())
                         foreach (string k in d.Keys.Where(k => k.Contains(p.Id)).ToArray()) d.Remove(k);
                 });
             });
             if (rig.Parts.Count > 0)
                 B(Inspector, "Transfer weights from character", () =>
                 {
+                    scene.NeedBindable(p);
                     if (Confirm()) Change(() =>
                     {
                         int n = WeightPaint.TransferFromCharacter(p, rig, rig.World[p.Id]);
-                        foreach (var d in scene.Keys.Values.Append(scene.Values))
+                        if (scene.ParentOf(p) != null) scene.Unhang(p);
+                        foreach (var d in scene.AllPoses())
                             foreach (string k in d.Keys.Where(k => k.Contains(p.Id)).ToArray()) d.Remove(k);
                         Say($"Bound & transferred character weights onto {n} vertices.");
                     });
                 }, true);
             Section(Inspector, "Attach to bone");
-            Choose(rig.Bones.Select(b => b.Name).Prepend("World"), p.Parent == "" ? "World" : p.Parent, v =>
+            if (scene.ParentOf(p) is { } held) Hint($"This object is attached to \"{held.Name}\". Choose Nothing under Attached to first.");
+            else Choose(rig.Bones.Select(b => b.Name).Prepend("World"), p.Parent == "" ? "World" : p.Parent, v =>
             {
                 if (!Confirm()) { Inspect(); return; }
                 Change(() =>
                 {
                     p.Parent = v == "World" ? "" : v;
-                    foreach (var d in scene.Keys.Values.Append(scene.Values)) foreach (char a in "xyz") d.Remove("t/" + p.Id + "/" + a);
+                    foreach (var d in scene.AllPoses()) foreach (char a in "xyz") d.Remove("t/" + p.Id + "/" + a);
                 });
             });
             Hint("Attaching snaps the pivot to the joint and clears position keys.");
         }
+        if (scene.ParentOf(p) is { } carrier) Hint($"Position, rotation and scale are measured from \"{carrier.Name}\".");
         Axes("Position   /   metres", "t", p.Id, -3, 3);
         Axes("Rotation", "r", p.Id, -180, 180);
         Axes("Scale", "s", p.Id, .01f, 5, 1);
@@ -433,6 +432,7 @@ public partial class Editor
         var entries = rig.Parts.Select(x => (id: x.Name, label: Pretty(x.Name))).Concat(scene.Props.Select((p, i) => (id: p.Id, label: $"{i + 1}  ·  {p.Name}"))).ToArray();
         if (entries.Length == 0) { Hint("Add a mesh in Model first."); return; }
         Choose(entries.Select(k => k.label), entries.First(k => k.id == material).label, v => { material = entries.First(k => k.label == v).id; Refresh(); });
+        if (scene.Props.Find(p => p.Id == material) is { } held && scene.WhyLocked(held) is { } why) { Hint(why + " Unlock it in the scene list to change its colour."); return; }
         var part = rig.Parts.Find(p => p.Name == material);
         string hex = scene.Colors.GetValueOrDefault(material, (part?.Color ?? 0x94B8EB).ToString("X6"));
         Inspector.Children.Add(new Border { Height = 58, Background = Ink(hex), CornerRadius = new(6), Margin = new(2, 6, 2, 10) });
@@ -520,7 +520,7 @@ public partial class Editor
         if (Hands.Has(rig, true) || Hands.Has(rig, false)) Hint("Pick a grip, or slide a finger from straight (0%) to fully closed (100%).");
         Section(Inspector, "Selected joint");
         Choose(rig.Bones.Select(b => b.Name), bone, v => { bone = v; Refresh(); });
-        if (Current is { Skin: not null } skinnedProp)
+        if (Current is { Skin: not null } skinnedProp && !Blocked(skinnedProp))
         {
             Section(Inspector, "Weight paint");
             B(Inspector, weightPainting ? "Weight paint   •   On" : "Weight paint   •   Off", () =>
@@ -558,4 +558,81 @@ public partial class Editor
         Posing.Rest(scene, rig, !t);
         Edited();
     });
+    // What the panel shows for an object that cannot be changed right now.
+    void BlockedPanel(Prop p)
+    {
+        Section(Inspector, "Object");
+        Text(Inspector, p.Name);
+        var row = Row();
+        if (scene.WhyHidden(p) is { } hidden)
+        {
+            Hint(hidden + " Show it to edit it.");
+            if (p.Hidden) B(row, "Show", () => ToggleHidden(p), true);
+            else if (scene.ParentOf(p) == null && scene.GroupOf(p) is { Hidden: true } g) B(row, "Show group", () => Change(() => g.Hidden = false), true);
+        }
+        if (scene.WhyLocked(p) is { } locked)
+        {
+            Hint(locked + " Unlock it to edit it.");
+            if (p.Locked) B(row, "Unlock", () => ToggleLocked(p), true);
+            else if (scene.GroupOf(p) is { Locked: true } g) B(row, "Unlock group", () => Change(() => g.Locked = false), true);
+        }
+    }
+    // What the object is attached to and which group it is in.
+    void ObjectLinks(Prop p)
+    {
+        // Put the old choice back in the box when the new one is refused.
+        void Try(Action action) { try { action(); } catch { Inspect(); throw; } }
+        string Numbered(Prop x) => $"{scene.Props.IndexOf(x) + 1}  ·  {x.Name}";
+        if (p.Skin == null && (scene.Props.Count > 1 || p.Parent != ""))
+        {
+            var branch = scene.Branch(p);
+            var choices = new List<(string Id, string Label)> { ("", "Nothing") };
+            if (p.Parent != "" && scene.ParentOf(p) == null) choices.Add((p.Parent, "Bone  ·  " + p.Parent));
+            choices.AddRange(scene.Props.Where(x => x.Skin == null && !branch.Contains(x)).Select(x => (x.Id, Numbered(x))));
+            Section(Inspector, "Attached to");
+            Choose(choices.Select(c => c.Label), choices.Find(c => c.Id == p.Parent).Label, v => Try(() => AttachObject(p, choices.Find(c => c.Label == v).Id)));
+        }
+        Section(Inspector, "Group");
+        if (scene.ParentOf(p) is { } up) { Hint($"Goes by the group of \"{up.Name}\"" + (scene.GroupOf(p) is { } its ? $", which is \"{its.Name}\"." : ", which has none.")); return; }
+        const string none = "No group", fresh = "New group…";
+        var group = scene.GroupOf(p);
+        var folders = scene.Groups ?? [];
+        Choose(folders.Select(g => g.Name).Prepend(none).Append(fresh), group?.Name ?? none, v => Try(() =>
+        {
+            var to = v == none ? null : folders.Find(g => g.Name == v) ?? new ObjectGroup { Name = scene.NextGroup() };
+            GroupObject(p, to);
+        }));
+        if (group != null)
+        {
+            Hint("Group name");
+            Field(group.Name, v => { string name = scene.CheckGroupName(v, group); Change(() => group.Name = name); });
+        }
+    }
+    void GroupObject(Prop p, ObjectGroup? to)
+    {
+        scene.CheckGrouping(p, to);
+        Change(() => scene.SetGroup(p, to));
+        Say(to == null ? $"\"{p.Name}\" is not in a group now." : $"\"{p.Name}\" is in the group \"{to.Name}\".");
+    }
+    void AttachObject(Prop p, string parent)
+    {
+        if (parent == p.Parent) return;
+        // An unrecorded pose holds the old position, so decide about it first.
+        if (!Settle()) { Inspect(); return; }
+        rig.Update(scene);
+        var place = scene.PlanAttach(rig, p, parent);
+        Change(() => scene.Apply(place));
+        copied = null; // A copied pose holds the old position too.
+        Say(parent == "" ? $"\"{p.Name}\" is on its own now, in the same place." : $"\"{p.Name}\" stays where it is and now follows \"{scene.ParentOf(p)?.Name ?? parent}\".");
+    }
+    void DeleteObject(Prop p)
+    {
+        bool carries = scene.ChildrenOf(p).Count > 0;
+        if (carries && !Settle()) return;
+        rig.Update(scene);
+        var moves = scene.PlanDelete(rig, p);
+        Change(() => { scene.Delete(p, moves); ClearFace(); });
+        if (carries) copied = null;
+        Say(carries ? $"Deleted \"{p.Name}\". What was attached to it stayed in place." : $"Deleted \"{p.Name}\".");
+    }
 }
