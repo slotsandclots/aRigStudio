@@ -128,31 +128,46 @@ public partial class Editor
         Section(Inspector, p.Name + "   /   " + p.Points.Count.ToString("N0") + " points");
         if (p.Skin != null) Hint("Rest pose • Sculpting changes the mesh for every frame. Rig shows the animated pose.");
         var row = Row();
-        foreach (string label in new[] { "Clay", "Carve", "Grab", "Smooth", "Pinch", "Flatten" })
+        foreach (string label in SculptEngine.Brushes)
             B(row, label, () => { tool = label; Inspect(); }, tool == label);
         Hint(tool switch
         {
-            "Clay" => "Build volume along the surface.",
+            "Clay" => "Build volume smoothly along the brush plane.",
+            "Inflate" => "Expand volume outward along surface normals — great for organic curves and limbs.",
             "Carve" => "Press a groove into the surface.",
+            "Crease" => "Pinch and carve a crisp anatomical fold or clothing wrinkle.",
             "Grab" => "Pull a patch in the direction you drag.",
             "Smooth" => "Soften bumps and sharp transitions.",
             "Pinch" => "Draw nearby points into a ridge.",
+            "Mask" => "Paint dark mask to lock areas from sculpting. Ctrl erases, Shift blurs.",
             _ => "Level a patch against the surface plane."
         });
         Setting("Brush radius", size, 6, 180, v => { size = v; View.Radius = v; View.InvalidateVisual(); }, "0 px");
         Setting("Strength", power, .02f, 1, v => power = v);
         B(Inspector, symmetry ? "Mirror X   •   On" : "Mirror X   •   Off", () => { symmetry = !symmetry; Refresh(); }, symmetry);
-        Hint("Shift smooths. Ctrl reverses clay, carve and pinch. Alt + drag or drag empty space to orbit.");
-        Section(Inspector, "Surface");
+        Hint("Shift smooths. Ctrl reverses brushes. Alt + drag or drag empty space to orbit.");
+
+        Section(Inspector, "Mask & local detail");
+        var maskRow = Row();
+        B(maskRow, "Clear mask", () => Change(() => { p.ClearMask(); }));
+        B(maskRow, "Invert", () => Change(() => { p.InvertMask(); }));
+        B(maskRow, "Blur", () => Change(() => { p.BlurMask(2); }));
+        B(maskRow, "Grow", () => Change(() => { p.GrowMask(false); }));
+        B(maskRow, "Subdivide unmasked", () => Change(() => { p.SubdivideUnmasked(); ClearFace(); }));
+
+        Section(Inspector, "Surface & Voxel Remesh");
         row = Row();
         B(row, "Subdivide", () => Change(() => { p.Subdivide(); ClearFace(); }));
+        B(row, "Remesh 30mm", () => Change(() => { p.VoxelRemesh(0.030f); ClearFace(); Say($"Voxel remeshed ({p.Points.Count:N0} pts, {p.Faces.Count:N0} quads)."); }));
+        B(row, "Remesh 18mm", () => Change(() => { p.VoxelRemesh(0.018f); ClearFace(); Say($"Voxel remeshed ({p.Points.Count:N0} pts, {p.Faces.Count:N0} quads)."); }));
+        B(row, "Remesh 11mm", () => Change(() => { p.VoxelRemesh(0.011f); ClearFace(); Say($"Voxel remeshed ({p.Points.Count:N0} pts, {p.Faces.Count:N0} quads)."); }));
         B(row, p.Smooth ? "Smooth shading" : "Flat shading", () => Change(() => p.Smooth = !p.Smooth), p.Smooth);
         B(row, "Frame mesh", () => FocusMesh(p));
         B(row, "Tint", () => { material = p.Id; Switch("Materials"); });
         if (p.Blueprint != null && p.Skin == null && rig.Bones.Count == 0)
             B(Inspector, "Add fitted skeleton", RigFigure, true);
         if (p.Blueprint != null) B(Inspector, "Focus head", () => FocusHead(p));
-        Hint("Subdivide for smaller details. Each stroke is one undo step.");
+        Hint("Use Voxel Remesh for clean uniform quads, or Mask + Subdivide unmasked for fine local detail.");
     }
     void FocusMesh(Prop p)
     {
@@ -224,6 +239,36 @@ public partial class Editor
         var seen = new HashSet<int>();
         var queue = new Queue<int>(p.Faces[face]);
         var changes = new Dictionary<int, (V delta, float strength)>();
+        // Mask brush paints/erases/blurs the vertex mask directly!
+        if (s.Brush == "Mask")
+        {
+            var mask = p.EnsureMask();
+            var partners = symmetry ? p.Pairs() : null;
+            var seenMask = new HashSet<int>();
+            var queueMask = new Queue<int>(p.Faces[face]);
+            bool shiftBlur = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+            float sign = s.Inverted ? -1f : 1f;
+            int touched = 0;
+            while (queueMask.TryDequeue(out int i))
+            {
+                if (!seenMask.Add(i)) continue;
+                V offset = world[i] - center;
+                float t = offset.Length() / radius;
+                if (t >= 1 || V.Dot(normals[i], plane) < -.05f || !View.Visible(world[i], .004f + 2 / View.Unit)) continue;
+                foreach (int j in s.Links[i]) if (!seenMask.Contains(j)) queueMask.Enqueue(j);
+                float weight = (1 - t * t) * (1 - t * t) * power;
+                if (shiftBlur && s.Links[i].Count > 0)
+                {
+                    float avg = s.Links[i].Average(j => mask[j]);
+                    mask[i] = float.Lerp(mask[i], avg, weight);
+                }
+                else mask[i] = Math.Clamp(mask[i] + weight * sign, 0f, 1f);
+                if (partners != null && partners[i] >= 0 && partners[i] != i) mask[partners[i]] = mask[i];
+                touched++;
+            }
+            if (touched > 0 && redraw) Draw(true);
+            return;
+        }
         // Walk adjacent vertices from the visible face. Disconnected shells and the
         // far side of a limb stay out of the brush even if they overlap on screen.
         while (queue.TryDequeue(out int i))
@@ -233,17 +278,12 @@ public partial class Editor
             float t = offset.Length() / radius;
             if (t >= 1 || V.Dot(normals[i], plane) < -.05f || (!grab && !View.Visible(world[i], .004f + 2 / View.Unit))) continue;
             foreach (int j in s.Links[i]) if (!seen.Contains(j)) queue.Enqueue(j);
+            float maskGuard = 1f - p.MaskAt(i);
+            if (maskGuard <= 1e-4f) continue;
             float weight = (1 - t * t) * (1 - t * t);
-            float amount = power * weight;
+            float amount = power * weight * maskGuard;
             float sign = s.Inverted ? -1 : 1;
-            V delta = s.Brush switch
-            {
-                "Grab" => motion * (Math.Min(1, power * 2.5f) * weight),
-                "Smooth" => (s.Links[i].Aggregate(V.Zero, (v, j) => v + world[j]) / s.Links[i].Count - world[i]) * amount,
-                "Flatten" => -plane * V.Dot(offset, plane) * amount,
-                "Pinch" => (plane * V.Dot(offset, plane) - offset) * (.28f * amount * sign),
-                _ => normals[i] * (radius * .11f * amount * sign * (s.Brush == "Carve" ? -1 : 1))
-            };
+            V delta = SculptEngine.ComputeBrushDelta(s.Brush, world, normals, s.Links, i, offset, plane, motion, radius, amount, sign);
             if (TryMovePoint(matrix, source[i], delta, out var next)) changes[i] = (next - source[i], weight);
         }
         if (changes.Count == 0) { Say("No points under the brush. Increase the radius or subdivide the mesh."); return; }

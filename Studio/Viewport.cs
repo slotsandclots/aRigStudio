@@ -17,6 +17,9 @@ public sealed class Viewport : FrameworkElement
     public bool Sculpting { get => canvas.Sculpting; set => canvas.Sculpting = value; }
     public string Selected { get => canvas.Selected; set => canvas.Selected = value; }
     public int Face { get => canvas.Face; set => canvas.Face = value; }
+    public HashSet<int> SelectedFaces => canvas.SelectedFaces;
+    public string WeightPaintBone { get => canvas.WeightPaintBone; set => canvas.WeightPaintBone = value; }
+    public bool WeightPainting;
     public int WidthPx => canvas.WidthPx;
     public int HeightPx => canvas.HeightPx;
     public float Unit => canvas.Unit;
@@ -57,7 +60,7 @@ public sealed class Viewport : FrameworkElement
         static Point Pt(V v) => new(v.X, v.Y);
         var mint = new SolidColorBrush(Color.FromRgb(100, 237, 210));
         var edge = new Pen(new SolidColorBrush(Color.FromRgb(25, 34, 46)), 1.5);
-        if (Sculpting && scene.Props.Find(p => p.Id == Selected) is { } active)
+        if ((Sculpting || WeightPainting) && scene.Props.Find(p => p.Id == Selected) is { } active)
         {
             var mat = active.Skin == null ? rig.World[Selected] : M.Identity;
             if (Mirror)
@@ -68,9 +71,10 @@ public sealed class Viewport : FrameworkElement
             if (Hover is Point h)
             {
                 bool over = Pick(h) is { face: >= 0 } hit && hit.id == Selected;
+                var ringBrush = WeightPainting ? Brushes.Orange : mint;
                 dc.DrawEllipse(null, edge, h, Radius + 1, Radius + 1);
-                dc.DrawEllipse(null, new Pen(over ? mint : Brushes.Gray, 1.5), h, Radius, Radius);
-                dc.DrawEllipse(mint, null, h, 2, 2);
+                dc.DrawEllipse(null, new Pen(over ? ringBrush : Brushes.Gray, 1.5), h, Radius, Radius);
+                dc.DrawEllipse(ringBrush, null, h, 2, 2);
                 if (over && Mirror && M.Invert(mat, out var inv))
                 {
                     var local = V.Transform(SurfaceAt(h), inv); local.X = -local.X;

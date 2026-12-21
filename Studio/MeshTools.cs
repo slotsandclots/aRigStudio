@@ -78,7 +78,7 @@ public partial class Prop
     }
     void Refine()
     {
-        if (Faces.Sum(f => (long)f.Length) > 85000) throw new InvalidOperationException("This mesh is already dense. Use a smaller study for fine detail.");
+        if (Faces.Sum(f => (long)f.Length) > 360000) throw new InvalidOperationException("This mesh is already dense. Use local subdivision or Voxel Remesh.");
         var verts = new List<V>(Points);
         var anchors = FaceAnchors == null ? null : new List<V>(FaceAnchors);
         // Interpolate the neutral sculpt, then evaluate the current face shape

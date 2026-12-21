@@ -14,6 +14,8 @@ public sealed class Painter
     public bool Grid = true, Wire, Sculpting;
     public string Selected = "";
     public int Face = -1;
+    public HashSet<int> SelectedFaces = [];
+    public string WeightPaintBone = "";
     public int WidthPx, HeightPx;
     public float Unit;
     public int[] Rgb = [];
@@ -396,7 +398,20 @@ public sealed class Painter
                 }
                 var paint = hair || (portrait != null && p.PortraitFront(f)) ? portrait : null;
                 int baseCol = paint == null ? col : 0xffffff;
-                bool isSel = !hair && owner == Selected && Face == i;
+                bool isWeightView = !hair && WeightPaintBone.Length > 0 && owner == Selected && p.Skin != null;
+                if (isWeightView)
+                {
+                    paint = null;
+                    baseCol = WeightPaint.HeatColor(WeightPaint.FaceWeight(p, i, WeightPaintBone));
+                }
+                else if (!hair && Sculpting && owner == Selected && p.Mask is { Length: > 0 })
+                {
+                    float mSum = 0f;
+                    foreach (int vi in f) mSum += p.MaskAt(vi);
+                    float mAvg = mSum / f.Length;
+                    if (mAvg > 0.02f) baseCol = RecipeColor.Lerp(baseCol, 0x262936, mAvg * 0.72f);
+                }
+                bool isSel = !hair && !isWeightView && owner == Selected && (Face == i || SelectedFaces.Contains(i));
 
                 void DrawFace(int a, int b, int c)
                 {
@@ -490,7 +505,7 @@ public sealed class Painter
                 {
                     var item = table[k];
                     bool silhouette = table[fb.Hit[i + 1]].id != item.id || table[fb.Hit[i - 1]].id != item.id || table[fb.Hit[i + w]].id != item.id || table[fb.Hit[i - w]].id != item.id;
-                    if (!Sculpting && Selected == item.id && (item.face == Face || Face < 0 && silhouette)) fb.Rgb[i] = 0x61e4ce;
+                    if (!Sculpting && Selected == item.id && (item.face == Face || SelectedFaces.Contains(item.face) || (Face < 0 && SelectedFaces.Count == 0 && silhouette))) fb.Rgb[i] = 0x61e4ce;
                     else if (rs.Outlines && (fb.Hit[i + 1] == 0 || fb.Hit[i - 1] == 0 || fb.Hit[i + w] == 0 || fb.Hit[i - w] == 0)) fb.Rgb[i] = 0x161623;
                 }
             }
@@ -510,7 +525,7 @@ public sealed class Painter
                     if (fb.Hit[i + 1] != k || fb.Hit[i - 1] != k || fb.Hit[i + w] != k || fb.Hit[i - w] != k)
                     {
                         bool silhouette = table[fb.Hit[i + 1]].id != item.id || table[fb.Hit[i - 1]].id != item.id || table[fb.Hit[i + w]].id != item.id || table[fb.Hit[i - w]].id != item.id;
-                        if (item.face == Face || Face < 0 && silhouette) fb.Rgb[i] = 0x61e4ce;
+                        if (item.face == Face || SelectedFaces.Contains(item.face) || (Face < 0 && SelectedFaces.Count == 0 && silhouette)) fb.Rgb[i] = 0x61e4ce;
                     }
                 }
             }

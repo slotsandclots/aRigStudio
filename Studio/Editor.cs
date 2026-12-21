@@ -275,7 +275,9 @@ public partial class Editor : Window
     {
         if (update) rig.Update(scene);
         if (Previewing) { UpdatePreview(); return; }
-        View.Sculpting = mode == "Sculpt"; View.Radius = size; View.Mirror = symmetry && !EditingPortrait;
+        View.Sculpting = mode == "Sculpt"; View.WeightPainting = mode == "Rig" && weightPainting && Current?.Skin != null;
+        View.WeightPaintBone = View.WeightPainting ? bone : "";
+        View.Radius = size; View.Mirror = symmetry && !EditingPortrait;
         if (EditingPortrait) View.Hover = null;
         if (View.Sculpting && Current is { Skin: not null } clay) rig.Posed[clay.Id] = clay.Points.ToArray();
         View.Selected = mode == "Materials" ? material : selected;
@@ -310,7 +312,7 @@ public partial class Editor : Window
         if (!rig.World.TryGetValue("head", out var head)) { Fit(); return; }
         View.Center = head.Translation + new V(0, .07f, 0); View.Zoom = 4.3f; View.Spin = View.Tilt = 0; Draw();
     }
-    void ClearFace() { View.Face = View.Vertex = -1; }
+    void ClearFace() { View.Face = View.Vertex = -1; View.SelectedFaces.Clear(); }
     void Switch(string next)
     {
         Stop();
