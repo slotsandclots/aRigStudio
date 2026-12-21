@@ -229,6 +229,9 @@ public sealed partial class Scene
     internal Placement PlanAttach(Rig rig, Prop p, string parent)
     {
         NeedUnlocked(p);
+        // It would join the locked group, and then could not be taken out again.
+        if (Props.Find(x => x.Id == parent) is { } target && GroupOf(target) is { Locked: true } g && GroupOf(p) != g)
+            throw Refuse($"\"{target.Name}\" is in the locked group \"{g.Name}\". Unlock the group first.");
         return Place(rig, p, parent);
     }
     // Binding clears an object's own place, so anything attached to it would be left behind.
@@ -264,6 +267,13 @@ public sealed partial class Scene
         foreach (var move in moves) Apply(move);
         Props.Remove(p); Drop(p.Id);
         TidyGroups();
+    }
+
+    // Removes a shape and its amount from every clip, so a new shape with that name starts fresh.
+    internal void RemoveShapeKey(Prop p, string name)
+    {
+        p.RemoveShapeKey(name);
+        foreach (var d in AllPoses()) d.Remove(Prop.ShapeKeyParam(p.Id, name));
     }
 
     // ---- Copying ----
@@ -302,13 +312,12 @@ public sealed partial class Scene
         else Shift("t/" + first.Id + "/x", first.Id, .22f);
         return first;
     }
-    // Adds to one track wherever it is set, so the whole movement shifts and nothing starts moving.
+    // Adds to one track in every pose, so the whole movement shifts and nothing starts moving.
     void Shift(string track, string id, float by)
     {
         void Move(IEnumerable<Dictionary<string, float>> keys, params Dictionary<string, float>?[] poses)
         {
-            var all = keys.ToArray();
-            foreach (var d in (all.Any(d => d.ContainsKey(track)) ? all : []).Concat(poses.OfType<Dictionary<string, float>>()))
+            foreach (var d in keys.Concat(poses.OfType<Dictionary<string, float>>()))
                 d[track] = d.GetValueOrDefault(track) + by;
         }
         Move(Keys.Values, Values, BeforePose);
@@ -339,6 +348,8 @@ public sealed partial class Scene
         name = name.Trim();
         if (Session.Simple(name) == "" || name.Any(char.IsControl)) throw Refuse("Give the group a name.");
         if (name.Length > 60) throw Refuse("Use a group name of up to 60 letters.");
+        // The editor's group menu uses these words itself.
+        if (Session.Same(name, "No group") || Session.Same(name, "New group")) throw Refuse($"\"{name}\" is already used in the group menu. Choose another name.");
         if (Groups?.Find(g => g != renaming && Session.Same(g.Name, name)) is { } taken) throw Refuse($"There is already a group called \"{taken.Name}\". Choose another name.");
         return name;
     }

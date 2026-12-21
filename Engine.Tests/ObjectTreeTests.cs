@@ -544,4 +544,33 @@ public class ObjectTreeTests
         s.Scene.DeleteClip("Moved"); s.Run("fit");
         Assert.NotNull(s.Scene.Props[0].Skin);
     }
+
+    [Fact]
+    public void ACopyOfAnUnmovedObjectStaysPutWhenSomethingElseIsKeyed()
+    {
+        var s = Run("prop cube", "object add cube as Other", "key 0", "key 24", "object duplicate Cube", "frame 24", "object move Other 0 0 3");
+        var copy = s.Scene.Props[^1];
+        foreach (int f in new[] { 0, 12, 24 }) { s.Run("frame " + f); Assert.Equal(.22f, s.Scene.Move(copy.Id).X, 4); }
+    }
+
+    [Fact]
+    public void TransferringWeightsKeepsTheGroupItHadThroughItsParent()
+    {
+        var s = Run("new Mira", "object add cube as T", "object add cube as L", "object group T into G", "object attach L to T", "weight-transfer");
+        Assert.NotNull(Named(s, "L").Skin);
+        Assert.Equal("G", s.Scene.GroupOf(Named(s, "L"))?.Name);
+    }
+
+    [Fact]
+    public void LockedGroupsAndHiddenThingsAreRespected()
+    {
+        var s = Run("object add cube as T", "object add cube as L", "object group T into G", "object lock group G");
+        Assert.Contains("locked group", Refused(s, "object attach L to T"));
+        s.Run("object unlock group G"); s.Run("object hide T"); s.Log.Clear(); s.Run("object attach L to T");
+        Assert.Contains("which is hidden", Assert.Single(s.Log));
+        s.Run("object show T");
+        Assert.Contains("group menu", Refused(s, "object group T into No group"));
+        var figure = Run("figure", "object hide number 1");
+        Assert.Contains("Show it before", Refused(figure, "shape jaw 0.5"));
+    }
 }

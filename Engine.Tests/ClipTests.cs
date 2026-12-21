@@ -379,4 +379,33 @@ public class ClipTests
         session.Run("list");
         Assert.DoesNotContain(session.Log.Skip(lines), l => l.StartsWith("Clips:"));
     }
+
+    [Fact]
+    public void AnObjectMadeInAnotherClipStaysPutWhenThisClipIsKeyed()
+    {
+        var s = Run("new Empty", "object add cube as A", "key 0", "key 24", "clip new B", "object add sphere as Ball", "object move Ball 2 0 0", "clip use Take 01", "frame 24", "object move A 1 0 0");
+        var ball = s.Scene.Props[1];
+        foreach (int f in new[] { 0, 12, 24 }) { s.Run("frame " + f); Assert.Equal(2, s.Scene.Move(ball.Id).X, 4); }
+    }
+
+    [Fact]
+    public void AKeyInsideAHoldKeepsHolding()
+    {
+        var s = Run("new Empty", "object add cube as A", "object add cube as B", "key 0", "frame 24", "object move A 4 0 0", "ease 0 hold", "frame 12", "object move B 0 1 0");
+        string a = s.Scene.Props[0].Id;
+        Assert.Equal(Easing.Hold, s.Scene.EaseAt(12));
+        foreach (int f in new[] { 6, 12, 18, 23 }) { s.Run("frame " + f); Assert.Equal(0, s.Scene.Move(a).X, 4); }
+        s.Run("frame 24"); Assert.Equal(4, s.Scene.Move(a).X, 4);
+        // After the last key nothing is waiting, so a new key starts steady.
+        s.Run("ease 24 hold"); s.Run("key 48");
+        Assert.Equal(Easing.Linear, s.Scene.EaseAt(48));
+    }
+
+    [Fact]
+    public void ARemovedShapeKeyIsGoneFromEveryClip()
+    {
+        var s = Run("new Empty", "object add cube as A", "shapekey-add Puff", "key 0", "clip new B", "shapekey-remove Puff");
+        string track = Prop.ShapeKeyParam(s.Scene.Props[0].Id, "Puff");
+        Assert.DoesNotContain(s.Scene.AllPoses(), d => d.ContainsKey(track));
+    }
 }

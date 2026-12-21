@@ -620,6 +620,7 @@ public sealed partial class Session
         if (Scene.Model != "Empty" || figures.Length != 1)
             throw Problem("Use a scene with one portrait-enabled figure or head study. Start a new one with figure.");
         NeedUnlocked(figures[0]);
+        if (Scene.WhyHidden(figures[0]) is { } why) throw Problem(why + " Show it before editing it.");
         return figures[0];
     }
     void FitFigure()

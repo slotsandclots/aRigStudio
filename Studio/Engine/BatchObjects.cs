@@ -258,7 +258,7 @@ public sealed partial class Session
                 var place = Scene.PlanAttach(Rig, p, id);
                 Remember();
                 Scene.Apply(place); Rig.Update(Scene);
-                Say($"Attached \"{p.Name}\" to {label}. It stayed where it was{Frame()} and now follows along.");
+                Say($"Attached \"{p.Name}\" to {label}. It stayed where it was{Frame()} and now follows along." + (Scene.WhyHidden(p) is { } hidden ? " " + hidden : ""));
                 break;
             }
             case "detach":

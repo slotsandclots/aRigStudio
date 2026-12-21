@@ -401,8 +401,9 @@ public partial class Editor
                     scene.NeedBindable(p);
                     if (Confirm()) Change(() =>
                     {
+                        string? group = scene.GroupOf(p)?.Id;
                         int n = WeightPaint.TransferFromCharacter(p, rig, rig.World[p.Id]);
-                        if (scene.ParentOf(p) != null) scene.Unhang(p);
+                        p.Group = group;
                         foreach (var d in scene.AllPoses())
                             foreach (string k in d.Keys.Where(k => k.Contains(p.Id)).ToArray()) d.Remove(k);
                         Say($"Bound & transferred character weights onto {n} vertices.");
@@ -623,7 +624,7 @@ public partial class Editor
         var place = scene.PlanAttach(rig, p, parent);
         Change(() => scene.Apply(place));
         copied = null; // A copied pose holds the old position too.
-        Say(parent == "" ? $"\"{p.Name}\" is on its own now, in the same place." : $"\"{p.Name}\" stays where it is and now follows \"{scene.ParentOf(p)?.Name ?? parent}\".");
+        Say(parent == "" ? $"\"{p.Name}\" is on its own now, in the same place." : $"\"{p.Name}\" stays where it is and now follows \"{scene.ParentOf(p)?.Name ?? parent}\"." + (scene.WhyHidden(p) is { } hidden ? " " + hidden : ""));
     }
     void DeleteObject(Prop p)
     {

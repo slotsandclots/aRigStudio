@@ -110,9 +110,9 @@ public sealed partial class Scene
     public static bool Animated(string k) => k.StartsWith("r/") || k.StartsWith("t/") || k.StartsWith("f/") || k.StartsWith("m/");
     public void Key(int frame)
     {
-        // Recording over a key keeps its easing. A new key starts without any.
-        if (!Keys.ContainsKey(frame)) SetEase(frame, Easing.Linear);
+        string ease = EaseFor(frame);
         Keys[frame] = Values.Where(x => Animated(x.Key)).ToDictionary();
+        SetEase(frame, ease);
         Pending = false;
         BeforePose = null;
     }

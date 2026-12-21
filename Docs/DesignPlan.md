@@ -158,13 +158,13 @@ Rebuilding the rest of Blender by hand would take years, so Noble decided to use
 
 Stage 1 comes first; the others can then run partly side by side. Stages marked (B) lean mostly on Blender.
 
-1. **Foundation:** a graphics-card viewport, GLB and FBX import, scenes with many objects, and a recorded import test in Unreal and Unity. Also the Blender bridge itself.
+1. **Foundation:** a graphics-card viewport, GLB and FBX import, scenes with many objects, and a recorded import test in Unreal and Unity. Also the Blender bridge itself. **Done Dec 21:** the Blender bridge, and scenes with many objects (attached objects, groups, hide and lock).
 2. **Object generator (B):** object recipes that Claude can write from a description, a starter prop library with sliders (crates, barrels, furniture, lamps, doors, weapons, bottles), and game-ready output with UVs, materials, distance versions (LODs) and collision shapes. First proof: one prop, made through Blender, exported as a GLB with its turnaround sheet. **Done Dec 21:** the motel ice machine (`props/motel-ice-machine.json`), built by the `build-prop` instruction through `Blender/build_prop.py`. Still to come: sliders, LODs and collision shapes.
 3. **Modeling toolkit (B):** edit-mode tools, curves, retopology and UV unwrapping, reached through recipes and instructions rather than a copy of Blender's interface.
 4. **Clothing that drapes (B):** garments from sewn panels, cloth simulation, trousers, dresses, coats, hoodies and capes, and fit on any body.
 5. **Materials and textures (B):** texture painting, baking, and node materials exported as matching setups for Unreal and Unity, in both art styles.
 6. **Characters, finished:** more base bodies, an expression editor, and a hair-lock drawing tool (milestones M6 and M7 above).
-7. **Animation:** per-bone keys with a curve editor, a dope sheet, several clips, a control rig, retargeting of outside animations, and physics baked into exports.
+7. **Animation:** per-bone keys with a curve editor, a dope sheet, several clips, a control rig, retargeting of outside animations, and physics baked into exports. **Done Dec 21:** several clips per project, all exported in one file, and easing between whole-pose keys. Still to come: per-bone keys, the curve editor and dope sheet, the control rig and retargeting.
 8. **World asset generator (B):** modular kits that snap to a grid, a building generator, rocks, trees and terrain, and scattering, exported as kits for each game.
 
 ## What each teammate builds next

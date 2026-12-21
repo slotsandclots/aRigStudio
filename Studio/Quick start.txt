@@ -95,6 +95,13 @@ Scroll down in Model for position, rotation and size. Distances are in metres.
 Import OBJ reads geometry only. Materials, textures and rigs are not imported.
 Use clean simple faces. Self-crossing outlines can give unexpected results.
 
+Work with many objects
+
+The Scene list on the left shows every object. The eye hides one and the
+padlock stops it being changed. Hidden objects are left out of exports.
+In Model, use Attached to so one object follows another, such as a lamp on a
+table. Use Group to put objects in a folder you can hide or lock together.
+
 Add a landscape
 
 Choose Add island to place a small island around the centre of the scene.
@@ -127,10 +134,17 @@ Animate
 Press I to save the first pose. Click another time, then move a joint, change
 an expression or move an object. With Auto key on, the new pose is recorded.
 With Auto key off, press I for each pose. Each key stores the whole pose.
-Drag gold diamonds to change timing. Copy and Paste reuse a pose at a new frame.
+Drag the diamonds to change timing. Copy and Paste reuse a pose at a new frame.
 Arrow keys step through frames. Space plays and pauses. The timeline uses
-24 frames per second. One project holds one clip. Save As makes a separate take.
-Size, geometry, skin weights and material edits apply to the entire clip.
+24 frames per second.
+Click a key, then choose how the movement leaves it in the Animate panel, such
+as Smooth start and stop. Gold keys are steady. Green keys are eased, and a
+green square holds still until the next key.
+One project can hold several clips, such as a walk and a wave. Use New clip or
+Duplicate in the Animate panel, and pick a clip from the list to edit it.
+Each clip has its own keys, length and pose. Size, geometry, skin weights and
+material edits apply to every clip. Export puts every clip that has keys into
+the same file under its own name.
 
 For a showcase character, open Animate and choose Load turn example.
 Press Space to see the hair follow the turn. To use your own motion, save at
@@ -160,7 +174,7 @@ setup. Using an engine's own animations still needs its retargeting step
 
 Preview limits
 
-This version has polygon editing, one animation clip and a software
+This version has polygon editing, whole-pose animation keys and a software
 viewport. The new body is a mannequin with simplified hands and feet.
 The four included characters use preset controls instead of brushes.
 There is no UV editor, texture painting, cloth

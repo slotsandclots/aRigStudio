@@ -136,6 +136,8 @@ public partial class Editor : Window
         var restored = prev.SameCharacter(scene) ? rig : prev.BuildRig(Path.GetDirectoryName(file));
         to.Push(scene.Pack()); from.Pop();
         rig = restored;
+        // A copied pose holds positions measured from what each object was attached to.
+        if (prev.Props.Any(p => scene.Props.Find(x => x.Id == p.Id) is { } now && now.Parent != p.Parent)) copied = null;
         scene = prev; dirty = true; ClearFace();
         if (Current == null && mode is "Model" or "Sculpt")
             selected = scene.Props.FirstOrDefault(p => p.Id == portraitId)?.Id ?? FirstObject();

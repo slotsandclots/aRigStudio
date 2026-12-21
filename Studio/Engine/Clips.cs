@@ -156,7 +156,13 @@ public sealed partial class Scene
     {
         var pose = PoseOf(clip);
         foreach (string k in Values.Keys.Where(Animated).ToArray()) Values.Remove(k);
-        foreach (var (k, v) in pose) Values[k] = v;
+        foreach (var (k, v) in pose)
+        {
+            Values[k] = v;
+            // Something newer than this clip has to be in every key too, or the next key recorded
+            // would make it slide in from the origin.
+            if (!clip.Pose.ContainsKey(k)) foreach (var key in clip.Keys.Values) key.TryAdd(k, v);
+        }
         (Clip, End, Playhead, Keys, Eases, PhysicsOwned) = (clip.Name, clip.End, clip.Playhead, clip.Keys, clip.Eases, clip.PhysicsOwned);
         Pending = false; BeforePose = null;
     }
@@ -232,6 +238,14 @@ public sealed partial class Scene
     }
 
     public string EaseAt(int frame) => Eases?.GetValueOrDefault(frame) ?? Easing.Linear;
+    // The easing for a key about to be recorded. Recording over a key keeps its easing, and a key
+    // placed inside a hold holds too, so whatever was waiting there keeps waiting.
+    string EaseFor(int frame)
+    {
+        if (Keys.ContainsKey(frame)) return EaseAt(frame);
+        int before = Keys.Keys.LastOrDefault(k => k < frame, -1);
+        return before >= 0 && Keys.Keys.Any(k => k > frame) && EaseAt(before) == Easing.Hold ? Easing.Hold : Easing.Linear;
+    }
     public void SetEase(int frame, string kind)
     {
         if (Easing.Stored(kind) && Keys.ContainsKey(frame)) (Eases ??= [])[frame] = kind;
@@ -246,12 +260,12 @@ public sealed partial class Scene
         Keys.Remove(from); Keys[to] = pose;
         SetEase(to, ease);
     }
-    // Puts a copied pose on a frame. A copied key brings its easing; any other pose leaves the
-    // easing of the key it replaces alone.
+    // Puts a copied pose on a frame. A copied key brings its easing; any other pose is
+    // eased like a newly recorded key.
     public void PasteKey(int frame, Dictionary<string, float> pose, string? ease)
     {
         foreach (string k in Tracks()) Values.Remove(k);
-        ease ??= Keys.ContainsKey(frame) ? EaseAt(frame) : Easing.Linear;
+        ease ??= EaseFor(frame);
         Keys[frame] = new(pose);
         SetEase(frame, ease);
         Seek(frame);
