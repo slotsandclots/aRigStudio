@@ -19,25 +19,37 @@ public static class HairGenerator
 
         bool isWolfBob = spec.Style.Equals("wolfbob", StringComparison.OrdinalIgnoreCase)
             || spec.Style.Equals("bob", StringComparison.OrdinalIgnoreCase);
+        bool isPonytail = spec.Style.Equals("ponytail", StringComparison.OrdinalIgnoreCase);
+        bool isTwintails = spec.Style.Equals("twintails", StringComparison.OrdinalIgnoreCase);
 
         // 1) Create smooth, well-placed Hair Bone Chains appended to rig.Base + register SpringChains
-        var chains = BuildHairBoneChains(rig, spec, m, headBone, isWolfBob);
+        var chains = isPonytail
+            ? BuildPonytailChains(rig, spec, m)
+            : isTwintails
+                ? BuildTwintailChains(rig, spec, m)
+                : BuildHairBoneChains(rig, spec, m, headBone, isWolfBob);
 
         // 2) Build main hair surface (recessed scalp under-cap + radiating crown/back curtains + bangs + side locks)
         var mainMb = new MeshBuilder();
-        AddScalpCap(mainMb, m, headBone, spec.Volume * 0.65f);
+        AddScalpCap(mainMb, m, headBone, (isPonytail || isTwintails) ? spec.Volume * 0.82f : spec.Volume * 0.65f);
 
-        // Asymmetric or choppy bangs anchored right at brow-eye level
+        // Asymmetric, choppy, or blunt forehead bangs
         GenerateBangs(mainMb, spec, m, headBone, rng, isWolfBob);
 
-        // Face-framing side locks (clearing ears cleanly, softly framing cheeks/collarbone)
-        GenerateSideLocks(mainMb, spec, m, headBone, chains, rng, isWolfBob);
+        // Face-framing side locks (clearing ears cleanly)
+        GenerateSideLocks(mainMb, spec, m, headBone, chains, rng, isWolfBob, isPonytail || isTwintails);
 
-        // Lush overlapping crown-to-tip flowing back curtain locks (ZERO horizontal shelf, ZERO spider-leg kinks!)
-        GenerateBackLocks(mainMb, spec, m, headBone, chains, rng, isWolfBob, underLayer: false);
+        // Main back hair / ponytail / voluminous arched twin-tails
+        if (isPonytail)
+            GeneratePonytail(rig, mainMb, spec, m, headBone, chains, rng);
+        else if (isTwintails)
+            GenerateTwintails(rig, mainMb, spec, m, headBone, chains, rng);
+        else
+            GenerateBackLocks(mainMb, spec, m, headBone, chains, rng, isWolfBob, underLayer: false);
 
-        // Subtle tasteful crown ahoge (no long sideways wire tendrils)
-        GenerateFlyaways(mainMb, spec, m, headBone, isWolfBob);
+        // Subtle tasteful crown ahoge (skip on blunt maid-headband twintails so headband stays crisp)
+        if (!isTwintails)
+            GenerateFlyaways(mainMb, spec, m, headBone, isWolfBob);
 
         var (mainTex, tw, th) = BuildHairTexture(512, 512, mainRgb, tipRgb, ringRgb, spec.Seed);
         var mainStyle = new MaterialStyle
@@ -244,13 +256,16 @@ public static class HairGenerator
                 ? (distFromPart >= 0 ? 1f : -1f) * 0.006f + ((float)rng.NextDouble() - 0.5f) * 0.008f
                 : (distFromPart >= 0 ? 1f : -1f) * 0.022f * (1f - edgeFactor * 0.45f);
 
-            float partGap = MathF.Exp(-distFromPart * distFromPart * 16f);
-            float tipY = (isWolfBob || b.Choppy)
-                ? float.Lerp(midBrowEye, eyeY - 0.022f, edgeFactor * edgeFactor) + (i % 2 == 0 ? -0.007f : 0.009f) + 0.012f * partGap
-                : float.Lerp(midBrowEye + 0.003f, eyeY - 0.024f, edgeFactor * edgeFactor) + ((float)rng.NextDouble() - 0.5f) * 0.005f + 0.016f * partGap;
+            float partGap = b.Blunt ? 0f : MathF.Exp(-distFromPart * distFromPart * 16f);
+            float tipY = b.Blunt
+                ? float.Lerp(midBrowEye + 0.002f, eyeY - 0.007f, edgeFactor * edgeFactor * 0.60f) + (i % 2 == 0 ? 0.0022f : -0.0022f)
+                : (isWolfBob || b.Choppy)
+                    ? float.Lerp(midBrowEye, eyeY - 0.022f, edgeFactor * edgeFactor) + (i % 2 == 0 ? -0.007f : 0.009f) + 0.012f * partGap
+                    : float.Lerp(midBrowEye + 0.003f, eyeY - 0.024f, edgeFactor * edgeFactor) + ((float)rng.NextDouble() - 0.5f) * 0.005f + 0.016f * partGap;
 
-            float width = baseW * (1.32f - 0.16f * edgeFactor) * (isWolfBob ? 0.94f : 1.06f);
-            float thick = baseT * (0.95f - 0.14f * edgeFactor);
+            float width = baseW * (b.Blunt ? 1.24f : (1.32f - 0.16f * edgeFactor)) * (isWolfBob ? 0.94f : 1.06f);
+            float thick = baseT * (b.Blunt ? 0.78f : (0.95f - 0.14f * edgeFactor));
+            if (b.Blunt) sweep *= 0.14f;
 
             // Start RIGHT AT THE CROWN APEX (phi ~ 0.06..0.16) so crown hair radiates cleanly from above!
             V p0 = SkullPoint(sc, m.SkullRx + 0.015f, m.SkullRy + 0.017f, m.SkullRz + 0.015f, 0.08f + 0.08f * edgeFactor, az * 0.45f + partRad * 0.55f);
@@ -276,25 +291,26 @@ public static class HairGenerator
             {
                 float vf = (float)k / segs;
                 float body = 0.52f + 0.58f * MathF.Sin(MathF.Pow(vf, 0.60f) * MathF.PI * 0.86f + 0.14f * MathF.PI);
-                float tipTaper = 1f - MathF.Pow(vf, 2.2f);
+                // Silky feathered straight hime fringe tips (avoids chunky sausage teeth!)
+                float tipTaper = b.Blunt ? (1f - MathF.Pow(vf, 3.4f) * 0.78f) : (1f - MathF.Pow(vf, 2.2f));
                 ws[k] = width * body * tipTaper;
-                ts[k] = thick * (0.60f + 0.42f * MathF.Sin(vf * MathF.PI * 0.85f)) * (1f - MathF.Pow(vf, 2.5f));
+                ts[k] = thick * (0.60f + 0.42f * MathF.Sin(vf * MathF.PI * 0.85f)) * (1f - MathF.Pow(vf, b.Blunt ? 3.2f : 2.5f));
                 tws[k] = sweep * 1.8f * vf;
             }
 
             float u0 = (i % 4) * 0.25f;
-            AddRibbonLock(mb, pts, ws, ts, tws, u0, u0 + 0.25f, sc, _ => new Skin4(headBone, 1f, 0, 0, 0, 0, 0, 0));
+            AddRibbonLock(mb, pts, ws, ts, tws, u0, u0 + 0.25f, sc, _ => new Skin4(headBone, 1f, 0, 0, 0, 0, 0, 0), vScale: b.Blunt ? 0.52f : 1f);
         }
     }
 
-    static void GenerateSideLocks(MeshBuilder mb, HairSpec spec, BodyMetrics m, int headBone, List<ChainInfo> chains, Random rng, bool isWolfBob)
+    static void GenerateSideLocks(MeshBuilder mb, HairSpec spec, BodyMetrics m, int headBone, List<ChainInfo> chains, Random rng, bool isWolfBob, bool tiedStyle = false)
     {
         var s = spec.Sides;
-        int total = Math.Max(4, s.Count);
-        int perSide = Math.Max(2, total / 2);
-        float len = Math.Clamp(s.Length, 0.18f, 0.48f);
-        float width = Math.Clamp(s.Width, 0.028f, 0.062f);
-        float thick = Math.Clamp(s.Thick, 0.011f, 0.020f);
+        int total = Math.Max(2, s.Count);
+        int perSide = Math.Max(1, total / 2);
+        float len = Math.Clamp(s.Length, 0.16f, 0.48f);
+        float width = Math.Clamp(s.Width, 0.020f, 0.062f);
+        float thick = Math.Clamp(s.Thick, 0.009f, 0.020f);
         V sc = m.SkullCenter;
 
         for (int side = -1; side <= 1; side += 2)
@@ -302,13 +318,15 @@ public static class HairGenerator
             for (int i = 0; i < perSide; i++)
             {
                 float frac = perSide == 1 ? 0.5f : (float)i / (perSide - 1);
-                // Frontmost lock frames cheek/jaw in front of ear; rear side lock sweeps smoothly outside ear!
-                float az = side * float.Lerp(1.06f, 1.62f, frac);
+                // On tied styles (ponytail / elf twintails), place sleek tendrils just in front of the ears
+                // so sculpted elf ears & sleek pulled-back necklines remain 100% unobstructed!
+                float az = tiedStyle
+                    ? side * float.Lerp(0.86f, 1.12f, frac)
+                    : side * float.Lerp(1.06f, 1.62f, frac);
                 float lockLen = len * (isWolfBob ? float.Lerp(0.84f, 1.08f, frac) : float.Lerp(0.82f, 1.12f, frac));
                 float curlIn = s.Curl * (isWolfBob ? (i == 0 ? 0.018f : -0.012f) : 0.026f);
-                float earClear = 0.024f; // Guarantees pink ear NEVER pokes through side hair!
+                float earClear = 0.024f;
 
-                // Smoothly rounded crown-to-temple-to-cheek spline (gently tucked upper temple curve -> zero boxy corner!)
                 V p0 = SkullPoint(sc, m.SkullRx + 0.011f, m.SkullRy + 0.014f, m.SkullRz + 0.011f, 0.16f + 0.08f * frac, az * 0.72f);
                 V p1 = SkullPoint(sc, m.SkullRx + 0.015f, m.SkullRy + 0.013f, m.SkullRz + 0.015f, 0.76f, az);
                 V p2 = new(
@@ -345,11 +363,367 @@ public static class HairGenerator
                     tws[k] = side * 0.14f * vf;
                 }
 
-                // Side locks stay softly head-anchored with gentle lower-tip spring blend (zero wild sideways kinks!)
-                var chain = ClosestChain(chains, az);
                 float u0 = ((i + (side > 0 ? 0 : 2)) % 4) * 0.25f;
-                AddRibbonLock(mb, pts, ws, ts, tws, u0, u0 + 0.25f, sc, vf => SmoothSkinToChain(headBone, chain, vf * 0.45f));
+                if (tiedStyle || chains.Count == 0)
+                    AddRibbonLock(mb, pts, ws, ts, tws, u0, u0 + 0.25f, sc, _ => new Skin4(headBone, 1f, 0, 0, 0, 0, 0, 0));
+                else
+                {
+                    var chain = ClosestChain(chains, az);
+                    AddRibbonLock(mb, pts, ws, ts, tws, u0, u0 + 0.25f, sc, vf => SmoothSkinToChain(headBone, chain, vf * 0.45f));
+                }
             }
+        }
+    }
+
+    static List<ChainInfo> BuildPonytailChains(Rig rig, HairSpec spec, BodyMetrics m)
+    {
+        // 6x4 high cascading ponytail bone chains erupting from high back crown down past mid-thigh
+        int segCount = Math.Clamp(spec.Springs.Segments, 3, 5);
+        float len = Math.Clamp(spec.Back.Length, 0.65f, 1.25f);
+        V sc = m.SkullCenter;
+        V tiePos = new(0f, m.CrownY - 0.016f, sc.Z - m.SkullRz * 0.78f - 0.015f);
+
+        string[] names = ["pony_L0", "pony_L1", "pony_CL", "pony_CR", "pony_R1", "pony_R0"];
+        float[] fanX = [0.22f, 0.13f, 0.045f, -0.045f, -0.13f, -0.22f];
+        float[] fanAz = [0.65f, 0.38f, 0.12f, -0.12f, -0.38f, -0.65f];
+        var chains = new List<ChainInfo>(names.Length);
+
+        for (int c = 0; c < names.Length; c++)
+        {
+            var bIndices = new int[segCount];
+            var bPositions = new V[segCount];
+            var bNames = new string[segCount];
+            string parentName = "head";
+            V parentWorld = m.Bone("head");
+
+            for (int s = 0; s < segCount; s++)
+            {
+                float frac = (s + 1f) / segCount;
+                float archLift = 0.055f * MathF.Sin(frac * MathF.PI * 0.55f) * (1f - frac);
+                float dropY = len * 0.90f * MathF.Pow(frac, 1.10f) - archLift;
+                float spreadX = fanX[c] * MathF.Pow(frac, 0.85f);
+                float sweepZ = -0.095f - 0.165f * MathF.Sin(Math.Clamp(frac * 1.15f, 0f, 1f) * MathF.PI * 0.55f) - 0.045f * frac;
+                V pos = new(tiePos.X + spreadX, tiePos.Y - dropY, tiePos.Z + sweepZ);
+                pos = PushOutsideBody(pos, m, 0.036f);
+
+                string bName = $"{names[c]}_{s}";
+                int idx = rig.Base.Count;
+                rig.Base.Add(new Joint(bName, parentName, pos - parentWorld));
+                rig.Rest[bName] = pos;
+
+                bIndices[s] = idx;
+                bPositions[s] = pos;
+                bNames[s] = bName;
+                parentName = bName;
+                parentWorld = pos;
+            }
+
+            chains.Add(new ChainInfo(names[c], fanAz[c], bIndices, bPositions, tiePos.Y, bPositions[^1].Y));
+            rig.Springs.Add(new SpringChain
+            {
+                Name = names[c],
+                Bones = bNames,
+                Stiffness = Math.Clamp(spec.Springs.Stiffness, 0.35f, 0.65f),
+                Drag = Math.Clamp(spec.Springs.Drag, 0.28f, 0.48f),
+                Gravity = Math.Clamp(spec.Springs.Gravity, 0.35f, 0.62f),
+                Radius = 0.018f,
+                MaxAngle = 18f
+            });
+        }
+        return chains;
+    }
+
+    static void GeneratePonytail(Rig rig, MeshBuilder mainMb, HairSpec spec, BodyMetrics m, int headBone, List<ChainInfo> chains, Random rng)
+    {
+        var bk = spec.Back;
+        int lockCount = Math.Clamp(bk.Count, 12, 20);
+        float baseLen = Math.Clamp(bk.Length, 0.72f, 1.22f);
+        float baseW = Math.Clamp(bk.Width, 0.038f, 0.075f);
+        float baseT = Math.Clamp(bk.Thick, 0.012f, 0.022f);
+        V sc = m.SkullCenter;
+        V tiePos = new(0f, m.CrownY - 0.016f, sc.Z - m.SkullRz * 0.78f - 0.015f);
+
+        // Sculpted high hair-gather wrap bun & hair tie band at crown ponytail root
+        mainMb.AddSphere(tiePos + new V(0f, 0.006f, -0.012f), 0.032f, 0.028f, 0.030f, 8, 12, headBone, new Vector2(0.5f, 0.08f));
+        var tieMb = new MeshBuilder();
+        int tieRgb = RecipeColor.Parse(spec.TieColor ?? spec.Band, 0x262234);
+        V tieAxisX = V.UnitX;
+        V tieAxisY = V.Normalize(new V(0f, 0.78f, 0.62f));
+        tieMb.AddTorus(tiePos + new V(0f, 0.002f, -0.010f), tieAxisX, tieAxisY, 0.029f, 0.0085f, 22, 8, headBone);
+        var tieStyle = new MaterialStyle { Roughness = 0.42f, Specular = 0.40f, Sheen = 0.50f, SheenColor = 0xD8C4F0, Rim = 0.42f };
+        rig.Parts.Add(tieMb.ToSurface("acc_ponytail_tie", "Accessories", tieRgb, tieStyle));
+
+        // Pulled-back crown strands smoothly sweeping from temples & nape into the high ponytail tie!
+        for (int k = 0; k < 8; k++)
+        {
+            float frac = (float)k / 7f;
+            float az = MathF.PI + (frac * 2f - 1f) * 1.45f;
+            V r0 = SkullPoint(sc, m.SkullRx + 0.010f, m.SkullRy + 0.010f, m.SkullRz + 0.011f, 1.55f, az);
+            V r1 = SkullPoint(sc, m.SkullRx + 0.013f, m.SkullRy + 0.013f, m.SkullRz + 0.014f, 0.95f, az);
+            V r2 = V.Lerp(r1, tiePos, 0.58f) + new V(0f, 0.010f, -0.008f);
+            var pullPts = SampleCatmullRom([r0, r1, r2, tiePos], 8);
+            var pw = Enumerable.Range(0, 9).Select(i => 0.036f * (1f - 0.55f * (i / 8f))).ToArray();
+            var pt = Enumerable.Range(0, 9).Select(i => 0.010f * (1f - 0.45f * (i / 8f))).ToArray();
+            var ptw = new float[9];
+            AddRibbonLock(mainMb, pullPts, pw, pt, ptw, (k % 4) * 0.25f, (k % 4) * 0.25f + 0.25f, sc, _ => new Skin4(headBone, 1f, 0, 0, 0, 0, 0, 0));
+        }
+
+        // 16 sculpted cascading ponytail ribbon locks arranged in a 3D rounded teardrop cylindrical bundle
+        // (~22cm lush rounded mid-width, ZERO 50cm flat fan wall!) + 4 airy sweeping accent wisps past mid-thigh!
+        int outerRingCount = Math.Max(8, lockCount * 5 / 8); // 10 locks in rounded outer teardrop shell
+        int innerCoreCount = lockCount - outerRingCount;      // 6 locks in lush inner volume core
+        for (int i = 0; i < lockCount; i++)
+        {
+            bool outerRing = i < outerRingCount;
+            float ringA = outerRing
+                ? MathF.Tau * i / outerRingCount
+                : MathF.Tau * (i - outerRingCount + 0.5f) / Math.Max(1, innerCoreCount);
+            float cosA = MathF.Cos(ringA); // +/- X around cylindrical teardrop
+            float sinA = MathF.Sin(ringA); // +/- Z depth around cylindrical teardrop
+            bool wispyAccent = outerRing && (i % 3 == 0);
+
+            float vary = 1f + ((float)rng.NextDouble() - 0.5f) * Math.Clamp(bk.Vary, 0.08f, 0.22f);
+            float len = baseLen * (wispyAccent ? 1.09f : outerRing ? 0.96f : 0.90f) * vary;
+            float tipY = tiePos.Y - len;
+
+            // Sculpted rounded teardrop radius profile: tight at high tie -> lush rounded fullness at shoulder/mid-back -> graceful airy tapered tips!
+            float radScale = outerRing ? 1.0f : 0.52f;
+            float rxArch = 0.036f * radScale;
+            float rxUpper = 0.095f * radScale;
+            float rxMid = (wispyAccent ? 0.132f : 0.110f) * radScale;
+            float rxTip = (wispyAccent ? 0.155f : 0.088f) * radScale;
+
+            float rzArch = 0.030f * radScale;
+            float rzUpper = 0.064f * radScale;
+            float rzMid = 0.072f * radScale;
+            float rzTip = 0.056f * radScale;
+
+            // Flowing centerline arching back from high crown tie & draping gracefully clear of torso & bunny pom-tail
+            float zC0 = tiePos.Z - 0.012f;
+            float zC1 = tiePos.Z - 0.082f;
+            float zC2 = tiePos.Z - 0.165f;
+            float zC3 = tiePos.Z - 0.215f;
+            float zC4 = tiePos.Z - 0.195f;
+            float zC5 = tiePos.Z - 0.165f;
+
+            V p0 = tiePos + new V(cosA * 0.014f, 0.005f, sinA * 0.012f - 0.006f);
+            V p1 = new(cosA * rxArch, tiePos.Y + 0.044f * (0.65f + 0.35f * MathF.Max(0f, -sinA)), zC1 + sinA * rzArch);
+            V p2 = new(cosA * rxUpper, float.Lerp(tiePos.Y, tipY, 0.22f), zC2 + sinA * rzUpper);
+            V p3 = new(cosA * rxMid, float.Lerp(tiePos.Y, tipY, 0.52f), zC3 + sinA * rzMid);
+            V p4 = new(cosA * (rxMid * 0.96f), float.Lerp(tiePos.Y, tipY, 0.78f), zC4 + sinA * rzTip);
+            V p5 = new(cosA * rxTip, tipY, zC5 + sinA * rzTip + (wispyAccent ? 0.025f : 0f));
+
+            const int segs = 26;
+            var pts = SampleCatmullRom([p0, p1, p2, p3, p4, p5], segs);
+            for (int k = 1; k <= segs; k++)
+            {
+                float vf = (float)k / segs;
+                float wave = MathF.Sin(vf * MathF.Tau * 1.2f + i * 0.8f) * (wispyAccent ? 0.016f : 0.009f) * vf;
+                pts[k] += new V(wave, 0f, MathF.Cos(vf * MathF.Tau + i * 0.5f) * 0.007f * vf);
+                pts[k] = PushOutsideSkull(pts[k], m, 0.016f);
+                pts[k] = PushOutsideBody(pts[k], m, 0.036f);
+            }
+
+            float lockW = baseW * (wispyAccent ? 0.86f : outerRing ? 1.06f : 0.95f);
+            var ws = new float[segs + 1];
+            var ts = new float[segs + 1];
+            var tws = new float[segs + 1];
+            for (int k = 0; k <= segs; k++)
+            {
+                float vf = (float)k / segs;
+                float rootRamp = Math.Clamp(0.32f + vf * 3.0f, 0.32f, 1.06f);
+                float taper = 1f - MathF.Pow(Math.Clamp((vf - 0.14f) / 0.86f, 0f, 1f), wispyAccent ? 2.4f : 3.2f);
+                ws[k] = lockW * rootRamp * taper;
+                ts[k] = baseT * (0.58f + 0.42f * MathF.Sin(vf * MathF.PI * 0.85f)) * (1f - MathF.Pow(vf, 2.8f));
+                tws[k] = cosA * 0.22f * vf;
+            }
+
+            var chain = ClosestChain(chains, cosA * 0.65f);
+            float u0 = (i % 4) * 0.25f;
+            V bundleCenter = new(0f, float.Lerp(tiePos.Y, tipY, 0.45f), zC3 + 0.04f);
+            AddRibbonLock(mainMb, pts, ws, ts, tws, u0, u0 + 0.25f, bundleCenter, vf => SmoothSkinToChain(headBone, chain, vf));
+        }
+    }
+
+    static List<ChainInfo> BuildTwintailChains(Rig rig, HairSpec spec, BodyMetrics m)
+    {
+        // 2 x (3 x 4) voluminous arched sweeping twin-tail bone chains: twintail_l_0..2 & twintail_r_0..2
+        int segCount = Math.Clamp(spec.Springs.Segments, 3, 5);
+        float len = Math.Clamp(spec.Back.Length, 0.55f, 1.05f);
+        V sc = m.SkullCenter;
+        var chains = new List<ChainInfo>(6);
+
+        for (int side = 1; side >= -1; side -= 2)
+        {
+            string tag = side > 0 ? "l" : "r";
+            V tiePos = new(side * (m.SkullRx + 0.022f), m.CrownY - 0.022f, sc.Z - 0.018f);
+
+            float[] zOffs = [0.032f, -0.022f, -0.080f];
+            float[] xBoosts = [0.055f, 0.095f, 0.035f];
+
+            for (int c = 0; c < 3; c++)
+            {
+                string cName = $"twintail_{tag}_{c}";
+                var bIndices = new int[segCount];
+                var bPositions = new V[segCount];
+                var bNames = new string[segCount];
+                string parentName = "head";
+                V parentWorld = m.Bone("head");
+
+                for (int s = 0; s < segCount; s++)
+                {
+                    float frac = (s + 1f) / segCount;
+                    float archUp = 0.080f * MathF.Sin(Math.Clamp(frac * 1.45f, 0f, 1f) * MathF.PI) * (1f - frac * 0.68f);
+                    // Lush billowing S-wave outward sweep (widest around elbow/waist with graceful outward flare at tips!)
+                    float sWave = 0.090f * MathF.Sin(frac * MathF.PI * 1.15f) + 0.125f * frac * frac;
+                    float outX = side * ((0.140f + xBoosts[c]) * MathF.Sin(MathF.Pow(frac, 0.62f) * MathF.PI * 0.58f) + sWave);
+                    float dropY = len * 0.86f * MathF.Pow(frac, 1.24f) - archUp;
+                    float sweepZ = -0.055f * MathF.Sin(frac * MathF.PI * 0.85f) + zOffs[c] * MathF.Pow(frac, 0.72f);
+
+                    V pos = new(tiePos.X + outX, tiePos.Y - dropY, tiePos.Z + sweepZ);
+                    string bName = $"{cName}_{s}";
+                    int idx = rig.Base.Count;
+                    rig.Base.Add(new Joint(bName, parentName, pos - parentWorld));
+                    rig.Rest[bName] = pos;
+
+                    bIndices[s] = idx;
+                    bPositions[s] = pos;
+                    bNames[s] = bName;
+                    parentName = bName;
+                    parentWorld = pos;
+                }
+
+                float keyAz = side * (0.4f + c * 0.6f);
+                chains.Add(new ChainInfo(cName, keyAz, bIndices, bPositions, tiePos.Y, bPositions[^1].Y));
+                rig.Springs.Add(new SpringChain
+                {
+                    Name = cName,
+                    Bones = bNames,
+                    Stiffness = Math.Clamp(spec.Springs.Stiffness, 0.50f, 0.75f),
+                    Drag = Math.Clamp(spec.Springs.Drag, 0.30f, 0.50f),
+                    Gravity = Math.Clamp(spec.Springs.Gravity, 0.22f, 0.42f),
+                    Radius = 0.022f,
+                    MaxAngle = 15f
+                });
+            }
+        }
+        return chains;
+    }
+
+    static void GenerateTwintails(Rig rig, MeshBuilder mainMb, HairSpec spec, BodyMetrics m, int headBone, List<ChainInfo> chains, Random rng)
+    {
+        var bk = spec.Back;
+        int locksPerTail = Math.Clamp(bk.Count, 10, 14);
+        float baseLen = Math.Clamp(bk.Length, 0.58f, 1.02f);
+        float baseW = Math.Clamp(bk.Width, 0.048f, 0.088f);
+        float baseT = Math.Clamp(bk.Thick, 0.015f, 0.026f);
+        V sc = m.SkullCenter;
+
+        // Sculpted crimson-and-white ruffled scrunchies at both high crown twin-tail ties!
+        var scrunRedMb = new MeshBuilder();
+        var scrunWhiteMb = new MeshBuilder();
+        int redRgb = RecipeColor.Parse(spec.TieColor, 0xB81D32);
+        int whiteRgb = RecipeColor.Parse(spec.TieAccentColor, 0xF5F6FA);
+
+        for (int side = 1; side >= -1; side -= 2)
+        {
+            V tiePos = new(side * (m.SkullRx + 0.022f), m.CrownY - 0.022f, sc.Z - 0.018f);
+            V tieDir = V.Normalize(new V(side * 0.85f, 0.52f, -0.10f));
+            V tieUp = V.Normalize(V.Cross(V.UnitZ, tieDir));
+            V tieFwd = V.Normalize(V.Cross(tieDir, tieUp));
+
+            scrunRedMb.AddTorus(tiePos, tieUp, tieFwd, 0.032f, 0.013f, 24, 10, headBone);
+            AddRuffledRing(scrunWhiteMb, tiePos + tieDir * 0.012f, tieDir, tieUp, tieFwd, 0.034f, 0.020f, 14, headBone);
+            AddRuffledRing(scrunWhiteMb, tiePos - tieDir * 0.008f, tieDir, tieUp, tieFwd, 0.030f, 0.015f, 14, headBone);
+
+            mainMb.AddSphere(tiePos + tieDir * 0.022f, 0.034f, 0.034f, 0.034f, 8, 10, headBone, new Vector2(0.5f, 0.05f));
+
+            // 14 huge billowing outward S-wave twin-tail plumes per side (cloud-like volume + dramatic flared curved tips!)
+            int countPerTail = Math.Max(14, locksPerTail);
+            for (int i = 0; i < countPerTail; i++)
+            {
+                float ringA = MathF.Tau * i / countPerTail;
+                float cosA = MathF.Cos(ringA);
+                float sinA = MathF.Sin(ringA);
+                bool outerSweep = i % 2 == 0;
+                float vary = 1f + ((float)rng.NextDouble() - 0.5f) * Math.Clamp(bk.Vary, 0.10f, 0.24f);
+                float len = baseLen * (outerSweep ? 1.04f : 0.86f) * vary;
+
+                // Dramatic lush S-curve plume: graceful rounded arch -> billowing wide waist fullness -> flared sweeping curled tips!
+                float archH = 0.072f + 0.028f * sinA + (outerSweep ? 0.020f : 0f);
+                float upperOutX = 0.165f + 0.048f * (0.5f + 0.5f * sinA) + (outerSweep ? 0.032f : 0f);
+                float waistBillowX = upperOutX + 0.115f + (outerSweep ? 0.065f : 0.018f) + 0.035f * sinA;
+                float tipFlareX = waistBillowX + (outerSweep ? 0.115f : 0.042f) + 0.040f * MathF.Max(0f, sinA);
+                float zSpread = cosA * 0.095f - 0.030f;
+                float tipCurlZ = cosA * 0.115f + (outerSweep ? 0.035f : -0.025f);
+
+                V p0 = tiePos + tieFwd * (cosA * 0.015f) + tieUp * (sinA * 0.015f);
+                V p0b = tiePos + new V(side * (upperOutX * 0.24f), archH * 0.74f, zSpread * 0.20f - 0.010f);
+                V p1 = tiePos + new V(side * (upperOutX * 0.58f), archH, zSpread * 0.42f - 0.018f);
+                V p2 = tiePos + new V(side * (upperOutX * 1.04f), -len * 0.16f + archH * 0.30f, zSpread * 0.76f - 0.034f);
+                V p3 = tiePos + new V(side * (waistBillowX * 0.94f), -len * 0.52f, zSpread * 1.08f - 0.046f);
+                V p4 = tiePos + new V(side * (waistBillowX * 1.12f), -len * 0.80f, tipCurlZ * 0.88f - 0.024f);
+                V p5 = tiePos + new V(side * tipFlareX, -len * 0.98f + (outerSweep ? 0.028f : 0f), tipCurlZ);
+
+                const int segs = 30;
+                var pts = SampleCatmullRom([p0, p0b, p1, p2, p3, p4, p5], segs);
+                for (int k = 1; k <= segs; k++)
+                {
+                    float vf = (float)k / segs;
+                    // Flowing billowing S-wave ribbon curl across mid-to-tip!
+                    float sRipple = MathF.Sin(vf * MathF.Tau * 1.15f + i * 0.75f) * 0.024f * MathF.Pow(vf, 1.15f);
+                    pts[k] += new V(side * sRipple * 0.85f, 0f, MathF.Cos(vf * MathF.Tau + i * 0.6f) * 0.018f * vf);
+                }
+
+                float lockW = baseW * (outerSweep ? 1.24f : 1.06f);
+                var ws = new float[segs + 1];
+                var ts = new float[segs + 1];
+                var tws = new float[segs + 1];
+                for (int k = 0; k <= segs; k++)
+                {
+                    float vf = (float)k / segs;
+                    // Lush voluminous mid-body plume swelling around elbow/waist before tapering into graceful anime tips!
+                    float swell = Math.Clamp(0.38f + MathF.Sin(MathF.Pow(vf, 0.78f) * MathF.PI * 0.86f) * 0.95f, 0.38f, 1.32f);
+                    float taper = 1f - MathF.Pow(Math.Clamp((vf - 0.18f) / 0.82f, 0f, 1f), 2.8f);
+                    ws[k] = lockW * swell * taper;
+                    ts[k] = baseT * (0.62f + 0.45f * MathF.Sin(vf * MathF.PI * 0.82f)) * (1f - MathF.Pow(vf, 2.7f));
+                    tws[k] = side * 0.42f * vf;
+                }
+
+                int chainSub = cosA > 0.33f ? 0 : cosA < -0.33f ? 2 : 1;
+                int chainIdx = (side > 0 ? 0 : 3) + chainSub;
+                var chain = chains[Math.Clamp(chainIdx, 0, chains.Count - 1)];
+                float u0 = (i % 4) * 0.25f;
+                V refC = tiePos + new V(side * 0.22f, -len * 0.42f, 0.02f);
+                AddRibbonLock(mainMb, pts, ws, ts, tws, u0, u0 + 0.25f, refC, vf => SmoothSkinToChain(headBone, chain, vf));
+            }
+        }
+
+        var redStyle = new MaterialStyle { Roughness = 0.42f, Specular = 0.35f, Sheen = 0.60f, SheenColor = 0xFF889A, Rim = 0.45f, ShadowTint = RecipeColor.Scale(redRgb, 0.50f) };
+        var whiteStyle = new MaterialStyle { Roughness = 0.55f, Specular = 0.18f, Sheen = 0.62f, SheenColor = 0xFFFFFF, Rim = 0.40f, ShadowTint = 0xB8C0D0 };
+        rig.Parts.Add(scrunRedMb.ToSurface("acc_twintail_scrunchie_red", "Accessories", redRgb, redStyle, recomputeNormals: true));
+        rig.Parts.Add(scrunWhiteMb.ToSurface("acc_twintail_scrunchie_lace", "Accessories", whiteRgb, whiteStyle, twoSided: true, recomputeNormals: true));
+    }
+
+    static void AddRuffledRing(MeshBuilder mb, V center, V axisDir, V axisU, V axisV, float innerR, float frillW, int ruffles, int bone)
+    {
+        int segs = ruffles * 4;
+        int baseV = mb.Vertices.Count;
+        for (int i = 0; i <= segs; i++)
+        {
+            float u = (float)i / segs;
+            float a = u * MathF.Tau;
+            float wave = MathF.Sin(u * ruffles * MathF.Tau);
+            V rad = axisU * MathF.Cos(a) + axisV * MathF.Sin(a);
+            V pIn = center + rad * innerR;
+            V pOut = center + rad * (innerR + frillW * (0.78f + 0.25f * MathF.Abs(wave))) + axisDir * (wave * 0.009f);
+            mb.AddVertex(pIn, rad, new Vector2(u, 0f), bone);
+            mb.AddVertex(pOut, V.Normalize(rad + axisDir * (wave * 0.5f)), new Vector2(u, 1f), bone);
+        }
+        for (int i = 0; i < segs; i++)
+        {
+            int k = baseV + i * 2;
+            mb.AddQuad(k, k + 1, k + 3, k + 2);
         }
     }
 
@@ -504,7 +878,8 @@ public static class HairGenerator
         float uMin,
         float uMax,
         V refCenter,
-        Func<float, Skin4> skinAtV)
+        Func<float, Skin4> skinAtV,
+        float vScale = 1f)
     {
         int n = pts.Length - 1;
         if (n < 2) return;
@@ -569,7 +944,7 @@ public static class HairGenerator
             for (int j = 0; j < cs; j++)
             {
                 float u = uMin + (uMax - uMin) * uFrac[j];
-                mb.AddVertex(p + ringOffsets[j], ringNormals[j], new Vector2(u, vf),
+                mb.AddVertex(p + ringOffsets[j], ringNormals[j], new Vector2(u, vf * vScale),
                     sk.B0, sk.W0, sk.B1, sk.W1, sk.B2, sk.W2, sk.B3, sk.W3);
             }
         }

@@ -268,6 +268,49 @@ public static class AnimeShader
         return LerpArgb256(top, bot, ty);
     }
 
+    // Alpha-aware bilinear sampler for MASK / BLEND lattice textures (fishnet tights, lace, lashes):
+    // interpolates alpha cleanly while weighting RGB strictly by texel alpha so transparent pixels
+    // NEVER bleed white or wrong-color halos into fine dark fishnet threads.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static int SampleBilinearAlphaAware(Surface part, Vector2 uv)
+    {
+        int w = part.W, h = part.H;
+        var pixels = part.Pixels!;
+        float u = uv.X, v = uv.Y;
+        if (part.LinearClamp)
+        {
+            u = Math.Clamp(u, 0f, 1f);
+            v = Math.Clamp(v, 0f, 1f);
+        }
+        else
+        {
+            if (u < 0f || u > 1f) u -= MathF.Floor(u);
+            if (v < 0f || v > 1f) v -= MathF.Floor(v);
+        }
+        float fx = Math.Clamp(u * w - 0.5f, 0f, w - 1);
+        float fy = Math.Clamp(v * h - 0.5f, 0f, h - 1);
+        int x0 = (int)fx, y0 = (int)fy;
+        int x1 = x0 + 1 < w ? x0 + 1 : x0;
+        int y1 = y0 + 1 < h ? y0 + 1 : y0;
+        float tx = fx - x0, ty = fy - y0;
+        float w00 = (1f - tx) * (1f - ty), w10 = tx * (1f - ty), w01 = (1f - tx) * ty, w11 = tx * ty;
+        int row0 = y0 * w, row1 = y1 * w;
+        int c00 = pixels[row0 + x0], c10 = pixels[row0 + x1];
+        int c01 = pixels[row1 + x0], c11 = pixels[row1 + x1];
+
+        int a00 = c00 >>> 24, a10 = c10 >>> 24, a01 = c01 >>> 24, a11 = c11 >>> 24;
+        float aOut = w00 * a00 + w10 * a10 + w01 * a01 + w11 * a11;
+        if (aOut < 0.5f) return 0;
+
+        float wa00 = w00 * a00, wa10 = w10 * a10, wa01 = w01 * a01, wa11 = w11 * a11;
+        float invWa = 1f / (wa00 + wa10 + wa01 + wa11);
+        int r = Math.Clamp((int)((((c00 >> 16) & 255) * wa00 + ((c10 >> 16) & 255) * wa10 + ((c01 >> 16) & 255) * wa01 + ((c11 >> 16) & 255) * wa11) * invWa + 0.5f), 0, 255);
+        int g = Math.Clamp((int)((((c00 >> 8) & 255) * wa00 + ((c10 >> 8) & 255) * wa10 + ((c01 >> 8) & 255) * wa01 + ((c11 >> 8) & 255) * wa11) * invWa + 0.5f), 0, 255);
+        int b = Math.Clamp((int)(((c00 & 255) * wa00 + (c10 & 255) * wa10 + (c01 & 255) * wa01 + (c11 & 255) * wa11) * invWa + 0.5f), 0, 255);
+        int a = Math.Clamp((int)(aOut + 0.5f), 0, 255);
+        return (a << 24) | (r << 16) | (g << 8) | b;
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int SampleNearest(Surface part, Vector2 uv)
     {
@@ -367,17 +410,18 @@ public static class AnimeShader
         }
         else if (look == RenderLook.Anime)
         {
-            float shift = mat.IsSkin ? mat.ShadowShift * 0.45f : mat.ShadowShift;
+            // Sculpted underbust & lower-curve fullness: gently nudges downward-facing skin curves (n.Y < -0.20)
+            // into warm peach-rose / mahogany shadow so curved bust, glutes & collarbones read with rich 3D volume.
+            float underBias = mat.IsSkin ? SmoothStep(-0.20f, -0.70f, n.Y) * 0.24f : 0f;
+            float shift = (mat.IsSkin ? mat.ShadowShift * 0.45f : mat.ShadowShift) - underBias;
             float t = ndotl + shift;
             float cel = mat.IsSkin ? SmoothStep(-0.02f, 0.085f, t) : SmoothStep(-0.025f, 0.045f, t);
             litWeight = cel;
 
-            V shadowTint = mat.HasExplicitShadowTint
-                ? mat.ShadowTint
-                : AutoShadowTint(albedo, mat.IsSkin);
+            V shadowTint = ResolveAdaptiveShadowTint(albedo, mat);
 
             if (mat.IsSkin)
-                shadowTint = new(shadowTint.X * 0.95f, shadowTint.Y * 0.90f, shadowTint.Z * 0.92f);
+                shadowTint = new(shadowTint.X * 0.95f, shadowTint.Y * 0.90f, shadowTint.Z * 0.91f);
 
             float depthScale = Math.Clamp(light.ShadowDepth / 0.76f, 0.60f, 1.12f);
             V effShadowTint = new(
@@ -390,6 +434,12 @@ public static class AnimeShader
 
             float litGrad = 0.94f + 0.075f * Math.Clamp(ndotl, 0f, 1f);
             V litCol = albedo * light.KeyColor * litGrad;
+            if (mat.IsSkin)
+            {
+                // Luminous upper-bust / shoulder / collarbone dome volume lift (keeps curved anime skin plush, never flat).
+                float upperDome = SmoothStep(0.16f, 0.72f, n.Y) * SmoothStep(0.12f, 0.78f, ndotl) * SmoothStep(0.18f, 0.72f, ndotv);
+                litCol += (albedo * 0.35f + light.KeyColor * 0.65f) * (upperDome * 0.055f);
+            }
             color = V.Lerp(shadowCol, litCol, cel);
 
             // Hemisphere IBL, ground bounce & core-shadow crescent right at the terminator.
@@ -406,13 +456,14 @@ public static class AnimeShader
             }
 
             // Glossy Blinn-Phong / stylized GGX specular, anisotropic brushed metal & metallic sheen.
-            if (mat.Specular > 0.005f || mat.Metallic > 0.005f || mat.Anisotropy > 0.01f)
+            if (mat.Specular > 0.005f || mat.Metallic > 0.005f || (mat.Anisotropy > 0.01f && mat.RenderLayer != 1))
             {
                 V half = V.Normalize(light.KeyDir + viewDir);
                 float ndoth = Math.Max(0f, V.Dot(n, half));
                 float rawSpec = MathF.Pow(ndoth, mat.SpecPow);
 
-                if (mat.Anisotropy > 0.01f)
+                // Apply brushed-metal anisotropy strictly to hardware/non-hair surfaces (prevents chrome bevel streaks on hair ribbons).
+                if (mat.Anisotropy > 0.01f && mat.RenderLayer != 1)
                 {
                     V tangent = V.Normalize(V.Cross(n, MathF.Abs(n.Y) < 0.95f ? V.UnitY : V.UnitX));
                     V bitangent = V.Cross(n, tangent);
@@ -426,9 +477,32 @@ public static class AnimeShader
                     rawSpec = float.Lerp(rawSpec, MathF.Max(rawSpec, anisoSpec), mat.Anisotropy * 0.85f);
                 }
 
-                float stylized = 0.52f * SmoothStep(0.26f, 0.44f, rawSpec) + 0.48f * rawSpec;
-                float specAmt = stylized * mat.Specular * (0.40f + 0.60f * cel);
-                V specCol = V.Lerp(light.KeyColor, albedo * 1.45f + new V(0.12f), mat.Metallic);
+                // Dual-lobe satin skin sheen for glossy bronze skin (pvNJR dark-studio look: silky shoulder + thigh rolloff + crisp core);
+                // soft cohesive sheen for hair; crisp cel-stepped gloss for latex, leather, patent pumps & metallic hardware.
+                float specAmt;
+                V specCol;
+                if (mat.IsSkin && mat.Specular > 0.14f)
+                {
+                    float broadPow = MathF.Max(7.5f, mat.SpecPow * 0.12f);
+                    V fillHalf = V.Normalize(V.Normalize(new V(-0.16f, 0.14f, 0.98f)) + viewDir);
+                    float thighSatin = MathF.Pow(Math.Max(0f, V.Dot(n, fillHalf)), 11.5f) * 0.26f;
+                    float satinLobe = MathF.Pow(ndoth, broadPow) * 0.44f + rawSpec * 0.66f + thighSatin;
+                    specAmt = satinLobe * mat.Specular * (0.36f + 0.64f * cel);
+                    specCol = V.Lerp(light.KeyColor, albedo * 1.18f + new V(0.28f), 0.36f);
+                }
+                else if (mat.RenderLayer == 1)
+                {
+                    // Silky smooth non-faceted hair specular (no chrome edge spikes on bangs/ponytail).
+                    float hairSpec = MathF.Pow(ndoth, MathF.Min(mat.SpecPow, 48f));
+                    specAmt = hairSpec * mat.Specular * 0.55f * (0.45f + 0.55f * cel);
+                    specCol = V.Lerp(light.KeyColor, albedo * 1.25f + new V(0.20f), 0.45f);
+                }
+                else
+                {
+                    float stylized = 0.52f * SmoothStep(0.26f, 0.44f, rawSpec) + 0.48f * rawSpec;
+                    specAmt = stylized * mat.Specular * (0.40f + 0.60f * cel);
+                    specCol = V.Lerp(light.KeyColor, albedo * 1.45f + new V(0.12f), mat.Metallic);
+                }
                 color += specCol * specAmt;
 
                 if (rawSpec > 0.82f && mat.Specular > 0.55f)
@@ -460,20 +534,27 @@ public static class AnimeShader
         else // RenderLook.Soft
         {
             float halfLambert = ndotl * 0.5f + 0.5f;
-            float softRamp = SmoothStep(0.24f, 0.78f, halfLambert + mat.ShadowShift * 0.32f);
+            float underBiasSoft = mat.IsSkin ? SmoothStep(-0.20f, -0.70f, n.Y) * 0.18f : 0f;
+            float softRamp = SmoothStep(0.24f, 0.78f, halfLambert + mat.ShadowShift * 0.32f - underBiasSoft);
             litWeight = softRamp;
 
-            V shadowTint = mat.HasExplicitShadowTint
-                ? mat.ShadowTint
-                : AutoShadowTint(albedo, mat.IsSkin);
+            V shadowTint = ResolveAdaptiveShadowTint(albedo, mat);
 
+            float skinLumSoft = 0.2126f * albedo.X + 0.7152f * albedo.Y + 0.0722f * albedo.Z;
+            float tanLift = 1f - SmoothStep(0.42f, 0.76f, skinLumSoft);
+            V softSkinFloor = V.Lerp(new V(0.89f, 0.72f, 0.74f), new V(0.76f, 0.53f, 0.45f), tanLift);
             V softShadowTint = mat.IsSkin
-                ? V.Lerp(shadowTint, new V(0.89f, 0.72f, 0.74f), 0.15f)
+                ? V.Lerp(shadowTint, softSkinFloor, 0.15f)
                 : V.Lerp(shadowTint, new V(0.86f, 0.85f, 0.94f), 0.18f);
 
             V shadowCol = albedo * softShadowTint * light.Ambient;
             float litGrad = 0.92f + 0.08f * Math.Clamp(ndotl, 0f, 1f);
             V litCol = albedo * light.KeyColor * litGrad;
+            if (mat.IsSkin)
+            {
+                float upperDome = SmoothStep(0.16f, 0.72f, n.Y) * SmoothStep(0.12f, 0.78f, ndotl) * SmoothStep(0.18f, 0.72f, ndotv);
+                litCol += (albedo * 0.35f + light.KeyColor * 0.65f) * (upperDome * 0.050f);
+            }
             color = V.Lerp(shadowCol, litCol, softRamp);
 
             if (rs.BounceStrength > 0.005f)
@@ -488,13 +569,13 @@ public static class AnimeShader
                 color += albedo * light.BounceColor * (backBounce * 0.20f * bStr);
             }
 
-            if (mat.Specular > 0.005f || mat.Metallic > 0.005f || mat.Anisotropy > 0.01f)
+            if (mat.Specular > 0.005f || mat.Metallic > 0.005f || (mat.Anisotropy > 0.01f && mat.RenderLayer != 1))
             {
                 V half = V.Normalize(light.KeyDir + viewDir);
                 float ndoth = Math.Max(0f, V.Dot(n, half));
                 float rawSpec = MathF.Pow(ndoth, mat.SpecPow * 0.78f);
 
-                if (mat.Anisotropy > 0.01f)
+                if (mat.Anisotropy > 0.01f && mat.RenderLayer != 1)
                 {
                     V tangent = V.Normalize(V.Cross(n, MathF.Abs(n.Y) < 0.95f ? V.UnitY : V.UnitX));
                     V bitangent = V.Cross(n, tangent);
@@ -507,8 +588,28 @@ public static class AnimeShader
                     rawSpec = float.Lerp(rawSpec, MathF.Max(rawSpec, anisoSpec), mat.Anisotropy * 0.80f);
                 }
 
-                float specAmt = rawSpec * mat.Specular * (0.42f + 0.58f * softRamp) * 0.82f;
-                V specCol = V.Lerp(light.KeyColor, albedo * 1.35f + new V(0.10f), mat.Metallic);
+                float specAmt;
+                V specCol;
+                if (mat.IsSkin && mat.Specular > 0.14f)
+                {
+                    float broadPow = MathF.Max(7.5f, mat.SpecPow * 0.12f);
+                    V fillHalf = V.Normalize(V.Normalize(new V(-0.16f, 0.14f, 0.98f)) + viewDir);
+                    float thighSatin = MathF.Pow(Math.Max(0f, V.Dot(n, fillHalf)), 11.5f) * 0.24f;
+                    float satinLobe = MathF.Pow(ndoth, broadPow) * 0.40f + rawSpec * 0.64f + thighSatin;
+                    specAmt = satinLobe * mat.Specular * (0.38f + 0.62f * softRamp);
+                    specCol = V.Lerp(light.KeyColor, albedo * 1.16f + new V(0.26f), 0.36f);
+                }
+                else if (mat.RenderLayer == 1)
+                {
+                    float hairSpec = MathF.Pow(ndoth, MathF.Min(mat.SpecPow * 0.75f, 40f));
+                    specAmt = hairSpec * mat.Specular * 0.50f * (0.45f + 0.55f * softRamp);
+                    specCol = V.Lerp(light.KeyColor, albedo * 1.25f + new V(0.20f), 0.45f);
+                }
+                else
+                {
+                    specAmt = rawSpec * mat.Specular * (0.42f + 0.58f * softRamp) * 0.82f;
+                    specCol = V.Lerp(light.KeyColor, albedo * 1.35f + new V(0.10f), mat.Metallic);
+                }
                 color += specCol * specAmt;
 
                 if (rawSpec > 0.84f && mat.Specular > 0.55f)
@@ -614,43 +715,73 @@ public static class AnimeShader
         return PackRgb(color);
     }
 
+    // Resolves skin-tone-adaptive shadow tint: fair porcelain gets warm peach-rose,
+    // while warm tan & rich bronze skin tones get deep warm mahogany/terracotta (never chalky pink or grey!).
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    static V ResolveAdaptiveShadowTint(V albedo, in PreparedMaterial mat)
+    {
+        if (!mat.HasExplicitShadowTint)
+            return AutoShadowTint(albedo, mat.IsSkin);
+
+        if (mat.IsSkin)
+        {
+            float lum = 0.2126f * albedo.X + 0.7152f * albedo.Y + 0.0722f * albedo.Z;
+            float tanFactor = 1f - SmoothStep(0.44f, 0.76f, lum);
+            // If a tan/bronze skin surface still carries a pale-pink default shadow tint (B >= G * 0.96),
+            // adaptively shift it to rich warm mahogany/terracotta.
+            if (tanFactor > 0.05f && mat.ShadowTint.Z >= mat.ShadowTint.Y * 0.95f)
+            {
+                V mahogany = new(0.75f, 0.51f, 0.42f);
+                return V.Lerp(mat.ShadowTint, mahogany, tanFactor * 0.82f);
+            }
+        }
+        return mat.ShadowTint;
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     static V AutoShadowTint(V albedo, bool isSkin)
     {
-        if (isSkin || (albedo.X > albedo.Y && albedo.Y >= albedo.Z * 0.88f && albedo.X > 0.58f && (albedo.X - albedo.Z) < 0.45f))
-            return new(0.86f, 0.63f, 0.66f);
+        bool warmSkin = isSkin || (albedo.X > albedo.Y && albedo.Y >= albedo.Z * 0.82f && albedo.X > 0.32f && (albedo.X - albedo.Z) < 0.52f);
+        if (warmSkin)
+        {
+            float lum = 0.2126f * albedo.X + 0.7152f * albedo.Y + 0.0722f * albedo.Z;
+            float tanFactor = 1f - SmoothStep(0.42f, 0.76f, lum);
+            // Fair skin -> warm peach-rose (0.86, 0.63, 0.66); tan/bronze skin -> warm mahogany/terracotta (0.74, 0.50, 0.41).
+            return V.Lerp(new V(0.86f, 0.63f, 0.66f), new V(0.74f, 0.50f, 0.41f), tanFactor);
+        }
         return new(0.68f, 0.67f, 0.81f);
     }
 
-    // Single crisp jagged anime angel-ring crown highlight band.
+    // Single cohesive silky anime angel-ring crown highlight band (smoothed against facet bevel jitter on bangs).
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     static V HairRingHighlight(V albedo, V n, float ndotv, float litFactor, in PreparedMaterial mat, bool crisp)
     {
-        if (n.Z < 0.06f || n.Y < 0.04f || n.Y > 0.72f) return default;
-        float envelope = SmoothStep(0.06f, 0.28f, n.Z) * SmoothStep(0.04f, 0.16f, n.Y) * (1f - SmoothStep(0.54f, 0.72f, n.Y));
+        if (n.Z < 0.10f || n.Y < 0.08f || n.Y > 0.70f) return default;
+        float envelope = SmoothStep(0.10f, 0.34f, n.Z) * SmoothStep(0.08f, 0.20f, n.Y) * (1f - SmoothStep(0.52f, 0.70f, n.Y));
 
-        float az = MathF.Atan2(n.X, MathF.Max(0.12f, n.Z));
-        float phase = az * 8.5f;
+        // Gently dampen lateral normal jitter so beveled front bangs read as ONE silky cohesive halo band.
+        float az = MathF.Atan2(n.X * 0.82f, MathF.Max(0.22f, n.Z));
+        float phase = az * 6.5f;
         float zig1 = SawTriangleWave(phase);
-        float zig2 = SawTriangleWave(phase * 2.0f + 0.9f);
-        float bandPos = n.Y + zig1 * 0.050f + zig2 * 0.018f;
+        float zig2 = SawTriangleWave(phase * 1.9f + 0.8f);
+        float bandPos = n.Y + zig1 * 0.042f + zig2 * 0.012f;
 
-        float viewWeight = envelope * Math.Clamp(ndotv * 1.45f, 0.28f, 1.0f) * (0.45f + 0.55f * litFactor);
+        float viewWeight = envelope * Math.Clamp(ndotv * 1.35f, 0.25f, 1.0f) * (0.42f + 0.58f * litFactor);
         float d1 = MathF.Abs(bandPos - 0.36f);
         float ring1 = crisp
-            ? (1f - SmoothStep(0.020f, 0.048f, d1))
-            : (1f - SmoothStep(0.016f, 0.068f, d1)) * 0.78f;
+            ? (1f - SmoothStep(0.024f, 0.064f, d1))
+            : (1f - SmoothStep(0.020f, 0.076f, d1)) * 0.76f;
 
         float lum = 0.2126f * albedo.X + 0.7152f * albedo.Y + 0.0722f * albedo.Z;
-        float lumScale = 1f - 0.56f * SmoothStep(0.38f, 0.86f, lum);
-        V tint1 = V.Lerp(albedo * 1.28f + new V(0.28f), mat.HairRingColor, 0.78f);
-        V result = tint1 * (ring1 * mat.HairRing * viewWeight * 0.68f * lumScale);
+        float lumScale = 1f - 0.58f * SmoothStep(0.36f, 0.85f, lum);
+        V tint1 = V.Lerp(albedo * 1.24f + new V(0.22f), mat.HairRingColor, 0.72f);
+        V result = tint1 * (ring1 * mat.HairRing * viewWeight * 0.56f * lumScale);
 
         if (mat.HasSecondaryRing)
         {
             float d2 = MathF.Abs(bandPos - 0.312f);
-            float fringe = (1f - SmoothStep(0.010f, 0.028f, d2)) * (1f - ring1 * 0.60f);
-            result += mat.HairRingSecondary * (fringe * mat.HairRing * viewWeight * 0.46f * lumScale);
+            float fringe = (1f - SmoothStep(0.012f, 0.034f, d2)) * (1f - ring1 * 0.62f);
+            result += mat.HairRingSecondary * (fringe * mat.HairRing * viewWeight * 0.36f * lumScale);
         }
         return result;
     }
@@ -664,7 +795,8 @@ public static class AnimeShader
         return tri * 2f - 1f;
     }
 
-    // Post-raster G-buffer silhouette & interior crease ink outlines with skin-warm vs cloth-charcoal ink.
+    // Post-raster G-buffer silhouette & interior crease ink outlines with skin-warm vs cloth-charcoal ink
+    // plus crisp per-ribbon hair lock separation outlines for ponytails & twin-tails.
     public static void ApplyOutlines(
         int[] rgb,
         int[] hit,
@@ -672,6 +804,7 @@ public static class AnimeShader
         V[] normals,
         byte[] outlineMask,
         byte[] skinMask,
+        byte[]? layer,
         int[] partGroup,
         int w,
         int h,
@@ -687,15 +820,20 @@ public static class AnimeShader
         float maxDistSq = (widthPx + 0.35f) * (widthPx + 0.35f);
 
         V clothInkBase = UnpackRgb(settings.OutlineColor);
-        V skinInkBase = V.Lerp(UnpackRgb(0x4A2B2C), clothInkBase, 0.22f);
+        V fairSkinInk = V.Lerp(UnpackRgb(0x4A2B2C), clothInkBase, 0.22f);
+        V bronzeSkinInk = V.Lerp(UnpackRgb(0x281512), clothInkBase, 0.25f);
+        V silverHairInk = UnpackRgb(0x5E728C);
 
         float silMaxAlpha = softLook ? 0.68f : 0.96f;
         float depthMaxAlpha = softLook ? 0.44f : 0.84f;
+        float hairStrandAlpha = softLook ? 0.58f : 0.74f;
         float creaseMaxAlpha = softLook ? 0.16f : 0.60f;
         float partMaxAlpha = softLook ? 0.38f : 0.74f;
 
         float depthEdgeMin = softLook ? 0.024f : 0.015f;
         float depthEdgeMax = softLook ? 0.070f : 0.052f;
+        const float hairDepthMin = 0.006f;
+        const float hairDepthMax = 0.014f;
         float creaseDotHi = softLook ? 0.14f : 0.46f;
 
         var src = new int[rgb.Length];
@@ -715,6 +853,7 @@ public static class AnimeShader
                 V n0 = normals[i];
                 int g0 = partGroup[i];
                 bool isSkin = skinMask[i] != 0;
+                bool isHair = layer != null && layer[i] == 1;
 
                 float silEdge = 0f;
                 for (int dy = -radius; dy <= radius; dy++)
@@ -742,20 +881,70 @@ public static class AnimeShader
                 if (settings.InteriorOutlines && silEdge < 0.95f)
                 {
                     int step = Math.Max(1, (int)MathF.Round(scale));
-                    int[] offsets = [
-                        (x + step < w) ? i + step : i,
-                        (x - step >= 0) ? i - step : i,
-                        (y + step < h) ? i + step * w : i,
-                        (y - step >= 0) ? i - step * w : i
+                    (int ni, float ox, float oy)[] offsets = [
+                        (x + step < w ? i + step : i,  1f,  0f),
+                        (x - step >= 0 ? i - step : i, -1f,  0f),
+                        (y + step < h ? i + step * w : i, 0f, -1f),
+                        (y - step >= 0 ? i - step * w : i, 0f,  1f)
                     ];
 
-                    foreach (int ni in offsets)
+                    foreach (var (ni, ox, oy) in offsets)
                     {
                         if (ni == i) continue;
                         int nk = hit[ni];
                         if (nk == 0 || outlineMask[ni] == 0) continue;
 
+                        bool nbHair = layer != null && layer[ni] == 1;
+                        bool nbSkin = skinMask[ni] != 0;
                         float dz = d0 - depth[ni];
+
+                        // Crisp per-ribbon hair lock separation at >= 6mm depth jumps (ponytails & twin-tails)
+                        // without blotching smooth scalp domes.
+                        if (isHair && nbHair)
+                        {
+                            if (dz > hairDepthMin)
+                            {
+                                float s = SmoothStep(hairDepthMin, hairDepthMax, dz) * hairStrandAlpha;
+                                if (s > interiorEdge) interiorEdge = s;
+                            }
+                            if (d0 >= depth[ni] - 0.004f)
+                            {
+                                float dot = V.Dot(n0, normals[ni]);
+                                if (dot < 0.22f)
+                                {
+                                    float s = SmoothStep(0.22f, -0.25f, dot) * (hairStrandAlpha * 0.72f);
+                                    if (s > interiorEdge) interiorEdge = s;
+                                }
+                            }
+                            continue;
+                        }
+
+                        // Delicate skin-on-skin contour & concave valley ink: accentuates cleavage valleys,
+                        // underbust folds, and overlapping curved bust silhouettes while keeping convex cheeks clean!
+                        if (isSkin && nbSkin)
+                        {
+                            float skinDepthMin = softLook ? 0.018f : 0.012f;
+                            float skinDepthMax = softLook ? 0.052f : 0.040f;
+                            if (dz > skinDepthMin)
+                            {
+                                float s = SmoothStep(skinDepthMin, skinDepthMax, dz) * (softLook ? 0.46f : 0.78f);
+                                if (s > interiorEdge) interiorEdge = s;
+                            }
+                            if (MathF.Abs(dz) < 0.014f)
+                            {
+                                // Concavity test: opposing normals converging into a valley (cleavage/underbust) -> > 0;
+                                // smooth convex cheeks/foreheads -> <= 0 (zero unwanted face lines!).
+                                V dn = normals[ni] - n0;
+                                float concavity = -(dn.X * ox + dn.Y * oy);
+                                if (concavity > 0.36f)
+                                {
+                                    float s = SmoothStep(0.36f, 0.92f, concavity) * (softLook ? 0.36f : 0.56f);
+                                    if (s > interiorEdge) interiorEdge = s;
+                                }
+                            }
+                            continue;
+                        }
+
                         if (dz > depthEdgeMin)
                         {
                             float s = SmoothStep(depthEdgeMin, depthEdgeMax, dz) * depthMaxAlpha;
@@ -789,13 +978,37 @@ public static class AnimeShader
                 }
 
                 if (isSkin) interiorEdge *= 0.86f;
+                V pxCol = UnpackRgb(src[i]);
+                float pxLum = 0.2126f * pxCol.X + 0.7152f * pxCol.Y + 0.0722f * pxCol.Z;
+
+                // Albedo-adaptive hair-on-hair interior strand outlines: keep dark & orchid-lavender hair (Nyx)
+                // crisp violet-black while softening bright silver-white/ice-blue hair (Lyra, lum > 0.65)
+                // into cool silver-slate (zero black barcode striping!).
+                bool hairInteriorOnly = isHair && silEdge < 0.5f;
+                float lightHairMix = hairInteriorOnly ? SmoothStep(0.56f, 0.78f, pxLum) : 0f;
+                if (hairInteriorOnly && lightHairMix > 0.01f)
+                    interiorEdge *= float.Lerp(1.0f, 0.52f, lightHairMix);
+
                 float alpha = MathF.Max(silEdge * silMaxAlpha, interiorEdge);
                 if (alpha <= 0.01f) continue;
 
-                V pxCol = UnpackRgb(src[i]);
-                V targetInk = isSkin
-                    ? V.Lerp(skinInkBase, pxCol * 0.34f, silEdge > 0.5f ? 0.14f : 0.22f)
-                    : V.Lerp(clothInkBase, pxCol * 0.22f, silEdge > 0.5f ? 0.10f : 0.22f);
+                V targetInk;
+                if (isSkin)
+                {
+                    float tanInkMix = 1f - SmoothStep(0.42f, 0.74f, pxLum);
+                    V skinInk = V.Lerp(fairSkinInk, bronzeSkinInk, tanInkMix);
+                    targetInk = V.Lerp(skinInk, pxCol * 0.30f, silEdge > 0.5f ? 0.14f : 0.22f);
+                }
+                else if (hairInteriorOnly && lightHairMix > 0.01f)
+                {
+                    V darkHairInk = V.Lerp(clothInkBase, pxCol * 0.22f, 0.22f);
+                    V lightHairInk = V.Lerp(silverHairInk, pxCol * 0.46f, 0.42f);
+                    targetInk = V.Lerp(darkHairInk, lightHairInk, lightHairMix);
+                }
+                else
+                {
+                    targetInk = V.Lerp(clothInkBase, pxCol * 0.20f, silEdge > 0.5f ? 0.10f : 0.20f);
+                }
                 rgb[i] = PackRgb(V.Lerp(pxCol, targetInk, alpha));
             }
         }

@@ -34,7 +34,8 @@ try {
 function Test-PortableRecipes($exe, $work) {
     $package = Split-Path -Parent $exe
     foreach ($asset in 'vendor/vroid-base-female/Base_Female.vrm', 'vendor/vroid-base-female/LICENSE-NOTE.md',
-                       'characters/LICENSE-NOTE.md', 'characters/celeste.json', 'characters/vesper.json') {
+                       'characters/LICENSE-NOTE.md', 'characters/celeste.json', 'characters/vesper.json',
+                       'characters/nyx.json', 'characters/lyra.json') {
         $source = if ($asset -eq 'characters/LICENSE-NOTE.md') { 'Studio/Characters/LICENSE-NOTE.md' } else { $asset }
         $copy = Join-Path $package $asset
         if (!(Test-Path -LiteralPath $copy -PathType Leaf) -or
@@ -47,12 +48,14 @@ function Test-PortableRecipes($exe, $work) {
     $instructions = Join-Path $work 'recipes.txt'
     Set-Content -LiteralPath $instructions -Encoding ASCII -Value @(
         'recipe celeste', 'picture front celeste.png',
-        'recipe vesper', 'picture front vesper.png'
+        'recipe vesper', 'picture front vesper.png',
+        'recipe lyra', 'picture front lyra.png',
+        'recipe nyx', 'picture front nyx.png'
     )
     $run = Start-Process -FilePath $exe -WorkingDirectory $work -ArgumentList 'run', 'recipes.txt' -WindowStyle Hidden -Wait -PassThru
     if (Test-Path -LiteralPath "$instructions.log.txt") { Get-Content -LiteralPath "$instructions.log.txt" }
     if ($run.ExitCode -ne 0) { throw "Portable recipe check failed for $exe (exit code $($run.ExitCode))" }
-    foreach ($picture in 'celeste.png', 'vesper.png') {
+    foreach ($picture in 'celeste.png', 'vesper.png', 'lyra.png', 'nyx.png') {
         if ((Get-Item -LiteralPath (Join-Path $work $picture)).Length -eq 0) { throw "Empty $picture from $exe" }
     }
     Write-Host "Portable recipe check passed for $exe"

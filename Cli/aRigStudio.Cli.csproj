@@ -13,7 +13,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Engine/aRigStudio.Engine.csproj" />
-    <Content Include="../Studio/Characters/LICENSE-NOTE.md;../characters/celeste.json;../characters/vesper.json"
+    <Content Include="../Studio/Characters/LICENSE-NOTE.md;../characters/celeste.json;../characters/vesper.json;../characters/nyx.json;../characters/lyra.json"
              Link="characters/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <Content Include="../vendor/vroid-base-female/Base_Female.vrm;../vendor/vroid-base-female/LICENSE-NOTE.md"

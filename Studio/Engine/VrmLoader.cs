@@ -261,6 +261,9 @@ public static class VrmLoader
         var rimRgb = RecipeColor.Parse(body.RimColor, 0xFFFFFF);
         float skinSss = Math.Clamp(body.Sss, 0f, 1f);
         int skinSssRgb = RecipeColor.Parse(body.SssColor, 0xE86C58);
+        float skinRough = Math.Clamp(body.SkinRoughness, 0.15f, 0.95f);
+        float skinSpec = Math.Clamp(body.SkinSpecular, 0f, 1.2f);
+        float skinCoat = Math.Clamp(body.SkinClearcoat, 0f, 0.8f);
         var eyeRgb = RecipeColor.Parse(face.Eyes.Color, 0x3AA0C8);
         var browRgb = RecipeColor.Parse(face.BrowColor, 0x4A3C54);
         int? eyelineRgb = face.EyelineColor != null ? RecipeColor.Parse(face.EyelineColor, 0x241B24) : null;
@@ -331,9 +334,11 @@ public static class VrmLoader
                     }
                     bodySurf.Style = new MaterialStyle
                     {
-                        Roughness = 0.72f,
-                        Specular = 0.06f,
-                        Rim = 0.30f,
+                        Roughness = skinRough,
+                        Specular = skinSpec,
+                        Clearcoat = skinCoat,
+                        ClearcoatRoughness = 0.22f,
+                        Rim = skinSpec > 0.30f ? 0.48f : 0.30f,
                         RimColor = rimRgb,
                         ShadowTint = skinShadowRgb,
                         ShadowShift = 0.08f,
@@ -413,7 +418,7 @@ public static class VrmLoader
                         surf.H = tex.h;
                     }
 
-                    surf.Style = FaceStyleFor(shortName, skinShadowRgb, rimRgb, face.OverHairAlpha, skinSss, skinSssRgb);
+                    surf.Style = FaceStyleFor(shortName, skinShadowRgb, rimRgb, face.OverHairAlpha, skinSss, skinSssRgb, skinRough, skinSpec, skinCoat);
                     rig.Parts.Add(surf);
                 }
             }
@@ -421,6 +426,17 @@ public static class VrmLoader
 
         // Apply recipe body proportion scaling & smooth anatomical shaping BEFORE hair & garments
         ApplyBodyProportions(rig, boneWorld, boneIndex, body);
+
+        // Stamp subtle warm cleavage/underbust shading on curvy skin_body (keeps fair skin r>=165!)
+        if ((body.Bust >= 1.25f || body.Cleavage >= 0.25f) && rig.Parts.Find(p => p.Name == "skin_body") is { } shadedBody && shadedBody.Pixels != null)
+            PaintAnatomicalBustShading(shadedBody, boneWorld, boneIndex, body, targetSkinRgb, skinShadowRgb);
+
+        // Stamp optional crisp deltoid arm decal (e.g. "07" on Nyx's left upper arm)
+        if (!string.IsNullOrWhiteSpace(body.ArmDecal) && rig.Parts.Find(p => p.Name == "skin_body") is { } decalBody && decalBody.Pixels != null)
+        {
+            int decalRgb = RecipeColor.Parse(body.ArmDecalColor, 0x262838);
+            StampLeftDeltoidDecal(decalBody, boneWorld, boneIndex, body.ArmDecal.Trim(), decalRgb);
+        }
 
         // Build final 55-bone Joint hierarchy with local offsets from shaped world positions
         rig.Base.Clear();
@@ -521,7 +537,7 @@ public static class VrmLoader
         return "face_" + lower;
     }
 
-    static MaterialStyle FaceStyleFor(string name, int skinShadow, int rimColor, float overHairAlpha, float skinSss, int skinSssRgb) => name switch
+    static MaterialStyle FaceStyleFor(string name, int skinShadow, int rimColor, float overHairAlpha, float skinSss, int skinSssRgb, float skinRough, float skinSpec, float skinCoat) => name switch
     {
         "face_brow" or "face_eyeline" or "face_eyelash" => new MaterialStyle
         {
@@ -562,9 +578,11 @@ public static class VrmLoader
         },
         _ => new MaterialStyle
         {
-            Roughness = 0.72f,
-            Specular = 0.05f,
-            Rim = 0.28f,
+            Roughness = Math.Clamp(skinRough + 0.06f, 0.30f, 0.92f),
+            Specular = skinSpec * 0.65f,
+            Clearcoat = skinCoat * 0.50f,
+            ClearcoatRoughness = 0.28f,
+            Rim = skinSpec > 0.30f ? 0.38f : 0.28f,
             RimColor = rimColor,
             ShadowTint = skinShadow,
             ShadowShift = 0.10f,
@@ -598,10 +616,11 @@ public static class VrmLoader
     static void FillMaskedSkinHolesAndRecolor(int[] pixels, (float r, float g, float b) refMean, int targetRgb)
     {
         var (tr, tg, tb) = RecipeColor.Unpack(targetRgb);
-        // Gentle bounded color-balance ratio so face blush/lips/warmth stay luminous and NEVER blow out to flat white
-        float kr = Math.Clamp(tr / Math.Max(160f, refMean.r), 0.78f, 1.06f);
-        float kg = Math.Clamp(tg / Math.Max(140f, refMean.g), 0.78f, 1.06f);
-        float kb = Math.Clamp(tb / Math.Max(120f, refMean.b), 0.75f, 1.06f);
+        // Support full skin-tone spectrum from porcelain (#FFE5D9) to rich warm caramel/bronze (#A87258, #BA8262)
+        float kr = Math.Clamp(tr / Math.Max(160f, refMean.r), 0.25f, 1.06f);
+        float kg = Math.Clamp(tg / Math.Max(140f, refMean.g), 0.25f, 1.06f);
+        float kb = Math.Clamp(tb / Math.Max(120f, refMean.b), 0.22f, 1.06f);
+        bool isRichTan = (tr + tg + tb) < 560;
         int solidTarget = RecipeColor.Pack(tr, tg, tb, 255);
 
         for (int i = 0; i < pixels.Length; i++)
@@ -614,26 +633,31 @@ public static class VrmLoader
                 continue;
             }
             int r = (p >> 16) & 255, g = (p >> 8) & 255, b = p & 255;
-            int nr = (int)MathF.Round(Math.Clamp(r * kr, 0f, 255f));
-            int ng = (int)MathF.Round(Math.Clamp(g * kg, 0f, 255f));
-            int nb = (int)MathF.Round(Math.Clamp(b * kb, 0f, 255f));
-            pixels[i] = RecipeColor.Pack(nr, ng, nb, 255);
+            float nr = r * kr, ng = g * kg, nb = b * kb;
+            // On rich tan/bronze faces, preserve lively warm coral lip/cheek tints without muddying them
+            if (isRichTan && (r - g) > 36 && r > 175 && g < 185)
+            {
+                nr = nr * 0.65f + Math.Min(230f, tr * 1.18f) * 0.35f;
+                ng = ng * 0.65f + (tg * 0.88f) * 0.35f;
+                nb = nb * 0.65f + (tb * 0.85f) * 0.35f;
+            }
+            pixels[i] = RecipeColor.Pack(
+                (int)MathF.Round(Math.Clamp(nr, 0f, 255f)),
+                (int)MathF.Round(Math.Clamp(ng, 0f, 255f)),
+                (int)MathF.Round(Math.Clamp(nb, 0f, 255f)), 255);
         }
     }
 
     static void CleanBodySkinTexture(int[] pixels, (float r, float g, float b) refMean, int targetRgb)
     {
         // VRoid Base_Female's Body_00_SKIN texture has painted-on pale-blue camisole straps, white underwear,
-        // dark knee-high socks, and alpha-cutout holes. Rather than patching pixels with a brighter mismatched
-        // fill color (which turns socks chalk-white or leaves vertical UV seams), compute the EXACT matched
-        // skin tone post-(kr,kg,kb) that matches Face_00_SKIN's neck transition, and preserve ONLY subtle
-        // clean warm anatomical shading while replacing ALL painted uniform/sock/cutout pixels seamlessly.
+        // dark knee-high socks, and alpha-cutout holes. Compute the EXACT matched skin tone post-(kr,kg,kb)
+        // synchronized with Face_00_SKIN across the entire porcelain-to-bronze spectrum (ZERO neck seam!).
         var (tr, tg, tb) = RecipeColor.Unpack(targetRgb);
-        float kr = Math.Clamp(tr / Math.Max(160f, refMean.r), 0.78f, 1.06f);
-        float kg = Math.Clamp(tg / Math.Max(140f, refMean.g), 0.78f, 1.06f);
-        float kb = Math.Clamp(tb / Math.Max(120f, refMean.b), 0.75f, 1.06f);
+        float kr = Math.Clamp(tr / Math.Max(160f, refMean.r), 0.25f, 1.06f);
+        float kg = Math.Clamp(tg / Math.Max(140f, refMean.g), 0.25f, 1.06f);
+        float kb = Math.Clamp(tb / Math.Max(120f, refMean.b), 0.22f, 1.06f);
 
-        // Compute the EXACT matched base skin tone of clean thighs/upper-body after (kr, kg, kb)
         double sr = 0, sg = 0, sb = 0;
         long cnt = 0;
         for (int i = 0; i < pixels.Length; i++)
@@ -641,7 +665,6 @@ public static class VrmLoader
             int p = pixels[i];
             if (((p >>> 24) & 255) < 250) continue;
             int r = (p >> 16) & 255, g = (p >> 8) & 255, b = p & 255;
-            // Strict clean warm skin sample (warm pink-peach, neither dark sock nor blue/white cloth)
             if (r is >= 215 and <= 246 && g is >= 178 and <= 222 && b is >= 152 and <= 204 &&
                 (r - g) >= 14 && (g - b) >= 8 && (r - b) >= 24)
             {
@@ -652,9 +675,14 @@ public static class VrmLoader
         float cleanG = cnt > 200 ? (float)(sg / cnt) : refMean.g;
         float cleanB = cnt > 200 ? (float)(sb / cnt) : refMean.b;
 
-        int matchedR = (int)MathF.Round(Math.Clamp(cleanR * kr, 0f, 255f));
-        int matchedG = (int)MathF.Round(Math.Clamp(cleanG * kg, 0f, 255f));
-        int matchedB = (int)MathF.Round(Math.Clamp(cleanB * kb, 0f, 255f));
+        // Synchronize neck-to-face tone cleanly across both pale and rich bronze/tan skin tones
+        float baseR = cleanR * 0.55f + refMean.r * 0.45f;
+        float baseG = cleanG * 0.55f + refMean.g * 0.45f;
+        float baseB = cleanB * 0.55f + refMean.b * 0.45f;
+
+        int matchedR = (int)MathF.Round(Math.Clamp(baseR * kr, 0f, 255f));
+        int matchedG = (int)MathF.Round(Math.Clamp(baseG * kg, 0f, 255f));
+        int matchedB = (int)MathF.Round(Math.Clamp(baseB * kb, 0f, 255f));
         int seamlessSkin = RecipeColor.Pack(matchedR, matchedG, matchedB, 255);
 
         for (int i = 0; i < pixels.Length; i++)
@@ -667,9 +695,6 @@ public static class VrmLoader
                 continue;
             }
             int r = (p >> 16) & 255, g = (p >> 8) & 255, b = p & 255;
-            // Only keep genuine warm skin pixels whose hue & brightness are close to clean skin (e.g. subtle
-            // clavicle, navel, knee warmth). Replace EVERYTHING else (white/gray/dark socks, blue straps,
-            // underwear, seam fringes) with the exact seamless matched skin tone!
             bool warmSkin = r >= 198 && g >= 156 && b >= 132 &&
                 (r - g) >= 12 && (r - b) >= 22 && (g - b) >= 6 &&
                 MathF.Abs(r - cleanR) < 26f && MathF.Abs(g - cleanG) < 30f && MathF.Abs(b - cleanB) < 30f;
@@ -681,11 +706,144 @@ public static class VrmLoader
             float nr = Math.Clamp(r * kr, 0f, 255f);
             float ng = Math.Clamp(g * kg, 0f, 255f);
             float nb = Math.Clamp(b * kb, 0f, 255f);
-            // Smooth 78% blend toward seamlessSkin eliminates all VRoid knee-sock edges & shin UV seams
             int fr = (int)MathF.Round(nr * 0.22f + matchedR * 0.78f);
             int fg = (int)MathF.Round(ng * 0.22f + matchedG * 0.78f);
             int fb = (int)MathF.Round(nb * 0.22f + matchedB * 0.78f);
             pixels[i] = RecipeColor.Pack(fr, fg, fb, 255);
+        }
+    }
+
+    static void StampLeftDeltoidDecal(Surface body, V[] boneWorld, Dictionary<string, int> bIdx, string text, int rgb)
+    {
+        if (body.Pixels == null || body.W < 64 || body.H < 64 || body.Uv.Length != body.Vertices.Length) return;
+        V lUpper = boneWorld[bIdx["leftUpperArm"]];
+        V lLower = boneWorld[bIdx["leftLowerArm"]];
+        // Clean mid-upper-arm front-outer deltoid target, well clear of the shoulder crease!
+        V armAxis = V.Normalize(lLower - lUpper);
+        V target = V.Lerp(lUpper, lLower, 0.32f) + new V(0f, 0.010f, 0.036f);
+
+        // Locate exact hit triangle on the outer-front left upper arm so we get an exact 2x2 UV Jacobian
+        // (guaranteed upright, un-skewed, un-mirrored stencil regardless of VRoid's UV island rotation!)
+        int bestTri = -1;
+        float bestD2 = float.MaxValue;
+        V bestCenter = default, bestNrm = V.UnitZ;
+        Vector2 bestUv = default;
+        for (int t = 0; t + 2 < body.Indices.Length; t += 3)
+        {
+            int ia = body.Indices[t], ib = body.Indices[t + 1], ic = body.Indices[t + 2];
+            V va = body.Vertices[ia], vb = body.Vertices[ib], vc = body.Vertices[ic];
+            V c = (va + vb + vc) * (1f / 3f);
+            if (c.X < lUpper.X + 0.03f) continue;
+            V n = V.Cross(vb - va, vc - va);
+            if (n.LengthSquared() < 1e-10f) continue;
+            n = V.Normalize(n);
+            if (n.Z < 0.25f) continue;
+            float d2 = (c - target).LengthSquared();
+            if (d2 < bestD2)
+            {
+                bestD2 = d2;
+                bestTri = t;
+                bestCenter = c;
+                bestNrm = n;
+                bestUv = (body.Uv[ia] + body.Uv[ib] + body.Uv[ic]) * (1f / 3f);
+            }
+        }
+        if (bestTri < 0 || bestD2 > 0.01f) return;
+
+        // Orthonormal 3D stencil frame on the deltoid:
+        // eRight points along +armAxis (left-to-right when viewed from front), eDown points down along skin tangent (-Y projected)
+        V eRight = V.Normalize(armAxis - bestNrm * V.Dot(armAxis, bestNrm));
+        V eDown = V.Normalize(V.Cross(bestNrm, eRight));
+        if (eDown.Y > 0f) eDown = -eDown; // ensure +Y of stencil goes downward in world space!
+
+        // Compute exact dUV/dRight and dUV/dDown from the triangle's 3 vertices
+        int i0 = body.Indices[bestTri], i1 = body.Indices[bestTri + 1], i2 = body.Indices[bestTri + 2];
+        V dp1 = body.Vertices[i1] - body.Vertices[i0], dp2 = body.Vertices[i2] - body.Vertices[i0];
+        Vector2 duv1 = body.Uv[i1] - body.Uv[i0], duv2 = body.Uv[i2] - body.Uv[i0];
+        float x1 = V.Dot(dp1, eRight), y1 = V.Dot(dp1, eDown);
+        float x2 = V.Dot(dp2, eRight), y2 = V.Dot(dp2, eDown);
+        float det = x1 * y2 - x2 * y1;
+        if (MathF.Abs(det) < 1e-9f) return;
+        float invDet = 1f / det;
+        // dUv / dRight (per meter) and dUv / dDown (per meter)
+        Vector2 duvDr = (duv1 * y2 - duv2 * y1) * invDet;
+        Vector2 duvDd = (duv2 * x1 - duv1 * x2) * invDet;
+
+        // Physical stencil dimensions on skin: 2.4cm wide x 1.7cm tall
+        const float halfW = 0.012f, halfH = 0.0085f;
+        Vector2 c00 = bestUv - duvDr * halfW - duvDd * halfH;
+        Vector2 c10 = bestUv + duvDr * halfW - duvDd * halfH;
+        Vector2 c01 = bestUv - duvDr * halfW + duvDd * halfH;
+        Vector2 c11 = bestUv + duvDr * halfW + duvDd * halfH;
+        float uMin = MathF.Min(MathF.Min(c00.X, c10.X), MathF.Min(c01.X, c11.X));
+        float uMax = MathF.Max(MathF.Max(c00.X, c10.X), MathF.Max(c01.X, c11.X));
+        float vMin = MathF.Min(MathF.Min(c00.Y, c10.Y), MathF.Min(c01.Y, c11.Y));
+        float vMax = MathF.Max(MathF.Max(c00.Y, c10.Y), MathF.Max(c01.Y, c11.Y));
+
+        int px0 = Math.Clamp((int)MathF.Floor(uMin * body.W) - 1, 0, body.W - 1);
+        int px1 = Math.Clamp((int)MathF.Ceiling(uMax * body.W) + 1, 0, body.W - 1);
+        int py0 = Math.Clamp((int)MathF.Floor(vMin * body.H) - 1, 0, body.H - 1);
+        int py1 = Math.Clamp((int)MathF.Ceiling(vMax * body.H) + 1, 0, body.H - 1);
+
+        // Inverse Jacobian: map (du, dv) -> physical (rMeters, dMeters)
+        float jDet = duvDr.X * duvDd.Y - duvDd.X * duvDr.Y;
+        if (MathF.Abs(jDet) < 1e-8f) return;
+        float invJ = 1f / jDet;
+
+        static string Glyph(char c) => c switch
+        {
+            '0' => "01110100011001110101110011000101110",
+            '1' => "00100011000010000100001000010001110",
+            '2' => "01110100010000100110010001000011111",
+            '3' => "11110000010000101110000010000111110",
+            '4' => "00010001100101010010111110001000010",
+            '5' => "11111100001111000001000011000101110",
+            '6' => "00110010001000011110100011000101110",
+            '7' => "11111000010001000100010000100001000",
+            '8' => "01110100011000101110100011000101110",
+            '9' => "01110100011000101111000010001001100",
+            _ => "01110100011000111111100011000110001"
+        };
+
+        string label = text.Length > 3 ? text[..3] : text;
+        int cols = label.Length * 6 - 1;
+        for (int py = py0; py <= py1; py++)
+        {
+            float v = (py + 0.5f) / body.H;
+            float dv = v - bestUv.Y;
+            for (int px = px0; px <= px1; px++)
+            {
+                float u = (px + 0.5f) / body.W;
+                float du = u - bestUv.X;
+                float rM = (du * duvDd.Y - dv * duvDd.X) * invJ;
+                float dM = (dv * duvDr.X - du * duvDr.Y) * invJ;
+                float fx = (rM + halfW) / (2f * halfW);
+                float fy = (dM + halfH) / (2f * halfH);
+                if (fx < 0f || fx > 1f || fy < 0f || fy > 1f) continue;
+
+                bool ink = false;
+                // Clean tactical top/bottom hairline rule bars + crisp 5x7 stencil glyphs
+                if ((fy < 0.10f || fy > 0.90f) && fx >= 0.08f && fx <= 0.92f) ink = true;
+                else if (fy >= 0.18f && fy <= 0.82f && fx >= 0.10f && fx <= 0.90f)
+                {
+                    float gx = (fx - 0.10f) / 0.80f * cols;
+                    float gy = (fy - 0.18f) / 0.64f * 7f;
+                    int ci = (int)gx / 6;
+                    int cx = (int)gx % 6;
+                    int cy = Math.Clamp((int)gy, 0, 6);
+                    if (ci >= 0 && ci < label.Length && cx < 5)
+                    {
+                        string g = Glyph(char.ToUpperInvariant(label[ci]));
+                        if (g[cy * 5 + cx] == '1') ink = true;
+                    }
+                }
+                if (ink)
+                {
+                    int idx = py * body.W + px;
+                    int bg = body.Pixels[idx] & 0xffffff;
+                    body.Pixels[idx] = RecipeColor.WithAlpha(RecipeColor.Lerp(bg, rgb, 0.86f), 255);
+                }
+            }
         }
     }
 
@@ -734,9 +892,13 @@ public static class VrmLoader
         float headScale = Math.Clamp(spec.Head, 0.78f, 1.18f);
         float shoulderScale = Math.Clamp(spec.Shoulders, 0.85f, 1.18f);
         float targetHeight = Math.Clamp(spec.Height, 1.35f, 2.05f);
-        float waistAmt = Math.Clamp(spec.Waist - 1f, -0.25f, 0.25f);
-        float bustAmt = Math.Clamp(spec.Bust - 1f, -0.25f, 0.35f);
-        float hipsAmt = Math.Clamp(spec.Hips - 1f, -0.20f, 0.30f);
+        float waistAmt = Math.Clamp(spec.Waist, 0.68f, 1.25f) - 1f;
+        float bustAmt = Math.Clamp(spec.Bust, 0.70f, 2.20f) - 1f;
+        float cleavage = Math.Clamp(spec.Cleavage, 0f, 1f);
+        float bustLift = Math.Clamp(spec.BustLift, -0.5f, 0.5f);
+        float hipsAmt = Math.Clamp(spec.Hips, 0.80f, 1.55f) - 1f;
+        float thighsAmt = Math.Clamp(spec.Thighs, 0.80f, 1.50f) - 1f;
+        float glutesAmt = Math.Clamp(spec.Glutes, 0.80f, 1.55f) - 1f;
         float legThick = Math.Clamp(spec.LegThickness, 0.85f, 1.20f);
 
         float hipY = boneWorld[bIdx["hips"]].Y;
@@ -858,7 +1020,8 @@ public static class VrmLoader
                     part.Morphs[m][i] *= hScale;
         }
 
-        // 5) Smooth anatomical shaping (bust, waist, hips, legThickness) on skin_body
+        // 5) True Curvy Anime Anatomy Sculpting: localized bust subdivision, dual-lobe bust & deep cleavage,
+        //    narrow hourglass waist, wide curved hips, rounded rear glutes, and tapered plush thighs!
         if (rig.Parts.Find(p => p.Name == "skin_body") is { } bodyPart)
         {
             float lowY = boneWorld[bIdx["hips"]].Y;
@@ -868,6 +1031,11 @@ public static class VrmLoader
             float neckY = boneWorld[bIdx["neck"]].Y;
             float spineZ = boneWorld[bIdx["spine"]].Z;
 
+            // Subdivide front bust & cleavage triangles cleanly (T-junction-free!) when sculpting curvy busts
+            // so large curved lobes & deep cleavage valleys are 100% buttery-smooth with ZERO low-poly faceting!
+            if (bustAmt > 0.25f || cleavage > 0.25f)
+                SubdivideFrontBustRegion(bodyPart, chestY - 0.045f, neckY - 0.012f, 0.148f, spineZ + 0.012f);
+
             var torsoSet = new HashSet<int> { bIdx["hips"], bIdx["spine"], bIdx["chest"], bIdx["upperChest"] };
             var seatSet = new HashSet<int> { bIdx["hips"], bIdx["spine"], bIdx["leftUpperLeg"], bIdx["rightUpperLeg"] };
             var lLegSet = new HashSet<int> { bIdx["leftUpperLeg"], bIdx["leftLowerLeg"] };
@@ -876,78 +1044,476 @@ public static class VrmLoader
             V lHip = boneWorld[bIdx["leftUpperLeg"]], lKnee = boneWorld[bIdx["leftLowerLeg"]], lAnkle = boneWorld[bIdx["leftFoot"]];
             V rHip = boneWorld[bIdx["rightUpperLeg"]], rKnee = boneWorld[bIdx["rightLowerLeg"]], rAnkle = boneWorld[bIdx["rightFoot"]];
 
+            // Measure natural left/right breast lobe centers directly on skin_body before sculpting
+            float peakX = 0.056f, peakY = upperChestY + (neckY - upperChestY) * 0.14f, peakZ = spineZ + 0.10f;
+            float bestZ = -10f;
+            for (int i = 0; i < bodyPart.Vertices.Length; i++)
+            {
+                V pv = bodyPart.Vertices[i];
+                if (pv.Y >= chestY && pv.Y <= neckY - 0.025f && pv.X >= 0.028f && pv.X <= 0.105f && pv.Z > bestZ)
+                {
+                    bestZ = pv.Z;
+                    peakX = pv.X;
+                    peakY = pv.Y;
+                    peakZ = pv.Z;
+                }
+            }
+            float bx = Math.Clamp(peakX, 0.046f, 0.068f);
+            float by = Math.Clamp(peakY, chestY + 0.03f, neckY - 0.045f);
+            float bustZoneHalfY = Math.Max(0.065f, (neckY - chestY) * 0.56f);
+
+            var bustSubVerts = new List<int>();
             for (int i = 0; i < bodyPart.Vertices.Length; i++)
             {
                 var v = bodyPart.Vertices[i];
                 float tw = WeightInSet(bodyPart, i, torsoSet);
                 float sw = WeightInSet(bodyPart, i, seatSet);
 
-                // Bust swell (front & slight outward fullness on upper chest)
-                if (tw > 0.01f && Math.Abs(bustAmt) > 1e-4f)
+                // A) True Dual-Lobe Anatomical Bust & Deep Cleavage Sculptor
+                if (tw > 0.01f && (Math.Abs(bustAmt) > 1e-4f || cleavage > 0.01f) && v.Z > spineZ - 0.008f)
                 {
-                    float bustCentre = upperChestY + (neckY - upperChestY) * 0.08f;
-                    float bustReach = Math.Max(0.06f, (neckY - chestY) * 0.56f);
-                    float near = 1f - Math.Abs(v.Y - bustCentre) / bustReach;
-                    if (near > 0f && v.Z > spineZ - 0.01f)
+                    float side = v.X >= 0f ? 1f : -1f;
+                    float absX = MathF.Abs(v.X);
+                    float frontMask = SmoothStep(spineZ - 0.006f, spineZ + 0.048f, v.Z);
+                    float yBand = 1f - SmoothStep(0.020f, bustZoneHalfY * 1.15f, MathF.Abs(v.Y - by));
+
+                    if (frontMask > 0f && yBand > 0f)
                     {
-                        float sm = near * near * (3f - 2f * near) * tw;
-                        float front = Math.Clamp((v.Z - spineZ) / 0.07f, 0f, 1.3f);
-                        v = new V(v.X * (1f + bustAmt * sm * 0.25f), v.Y - bustAmt * sm * 0.008f * front, spineZ + (v.Z - spineZ) * (1f + bustAmt * sm * 1.15f));
+                        float rxLobe = 0.064f + 0.016f * MathF.Max(0f, bustAmt);
+                        float ryUp = 0.064f + 0.014f * MathF.Max(0f, bustAmt);
+                        float ryDn = 0.058f + 0.018f * MathF.Max(0f, bustAmt);
+
+                        float dx = (v.X - side * bx) / rxLobe;
+                        float dy = (v.Y - by) / (v.Y >= by ? ryUp : ryDn);
+                        float r2 = dx * dx + dy * dy;
+                        float falloff = r2 < 1.38f ? MathF.Pow(1f - r2 / 1.38f, 1.60f) : 0f;
+
+                        // Strictly anchor sternum at x==0 so lobes swell dramatically on BOTH sides creating real 3D cleavage!
+                        float valleyWidth = 0.029f - 0.010f * cleavage;
+                        float sternumGate = SmoothStep(0.002f, MathF.Max(0.014f, valleyWidth), absX);
+
+                        if (falloff > 0.001f)
+                        {
+                            if (bustAmt > 0f)
+                            {
+                                // Plush forward globe projection (+Z)
+                                float dz = bustAmt * 0.072f * falloff * sternumGate * frontMask * tw;
+                                // Rounded lateral overhang on outer slope + gentle medial squeeze inward toward cleavage!
+                                float outerFrac = SmoothStep(-0.05f, 0.85f, dx * side);
+                                float innerFrac = SmoothStep(-0.05f, 0.85f, -dx * side);
+                                float dOutX = side * bustAmt * 0.030f * falloff * outerFrac * frontMask * tw;
+                                float dInX = -side * cleavage * MathF.Min(1.0f, bustAmt) * 0.018f * falloff * innerFrac * SmoothStep(0.006f, 0.028f, absX) * frontMask * tw;
+                                float newX = v.X + dOutX + dInX;
+                                // Prevent medial vertices from ever crossing centerline x==0
+                                if (side > 0f && newX < 0.004f && v.X > 0.004f) newX = 0.004f;
+                                if (side < 0f && newX > -0.004f && v.X < -0.004f) newX = -0.004f;
+
+                                // Natural rounded upper push-up curve + curved underbust fullness/weight
+                                float upperFrac = SmoothStep(-0.15f, 0.75f, dy);
+                                float lowerFrac = SmoothStep(0.15f, -0.75f, dy);
+                                float dY = (0.013f * (0.45f + bustLift) * upperFrac - 0.015f * (1f - bustLift * 0.55f) * lowerFrac)
+                                    * bustAmt * falloff * sternumGate * frontMask * tw;
+
+                                v = new V(newX, v.Y + dY, v.Z + dz);
+                                bustSubVerts.Add(i);
+                            }
+                            else
+                            {
+                                // Smaller bust reduction
+                                float dz = bustAmt * 0.045f * falloff * sternumGate * frontMask * tw;
+                                v = new V(v.X, v.Y, v.Z + dz);
+                            }
+                        }
+
+                        // Gently recess center sternum crease so deep anime cleavage reads crisply in 3/4 & bust views!
+                        if (cleavage > 0.05f && bustAmt > 0.05f && absX < 0.026f)
+                        {
+                            float centerValley = 1f - SmoothStep(0.001f, 0.025f, absX);
+                            float vCrease = 1f - SmoothStep(0.010f, 0.062f, MathF.Abs(v.Y - (by + 0.005f)));
+                            float recess = 0.011f * cleavage * MathF.Min(1.1f, bustAmt) * centerValley * vCrease * frontMask * tw;
+                            v = v with { Z = v.Z - recess };
+                        }
                     }
                 }
 
-                // Waist taper
+                // B) Crisp Narrow Hourglass Waist Taper
                 if (tw > 0.01f && Math.Abs(waistAmt) > 1e-4f)
                 {
-                    float waistCentre = (spineY + chestY) * 0.52f;
-                    float waistReach = Math.Max(0.08f, (upperChestY - lowY) * 0.52f);
+                    float waistCentre = float.Lerp(spineY, chestY, 0.50f);
+                    float waistReach = Math.Max(0.085f, (upperChestY - lowY) * 0.54f);
                     float near = 1f - Math.Abs(v.Y - waistCentre) / waistReach;
                     if (near > 0f)
                     {
                         float sm = near * near * (3f - 2f * near) * tw;
                         float sx = 1f + waistAmt * sm;
-                        float sz = 1f + waistAmt * sm * 0.85f;
+                        float sz = 1f + waistAmt * sm * 0.78f;
                         v = new V(v.X * sx, v.Y, spineZ + (v.Z - spineZ) * sz);
                     }
                 }
 
-                // Hips hourglass curve
+                // C) Wide Curved Hourglass Hips (silky-smooth asymmetric vertical blend flowing straight into plush upper thighs!)
                 if (sw > 0.01f && Math.Abs(hipsAmt) > 1e-4f)
                 {
-                    float hipCentre = lowY - (spineY - lowY) * 0.35f;
-                    float hipReach = Math.Max(0.10f, (spineY - lowY) * 2.4f);
-                    float near = 1f - Math.Abs(v.Y - hipCentre) / hipReach;
+                    float hipCentre = lowY - (spineY - lowY) * 0.42f;
+                    float hipReachUp = Math.Max(0.11f, (spineY - lowY) * 2.35f);
+                    float hipReachDn = Math.Max(0.18f, (lowY - lKnee.Y) * 0.56f);
+                    float dy = v.Y - hipCentre;
+                    float near = 1f - MathF.Abs(dy) / (dy >= 0f ? hipReachUp : hipReachDn);
                     if (near > 0f)
                     {
                         float sm = near * near * (3f - 2f * near) * sw;
-                        v = new V(v.X * (1f + hipsAmt * sm), v.Y, spineZ + (v.Z - spineZ) * (1f + hipsAmt * sm * 0.85f));
+                        v = new V(v.X * (1f + hipsAmt * sm * 0.86f), v.Y, spineZ + (v.Z - spineZ) * (1f + hipsAmt * sm * 0.48f));
                     }
                 }
 
-                // Leg thickness adjustment around leg centerline
-                if (Math.Abs(legThick - 1f) > 1e-4f)
+                // D) Rounded Rear Glutes (strictly rear-facing hemispheres, subtly preserving center gluteal contour!)
+                if (sw > 0.01f && Math.Abs(glutesAmt) > 1e-4f && v.Z < spineZ - 0.005f)
+                {
+                    float gluteY = lowY - 0.042f;
+                    float rearMask = SmoothStep(spineZ - 0.005f, spineZ - 0.055f, v.Z);
+                    float side = v.X >= 0f ? 1f : -1f;
+                    float absX = MathF.Abs(v.X);
+                    float dx = (v.X - side * 0.062f) / 0.115f;
+                    float dy = (v.Y - gluteY) / 0.120f;
+                    float r2 = dx * dx + dy * dy;
+                    if (r2 < 1.38f)
+                    {
+                        float gFall = MathF.Pow(1f - r2 / 1.38f, 1.55f) * rearMask * sw;
+                        float cleftGate = 0.55f + 0.45f * SmoothStep(0.004f, 0.032f, absX);
+                        float dzRear = -glutesAmt * 0.052f * gFall * cleftGate;
+                        float dxOut = side * glutesAmt * 0.012f * gFall * SmoothStep(0.02f, 0.09f, absX);
+                        float dyLift = glutesAmt * 0.006f * gFall * SmoothStep(-0.5f, 0.5f, dy);
+                        v = new V(v.X + dxOut, v.Y + dyLift, v.Z + dzRear);
+                    }
+                }
+
+                // E) Tapered Plush Thighs (full upper/mid-thigh tapering gracefully to slender knees & ankles!)
+                //    + legacy uniform LegThickness support
+                if (Math.Abs(thighsAmt) > 1e-4f || Math.Abs(legThick - 1f) > 1e-4f)
                 {
                     float lw = WeightInSet(bodyPart, i, lLegSet);
                     float rw = WeightInSet(bodyPart, i, rLegSet);
-                    if (lw > 0.2f || rw > 0.2f)
+                    if (lw > 0.12f || rw > 0.12f)
                     {
                         bool isLeft = lw >= rw;
+                        float legSign = isLeft ? 1f : -1f;
                         V topP = isLeft ? lHip : rHip, midP = isLeft ? lKnee : rKnee, botP = isLeft ? lAnkle : rAnkle;
-                        if (v.Y < topP.Y && v.Y > botP.Y)
+                        if (v.Y < topP.Y + 0.05f && v.Y > botP.Y)
                         {
                             V axisP = v.Y >= midP.Y
-                                ? V.Lerp(midP, topP, (v.Y - midP.Y) / Math.Max(0.01f, topP.Y - midP.Y))
-                                : V.Lerp(botP, midP, (v.Y - botP.Y) / Math.Max(0.01f, midP.Y - botP.Y));
+                                ? V.Lerp(midP, topP, Math.Clamp((v.Y - midP.Y) / Math.Max(0.01f, topP.Y - midP.Y), 0f, 1f))
+                                : V.Lerp(botP, midP, Math.Clamp((v.Y - botP.Y) / Math.Max(0.01f, midP.Y - botP.Y), 0f, 1f));
                             float w = Math.Max(lw, rw);
-                            float s = 1f + (legThick - 1f) * w;
-                            v = new V(axisP.X + (v.X - axisP.X) * s, v.Y, axisP.Z + (v.Z - axisP.Z) * s);
+
+                            // Smooth continuous thigh bell flowing straight into the outer hip (ZERO hip-thigh shelf!)
+                            float thighEnv = 0f;
+                            if (v.Y > midP.Y + 0.035f)
+                            {
+                                float fUp = (v.Y - (midP.Y + 0.035f)) / Math.Max(0.05f, (topP.Y + 0.02f) - (midP.Y + 0.035f));
+                                thighEnv = SmoothStep(0f, 0.58f, fUp) * (1f - 0.15f * SmoothStep(0.95f, 1.18f, fUp));
+                            }
+                            float s = 1f + (legThick - 1f) * w + thighsAmt * thighEnv * w * 0.88f;
+                            float nx = axisP.X + (v.X - axisP.X) * s;
+                            float nz = axisP.Z + (v.Z - axisP.Z) * (1f + (legThick - 1f) * w + thighsAmt * thighEnv * w * 0.82f);
+                            // Keep inner thighs cleanly separated (zero thigh-to-thigh intersection!)
+                            if (legSign > 0f && v.X > 0.005f && nx < 0.005f) nx = 0.005f;
+                            if (legSign < 0f && v.X < -0.005f && nx > -0.005f) nx = -0.005f;
+                            v = new V(nx, v.Y, nz);
                         }
                     }
                 }
 
                 bodyPart.Vertices[i] = v;
             }
-            RecomputeSmoothNormals(bodyPart);
+
+            // Gentle volume-preserving Taubin smoothing strictly across the sculpted bust interior for silky anime curves!
+            if (bustSubVerts.Count > 20)
+                TaubinSmoothSubset(bodyPart, bustSubVerts, iterations: 2, lambda: 0.24f, mu: -0.25f);
+
+            RecomputeWeldedSmoothNormals(bodyPart);
+        }
+    }
+
+    static float SmoothStep(float e0, float e1, float x)
+    {
+        float t = Math.Clamp((x - e0) / (e1 - e0), 0f, 1f);
+        return t * t * (3f - 2f * t);
+    }
+
+    // Conformal T-junction-free localized edge-midpoint subdivision on front bust & cleavage triangles
+    // (1-to-4 split on flagged bust triangles, 1-to-2 / 1-to-3 split on boundary neighbors — zero cracks!)
+    static void SubdivideFrontBustRegion(Surface s, float yMin, float yMax, float maxAbsX, float minZ)
+    {
+        int triCount = s.Indices.Length / 3;
+        var flagged = new bool[triCount];
+        int flagCount = 0;
+        for (int t = 0; t < triCount; t++)
+        {
+            int ia = s.Indices[t * 3], ib = s.Indices[t * 3 + 1], ic = s.Indices[t * 3 + 2];
+            V c = (s.Vertices[ia] + s.Vertices[ib] + s.Vertices[ic]) * (1f / 3f);
+            if (c.Y >= yMin && c.Y <= yMax && MathF.Abs(c.X) <= maxAbsX && c.Z >= minZ)
+            {
+                flagged[t] = true;
+                flagCount++;
+            }
+        }
+        if (flagCount == 0) return;
+
+        var verts = new List<V>(s.Vertices);
+        var norms = new List<V>(s.Normals);
+        var uvs = new List<Vector2>(s.Uv);
+        var bones = new List<ushort>(s.Bones);
+        var weights = new List<float>(s.Weights);
+
+        // Key edges by spatial endpoint positions (rounded to 0.1mm) so UV seams stay welded cleanly!
+        static (int, int, int) PosKey(V p) => ((int)MathF.Round(p.X * 10000f), (int)MathF.Round(p.Y * 10000f), (int)MathF.Round(p.Z * 10000f));
+        static ((int, int, int), (int, int, int)) SpatialEdgeKey(V a, V b)
+        {
+            var ka = PosKey(a); var kb = PosKey(b);
+            return ka.CompareTo(kb) <= 0 ? (ka, kb) : (kb, ka);
+        }
+
+        // Mark all spatial edges belonging to flagged triangles as split edges
+        var splitSpatial = new HashSet<((int, int, int), (int, int, int))>();
+        for (int t = 0; t < triCount; t++)
+        {
+            if (!flagged[t]) continue;
+            int ia = s.Indices[t * 3], ib = s.Indices[t * 3 + 1], ic = s.Indices[t * 3 + 2];
+            splitSpatial.Add(SpatialEdgeKey(verts[ia], verts[ib]));
+            splitSpatial.Add(SpatialEdgeKey(verts[ib], verts[ic]));
+            splitSpatial.Add(SpatialEdgeKey(verts[ic], verts[ia]));
+        }
+
+        var midCache = new Dictionary<(int, int), int>();
+        int GetMidpoint(int a, int b)
+        {
+            var key = a < b ? (a, b) : (b, a);
+            if (midCache.TryGetValue(key, out int m)) return m;
+            m = verts.Count;
+            midCache[key] = m;
+            verts.Add((verts[a] + verts[b]) * 0.5f);
+            V n = norms[a] + norms[b];
+            norms.Add(n.LengthSquared() > 1e-8f ? V.Normalize(n) : V.UnitZ);
+            uvs.Add((uvs[a] + uvs[b]) * 0.5f);
+
+            // Merge & renormalize 4-bone weights from both endpoints
+            var mix = new (int bn, float wt)[8];
+            int used = 0;
+            for (int end = 0; end < 2; end++)
+            {
+                int src = end == 0 ? a : b;
+                for (int k = 0; k < 4; k++)
+                {
+                    float w = weights[src * 4 + k] * 0.5f;
+                    if (w <= 1e-6f) continue;
+                    int bn = bones[src * 4 + k];
+                    bool merged = false;
+                    for (int j = 0; j < used; j++)
+                        if (mix[j].bn == bn) { mix[j].wt += w; merged = true; break; }
+                    if (!merged && used < 8) mix[used++] = (bn, w);
+                }
+            }
+            for (int p = 0; p < used - 1; p++)
+                for (int q = p + 1; q < used; q++)
+                    if (mix[q].wt > mix[p].wt) (mix[p], mix[q]) = (mix[q], mix[p]);
+            float sum = 0f;
+            int keep = Math.Min(4, used);
+            for (int k = 0; k < keep; k++) sum += mix[k].wt;
+            float inv = sum > 1e-6f ? 1f / sum : 1f;
+            for (int k = 0; k < 4; k++)
+            {
+                bones.Add(k < keep ? (ushort)mix[k].bn : (ushort)0);
+                weights.Add(k < keep ? mix[k].wt * inv : 0f);
+            }
+            return m;
+        }
+
+        var newIdx = new List<int>(s.Indices.Length + flagCount * 9);
+        for (int t = 0; t < triCount; t++)
+        {
+            int ia = s.Indices[t * 3], ib = s.Indices[t * 3 + 1], ic = s.Indices[t * 3 + 2];
+            bool sab = splitSpatial.Contains(SpatialEdgeKey(verts[ia], verts[ib]));
+            bool sbc = splitSpatial.Contains(SpatialEdgeKey(verts[ib], verts[ic]));
+            bool sca = splitSpatial.Contains(SpatialEdgeKey(verts[ic], verts[ia]));
+            int splits = (sab ? 1 : 0) + (sbc ? 1 : 0) + (sca ? 1 : 0);
+
+            if (splits == 0)
+            {
+                newIdx.Add(ia); newIdx.Add(ib); newIdx.Add(ic);
+            }
+            else if (splits == 3)
+            {
+                int mab = GetMidpoint(ia, ib), mbc = GetMidpoint(ib, ic), mca = GetMidpoint(ic, ia);
+                newIdx.Add(ia); newIdx.Add(mab); newIdx.Add(mca);
+                newIdx.Add(mab); newIdx.Add(ib); newIdx.Add(mbc);
+                newIdx.Add(mca); newIdx.Add(mbc); newIdx.Add(ic);
+                newIdx.Add(mab); newIdx.Add(mbc); newIdx.Add(mca);
+            }
+            else if (splits == 1)
+            {
+                // Rotate so (v0, v1) is the single split edge
+                int v0, v1, v2;
+                if (sab) { v0 = ia; v1 = ib; v2 = ic; }
+                else if (sbc) { v0 = ib; v1 = ic; v2 = ia; }
+                else { v0 = ic; v1 = ia; v2 = ib; }
+                int m01 = GetMidpoint(v0, v1);
+                newIdx.Add(v0); newIdx.Add(m01); newIdx.Add(v2);
+                newIdx.Add(m01); newIdx.Add(v1); newIdx.Add(v2);
+            }
+            else
+            {
+                // 2 split edges: rotate so (v1, v2) is the single UN-split edge
+                int v0, v1, v2;
+                if (!sbc) { v0 = ia; v1 = ib; v2 = ic; }
+                else if (!sca) { v0 = ib; v1 = ic; v2 = ia; }
+                else { v0 = ic; v1 = ia; v2 = ib; }
+                int m01 = GetMidpoint(v0, v1), m20 = GetMidpoint(v2, v0);
+                newIdx.Add(v0); newIdx.Add(m01); newIdx.Add(m20);
+                newIdx.Add(m01); newIdx.Add(v1); newIdx.Add(v2);
+                newIdx.Add(m01); newIdx.Add(v2); newIdx.Add(m20);
+            }
+        }
+
+        s.Vertices = verts.ToArray();
+        s.Normals = norms.ToArray();
+        s.Uv = uvs.ToArray();
+        s.Bones = bones.ToArray();
+        s.Weights = weights.ToArray();
+        s.Indices = newIdx.ToArray();
+    }
+
+    static void TaubinSmoothSubset(Surface s, List<int> subset, int iterations, float lambda, float mu)
+    {
+        var active = new HashSet<int>(subset);
+        var adj = new Dictionary<int, HashSet<int>>(subset.Count);
+        foreach (int i in subset) adj[i] = [];
+        for (int t = 0; t + 2 < s.Indices.Length; t += 3)
+        {
+            int a = s.Indices[t], b = s.Indices[t + 1], c = s.Indices[t + 2];
+            if (active.Contains(a)) { adj[a].Add(b); adj[a].Add(c); }
+            if (active.Contains(b)) { adj[b].Add(a); adj[b].Add(c); }
+            if (active.Contains(c)) { adj[c].Add(a); adj[c].Add(b); }
+        }
+        var next = new Dictionary<int, V>(subset.Count);
+        void Step(float factor)
+        {
+            next.Clear();
+            foreach (int i in subset)
+            {
+                var nbs = adj[i];
+                if (nbs.Count < 3) continue;
+                V p = s.Vertices[i];
+                // Keep exact sternum valley vertices anchored so cleavage crease stays crisp!
+                if (MathF.Abs(p.X) < 0.015f) continue;
+                V avg = V.Zero;
+                foreach (int nb in nbs) avg += s.Vertices[nb];
+                avg /= nbs.Count;
+                next[i] = p + (avg - p) * factor;
+            }
+            foreach (var (i, np) in next) s.Vertices[i] = np;
+        }
+        for (int it = 0; it < iterations; it++)
+        {
+            Step(lambda);
+            Step(mu);
+        }
+    }
+
+    static void PaintAnatomicalBustShading(Surface body, V[] boneWorld, Dictionary<string, int> bIdx, BodySpec spec, int skinRgb, int shadowRgb)
+    {
+        if (body.Pixels == null || body.W < 64 || body.H < 64) return;
+        float chestY = boneWorld[bIdx["chest"]].Y;
+        float upperChestY = boneWorld[bIdx["upperChest"]].Y;
+        float neckY = boneWorld[bIdx["neck"]].Y;
+        float spineZ = boneWorld[bIdx["spine"]].Z;
+        float bustAmt = Math.Clamp(spec.Bust, 1.0f, 2.2f) - 1.0f;
+        float cleav = Math.Clamp(spec.Cleavage, 0f, 1f);
+
+        // Find sculpted bust peak height
+        float by = upperChestY + 0.02f;
+        float bestZ = -10f;
+        for (int i = 0; i < body.Vertices.Length; i++)
+        {
+            V pv = body.Vertices[i];
+            if (pv.Y >= chestY && pv.Y <= neckY - 0.025f && pv.X >= 0.028f && pv.X <= 0.12f && pv.Z > bestZ)
+            { bestZ = pv.Z; by = pv.Y; }
+        }
+
+        // Compute gentle warm tint (ensuring fair skin ALWAYS stays r >= 165, r >= g >= b!)
+        var (sr, sg, sb) = RecipeColor.Unpack(skinRgb);
+        var (shr, shg, shb) = RecipeColor.Unpack(shadowRgb);
+        int warmCreaseRgb = RecipeColor.Pack(
+            Math.Max(sr > 210 ? 172 : 64, (int)(sr * 0.60f + shr * 0.40f)),
+            Math.Max(sr > 210 ? 132 : 44, (int)(sg * 0.56f + shg * 0.44f)),
+            Math.Max(sr > 210 ? 120 : 34, (int)(sb * 0.54f + shb * 0.46f)), 255);
+
+        // Paint subtle crevice & underbust softness around front bust triangle UV neighborhoods
+        var weightBuf = new float[body.W * body.H];
+        for (int i = 0; i < body.Vertices.Length; i++)
+        {
+            V v = body.Vertices[i];
+            if (v.Z < spineZ + 0.03f || v.Y < chestY - 0.04f || v.Y > neckY - 0.02f) continue;
+            float absX = MathF.Abs(v.X);
+            // Center cleavage crevice softness
+            float cleavW = (1f - SmoothStep(0.002f, 0.024f, absX)) *
+                           (1f - SmoothStep(0.012f, 0.062f, MathF.Abs(v.Y - (by + 0.006f)))) *
+                           cleav * MathF.Min(1f, bustAmt + 0.2f) * 0.24f;
+            // Subtle underbust fold shadow
+            float underW = (1f - SmoothStep(0.005f, 0.026f, MathF.Abs(v.Y - (by - 0.052f)))) *
+                           SmoothStep(0.012f, 0.035f, absX) * (1f - SmoothStep(0.085f, 0.125f, absX)) *
+                           MathF.Min(1f, bustAmt) * 0.16f;
+            float w = MathF.Max(cleavW, underW);
+            if (w <= 0.015f) continue;
+
+            int cx = Math.Clamp((int)(body.Uv[i].X * body.W), 2, body.W - 3);
+            int cy = Math.Clamp((int)(body.Uv[i].Y * body.H), 2, body.H - 3);
+            const int rad = 5;
+            for (int dy = -rad; dy <= rad; dy++)
+            {
+                int py = cy + dy;
+                if (py < 0 || py >= body.H) continue;
+                for (int dx = -rad; dx <= rad; dx++)
+                {
+                    int px = cx + dx;
+                    if (px < 0 || px >= body.W) continue;
+                    float fall = MathF.Max(0f, 1f - MathF.Sqrt(dx * dx + dy * dy) / (rad + 0.5f));
+                    int idx = py * body.W + px;
+                    float nw = w * fall;
+                    if (nw > weightBuf[idx]) weightBuf[idx] = nw;
+                }
+            }
+        }
+        for (int i = 0; i < weightBuf.Length; i++)
+        {
+            float w = weightBuf[i];
+            if (w <= 0.005f) continue;
+            int bg = body.Pixels[i] & 0xffffff;
+            body.Pixels[i] = RecipeColor.WithAlpha(RecipeColor.Lerp(bg, warmCreaseRgb & 0xffffff, w), 255);
+        }
+    }
+
+    internal static void RecomputeWeldedSmoothNormals(Surface s)
+    {
+        var acc = new Dictionary<(int, int, int), V>(s.Vertices.Length);
+        static (int, int, int) Key(V p) => ((int)MathF.Round(p.X * 10000f), (int)MathF.Round(p.Y * 10000f), (int)MathF.Round(p.Z * 10000f));
+        var idx = s.Indices;
+        for (int i = 0; i + 2 < idx.Length; i += 3)
+        {
+            int a = idx[i], b = idx[i + 1], c = idx[i + 2];
+            V n = V.Cross(s.Vertices[b] - s.Vertices[a], s.Vertices[c] - s.Vertices[a]);
+            var ka = Key(s.Vertices[a]); var kb = Key(s.Vertices[b]); var kc = Key(s.Vertices[c]);
+            acc[ka] = acc.TryGetValue(ka, out var va) ? va + n : n;
+            acc[kb] = acc.TryGetValue(kb, out var vb) ? vb + n : n;
+            acc[kc] = acc.TryGetValue(kc, out var vc) ? vc + n : n;
+        }
+        for (int i = 0; i < s.Vertices.Length; i++)
+        {
+            if (acc.TryGetValue(Key(s.Vertices[i]), out var sum) && sum.LengthSquared() > 1e-12f)
+                s.Normals[i] = V.Normalize(sum);
+            else if (s.Normals[i].LengthSquared() > 1e-6f)
+                s.Normals[i] = V.Normalize(s.Normals[i]);
+            else
+                s.Normals[i] = V.UnitY;
         }
     }
 

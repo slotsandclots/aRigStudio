@@ -1,0 +1,166 @@
+{
+  "name": "lyra",
+  "base": "vroid-female",
+  "body": {
+    "height": 1.67,
+    "head": 0.90,
+    "legLength": 1.12,
+    "legThickness": 0.98,
+    "waist": 0.74,
+    "bust": 1.88,
+    "cleavage": 0.88,
+    "hips": 1.28,
+    "thighs": 1.30,
+    "glutes": 1.28,
+    "shoulders": 0.94,
+    "skin": "#BA8262",
+    "skinShadow": "#784934",
+    "rimColor": "#FFE2CE",
+    "sss": 0.70,
+    "sssColor": "#E86C58",
+    "skinRoughness": 0.28,
+    "skinSpecular": 0.68,
+    "skinClearcoat": 0.32
+  },
+  "face": {
+    "eyes": {
+      "color": "#68C4F2"
+    },
+    "browColor": "#C8D0DC",
+    "eyelineColor": "#1E202B",
+    "overHairAlpha": 0.0
+  },
+  "hair": {
+    "style": "twintails",
+    "color": "#EDF2F8",
+    "tip": "#72C4E8",
+    "highlightColor": "#FFFFFF",
+    "highlightSecondary": "#A8E4FF",
+    "tieColor": "#C41E32",
+    "tieAccentColor": "#F6F7FA",
+    "ruffledTie": true,
+    "hairRing": 0.80,
+    "volume": 0.060,
+    "gloss": 0.72,
+    "seed": 43,
+    "flyaways": 4,
+    "bangs": {
+      "count": 13,
+      "spread": 68,
+      "width": 0.029,
+      "length": 0.132,
+      "part": 0,
+      "thick": 0.010,
+      "blunt": true
+    },
+    "sides": {
+      "count": 4,
+      "length": 0.26,
+      "width": 0.028,
+      "curl": 0.45,
+      "flare": 0.0,
+      "thick": 0.012
+    },
+    "back": {
+      "count": 14,
+      "length": 0.78,
+      "width": 0.062,
+      "curl": 0.65,
+      "thick": 0.018,
+      "vary": 0.16
+    },
+    "springs": {
+      "chains": 6,
+      "segments": 4,
+      "stiffness": 0.44,
+      "drag": 0.32,
+      "gravity": 0.48
+    }
+  },
+  "outfit": {
+    "bodysuit": {
+      "color": "#16171E",
+      "trim": "#DCE4EE",
+      "accent": "#F6F7FA",
+      "bustPanelColor": "#C41E32",
+      "harness": true,
+      "harnessColor": "#181922",
+      "harnessMetalColor": "#DCE4EE",
+      "specular": 0.98,
+      "roughness": 0.14,
+      "metallic": 0.94,
+      "clearcoat": 0.95,
+      "clearcoatRoughness": 0.04,
+      "anisotropy": 0.78,
+      "strapless": true,
+      "highCut": true
+    },
+    "gloves": {
+      "type": "forearmFingerless",
+      "color": "#181922",
+      "clearcoat": 0.86,
+      "shackles": true,
+      "shackleColor": "#B81D32",
+      "shackleMetalColor": "#DCE4EE",
+      "anisotropy": 0.80
+    },
+    "stockings": {
+      "type": "fishnet",
+      "color": "#15161E",
+      "weltColor": "#15161E",
+      "height": 0.72,
+      "opacity": 0.94,
+      "meshScale": 1.0,
+      "ruffledTopLace": true,
+      "laceColor": "#F6F7FA",
+      "sheen": 0.34,
+      "sheenColor": "#707890"
+    },
+    "shoes": {
+      "type": "stiletto",
+      "color": "#F2F4F8",
+      "sole": "#222430",
+      "accent": "#DCE4EE",
+      "ankleShackles": true,
+      "shackleColor": "#B81D32",
+      "heelHeight": 0.070,
+      "specular": 0.96,
+      "roughness": 0.14,
+      "clearcoat": 0.92,
+      "clearcoatRoughness": 0.05,
+      "anisotropy": 0.80
+    }
+  },
+  "accessories": [
+    {
+      "type": "elfEars",
+      "color": "#BA8262",
+      "length": 0.108,
+      "width": 0.036,
+      "metalColor": "#DCE4EE",
+      "sss": 0.70,
+      "sssColor": "#E86C58"
+    },
+    {
+      "type": "blindfold",
+      "color": "#161720",
+      "width": 0.046
+    },
+    {
+      "type": "laceHeadband",
+      "color": "#F6F7FA",
+      "accentColor": "#C41E32"
+    },
+    {
+      "type": "thighGarter",
+      "side": "left",
+      "at": 0.36,
+      "color": "#181922",
+      "gemColor": "#C41E32",
+      "metalColor": "#DCE4EE",
+      "clearcoat": 0.85,
+      "iridescence": 0.55,
+      "anisotropy": 0.78
+    }
+  ]
+}
