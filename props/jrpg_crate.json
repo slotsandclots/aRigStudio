@@ -1,0 +1,18 @@
+{
+  "Name": "JRPGCrate",
+  "Type": "crate",
+  "Style": "anime",
+  "Width": 0.80,
+  "Height": 0.80,
+  "Depth": 0.80,
+  "Bevel": 0.015,
+  "Detail": 16,
+  "Seed": 1,
+  "PrimaryColor": "#A87046",
+  "SecondaryColor": "#764A2B",
+  "AccentColor": "#465062",
+  "Roughness": 0.54,
+  "Metallic": 0.25,
+  "GenerateLods": true,
+  "GenerateCollision": true
+}

@@ -254,7 +254,14 @@ public partial class Editor
         Section(Inspector, "Add mesh");
         var row = Row();
         foreach (var n in new[] { "Cube", "Sphere", "Cylinder", "Cone", "Plane" }) B(row, n, () => Add(Prop.Primitive(n)));
-        if (Current is not { } p) { Hint("Add a shape or import an OBJ file. Click a face to edit it."); return; }
+        Section(Inspector, "Blender prop generator");
+        var styleRow = Row();
+        B(styleRow, "Anime (JRPG)", () => { blenderPropStyle = "anime"; Inspect(); }, blenderPropStyle == "anime");
+        B(styleRow, "Realistic (Motel)", () => { blenderPropStyle = "realistic"; Inspect(); }, blenderPropStyle == "realistic");
+        var propRow = Row();
+        foreach (var t in PropRecipe.BuiltInTypes)
+            B(propRow, char.ToUpper(t[0]) + t[1..], () => GenerateBlenderProp(t));
+        if (Current is not { } p) { Hint("Add a shape, generate a Blender prop, or import an OBJ/GLB file. Click a face to edit it."); return; }
         row = Row();
         B(row, "Orbit view", () => { reshape = false; Refresh(); }, !reshape);
         B(row, "Reshape mesh", () => { reshape = true; Refresh(); }, reshape);

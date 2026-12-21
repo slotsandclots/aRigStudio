@@ -17,5 +17,11 @@
     <Content Include="../vendor/vroid-base-female/Base_Female.vrm;../vendor/vroid-base-female/LICENSE-NOTE.md"
              Link="vendor/vroid-base-female/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
+    <Content Include="../blender/*.py"
+             Link="blender/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
+    <Content Include="../props/*.json"
+             Link="props/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
   </ItemGroup>
 </Project>

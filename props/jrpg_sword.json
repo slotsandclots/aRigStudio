@@ -1,0 +1,18 @@
+{
+  "Name": "JRPGSword",
+  "Type": "sword",
+  "Style": "anime",
+  "Width": 0.24,
+  "Height": 1.18,
+  "Depth": 0.06,
+  "Bevel": 0.005,
+  "Detail": 16,
+  "Seed": 4,
+  "PrimaryColor": "#CFD9E6",
+  "SecondaryColor": "#3C284A",
+  "AccentColor": "#E5BA58",
+  "Roughness": 0.24,
+  "Metallic": 0.88,
+  "GenerateLods": true,
+  "GenerateCollision": true
+}

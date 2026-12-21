@@ -251,8 +251,62 @@ public partial class Editor : Window
     }
     void Import()
     {
-        var d = new OpenFileDialog { Filter = "Wavefront geometry (*.obj)|*.obj" };
-        if (d.ShowDialog() == true) { Add(Prop.FromObj(d.FileName), true); Fit(); }
+        var d = new OpenFileDialog { Filter = "3D meshes (*.obj;*.glb)|*.obj;*.glb|Wavefront geometry (*.obj)|*.obj|glTF binary (*.glb)|*.glb" };
+        if (d.ShowDialog() != true) return;
+        if (d.FileName.EndsWith(".glb", StringComparison.OrdinalIgnoreCase))
+        {
+            var imported = GlbImport.FromFile(d.FileName, skipCollisionAndLods: true);
+            if (imported.Count == 0) { Say("No mesh geometry found in " + Path.GetFileName(d.FileName)); return; }
+            AddImportedGlb(imported, Path.GetFileName(d.FileName));
+        }
+        else
+        {
+            Add(Prop.FromObj(d.FileName), true); Fit();
+        }
+    }
+    void AddImportedGlb(List<ImportedGlbProp> imported, string label)
+    {
+        Remember();
+        foreach (var item in imported)
+        {
+            scene.Props.Add(item.Prop);
+            if (!string.IsNullOrWhiteSpace(item.ColorHex)) scene.Colors[item.Prop.Id] = item.ColorHex;
+        }
+        selected = imported[0].Prop.Id;
+        ClearFace();
+        Switch("Model");
+        Fit();
+        Say($"Imported {label} ({imported.Count} part(s), {imported.Sum(i => i.Prop.Faces.Count)} faces).");
+    }
+    string blenderPropStyle = "anime";
+    void GenerateBlenderProp(string type)
+    {
+        if (BlenderBridge.FindExecutable() == null)
+        {
+            MessageBox.Show(this, BlenderBridge.MissingMessage, "Blender not found");
+            Say("Blender not found. Install Blender to generate props.");
+            return;
+        }
+        string? tempGlb = null;
+        try
+        {
+            Say($"Generating {type} ({blenderPropStyle}) in Blender...");
+            var recipe = PropRecipe.Starter(type, blenderPropStyle);
+            var (glbPath, imported) = PropRecipe.GenerateViaBlender(recipe, baseDir: file == null ? null : Path.GetDirectoryName(file));
+            tempGlb = glbPath;
+            if (imported.Count == 0) { Say("Blender returned no visible geometry."); return; }
+            AddImportedGlb(imported, $"{recipe.Name} ({recipe.Style})");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "Blender prop generator");
+            Say("Blender prop failed: " + ex.Message);
+        }
+        finally
+        {
+            if (tempGlb != null && Path.GetDirectoryName(tempGlb) is { } dir && Path.GetFileName(dir).StartsWith("arig-blender-"))
+                try { Directory.Delete(dir, true); } catch { }
+        }
     }
     // The engine picked in the last export this session, so the dialog opens on it again.
     int exportProfile;

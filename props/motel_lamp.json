@@ -1,0 +1,18 @@
+{
+  "Name": "MotelLamp",
+  "Type": "lamp",
+  "Style": "realistic",
+  "Width": 0.34,
+  "Height": 0.56,
+  "Depth": 0.34,
+  "Bevel": 0.008,
+  "Detail": 28,
+  "Seed": 2,
+  "PrimaryColor": "#D9B27A",
+  "SecondaryColor": "#8C6338",
+  "AccentColor": "#FFF0BD",
+  "Roughness": 0.42,
+  "Metallic": 0.45,
+  "GenerateLods": true,
+  "GenerateCollision": true
+}

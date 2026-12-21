@@ -216,6 +216,14 @@ Chest, waist and hips reshape the body and the clothes on it together. `reset ha
 
 Once a project has an animation, a pose or face change is recorded at the current frame, as the editor does with **Auto key** on.
 
+### Props and Blender
+
+| Instruction | What it does |
+| --- | --- |
+| `blender status` | Checks whether Blender is installed on this computer and reports its version. |
+| `import-glb prop.glb` | Imports static meshes, UVs, base colours and embedded textures from a `.glb` file into editable props. |
+| `blender-prop jrpg_crate crate.glb` | Generates a beveled, UV-unwrapped game prop via headless Blender from a recipe in `props/` or a built-in type (`crate`, `barrel`, `lamp`, `table`, `chair`, `door`, `sword`, `bottle`), writes the `.glb` (with optional LODs and `UCX_` collision), and imports it into the scene. Optional flags: `style=anime\|realistic`, `lods=on\|off`, `collision=on\|off`. |
+
 ### Undo
 
 `undo` takes back the last change. `undo 3` takes back the last three. Every instruction above counts as one change. Saving and making pictures do not.

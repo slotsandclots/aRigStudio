@@ -1,0 +1,18 @@
+{
+  "Name": "TavernBarrel",
+  "Type": "barrel",
+  "Style": "anime",
+  "Width": 0.62,
+  "Height": 0.92,
+  "Depth": 0.62,
+  "Bevel": 0.010,
+  "Detail": 24,
+  "Seed": 3,
+  "PrimaryColor": "#8E5B3A",
+  "SecondaryColor": "#673D24",
+  "AccentColor": "#434C5C",
+  "Roughness": 0.56,
+  "Metallic": 0.20,
+  "GenerateLods": true,
+  "GenerateCollision": true
+}
