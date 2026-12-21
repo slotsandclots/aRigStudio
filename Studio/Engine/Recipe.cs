@@ -106,12 +106,14 @@ public sealed record FaceSpec
     public float JawWidth { get; set; }
     public float ChinLength { get; set; }
     public float ChinDepth { get; set; }
+    public float ChinRoundness { get; set; }
     public float Cheeks { get; set; }
     public float NoseDepth { get; set; }
     public float LipFullness { get; set; }
     public FaceSpec NeutralShape() => this with
     {
-        EyeTilt = 0, EyeOpening = 0, JawWidth = 0, ChinLength = 0, ChinDepth = 0, Cheeks = 0, NoseDepth = 0, LipFullness = 0
+        EyeTilt = 0, EyeOpening = 0, JawWidth = 0, ChinLength = 0, ChinDepth = 0, ChinRoundness = 0,
+        Cheeks = 0, NoseDepth = 0, LipFullness = 0
     };
     public EyeSpec Eyes { get; set; } = new();
     public string BrowColor { get; set; } = "#4A3C54";

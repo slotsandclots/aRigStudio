@@ -43,6 +43,7 @@ public partial class Editor
         Shape("Jaw width", face.JawWidth, (f, v) => f with { JawWidth = v });
         Shape("Cheek fullness", face.Cheeks, (f, v) => f with { Cheeks = v });
         Shape("Chin length", face.ChinLength, (f, v) => f with { ChinLength = v });
+        Shape("Chin roundness", face.ChinRoundness, (f, v) => f with { ChinRoundness = v });
         Shape("Chin depth", face.ChinDepth, (f, v) => f with { ChinDepth = v });
         Section(Inspector, "Nose and lips");
         Shape("Nose depth", face.NoseDepth, (f, v) => f with { NoseDepth = v });
@@ -54,9 +55,9 @@ public partial class Editor
         }
         var row = Row();
         B(row, "Soft", () => Apply(face with { EyeTilt = -.25f, EyeOpening = .36f, JawWidth = -.24f, ChinLength = -.43f, ChinDepth = -.14f,
-            Cheeks = .53f, NoseDepth = -.16f, LipFullness = .34f }));
+            ChinRoundness = .85f, Cheeks = .53f, NoseDepth = -.16f, LipFullness = .34f }));
         B(row, "Angular", () => Apply(face with { EyeTilt = .68f, EyeOpening = -.65f, JawWidth = .36f, ChinLength = .42f, ChinDepth = .48f,
-            Cheeks = -.38f, NoseDepth = .48f, LipFullness = -.15f }));
+            ChinRoundness = -.2f, Cheeks = -.38f, NoseDepth = .48f, LipFullness = -.15f }));
         B(row, "Reset", () => Apply(design.Face.NeutralShape()));
         Hint("Orbit to check the profile. Double-click a slider to reset it. The new shape follows every expression and pose.");
     }

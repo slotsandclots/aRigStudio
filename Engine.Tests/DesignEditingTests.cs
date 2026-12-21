@@ -8,10 +8,10 @@ public class DesignEditingTests
         var scene = new Scene { Model = "Empty", Recipe = "study", Design = new CharacterRecipe() };
         var original = scene.Pack();
         Assert.Equal(3, Scene.Read(original).Format);
-        scene.Design.Face.ChinDepth = -.5f;
+        scene.Design.Face.ChinRoundness = .8f;
         var sculpt = Scene.Read(scene.Pack());
         Assert.Equal(4, sculpt.Format);
-        Assert.Equal(-.5f, sculpt.Design!.Face.ChinDepth);
+        Assert.Equal(.8f, sculpt.Design!.Face.ChinRoundness);
         sculpt.Design.Face = sculpt.Design.Face.NeutralShape();
         Assert.Equal(original, sculpt.Pack());
         Assert.Throws<InvalidDataException>(() => Scene.Read("""{"Format":4}"""));
@@ -64,11 +64,12 @@ public class DesignEditingTests
         var neutral = Geometry(editor.Rig);
         Assert.Throws<InvalidOperationException>(() => editor.Run("sculpt-face jawWidth 1 chinDepth 2"));
         Assert.Equal(before, editor.Scene.Pack());
-        const string edit = "sculpt-face eyeTilt 0.72 eyeOpening -0.6 jawWidth -0.3 cheeks 0.5 chinDepth 0.4 chinLength -0.3 lipFullness 0.5 noseDepth 0.4";
+        const string edit = "sculpt-face eyeTilt 0.72 eyeOpening -0.6 jawWidth -0.3 cheeks 0.5 chinDepth 0.4 chinLength -0.3 chinRoundness 0.8 lipFullness 0.5 noseDepth 0.4";
         editor.Run(edit);
         var shaped = Geometry(editor.Rig);
         Assert.False(neutral.AsSpan().SequenceEqual(shaped));
         var project = Scene.Read(editor.Scene.Pack());
+        Assert.Equal(.8f, project.Design!.Face.ChinRoundness);
         var rebuilt = project.BuildRig();
         rebuilt.Update(project);
         Assert.True(shaped.AsSpan().SequenceEqual(Geometry(rebuilt)));

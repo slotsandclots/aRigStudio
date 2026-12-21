@@ -2,7 +2,7 @@ recipe vesper
 look anime
 ssaa on
 render face starting-face.png 640 720
-sculpt-face eyeTilt 0.8 eyeOpening -0.72 jawWidth -0.22 cheeks 0.25 chinLength -0.2 lipFullness 0.4
+sculpt-face eyeTilt 0.8 eyeOpening -0.72 jawWidth -0.22 cheeks 0.25 chinLength -0.2 chinRoundness 0.6 lipFullness 0.4
 render face shaped-face.png 640 720
 key
 frame 12

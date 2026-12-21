@@ -12,7 +12,7 @@ dotnet publish Studio/aRigStudio.csproj -c Release -r win-x64 --self-contained t
 
 Distribute the whole publish folder. The executable includes the runtime and four embedded characters. The characters and vendor folders include the showcase presets, the exact CC0 base and both license notes. The first build needs access to the Microsoft runtime packs.
 
-Showcase projects use format 3 to save a snapshot of their editable recipe. A face sculpt raises this to format 4 so an older editor cannot silently discard the changes. Resetting all eight controls to zero restores format 3 on save. A project can reopen without its original JSON, using the generator and licensed base shipped with this version. Files with just a recipe path resolve it relative to the project first and capture its settings on the next save. Other projects continue to use format 2.
+Showcase projects use format 3 to save a snapshot of their editable recipe. A face sculpt raises this to format 4 so an older editor cannot silently discard the changes. Resetting all nine controls to zero restores format 3 on save. A project can reopen without its original JSON, using the generator and licensed base shipped with this version. Files with just a recipe path resolve it relative to the project first and capture its settings on the next save. Other projects continue to use format 2.
 
 ## Regression checks
 

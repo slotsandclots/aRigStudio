@@ -13,7 +13,7 @@ public class FaceSculptTests
 
     static FaceSpec Shape(float amount) => new()
     {
-        JawWidth = amount, ChinLength = amount, ChinDepth = amount,
+        JawWidth = amount, ChinLength = amount, ChinDepth = amount, ChinRoundness = amount,
         Cheeks = amount, NoseDepth = amount, LipFullness = amount
     };
 
@@ -57,6 +57,8 @@ public class FaceSculptTests
         Check(new() { JawWidth = sign }, new(44.16f, 1485.67f, 42.30f), V.UnitX, 4.4f, 5.2f);
         Check(new() { ChinLength = sign }, new(0, 1461.86f, 66.76f), -V.UnitY, 5, 6);
         Check(new() { ChinDepth = sign }, new(0, 1468.49f, 71.22f), V.UnitZ, 4, 6);
+        Check(new() { ChinRoundness = sign }, new(12.02f, 1466.68f, 53.65f), -V.UnitY,
+            sign > 0 ? 1.4f : .56f, sign > 0 ? 2.5f : 1f);
         Check(new() { Cheeks = sign }, new(54.33f, 1508.16f, 57.55f), V.UnitZ, 3, 5);
         Check(new() { NoseDepth = sign }, new(0, 1512.99f, 94.82f), V.UnitZ, 4, 6);
         Check(new() { LipFullness = sign }, new(0, 1491.72f, 82.82f), V.UnitZ, 2, 3.5f);
@@ -94,6 +96,31 @@ public class FaceSculptTests
             Assert.InRange(Angle(corner, upper) - Angle(lower, corner), 5, 23);
             Assert.InRange(side * (skin.Vertices[lower].X - before[lower].X), .0035f, .0055f);
             Assert.InRange(side * (skin.Vertices[upper].X - skin.Vertices[corner].X), .004f, .007f);
+        }
+    }
+
+    [Theory]
+    [InlineData(-1, -1)]
+    [InlineData(-1, 1)]
+    [InlineData(1, -1)]
+    [InlineData(1, 1)]
+    public void RoundingKeepsTheChinTipCenteredAndTheJawCornersFixed(float width, float length)
+    {
+        var rig = Load("celeste");
+        var skin = Skin(rig);
+        int tip = skin.Indices.MinBy(i => skin.Vertices[i].Y);
+        var corners = skin.Indices.Where(i => Math.Abs(skin.Vertices[i].X) > .05f).Distinct().ToArray();
+        Assert.NotEmpty(corners);
+        var spec = new FaceSpec { JawWidth = width, ChinLength = length };
+        FaceSculpt.Apply(rig, spec);
+        foreach (float amount in new float[] { -1, 1 })
+        {
+            var other = Load("celeste");
+            FaceSculpt.Apply(other, spec with { ChinRoundness = amount });
+            var changed = Skin(other);
+            Assert.InRange(V.Distance(skin.Vertices[tip], changed.Vertices[tip]), 0, .00001f);
+            Assert.Equal(tip, changed.Indices.MinBy(i => changed.Vertices[i].Y));
+            foreach (int i in corners) Assert.Equal(skin.Vertices[i], changed.Vertices[i]);
         }
     }
 

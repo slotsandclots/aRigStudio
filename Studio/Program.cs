@@ -145,7 +145,8 @@ public partial class Editor
         var baseline = scene.Design!.Face;
         Change(() => SetDesignFace(baseline with
         {
-            EyeTilt = .8f, EyeOpening = -.72f, ChinLength = -.2f, Cheeks = .25f, JawWidth = -.22f, LipFullness = .4f
+            EyeTilt = .8f, EyeOpening = -.72f, ChinLength = -.2f, ChinRoundness = .6f,
+            Cheeks = .25f, JawWidth = -.22f, LipFullness = .4f
         }));
         Capture("face-design");
         History(undo, redo);

@@ -21,6 +21,7 @@ public sealed partial class Session
                     "jawwidth" => nextFace with { JawWidth = value },
                     "chinlength" => nextFace with { ChinLength = value },
                     "chindepth" => nextFace with { ChinDepth = value },
+                    "chinroundness" => nextFace with { ChinRoundness = value },
                     "cheeks" => nextFace with { Cheeks = value },
                     "nosedepth" => nextFace with { NoseDepth = value },
                     "lipfullness" => nextFace with { LipFullness = value },

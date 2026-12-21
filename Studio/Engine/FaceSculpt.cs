@@ -8,7 +8,11 @@ public static class FaceSculpt
         static float Amount(float value) => float.IsFinite(value) ? Math.Clamp(value, -1, 1) : 0;
         float jaw = Amount(face.JawWidth), length = Amount(face.ChinLength), depth = Amount(face.ChinDepth);
         float cheeks = Amount(face.Cheeks), nose = Amount(face.NoseDepth), lips = Amount(face.LipFullness);
-        if (jaw == 0 && length == 0 && depth == 0 && cheeks == 0 && nose == 0 && lips == 0) return;
+        float roundness = Amount(face.ChinRoundness);
+        // The base already tapers. Limit further sharpening to avoid a kink
+        // between the chin and jaw, especially on short, wide faces.
+        if (roundness < 0) roundness *= .4f;
+        if (jaw == 0 && length == 0 && depth == 0 && roundness == 0 && cheeks == 0 && nose == 0 && lips == 0) return;
 
         var skin = rig.Parts.Find(s => s.Name == "face_skin");
         var mouth = rig.Parts.Find(s => s.Name == "face_mouth");
@@ -71,6 +75,10 @@ public static class FaceSculpt
             float chinMask = Bell(lateral / 1.02f) * Ramp(-.39f, -.24f, neck);
             float lower = Ramp(.02f, .88f, p.Y / chin);
             float pad = Bell((p.Y - .81f * chin) / (-.69f * chin));
+            // Spread and lower the two flanks of the chin. A quadratic falloff
+            // at the midline keeps the tip fixed and avoids a central notch.
+            float flank = roundness * lower * Ramp(-.39f, -.19f, neck) * Bell(x / .58f);
+            float curve = x * x / (x * x + .16f * .16f);
 
             float cheek = Bell((lateral - .73f) / .62f)
                         * Ramp(-.76f, -.25f, p.Z) * Ramp(-.39f, -.12f, neck)
@@ -90,8 +98,8 @@ public static class FaceSculpt
             float lip = lips * Bell(x / (1.65f * pose.Width)) * Bell((y - edge) / halfLip)
                       * Ramp(-.16f, .035f, p.Z - z);
             return new V(
-                side * (.064f * jaw * mandible + .034f * cheeks * cheek),
-                -.066f * length * chinMask * lower + .19f * lip * (y - edge),
+                side * (.064f * jaw * mandible + .034f * cheeks * cheek) + .24f * p.X * flank,
+                -.066f * length * chinMask * lower + .19f * lip * (y - edge) - .058f * curve * flank,
                 .064f * depth * chinMask * pad + .053f * cheeks * cheek + .057f * nose * bridge
                 + .034f * lip);
         }
