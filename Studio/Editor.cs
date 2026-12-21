@@ -180,6 +180,31 @@ public partial class Editor : Window
         LoadScene(next, null, built);
         Say($"Loaded {Pretty(name)} showcase recipe ({built.Base.Count} bones, {built.Springs.Count} spring chains).");
     }
+    void RebuildRecipeWithCurves()
+    {
+        if (scene.Recipe == null) return;
+        string path = CharacterRecipe.FindPath(scene.Recipe);
+        var recipe = CharacterRecipe.Load(path);
+        float bustMul = scene.Get("chest", 1f);
+        float waistMul = scene.Get("waist", 1f);
+        float hipsMul = scene.Get("hips", 1f);
+        float thighMul = scene.Get("s/leftUpperLeg/x", 1f);
+        recipe.Body.Bust = Math.Clamp(recipe.Body.Bust * bustMul, 0.70f, 2.20f);
+        recipe.Body.Waist = Math.Clamp(recipe.Body.Waist * waistMul, 0.68f, 1.25f);
+        recipe.Body.Hips = Math.Clamp(recipe.Body.Hips * hipsMul, 0.80f, 1.55f);
+        recipe.Body.LegThickness = Math.Clamp(recipe.Body.LegThickness * thighMul, 0.78f, 1.45f);
+        Remember();
+        var rebuilt = CharacterBuilder.Build(recipe);
+        foreach (var k in new[] { "chest", "waist", "hips" }) scene.Values.Remove(k);
+        foreach (var leg in new[] { "leftUpperLeg", "rightUpperLeg" })
+            foreach (char a in "xz") scene.Values.Remove("s/" + leg + "/" + a);
+        scene.Springs = rebuilt.Springs;
+        scene.Colliders = rebuilt.Colliders;
+        rig = rebuilt;
+        if (SpringSolver.AllChains(scene, rig).Count > 0) SpringSolver.SolveStatic(scene, rig, 24);
+        Refresh();
+        Say($"Rebuilt {CharacterLabel} recipe with curves (bust {recipe.Body.Bust:0.00}, waist {recipe.Body.Waist:0.00}, hips {recipe.Body.Hips:0.00}).");
+    }
     static float LensFov(float focalMm) => 2f * MathF.Atan(12f / Math.Clamp(focalMm, 12f, 300f)) * (180f / MathF.PI);
     void LoadScene(Scene next, string? path, Rig? prebuilt = null)
     {

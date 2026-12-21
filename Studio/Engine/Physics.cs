@@ -20,6 +20,7 @@ public static class SpringSolver
         public bool IsHair;          // Hair chains receive tighter static cone clamp + curvature smoothing
         public bool IsPonytail;      // High ponytail chains: strong crown arch + rearward back-clearing drape
         public bool IsTwintail;      // Sweeping twin-tails: arch-preserving roots (seg 0-1) + soft tip sway
+        public bool IsSoftBody;      // Damped soft-body bust chains: <=2.5 deg static droop, <=6 deg dynamic follow-through
         public float SideSign;       // +1 left (+X), -1 right (-X) for outward twin-tail escape
         public bool PreserveAuthored;
         public Quaternion BaseRot = Quaternion.Identity;
@@ -278,13 +279,15 @@ public static class SpringSolver
         foreach (var chain in chains)
         {
             string firstBone = chain.Bones.Length > 0 ? chain.Bones[0] : "";
-            bool isPonytail = chain.Name.Contains("pony", StringComparison.OrdinalIgnoreCase) ||
-                              firstBone.StartsWith("pony", StringComparison.OrdinalIgnoreCase);
-            bool isTwintail = chain.Name.Contains("twintail", StringComparison.OrdinalIgnoreCase) ||
-                              firstBone.StartsWith("twintail", StringComparison.OrdinalIgnoreCase);
-            bool isHair = isPonytail || isTwintail ||
+            bool isSoftBody = chain.Name.Contains("bust", StringComparison.OrdinalIgnoreCase) ||
+                              firstBone.Contains("bust", StringComparison.OrdinalIgnoreCase);
+            bool isPonytail = !isSoftBody && (chain.Name.Contains("pony", StringComparison.OrdinalIgnoreCase) ||
+                              firstBone.StartsWith("pony", StringComparison.OrdinalIgnoreCase));
+            bool isTwintail = !isSoftBody && (chain.Name.Contains("twintail", StringComparison.OrdinalIgnoreCase) ||
+                              firstBone.StartsWith("twintail", StringComparison.OrdinalIgnoreCase));
+            bool isHair = !isSoftBody && (isPonytail || isTwintail ||
                           chain.Name.Contains("hair", StringComparison.OrdinalIgnoreCase) ||
-                          firstBone.StartsWith("hair", StringComparison.OrdinalIgnoreCase);
+                          firstBone.StartsWith("hair", StringComparison.OrdinalIgnoreCase));
             float sideSign = 0f;
             if (isTwintail)
             {
@@ -337,6 +340,7 @@ public static class SpringSolver
                     IsHair = isHair,
                     IsPonytail = isPonytail,
                     IsTwintail = isTwintail,
+                    IsSoftBody = isSoftBody,
                     SideSign = sideSign,
                     LocalDir = localVec / len,
                     Length = len
@@ -415,16 +419,24 @@ public static class SpringSolver
 
                 // Authored curved poses (e.g. contrapposto S-curved tail) keep high stiffness toward their
                 // intentional arc and gentle gravity so they never collapse or ram forward into skirts.
-                float drag = Math.Clamp(staticSettle ? MathF.Max(chain.Drag, 0.58f) : chain.Drag, 0.02f, 0.98f);
+                float drag = st.IsSoftBody
+                    ? Math.Clamp(MathF.Max(chain.Drag, staticSettle ? 0.72f : 0.45f), 0.35f, 0.96f)
+                    : Math.Clamp(staticSettle ? MathF.Max(chain.Drag, 0.58f) : chain.Drag, 0.02f, 0.98f);
                 float baseStiff = st.PreserveAuthored ? MathF.Max(chain.Stiffness, 0.85f) : Math.Clamp(chain.Stiffness, 0f, 1.5f);
                 float baseGrav = st.PreserveAuthored ? chain.Gravity * 0.12f : chain.Gravity;
 
                 // Progressive root-to-tip arch preservation for twin-tails (preserving sculpted outward S-wave plumes
-                // during static settle while keeping lively bounce/sway in animated BakeToScene)
-                // and high ponytails (crisp crown lift transitioning into clean rearward drape).
+                // during static settle while keeping lively bounce/sway in animated BakeToScene),
+                // high ponytails (crisp crown lift transitioning into clean rearward drape),
+                // and damped soft-body bust chains (subtle natural weight droop <=2.5 deg, dynamic <=6 deg).
                 float stiffScale = 1f;
                 float gravMult = st.IsHair ? 0.58f : 0.45f;
-                if (st.IsTwintail)
+                if (st.IsSoftBody)
+                {
+                    stiffScale = staticSettle ? 2.4f : 1.75f;
+                    gravMult = staticSettle ? 0.14f : 0.22f;
+                }
+                else if (st.IsTwintail)
                 {
                     if (staticSettle)
                     {
@@ -468,25 +480,28 @@ public static class SpringSolver
                 dir = dir.LengthSquared() > 1e-10f ? V.Normalize(dir) : restDir;
 
                 float segMaxDeg = SegmentMaxAngleDeg(st, staticSettle);
-                float maxRad = Math.Clamp(segMaxDeg, 1f, 179f) * (MathF.PI / 180f);
+                float maxRad = Math.Clamp(segMaxDeg, 0.5f, 179f) * (MathF.PI / 180f);
                 dir = ClampAngle(restDir, dir, maxRad);
 
                 // Smooth tangential sphere-collider push-out.
-                // Twin-tails push outward (+-X), ponytails & back hair push cleanly rearward (-Z).
-                float relax = st.IsPonytail ? 0.50f : st.IsHair ? 0.35f : (exactPass ? 1.0f : 0.72f);
-                for (int pass = 0; pass < 2; pass++)
+                // Skip body colliders for internal soft-body bust bones (which sit inside the chest sphere!).
+                if (!st.IsSoftBody)
                 {
-                    for (int c = 0; c < colliders.Count; c++)
+                    float relax = st.IsPonytail ? 0.50f : st.IsHair ? 0.35f : (exactPass ? 1.0f : 0.72f);
+                    for (int pass = 0; pass < 2; pass++)
                     {
-                        if (!colActive[c]) continue;
-                        float minDist = st.IsHair && !st.IsPonytail && staticSettle
-                            ? colliders[c].Radius * 0.85f + chain.Radius * 0.45f
-                            : colliders[c].Radius + chain.Radius;
-                        if (minDist <= 0f) continue;
-                        V pushed = PushDirOutsideSphere(head, dir, boneLen, colCenters[c], minDist,
-                            preferRearward: st.IsHair && !st.IsTwintail, outwardSign: st.IsTwintail ? st.SideSign : 0f);
-                        if (pushed != dir)
-                            dir = V.Normalize(V.Lerp(dir, pushed, relax));
+                        for (int c = 0; c < colliders.Count; c++)
+                        {
+                            if (!colActive[c]) continue;
+                            float minDist = st.IsHair && !st.IsPonytail && staticSettle
+                                ? colliders[c].Radius * 0.85f + chain.Radius * 0.45f
+                                : colliders[c].Radius + chain.Radius;
+                            if (minDist <= 0f) continue;
+                            V pushed = PushDirOutsideSphere(head, dir, boneLen, colCenters[c], minDist,
+                                preferRearward: st.IsHair && !st.IsTwintail, outwardSign: st.IsTwintail ? st.SideSign : 0f);
+                            if (pushed != dir)
+                                dir = V.Normalize(V.Lerp(dir, pushed, relax));
+                        }
                     }
                 }
 
@@ -591,6 +606,8 @@ public static class SpringSolver
     static float SegmentMaxAngleDeg(BoneState st, bool staticSettle)
     {
         float max = st.Chain.MaxAngle;
+        if (st.IsSoftBody)
+            return MathF.Min(max, staticSettle ? 2.5f : 6.0f);
         if (st.IsTwintail)
         {
             if (staticSettle)

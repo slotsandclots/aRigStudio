@@ -817,6 +817,93 @@ public class RigUpgradeTests
     }
 
     [Fact]
+    public void SoftBodyBustSpringPhysicsIsDampedCappedAndExportsCleanlyForUnrealAndUnity()
+    {
+        var rig = BuildSyntheticProceduralRig(out var scene);
+
+        // Append leftBust & rightBust parented to upperChest right inside an overlapping upperChest collider.
+        rig.Base.AddRange([
+            new("leftBust", "upperChest", new(0.065f, -0.015f, 0.085f)),
+            new("rightBust", "upperChest", new(-0.065f, -0.015f, 0.085f))
+        ]);
+        rig.Springs.Add(new SpringChain
+        {
+            Name = "leftBust_spring",
+            Bones = ["leftBust"],
+            Stiffness = 0.72f, Drag = 0.45f, Gravity = 0.45f, Radius = 0.03f, MaxAngle = 8f
+        });
+        rig.Springs.Add(new SpringChain
+        {
+            Name = "rightBust_spring",
+            Bones = ["rightBust"],
+            Stiffness = 0.72f, Drag = 0.45f, Gravity = 0.45f, Radius = 0.03f, MaxAngle = 8f
+        });
+        rig.Colliders.Add(new SpringCollider { Bone = "upperChest", Offset = new(0f, 0f, 0.01f), Radius = 0.14f });
+        rig.InitProceduralShares();
+        rig.Update(scene);
+
+        // 1. Static settle: subtle natural droop <= 2.5 deg, immune to internal chest collider push-out!
+        Poses.APose(scene, rig);
+        SpringSolver.SolveStatic(scene, rig, settleSteps: 24);
+        foreach (string b in new[] { "leftBust", "rightBust" })
+        {
+            var q = scene.Rotation(b);
+            float deg = 2f * MathF.Acos(Math.Clamp(MathF.Abs(q.W), 0f, 1f)) * (180f / MathF.PI);
+            Assert.True(deg <= 2.6f, $"Soft-body bone {b} exceeded 2.5 deg static cap: {deg:0.2} deg");
+        }
+
+        // 2. Dynamic animation: subtle damped follow-through <= 6.0 deg on every frame!
+        Poses.ShowcaseAnim(scene, rig);
+        SpringSolver.BakeToScene(scene, rig, warmupFrames: 6);
+        float maxDynDeg = 0f;
+        float minPitch = float.MaxValue, maxPitch = float.MinValue;
+        for (int f = 0; f <= scene.End; f++)
+        {
+            scene.Seek(f);
+            foreach (string b in new[] { "leftBust", "rightBust" })
+            {
+                var q = scene.Rotation(b);
+                float deg = 2f * MathF.Acos(Math.Clamp(MathF.Abs(q.W), 0f, 1f)) * (180f / MathF.PI);
+                maxDynDeg = MathF.Max(maxDynDeg, deg);
+            }
+            float p = scene.Get("r/leftBust/x");
+            minPitch = MathF.Min(minPitch, p);
+            maxPitch = MathF.Max(maxPitch, p);
+        }
+        Assert.True(maxDynDeg <= 6.15f, $"Soft-body bust exceeded 6.0 deg dynamic cap: {maxDynDeg:0.2} deg");
+        Assert.True(maxPitch - minPitch > 0.05f, "Expected subtle non-zero soft-body bust follow-through during showcase animation");
+
+        // 3. Unreal & Unity grouped GLB export preserves leftBust/rightBust cleanly with zero collisions & zero emissive leak!
+        foreach (var (profile, expectedHips) in new[]
+        {
+            (ExportProfiles.Unreal, "pelvis"),
+            (ExportProfiles.Unity, "Hips")
+        })
+        {
+            byte[] glb = Export.Glb(scene, rig, profile, groupMaterials: true);
+            ValidateGlbStructure(glb);
+            Assert.True(glb.Length < 4_500_000, $"Expected lean GLB < 4.5 MB, got {glb.Length / 1048576.0:0.2} MB");
+            var g = Mesh.GltfJson(glb);
+            var nodeNames = g["nodes"]!.AsArray().Select(n => n!["name"]!.ToString()).ToArray();
+            Assert.Equal(nodeNames.Length, nodeNames.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+            Assert.Contains(expectedHips, nodeNames);
+            Assert.Contains("leftBust", nodeNames);
+            Assert.Contains("rightBust", nodeNames);
+
+            var springNames = g["asset"]!["extras"]!["springBones"]!["chains"]!.AsArray()
+                .Select(c => c!["name"]!.ToString()).ToArray();
+            Assert.Contains("leftBust_spring", springNames);
+            Assert.Contains("rightBust_spring", springNames);
+
+            foreach (var mat in g["materials"]!.AsArray())
+            {
+                if (!mat!["name"]!.ToString().EndsWith("_Glow", StringComparison.Ordinal))
+                    Assert.Null(mat["emissiveFactor"]);
+            }
+        }
+    }
+
+    [Fact]
     public void BatchRigCommandsExecuteEndToEnd()
     {
         string tempDir = Path.Combine(Path.GetTempPath(), "arig-batch-rig-" + Guid.NewGuid().ToString("N"));

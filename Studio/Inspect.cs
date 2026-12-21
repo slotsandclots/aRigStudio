@@ -173,11 +173,28 @@ public partial class Editor
         Body("Build", ["root"], "xz", .7f, 1.35f);
         Body("Head size", ["head"], "xyz", .75f, 1.3f);
         Body("Arm length", ["leftUpperArm", "rightUpperArm"], "x", .75f, 1.25f);
-        Body("Leg width", ["leftUpperLeg", "rightUpperLeg"], "xz", .75f, 1.25f);
         Body("Hand size", ["leftHand", "rightHand"], "xyz", .7f, 1.4f);
-        Slide("Chest", "chest", .85f, 1.3f, 1);
-        Slide("Waist", "waist", .8f, 1.2f, 1);
-        Slide("Hips", "hips", .85f, 1.3f, 1);
+
+        Section(Inspector, "Curves");
+        var curveRow = Row();
+        void ApplyCurvePreset(float bust, float waist, float hips, float thighs) => Change(() =>
+        {
+            scene.Values["chest"] = bust;
+            scene.Values["waist"] = waist;
+            scene.Values["hips"] = hips;
+            foreach (var leg in new[] { "leftUpperLeg", "rightUpperLeg" })
+                foreach (char a in "xz") scene.Values["s/" + leg + "/" + a] = thighs;
+        });
+        B(curveRow, "Slim", () => ApplyCurvePreset(.92f, .96f, .94f, .92f));
+        B(curveRow, "Balanced", () => ApplyCurvePreset(1.08f, .90f, 1.06f, 1.04f));
+        B(curveRow, "Curvy", () => ApplyCurvePreset(1.32f, .82f, 1.22f, 1.18f));
+        B(curveRow, "Reset", () => ApplyCurvePreset(1f, 1f, 1f, 1f));
+        Slide("Bust", "chest", .75f, 1.65f, 1);
+        Slide("Waist", "waist", .72f, 1.25f, 1);
+        Slide("Hips", "hips", .80f, 1.45f, 1);
+        Body("Thighs", ["leftUpperLeg", "rightUpperLeg"], "xz", .78f, 1.40f);
+        if (scene.Recipe != null)
+            B(Inspector, "Rebuild recipe with curves", RebuildRecipeWithCurves, true);
         Section(Inspector, "Hair & clothing");
         Slide("Hair length", "hairLength", .6f, 2.1f, 1);
         Slide("Hair volume", "hairWidth", .97f, 1.22f, 1);
