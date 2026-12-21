@@ -238,7 +238,7 @@ Once a project has an animation, a pose or face change is recorded at the curren
 | `build-prop motel-ice-machine` | Hands the prop recipe `props/motel-ice-machine.json` to Blender, which builds it with rounded edges and cut-outs. Saves `motel-ice-machine.glb` and a turnaround sheet, `motel-ice-machine-sheet.png`, next to the instruction file. The scene being edited is not changed, and there is nothing to undo. |
 | `build-prop my-crate.json as crate-v2` | The same for any recipe file, saving `crate-v2.glb` and `crate-v2-sheet.png`. |
 
-This needs Blender 4.2 or newer installed (tested with 5.2 LTS); see `Blender/README.md`. On a cloud machine, `sh scripts/get-blender.sh` installs it. Without
+This needs Blender 4.2 or newer installed (tested with 5.2 LTS); see `Blender/README.md`. Without
 it, the instruction stops and says so, and everything else still works. `props/README.md`
 describes how to write a recipe. [motel-ice-machine.txt](examples/motel-ice-machine.txt) is a
 complete example.

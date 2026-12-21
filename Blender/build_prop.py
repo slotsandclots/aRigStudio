@@ -365,24 +365,12 @@ def setup_world(scene):
     background.inputs["Strength"].default_value = 0.9
 
 
-# EEVEE is quick but needs a graphics card. Cycles on the processor works anywhere, such as a
-# cloud machine, and takes longer. aRigStudio asks for "cycles" when EEVEE cannot start.
-def setup_render(scene, width, height, renderer):
-    wanted = ("CYCLES",) if renderer == "cycles" else ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT", "CYCLES")
-    engine = None
-    for name in wanted:
-        try:
-            scene.render.engine = name  # Blender refuses names this version does not have.
-            engine = name
-            break
-        except TypeError:
-            continue
-    if engine is None:
-        raise RecipeError("This Blender has none of the renderers aRigStudio uses (EEVEE or Cycles).")
+def setup_render(scene, width, height):
+    engines = bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items.keys()
+    engine = next(e for e in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT", "CYCLES") if e in engines)
+    scene.render.engine = engine
     if engine == "CYCLES":
-        scene.cycles.device = "CPU"
-        scene.cycles.samples = 48
-        scene.cycles.use_adaptive_sampling = True
+        scene.cycles.samples = 64
         scene.cycles.use_denoising = True
     else:
         scene.eevee.taa_render_samples = 64
@@ -408,10 +396,10 @@ def area_light(name, power, size):
     return obj
 
 
-def render_views(prop, folder, width, height, renderer="auto"):
+def render_views(prop, folder, width, height):
     scene = bpy.context.scene
     setup_world(scene)
-    engine = setup_render(scene, width, height, renderer)
+    engine = setup_render(scene, width, height)
     points = [prop.matrix_world @ v.co for v in prop.data.vertices]
     low = Vector((min(p[i] for p in points) for i in range(3)))
     high = Vector((max(p[i] for p in points) for i in range(3)))
@@ -488,7 +476,6 @@ def main():
     parser.add_argument("--views")
     parser.add_argument("--report")
     parser.add_argument("--panel", nargs=2, type=int, default=[432, 686])
-    parser.add_argument("--renderer", choices=("auto", "eevee", "cycles"), default="auto")
     options = parser.parse_args(argv)
 
     if bpy.app.version < (4, 2, 0):
@@ -511,7 +498,7 @@ def main():
     engine, files, size = None, [], None
     if options.views:
         os.makedirs(options.views, exist_ok=True)
-        engine, files, size = render_views(prop, options.views, *options.panel, options.renderer)
+        engine, files, size = render_views(prop, options.views, *options.panel)
 
     mesh = prop.data
     if size is None:

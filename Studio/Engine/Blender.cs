@@ -47,13 +47,6 @@ public static class BlenderBridge
             if (x86.Length > 0) yield return Path.Combine(x86, "Steam", "steamapps", "common", "Blender", "blender.exe");
         }
         else if (OperatingSystem.IsMacOS()) yield return "/Applications/Blender.app/Contents/MacOS/Blender";
-        else
-        {
-            // Where scripts/get-blender.sh unpacks it, for cloud machines and Linux.
-            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            if (home.Length > 0) yield return Path.Combine(home, ".local", "blender", "blender");
-            yield return "/opt/blender/blender";
-        }
         string name = OperatingSystem.IsWindows() ? "blender.exe" : "blender";
         foreach (string dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
             yield return Path.Combine(dir.Trim('"'), name);
@@ -177,22 +170,12 @@ public static class PropBuilder
         {
             string report = Path.Combine(work, "report.json"), views = Path.Combine(work, "views");
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(glbPath))!);
-            (int, List<string>) Attempt(string renderer) => BlenderBridge.Run(blender, BlenderBridge.Script("build_prop.py", baseDir),
+            var (code, lines) = BlenderBridge.Run(blender, BlenderBridge.Script("build_prop.py", baseDir),
                 ["--recipe", recipePath, "--glb", Path.GetFullPath(glbPath), "--views", views, "--report", report,
-                 "--panel", pw.ToString(CultureInfo.InvariantCulture), (ph - Label).ToString(CultureInfo.InvariantCulture),
-                 "--renderer", renderer],
-                TimeSpan.FromMinutes(15));
-            string chosen = Renderer();
-            var (code, lines) = Attempt(chosen);
+                 "--panel", pw.ToString(CultureInfo.InvariantCulture), (ph - Label).ToString(CultureInfo.InvariantCulture)],
+                TimeSpan.FromMinutes(10));
             string? problem = lines.FirstOrDefault(l => l.StartsWith("ARIG-ERROR: "))?["ARIG-ERROR: ".Length..];
             if (problem != null) throw new InvalidOperationException("Blender could not build the prop: " + problem);
-            // EEVEE needs a graphics card. Without one (a cloud machine, a server) Blender stops
-            // while drawing, so try once more on the processor with Cycles.
-            if ((code != 0 || !File.Exists(report)) && chosen == "auto")
-            {
-                if (File.Exists(report)) File.Delete(report);
-                (code, lines) = Attempt("cycles");
-            }
             if (code != 0 || !File.Exists(report))
                 throw new InvalidOperationException($"Blender stopped (code {code}). Its last words: " + string.Join(" | ", lines.Where(l => l.Trim().Length > 0).TakeLast(6)));
             var result = JsonSerializer.Deserialize<PropReport>(File.ReadAllText(report), new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
@@ -206,15 +189,6 @@ public static class PropBuilder
         {
             try { Directory.Delete(work, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
-    }
-
-    // Which of Blender's renderers draws the sheet: "auto" (EEVEE, falling back to Cycles), or
-    // "eevee" or "cycles" when ARIGSTUDIO_RENDERER asks for one.
-    public const string RendererSetting = "ARIGSTUDIO_RENDERER";
-    internal static string Renderer()
-    {
-        string asked = (Environment.GetEnvironmentVariable(RendererSetting) ?? "").Trim().ToLowerInvariant();
-        return asked is "eevee" or "cycles" ? asked : "auto";
     }
 
     // Lays Blender's pictures (with see-through backgrounds) on the same backdrop, labels and
