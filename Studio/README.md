@@ -10,7 +10,9 @@ From the repository root on Windows x64, install the .NET 10 SDK and run
 dotnet publish Studio/aRigStudio.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o Desktop
 ```
 
-The executable includes the runtime and character assets. Keep the quick start and base license note alongside it when sharing internally. The first build needs access to the Microsoft runtime packs.
+Distribute the whole publish folder. The executable includes the runtime and four embedded characters. The characters and vendor folders include the showcase presets, the exact CC0 base and both license notes. The first build needs access to the Microsoft runtime packs.
+
+Showcase projects use format 3 to save a snapshot of their editable recipe. A project can reopen without its original JSON, using the generator and licensed base shipped with this version. Files with just a recipe path resolve it relative to the project first and capture its settings on the next save. Other projects continue to use format 2.
 
 ## Regression checks
 

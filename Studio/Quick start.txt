@@ -2,7 +2,11 @@ aRigStudio   |   Windows preview
 
 Start here
 
-Double-click aRigStudio.exe. The characters are built in. You can work offline.
+Keep the characters and vendor folders beside aRigStudio.exe and double-click it.
+You can work offline. Choose Celeste or Vesper for a detailed, dressed character.
+Save a project to keep your design, pose, lighting and animation together.
+For an older project that uses a custom recipe, keep its original JSON file
+available until you open and save it once with this version.
 To see Mira move, choose Animate, click Load wave example and press Space.
 Pause, choose Rig and drag a wrist. Press Space to watch your edit play back.
 Use Ctrl+Z to undo, Ctrl+Y to redo and Ctrl+S to save an editable .arig file.

@@ -17,7 +17,8 @@ public sealed partial class Session
         var next = new Scene
         {
             Model = "Empty",
-            Recipe = rest,
+            Recipe = Path.GetFileNameWithoutExtension(path),
+            Design = recipe,
             Render = Scene.Render,
             Springs = rig.Springs.Count > 0 ? [.. rig.Springs] : null,
             Colliders = rig.Colliders.Count > 0 ? [.. rig.Colliders] : null
@@ -26,12 +27,5 @@ public sealed partial class Session
         Posing.Rest(Scene, Rig, true);
         Rig.Update(Scene);
         Say($"Loaded recipe character \"{recipe.Name}\" ({rig.Base.Count} bones, {rig.Parts.Count} parts, {rig.Springs.Count} spring chains).");
-    }
-
-    partial void LoadRecipe(Scene next, ref Rig? built)
-    {
-        if (string.IsNullOrWhiteSpace(next.Recipe)) return;
-        string path = CharacterRecipe.FindPath(next.Recipe, Folder);
-        built = CharacterBuilder.BuildFromFile(path);
     }
 }

@@ -68,6 +68,10 @@ colour such as `#6C96F3`. Capital letters do not matter, and `hairLength`, `hair
 | `new Mira` | Starts a fresh scene with a built-in character: `Mira`, `Nova`, `Aria` or `Wren`. `new Empty` starts with nothing. |
 | `open hero.arig` | Opens a saved project. |
 
+### Start with a dressed character
+
+Use `recipe celeste`, `recipe vesper` or `recipe my-character.json`. These commands start a new scene. Saving an `.arig` captures the design, so editing the JSON later does not change the saved character. Reopen it with the matching app and its bundled vendor folder.
+
 ### Build a figure and edit its face
 
 Try [portrait.txt](examples/portrait.txt). Each line is one undo step. Give settings in any order.

@@ -31,7 +31,9 @@ public static class VrmLoader
             string full = Path.GetFullPath(explicitPath);
             if (File.Exists(full)) return full;
         }
-        foreach (string root in CharacterRecipe.SearchRoots())
+        // A working directory can contain another project's vendor tree.
+        // Prefer the exact base distributed with this build.
+        foreach (string root in CharacterRecipe.SearchRoots().Prepend(AppContext.BaseDirectory))
         {
             string p = Path.Combine(root, "vendor", "vroid-base-female", "Base_Female.vrm");
             if (File.Exists(p)) return Path.GetFullPath(p);

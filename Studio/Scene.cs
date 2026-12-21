@@ -12,8 +12,10 @@ public sealed class Scene
 {
     // 2 since skin points can follow up to four joints. Format 1 projects open unchanged: their
     // two-joint weights are already valid four-joint weights, so the upgrade only moves the number.
-    public const int Newest = 2;
-    public int Format { get; set; } = Newest;
+    // Recipe snapshots require format 3 so older editors cannot discard them.
+    // All other projects continue to save in format 2.
+    public const int StandardFormat = 2, Newest = 3;
+    public int Format { get; set; } = StandardFormat;
     public string Model { get; set; } = "Mira";
     public List<Prop> Props { get; set; } = [];
     public List<Joint> Joints { get; set; } = [];
@@ -30,6 +32,19 @@ public sealed class Scene
     public RenderSettings? Render { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Recipe { get; set; }
+    // Keep the editable design with the project. Older files contain just
+    // the name, resolved once when the character is first opened.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CharacterRecipe? Design { get; set; }
+    internal Rig BuildRig(string? folder = null)
+    {
+        if (Recipe == null) return new Rig(Model);
+        Design ??= CharacterRecipe.Load(CharacterRecipe.FindPath(Recipe, folder));
+        return CharacterBuilder.Build(Design);
+    }
+    internal bool SameCharacter(Scene other) =>
+        Model == other.Model && Recipe == other.Recipe &&
+        (ReferenceEquals(Design, other.Design) || JsonSerializer.Serialize(Design) == JsonSerializer.Serialize(other.Design));
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<SpringChain>? Springs { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -42,7 +57,11 @@ public sealed class Scene
     // Wren wears trousers, so the skirt length and flare settings do not apply to her.
     public static bool HasSkirt(string model) => model != "Wren";
     public static readonly JsonSerializerOptions Options = new() { IncludeFields = true };
-    public string Pack() => JsonSerializer.Serialize(this, Options);
+    public string Pack()
+    {
+        Format = Design == null ? StandardFormat : Newest;
+        return JsonSerializer.Serialize(this, Options);
+    }
     public static Scene Read(string json)
     {
         var s = JsonSerializer.Deserialize<Scene>(json, Options) ?? throw new InvalidDataException();
@@ -50,7 +69,11 @@ public sealed class Scene
             s.End is < 1 or > 2400 || s.Keys.Any(k => k.Key < 0 || k.Key > s.End || k.Value == null || k.Value.Keys.Any(key => !Animated(key))))
             throw new InvalidDataException("Unsupported project version, model or timeline.");
         foreach (var p in s.Props) p.Check();
-        s.Format = Newest;
+        if ((s.Format == Newest) != (s.Design != null) ||
+            s.Design != null && (string.IsNullOrWhiteSpace(s.Recipe) || s.Design.Body == null ||
+            s.Design.Face?.Eyes == null || s.Design.Hair == null || s.Design.Outfit == null || s.Design.Accessories == null))
+            throw new InvalidDataException("Incomplete character design.");
+        if (s.Format == 1) s.Format = StandardFormat;
         foreach (var c in s.Colors.Values)
             if (c == null || c.Length != 6 || !c.All(Uri.IsHexDigit)) throw new InvalidDataException("Invalid material colour.");
         return s;
