@@ -280,6 +280,10 @@ public sealed partial class Session
     partial void RunRigCommand(string[] w, string rest, ref bool handled);
     partial void RunModelingCommand(string[] w, string rest, ref bool handled);
     partial void RunPropCommand(string[] w, string rest, ref bool handled);
+    partial void RunClipCommand(string[] w, string rest, ref bool handled);
+    partial void RunObjectCommand(string[] w, string rest, ref bool handled);
+    partial void DescribeClips();
+    partial void DescribeObjects();
     void Load(Scene next)
     {
         LoadRig(next, next.BuildRig(Folder));
@@ -546,9 +550,11 @@ public sealed partial class Session
                     if (!handled) RunRigCommand(w, rest, ref handled);
                     if (!handled) RunModelingCommand(w, rest, ref handled);
                     if (!handled) RunPropCommand(w, rest, ref handled);
+                    if (!handled) RunClipCommand(w, rest, ref handled);
+                    if (!handled) RunObjectCommand(w, rest, ref handled);
                     if (handled) break;
                 }
-                throw Problem($"Unknown instruction \"{w[0]}\". Instructions: new, open, recipe, sculpt-face, figure, fit, shape, paint, hair, set, reset, color, face, turn, raise, curl, grip, reach, pose, wave, frame, key, undo, save, export, sheet, picture, prop, island, build-prop, list.");
+                throw Problem($"Unknown instruction \"{w[0]}\". Instructions: new, open, recipe, sculpt-face, figure, fit, shape, paint, hair, set, reset, color, face, turn, raise, curl, grip, reach, pose, wave, frame, key, undo, save, export, sheet, picture, prop, island, build-prop, clip, ease, object, list.");
         }
     }
     // Words are separated by spaces. A # starts a comment unless it begins a colour such as #7D3A2C.
@@ -819,6 +825,7 @@ public sealed partial class Session
         else if (Scene.Props is [{ Portrait: not null } subject]) DescribeHair(subject.Hair);
         Say("Surfaces: " + string.Join(", ", Rig.Parts.Select(p => p.Name).Concat(Scene.Props.Select(p => p.Name)).Distinct().DefaultIfEmpty("none")) + ".");
         Say("Joints: " + string.Join(", ", Rig.Bones.Select(b => b.Name).DefaultIfEmpty("none")) + ".");
+        DescribeClips(); DescribeObjects();
     }
 
     // Runs an instruction file and writes what happened next to it, as <file>.log.txt.

@@ -72,6 +72,7 @@ public static class Export
             return BuildProceduralOrGroupedGlb(original, rig, profile, groupMaterials);
 
         var s = Scene.Read(original.Pack());
+        s.PrepareExport();
         var g = rig.Source.DeepClone();
         var nodes = g["nodes"]!.AsArray();
         var roots = g["scenes"]![0]!["nodes"]!.AsArray();
@@ -235,6 +236,7 @@ public static class Export
     static byte[] BuildProceduralOrGroupedGlb(Scene original, Rig rig, ExportProfile profile, bool groupMaterials)
     {
         var s = Scene.Read(original.Pack());
+        s.PrepareExport();
         rig.Style(s);
 
         var g = JsonNode.Parse("""{"asset":{"version":"2.0","generator":"aRigStudio"},"scene":0,"scenes":[{"nodes":[]}],"nodes":[],"materials":[],"meshes":[],"accessors":[],"bufferViews":[],"buffers":[{}]}""")!;

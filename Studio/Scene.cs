@@ -8,13 +8,22 @@ using System.Text.Json.Serialization;
 
 namespace Studio;
 
-public sealed class Scene
+public sealed partial class Scene
 {
     // 2 since skin points can follow up to four joints. Format 1 projects open unchanged: their
     // two-joint weights are already valid four-joint weights, so the upgrade only moves the number.
     // Older editors discard unknown fields on save. Use the earliest format
-    // that preserves the recipe (3) and any non-neutral face sculpt (4).
-    public const int StandardFormat = 2, RecipeFormat = 3, SculptFormat = 4, Newest = SculptFormat;
+    // that preserves the recipe (3), any non-neutral face sculpt (4), and several clips, eased
+    // keys or an object tree (5, with or without a recipe).
+    public const int StandardFormat = 2, RecipeFormat = 3, SculptFormat = 4, StudioFormat = 5, Newest = StudioFormat;
+    // Each feature that older editors would lose says here whether this project uses it.
+    partial void UsesClips(ref bool used);
+    partial void UsesObjectTree(ref bool used);
+    partial void CheckClips();
+    partial void CheckObjectTree();
+    // Export works on a copy: hidden objects leave it and parents come before their children.
+    partial void ArrangeObjects();
+    internal void PrepareExport() => ArrangeObjects();
     public int Format { get; set; } = StandardFormat;
     public string Model { get; set; } = "Mira";
     public List<Prop> Props { get; set; } = [];
@@ -62,7 +71,9 @@ public sealed class Scene
     public static readonly JsonSerializerOptions Options = new() { IncludeFields = true };
     public string Pack()
     {
-        Format = Design == null ? StandardFormat :
+        bool newer = false;
+        UsesClips(ref newer); UsesObjectTree(ref newer);
+        Format = newer ? StudioFormat : Design == null ? StandardFormat :
             Design.Face == Design.Face.NeutralShape() ? RecipeFormat : SculptFormat;
         return JsonSerializer.Serialize(this, Options);
     }
@@ -73,10 +84,11 @@ public sealed class Scene
             s.End is < 1 or > 2400 || s.Keys.Any(k => k.Key < 0 || k.Key > s.End || k.Value == null || k.Value.Keys.Any(key => !Animated(key))))
             throw new InvalidDataException("Unsupported project version, model or timeline.");
         foreach (var p in s.Props) p.Check();
-        if ((s.Format >= RecipeFormat) != (s.Design != null) ||
+        if (s.Format < RecipeFormat && s.Design != null || s.Format is RecipeFormat or SculptFormat && s.Design == null ||
             s.Design != null && (string.IsNullOrWhiteSpace(s.Recipe) || s.Design.Body == null ||
             s.Design.Face?.Eyes == null || s.Design.Hair == null || s.Design.Outfit == null || s.Design.Accessories == null))
             throw new InvalidDataException("Incomplete character design.");
+        s.CheckClips(); s.CheckObjectTree();
         if (s.Format == 1) s.Format = StandardFormat;
         foreach (var c in s.Colors.Values)
             if (c == null || c.Length != 6 || !c.All(Uri.IsHexDigit)) throw new InvalidDataException("Invalid material colour.");
