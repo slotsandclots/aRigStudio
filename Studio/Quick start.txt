@@ -95,6 +95,13 @@ Scroll down in Model for position, rotation and size. Distances are in metres.
 Import OBJ reads geometry only. Materials, textures and rigs are not imported.
 Use clean simple faces. Self-crossing outlines can give unexpected results.
 
+Build a ready-made object
+
+Click Build an object and pick one, such as Treasure chest or Vending machine.
+Objects with settings open a small window first. Move the sliders or pick a
+choice, then click Build and choose where to save it. You get a GLB for your
+game and a picture sheet from eight sides. This needs Blender installed.
+
 Work with many objects
 
 The Scene list on the left shows every object. The eye hides one and the

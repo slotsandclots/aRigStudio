@@ -284,7 +284,7 @@ Names can contain spaces. If two objects share a name, use the number from `obje
 
 Use `island 42 7 6` to choose a layout number (0–9999), approximate beach radius in metres (4–12), and number of trees (0–12), in that order. Changing the layout varies the shore and scenery. The centre is level at ground height. The lagoon is decorative solid geometry.
 
-The result is a collection of editable meshes. `undo` removes the whole addition immediately after generation. Mesh commands work on the last rock. Use `list` for individual surface names and `color Meadow #86C478` to recolour the grass. With one generated figure in an Empty scene, `fit`, `shape`, `paint` and `hair` still target that figure alongside scenery.
+The result is a collection of editable meshes. `undo` removes the whole addition immediately after generation. Mesh commands work on the last rock until you choose another piece with `object select`. Use `list` for individual surface names and `color Meadow #86C478` to recolour the grass. With one generated figure in an Empty scene, `fit`, `shape`, `paint` and `hair` still target that figure alongside scenery.
 
 `render overview island.png 1200 800` frames a whole scene from above at an angle. See [the example](examples/island.txt).
 
@@ -293,7 +293,7 @@ The result is a collection of editable meshes. `undo` removes the whole addition
 | Instruction | What it does |
 | --- | --- |
 | `save hero.arig` | Saves the editable project. |
-| `export hero.glb` | Exports a GLB file with the editor's own bone names, for Blender and other tools. |
+| `export hero.glb` | Exports a GLB file with the editor's own bone names, for Blender and other tools. Every clip with keys is included. |
 | `export hero.glb for unreal` | The same character with Unreal Engine bone names and its materials gathered into a handful. `for unity` does the same with Unity bone names. |
 | `sheet hero.png` | Saves the turnaround sheet. |
 | `picture face hero-face.png` | Saves one larger view: `front`, `left`, `back`, `right`, `above`, `below`, `face` or `threequarter`. `leftHand` and `rightHand` give a close look at one hand's grip from the front, from the thumb side and from underneath. The hand is shown with the arm straight out, whatever the pose, so nothing hides it. |
@@ -305,6 +305,9 @@ The result is a collection of editable meshes. `undo` removes the whole addition
 | --- | --- |
 | `build-prop motel-ice-machine` | Hands the prop recipe `props/motel-ice-machine.json` to Blender, which builds it with rounded edges and cut-outs. Saves `motel-ice-machine.glb` and a turnaround sheet, `motel-ice-machine-sheet.png`, next to the instruction file. The scene being edited is not changed, and there is nothing to undo. |
 | `build-prop my-crate.json as crate-v2` | The same for any recipe file, saving `crate-v2.glb` and `crate-v2-sheet.png`. |
+| `prop-settings` | Lists every prop recipe and what can be adjusted on each one. Works without Blender. |
+| `prop-settings bedside-table` | Shows how far each setting of that prop goes, or which choices it has, and an example line to build it. |
+| `build-prop bedside-table with width=0.7 drawers=3 as wide-table` | Builds the prop with those changes. Anything you leave out stays at its starting value. Choices go by name, such as `open=open` or `goods=potions`. A value the prop was not made for stops with a message saying what is allowed. |
 
 This needs Blender 4.2 or newer installed (tested with 5.2 LTS); see `Blender/README.md`. Without
 it, the instruction stops and says so, and everything else still works. `props/README.md`

@@ -22,10 +22,16 @@ import sys
 
 import bmesh
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Quaternion, Vector
+from mathutils.bvhtree import BVHTree
 
 FORMAT = "aRigStudio prop 1"
+FORMAT_2 = "aRigStudio prop 2"
 SHAPES = ("box", "cylinder", "text")
+# These need "aRigStudio prop 2", so an older aRigStudio says it can't read them.
+NEW_SHAPES = ("sphere", "cone", "spin", "sweep")
+# Points closer than this (metres) count as the same point.
+TINY = 1e-5
 
 
 class RecipeError(Exception):
@@ -57,6 +63,25 @@ def triple(value, what, positive=False):
     out = [number(v, what) for v in value]
     if positive and min(out) <= 0:
         raise RecipeError(f"{what} needs three sizes above zero.")
+    return out
+
+
+def flag(spec, key, what):
+    value = spec.get(key, False)
+    if not isinstance(value, bool):
+        raise RecipeError(f'{what}: "{key}" can be true or false.')
+    return value
+
+
+def point_list(value, size, least, what, example):
+    if not isinstance(value, list) or len(value) < least:
+        raise RecipeError(f"{what} should be a list of at least {least} points like {example}.")
+    out = []
+    for i, point in enumerate(value):
+        if not isinstance(point, list) or len(point) != size:
+            raise RecipeError(f"{what} point {i + 1} should be {'two' if size == 2 else 'three'} numbers, as in {example}.")
+        numbers = [number(v, f"{what} point {i + 1}", -100, 100) for v in point]
+        out.append(Vector(numbers + [0.0] * (3 - size)))
     return out
 
 
@@ -102,6 +127,355 @@ def copies(spec, what):
 
 # ---------------------------------------------------------------- building shapes
 
+def curve_steps(angle, length):
+    """How many straight steps draw a curve of this length that turns by this angle (radians).
+
+    Small curves take 12 degrees a step. Wide ones take finer steps, down to 5 degrees, so the
+    flats stay under about half a millimetre and do not show.
+    """
+    if angle < 1e-6:
+        return 1
+    step = math.sqrt(0.005 * angle / max(length, 1e-6))
+    return max(1, math.ceil(angle / max(math.radians(5), min(math.radians(12), step)) - 1e-6))
+
+
+def curve_points(points, smooth, loop, what, axis_ends=False):
+    """The points to build through: as given, or a smooth curve through them.
+
+    On a smooth curve, a point given twice keeps a sharp corner there. axis_ends rounds a spin
+    profile over where it meets the middle line, instead of leaving a point.
+    """
+    if loop and (points[0] - points[-1]).length < TINY:
+        raise RecipeError(f"{what} joins its own end, so leave out the last point, which repeats the first.")
+    kept, corner = [], []
+    for i, point in enumerate(points):
+        if kept and (point - kept[-1]).length < TINY:
+            if not smooth or corner[-1]:
+                raise RecipeError(f"{what} point {i + 1} is in the same place as the one before it.")
+            corner[-1] = True
+        else:
+            kept.append(point)
+            corner.append(False)
+    if len(kept) < 2:
+        raise RecipeError(f"{what} needs at least two different points.")
+    if not smooth or len(kept) == 2:
+        return kept
+
+    def beyond(i, other):
+        """The point past the end of the span i..other, which sets the direction of the curve at i."""
+        after = 2 * i - other
+        n = len(kept)
+        if corner[i] or not loop and not 0 <= after < n:
+            here = kept[i]
+            if axis_ends and not corner[i] and here.x < TINY:
+                return Vector((-kept[other].x, kept[other].y, 0))
+            return here * 2 - kept[other]
+        return kept[after % n]
+
+    count = len(kept)
+    out = []
+    for i in range(count if loop else count - 1):
+        j = i + 1
+        b, c = kept[i], kept[j % count]
+        a = beyond(i, j)
+        if loop and j == count:
+            d = c * 2 - b if corner[0] else kept[1]
+        else:
+            d = beyond(j, i)
+        # A centripetal Catmull-Rom curve: it passes through every point and never loops back
+        # between two of them.
+        t0, t1 = 0.0, (b - a).length ** 0.5
+        t2 = t1 + (c - b).length ** 0.5
+        t3 = t2 + (d - c).length ** 0.5
+
+        def at(t):
+            a1 = a.lerp(b, (t - t0) / (t1 - t0))
+            a2 = b.lerp(c, (t - t1) / (t2 - t1))
+            a3 = c.lerp(d, (t - t2) / (t3 - t2))
+            b1 = a1.lerp(a2, (t - t0) / (t2 - t0))
+            b2 = a2.lerp(a3, (t - t1) / (t3 - t1))
+            return b1.lerp(b2, (t - t1) / (t2 - t1))
+
+        fine = [at(t1 + (t2 - t1) * k / 48) for k in range(49)]
+        turned = [0.0]
+        for k in range(1, 48):
+            turned.append(turned[-1] + (fine[k] - fine[k - 1]).angle(fine[k + 1] - fine[k], 0.0))
+        out.append(b)
+        # Spread the steps by how much the curve turns, so straight stretches stay cheap.
+        steps = curve_steps(turned[-1], (c - b).length)
+        last = 0
+        for s in range(1, steps):
+            k = next(k for k, angle in enumerate(turned) if angle >= turned[-1] * s / steps)
+            if k > last and (fine[k] - out[-1]).length > TINY and (fine[k] - c).length > TINY:
+                out.append(fine[k])
+                last = k
+    if not loop:
+        out.append(kept[-1])
+    return out
+
+
+def round_corners(points, radius, loop, what):
+    """Replaces each corner of a straight path with an arc of the given radius."""
+    count = len(points)
+    cut = [0.0] * count
+    arcs = [None] * count
+    for i in range(count) if loop else range(1, count - 1):
+        before, after = points[i] - points[i - 1], points[(i + 1) % count] - points[i]
+        angle = before.angle(after)
+        if angle < 1e-4:
+            continue
+        if angle > math.radians(170):
+            raise RecipeError(f"{what} doubles back on itself at point {i + 1}.")
+        cut[i] = radius * math.tan(angle / 2)
+        arcs[i] = (before.normalized(), after.normalized(), angle)
+    for i in range(count if loop else count - 1):
+        j = (i + 1) % count
+        if cut[i] + cut[j] > (points[j] - points[i]).length + TINY:
+            raise RecipeError(f"{what}: a bend of {radius:g} does not fit between points {i + 1} and {j + 1}. Use a smaller bend or move them apart.")
+    out = []
+    for i, point in enumerate(points):
+        if arcs[i] is None:
+            out.append(point)
+            continue
+        before, after, angle = arcs[i]
+        start = point - before * cut[i]
+        middle = start + (after - before * before.dot(after)).normalized() * radius
+        axis = before.cross(after).normalized()
+        steps = curve_steps(angle, radius * angle)
+        for s in range(steps + 1):
+            out.append(middle + Quaternion(axis, angle * s / steps) @ (start - middle))
+    # Two arcs that meet share a point.
+    clean = [p for i, p in enumerate(out) if i == 0 or (p - out[i - 1]).length > TINY]
+    if loop and (clean[0] - clean[-1]).length < TINY:
+        clean.pop()
+    return clean
+
+
+def check_outline(points, what):
+    """Refuses a flat closed outline that crosses or touches itself, or has no area."""
+    count = len(points)
+    edges = [(points[i], points[(i + 1) % count]) for i in range(count)]
+
+    def side(a, b, p):
+        return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)
+
+    def distance(p, edge):
+        a, b = edge
+        along = max(0.0, min(1.0, (p - a).dot(b - a) / (b - a).length_squared))
+        return (p - a.lerp(b, along)).length
+
+    for i in range(count):
+        a, b = edges[i]
+        folded = (b - a).angle(edges[(i + 1) % count][1] - b) > math.radians(179.5)
+        touching = False
+        for j in range(i + 2, count):
+            if i == 0 and j == count - 1:
+                continue
+            c, d = edges[j]
+            crossing = side(a, b, c) * side(a, b, d) < 0 and side(c, d, a) * side(c, d, b) < 0
+            touching = touching or crossing or min(distance(a, edges[j]), distance(b, edges[j]),
+                                                   distance(c, edges[i]), distance(d, edges[i])) < TINY
+        if folded or touching:
+            raise RecipeError(f"{what} crosses or touches itself near [{b.x:.3g}, {b.y:.3g}]. Move its points apart.")
+    area = sum(a.x * b.y - b.x * a.y for a, b in edges) / 2
+    if abs(area) < 1e-9:
+        raise RecipeError(f"{what} is flat, so there is nothing solid to make.")
+
+
+def ring_faces(bm, rings, loop, shift=0):
+    """Joins neighbouring rings of points with faces. A ring of one point is a tip."""
+    count = max(len(r) for r in rings)
+    for i in range(len(rings) if loop else len(rings) - 1):
+        a, b = rings[i], rings[(i + 1) % len(rings)]
+        move = shift if loop and i == len(rings) - 1 else 0
+        for k in range(count):
+            n = (k + 1) % count
+            corners = [a[k % len(a)], a[n % len(a)], b[(n + move) % len(b)], b[(k + move) % len(b)]]
+            bm.faces.new(list(dict.fromkeys(corners)))
+    if not loop:
+        for end in (rings[0], rings[-1]):
+            if len(end) > 2:
+                bm.faces.new(end)
+
+
+def face_outwards(bm):
+    """The new shapes are single closed skins whose faces all wind one way or all the other."""
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    if bm.calc_volume(signed=True) < 0:
+        bmesh.ops.reverse_faces(bm, faces=bm.faces)
+
+
+def lathe(bm, profile, sides, loop):
+    """Spins points of [distance from the middle, height] around the y axis."""
+    rings = []
+    for p in profile:
+        if p.x < TINY:
+            rings.append([bm.verts.new((0, p.y, 0))])
+        else:
+            turns = [2 * math.pi * k / sides for k in range(sides)]
+            rings.append([bm.verts.new((p.x * math.sin(a), p.y, p.x * math.cos(a))) for a in turns])
+    ring_faces(bm, rings, loop)
+    face_outwards(bm)
+
+
+def lay_along(bm, axis, what):
+    """Turns a shape that stands on y so that its top points along x or z instead."""
+    if axis == "x":
+        turn = Matrix(((0, 1, 0), (0, 0, 1), (1, 0, 0)))
+    elif axis == "z":
+        turn = Matrix(((0, 0, 1), (1, 0, 0), (0, 1, 0)))
+    elif axis == "y":
+        return
+    else:
+        raise RecipeError(f'{what}: "axis" can be "x", "y" or "z".')
+    bmesh.ops.transform(bm, matrix=turn.to_4x4(), verts=bm.verts)
+
+
+def round_sides(spec, widest, what, least=3):
+    """How many flat sides make up a round shape: enough to look round at its size."""
+    return int(number(spec.get("sides", max(12, min(48, round(widest * 900)))), f"{what} sides", least, 128))
+
+
+def sphere_mesh(bm, spec, what):
+    radius = spec.get("radius")
+    if isinstance(radius, list):
+        radii = [number(r, f"{what} radius", 0.0005, 50) for r in triple(radius, f"{what} radius", positive=True)]
+    else:
+        radii = [number(radius, f"{what} radius", 0.0005, 50)] * 3
+    sides = int(number(spec.get("sides", max(12, min(48, round(max(radii) * 400)))), f"{what} sides", 6, 128))
+    rows = max(3, round(sides / 2))
+    arc = [math.pi * i / rows for i in range(rows + 1)]
+    lathe(bm, [Vector((0 if i in (0, rows) else math.sin(a), -math.cos(a), 0)) for i, a in enumerate(arc)], sides, False)
+    bmesh.ops.scale(bm, vec=Vector(radii), verts=bm.verts)
+
+
+def cone_mesh(bm, spec, what):
+    bottom = number(spec.get("radius"), f"{what} radius", 0, 50)
+    top = number(spec.get("topRadius", 0), f"{what} topRadius", 0, 50)
+    length = number(spec.get("length"), f"{what} length", 0.0005, 100)
+    if max(bottom, top) < 0.0005:
+        raise RecipeError(f"{what} needs a radius above zero at one end.")
+    sides = round_sides(spec, max(bottom, top), what)
+    lathe(bm, [Vector((bottom, -length / 2, 0)), Vector((top, length / 2, 0))], sides, False)
+    lay_along(bm, spec.get("axis", "y"), what)
+
+
+def spin_mesh(bm, spec, what):
+    loop = flag(spec, "loop", what)
+    what_profile = f"{what} profile"
+    given = point_list(spec.get("profile"), 2, 3 if loop else 2, what_profile, "[[0.1, 0], [0.1, 0.3]]")
+    if min(p.x for p in given) < 0:
+        raise RecipeError(f"{what_profile} has a point with a distance below zero. The first number is how far out from the middle it is.")
+    points = curve_points(given, flag(spec, "smooth", what), loop, what_profile, axis_ends=True)
+    inside = points if loop else points[1:-1]
+    if any(p.x < TINY for p in inside):
+        raise RecipeError(f"{what_profile} touches the middle line partway. Only its first and last points can be at distance 0"
+                          + (", and a loop has to stay clear of it." if loop else "."))
+    if not loop:
+        # A flat bottom or top is one clean face, not a fan of thin triangles.
+        if points[0].x < TINY and abs(points[0].y - points[1].y) < TINY:
+            points = points[1:]
+        if len(points) > 1 and points[-1].x < TINY and abs(points[-1].y - points[-2].y) < TINY:
+            points = points[:-1]
+    closed = list(points)
+    if not loop:
+        if closed[0].x >= TINY:
+            closed.insert(0, Vector((0, closed[0].y, 0)))
+        if closed[-1].x >= TINY:
+            closed.append(Vector((0, closed[-1].y, 0)))
+        if (closed[0] - closed[-1]).length < TINY:
+            raise RecipeError(f"{what_profile} starts and ends at the same height in the middle, so there is nothing solid to make.")
+    check_outline(closed, what_profile)
+    lathe(bm, points, round_sides(spec, max(p.x for p in points), what), loop)
+    lay_along(bm, spec.get("axis", "y"), what)
+
+
+def sweep_mesh(bm, spec, what):
+    loop, smooth = flag(spec, "loop", what), flag(spec, "smooth", what)
+    what_path = f"{what} path"
+    path = point_list(spec.get("path"), 3, 3 if loop else 2, what_path, "[[0, 0, 0], [0, 0.5, 0]]")
+    path = curve_points(path, smooth, loop, what_path)
+    bend = number(spec.get("bend", 0), f"{what} bend", 0, 50)
+    if bend > 0:
+        if smooth:
+            raise RecipeError(f'{what}: use "smooth" or "bend", not both.')
+        path = round_corners(path, bend, loop, what_path)
+
+    if ("radius" in spec) == ("size" in spec):
+        raise RecipeError(f'{what} needs either a "radius" (round) or a "size" of [width, height] (rectangular), and not both.')
+    if "radius" in spec:
+        radius = number(spec["radius"], f"{what} radius", 0.0005, 10)
+        sides = int(number(spec.get("sides", max(8, min(32, round(8 + radius * 600)))), f"{what} sides", 3, 128))
+        outline = [(radius * math.cos(2 * math.pi * k / sides), radius * math.sin(2 * math.pi * k / sides)) for k in range(sides)]
+        same = 1  # Turning the outline by this many points leaves it looking the same.
+    else:
+        size = spec["size"]
+        if not isinstance(size, list) or len(size) != 2:
+            raise RecipeError(f"{what} size should be two numbers like [0.04, 0.02].")
+        w, h = (number(v, f"{what} size", 0.0005, 20) / 2 for v in size)
+        outline = [(w, -h), (w, h), (-w, h), (-w, -h)]
+        same = 1 if abs(w - h) < TINY else 2
+
+    count = len(path)
+    spans = count if loop else count - 1
+    ways = [(path[(i + 1) % count] - path[i]).normalized() for i in range(spans)]
+    for i in range(spans if loop else spans - 1):
+        if ways[i].angle(ways[(i + 1) % spans]) > math.radians(150):
+            p = path[(i + 1) % count]
+            raise RecipeError(f"{what_path} doubles back on itself near [{p.x:.3g}, {p.y:.3g}, {p.z:.3g}].")
+
+    # Width runs level and height runs up; on a path that starts straight up or down, width is
+    # left to right and height is back to front. The outline is then carried along the path
+    # without twisting.
+    up = Vector((0, 0, 1)) if abs(ways[0].y) > 0.99 else Vector((0, 1, 0))
+    across = up.cross(ways[0]).normalized()
+    frames = [(across, ways[0].cross(across))]
+    for i in range(1, spans + (1 if loop else 0)):
+        turn = ways[i - 1].rotation_difference(ways[i % spans])
+        frames.append((turn @ frames[-1][0], turn @ frames[-1][1]))
+    twist, shift = 0.0, 0
+    if loop:
+        # A loop through space can come back turned. Join it at the nearest match and share out
+        # what is left along the way.
+        back = frames.pop()[0]
+        turned = math.atan2(back.dot(frames[0][1]), back.dot(frames[0][0]))
+        unit = 2 * math.pi / len(outline) * same
+        steps = round(turned / unit)
+        shift, twist = steps * same, -(turned - steps * unit)
+    lengths = [(path[(i + 1) % count] - path[i]).length for i in range(spans)]
+
+    rings, travelled = [], 0.0
+    for i in range(count):
+        span = i if i < spans else spans - 1
+        before = ways[i - 1] if loop or i > 0 else ways[0]
+        after = ways[i % spans] if loop or i < spans else ways[-1]
+        plane = (before + after).normalized()
+        roll = Quaternion(ways[span], twist * travelled / sum(lengths))
+        side, rise = (roll @ axis for axis in frames[span])
+        ring = []
+        for x, y in outline:
+            offset = side * x + rise * y
+            ring.append(path[i] + offset - ways[span] * (offset.dot(plane) / ways[span].dot(plane)))
+        rings.append(ring)
+        travelled += lengths[span] if i < spans else 0
+    for i in range(spans):
+        for k in range(len(outline)):
+            move = shift if loop and i == spans - 1 else 0
+            if (rings[(i + 1) % count][(k + move) % len(outline)] - rings[i][k]).dot(ways[i]) < TINY / 10:
+                p = path[i]
+                raise RecipeError(f"{what} is too thick for the turn near [{p.x:.3g}, {p.y:.3g}, {p.z:.3g}] of its path. "
+                                  "Make it thinner, or the turn wider.")
+    ring_faces(bm, [[bm.verts.new(v) for v in ring] for ring in rings], loop, shift)
+    face_outwards(bm)
+    # Two far-apart stretches of the path may still run through each other.
+    bm.faces.ensure_lookup_table()
+    tree = BVHTree.FromBMesh(bm, epsilon=0.0)
+    for a, b in tree.overlap(tree):
+        if a < b and not set(bm.faces[a].verts) & set(bm.faces[b].verts):
+            p = bm.faces[a].calc_center_median()
+            raise RecipeError(f"{what} runs into itself near [{p.x:.3g}, {p.y:.3g}, {p.z:.3g}]. Move its path apart or make it thinner.")
+
+
 def shape_mesh(spec, what):
     """The bare shape, centred on the origin in the recipe frame."""
     shape = spec.get("shape")
@@ -141,8 +515,16 @@ def shape_mesh(spec, what):
         bpy.data.objects.remove(holder)
         bpy.data.curves.remove(curve)
         bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6)
+    elif shape == "sphere":
+        sphere_mesh(bm, spec, what)
+    elif shape == "cone":
+        cone_mesh(bm, spec, what)
+    elif shape == "spin":
+        spin_mesh(bm, spec, what)
+    elif shape == "sweep":
+        sweep_mesh(bm, spec, what)
     else:
-        raise RecipeError(f'{what}: "shape" has to be one of {", ".join(SHAPES)}.')
+        raise RecipeError(f'{what}: "shape" has to be one of {", ".join(SHAPES + NEW_SHAPES)}.')
     return bm
 
 
@@ -177,11 +559,28 @@ def apply_modifiers(obj):
     bpy.data.meshes.remove(old)
 
 
-def build_part(spec, index):
+def check_solid(mesh, what):
+    """A finished part has to be a closed solid: no holes, no doubled faces, nothing inside out."""
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    empty = not bm.faces
+    broken = any(len(e.link_faces) != 2 or not e.is_contiguous for e in bm.edges) or any(not v.link_faces for v in bm.verts)
+    volume = bm.calc_volume(signed=True)
+    bm.free()
+    if empty:
+        raise RecipeError(f"{what} is cut away completely.")
+    if broken or volume <= 0:
+        raise RecipeError(f"{what} does not come out as a closed solid. Move its cuts so none of them ends exactly on "
+                          "its surface, or use a smaller bevel.")
+
+
+def build_part(spec, index, newer):
     if not isinstance(spec, dict):
         raise RecipeError(f"Part {index + 1} should be a group in {{ }}.")
     name = spec.get("name") or f"Part {index + 1}"
     what = f'Part "{name}"'
+    if spec.get("shape") in NEW_SHAPES and not newer:
+        raise RecipeError(f'{what} has shape "{spec["shape"]}", which needs "format": "{FORMAT_2}" at the top of the recipe.')
     obj = build_object(spec, what, name)
     # Flat faces stay crisp, bevels and round sides shade smoothly.
     obj.data.shade_smooth()
@@ -189,14 +588,25 @@ def build_part(spec, index):
 
     cutters = []
     for i, cut in enumerate(spec.get("cuts", [])):
-        if not isinstance(cut, dict) or cut.get("shape") not in ("box", "cylinder"):
-            raise RecipeError(f"{what}: cut {i + 1} has to be a box or a cylinder.")
+        shapes = ("box", "cylinder") + (NEW_SHAPES if newer else ())
+        if not isinstance(cut, dict) or cut.get("shape") not in shapes:
+            raise RecipeError(f"{what}: cut {i + 1} has to be a box or a cylinder"
+                              + (", or a sphere, cone, spin or sweep." if newer else "."))
         cutter = build_object(cut, f"{what} cut {i + 1}", f"{name} cut {i + 1}")
         cutters.append(cutter)
+        if newer:
+            # A round cut shades smoothly inside, like a round part does outside.
+            cutter.data.shade_smooth()
+            cutter.data.set_sharp_from_angle(angle=math.radians(40))
         boolean = obj.modifiers.new(f"cut {i + 1}", "BOOLEAN")
         boolean.operation = "DIFFERENCE"
         boolean.solver = "EXACT"
         boolean.object = cutter
+    if cutters and newer:
+        # Where a cut runs exactly along the part's own edges, the cutter leaves pairs of points
+        # in one place. Joined up, the part is a closed solid again.
+        weld = obj.modifiers.new("weld", "WELD")
+        weld.merge_threshold = TINY
 
     bevel = spec.get("bevel")
     if bevel is not None:
@@ -217,6 +627,9 @@ def build_part(spec, index):
     if not obj.data.has_custom_normals:
         obj.data.shade_smooth()
         obj.data.set_sharp_from_angle(angle=math.radians(40))
+    # Letters come from a font, whose outlines may touch themselves; that is not the recipe's fault.
+    if newer and spec.get("shape") != "text":
+        check_solid(obj.data, what)
     return obj
 
 
@@ -265,8 +678,11 @@ def box_uvs(bm):
 def build_prop(recipe):
     if not isinstance(recipe, dict):
         raise RecipeError("The recipe should be one group in { }.")
-    if recipe.get("format", FORMAT) != FORMAT:
-        raise RecipeError(f'This recipe is "{recipe.get("format")}"; this Blender script reads "{FORMAT}".')
+    if recipe.get("format", FORMAT) not in (FORMAT, FORMAT_2):
+        raise RecipeError(f'This recipe is "{recipe.get("format")}"; this Blender script reads "{FORMAT}" and "{FORMAT_2}".')
+    newer = recipe.get("format") == FORMAT_2
+    if "settings" in recipe:
+        raise RecipeError("This recipe has settings, which aRigStudio works out before Blender starts. Build it with build-prop.")
     name = recipe.get("name")
     if not isinstance(name, str) or not name.strip():
         raise RecipeError('The recipe needs a "name", such as "Motel ice machine".')
@@ -281,7 +697,7 @@ def build_prop(recipe):
     whole = bmesh.new()
     slots = []
     for i, spec in enumerate(parts):
-        obj = build_part(spec, i)
+        obj = build_part(spec, i, newer)
         key = spec.get("material")
         if key is not None and key not in materials:
             raise RecipeError(f'Part "{obj.name}" uses material "{key}", which the recipe does not list.')
@@ -396,10 +812,11 @@ def area_light(name, power, size):
     return obj
 
 
-def render_views(prop, folder, width, height):
+def render_views(prop, folder, width, height, exposure):
     scene = bpy.context.scene
     setup_world(scene)
     engine = setup_render(scene, width, height)
+    scene.view_settings.exposure = exposure
     points = [prop.matrix_world @ v.co for v in prop.data.vertices]
     low = Vector((min(p[i] for p in points) for i in range(3)))
     high = Vector((max(p[i] for p in points) for i in range(3)))
@@ -497,8 +914,13 @@ def main():
 
     engine, files, size = None, [], None
     if options.views:
-        os.makedirs(options.views, exist_ok=True)
-        engine, files, size = render_views(prop, options.views, *options.panel)
+        # Blender takes a relative picture path from the drive's root, not the working folder.
+        folder = os.path.abspath(options.views)
+        os.makedirs(folder, exist_ok=True)
+        # The studio lights wash colours out. Newer recipes are shown closer to the colours they
+        # ask for; older ones keep the pictures they have always had.
+        exposure = -1.3 if recipe.get("format") == FORMAT_2 else 0.0
+        engine, files, size = render_views(prop, folder, *options.panel, exposure)
 
     mesh = prop.data
     if size is None:

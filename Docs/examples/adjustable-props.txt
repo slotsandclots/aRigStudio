@@ -1,0 +1,7 @@
+# Adjustable props: see what a recipe offers, then build it as it comes and with changes.
+# Listing works anywhere. Building needs Blender, and stops with a plain message without it.
+prop-settings
+prop-settings bedside-table
+build-prop bedside-table
+build-prop bedside-table with width=0.7 drawers=3 as wide-bedside-table
+build-prop treasure-chest with open=open as open-chest
