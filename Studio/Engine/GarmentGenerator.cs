@@ -731,9 +731,9 @@ public static class GarmentGenerator
             float dTop = topY - v.Y;
             if (fishnet)
             {
-                // Tuck fishnet smoothly into the pump collar without piercing lower white shoe side wall
+                // Tuck fishnet smoothly into the pump collar without piercing lower shoe side wall (ankle/foot ONLY — never clip thighs!)
                 float dBot = v.Y - botY;
-                float dToe = (ankleZ + 0.042f) - v.Z;
+                float dToe = v.Y < m.AnkleY + 0.02f ? (ankleZ + 0.042f) - v.Z : 1f;
                 return MathF.Min(dTop, MathF.Min(dBot, dToe));
             }
             float toeSlope = Math.Clamp((v.Z - (ankleZ + 0.022f)) * 0.42f, 0f, 0.036f);
@@ -782,7 +782,7 @@ public static class GarmentGenerator
         // CRITICAL: Sheer stockings & fishnet tights NEVER cull skin_body underneath so warm skin shines cleanly through!
         string partName = fishnet ? (fullTights ? "outfit_fishnet_tights" : "outfit_fishnet_stockings") : (sheer ? "outfit_stockings" : "outfit_socks");
         var clipped = ClipShellByContour(
-            skin, weldedNormals, preserveSkin ? null : culledTris, partName, fishnet ? 0.0014f : 0.0018f,
+            skin, weldedNormals, preserveSkin ? null : culledTris, partName, fishnet ? 0.0020f : 0.0018f,
             Eligible, StockingSdf, cullMargin: 0.008f,
             StockingUv, 0xffffff, style, tex, tw, th, preserveSkin ? "BLEND" : "OPAQUE", addHemRim: !preserveSkin);
         if (clipped == null) return;
