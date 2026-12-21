@@ -499,7 +499,7 @@ public sealed partial class Session
                 }
                 Directory.CreateDirectory(Path.GetDirectoryName(PathOf(rest))!);
                 Rig.Update(Scene);
-                Scene.Write(PathOf(rest), Export.Glb(Scene, Rig, profile));
+                Scene.Write(PathOf(rest), Export.Glb(Scene, Rig, profile, groupMaterials: Rig.Procedural && profile.MergeMaterials));
                 Rig.Update(Scene);
                 Say("Exported " + rest + " for " + profile.Label);
                 break;
