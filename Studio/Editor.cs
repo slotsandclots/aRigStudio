@@ -37,6 +37,7 @@ public partial class Editor : Window
         B(Output, "Import OBJ", Import); B(Output, "Export GLB  ↗", ExportFile, true);
         Section(Library, "Start a scene");
         B(Library, "Create from scratch", StartFigure, true);
+        AddPropMenu();
         B(Library, "Celeste    /    Showcase", () => LoadRecipeCharacter("celeste"));
         B(Library, "Vesper    /    Showcase", () => LoadRecipeCharacter("vesper"));
         B(Library, "Nyx    /    Showcase", () => LoadRecipeCharacter("nyx"));

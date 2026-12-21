@@ -1,0 +1,3 @@
+# Build both Tidebell Quay props and their turnaround sheets beside this file.
+build-prop lantern-walk
+build-prop lantern-post
