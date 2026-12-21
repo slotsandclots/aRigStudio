@@ -22,6 +22,9 @@ public static class CharacterBuilder
         PopulateColliders(rig, metrics);
         rig.Procedural = true;
         rig.InitProceduralShares();
+        // Keep the hair, accessories, rig and springs identical on live edits
+        // and on reopen. Only the face and its expressions change.
+        if (recipe.Face != recipe.Face.NeutralShape()) rig.ShapeDesignFace(recipe.Face);
         return rig;
     }
 

@@ -541,7 +541,7 @@ public sealed partial class Session
                     if (!handled) RunRigCommand(w, rest, ref handled);
                     if (handled) break;
                 }
-                throw Problem($"Unknown instruction \"{w[0]}\". Instructions: new, open, figure, fit, shape, paint, hair, set, reset, color, face, turn, raise, curl, grip, reach, pose, wave, frame, key, undo, save, export, sheet, picture, list.");
+                throw Problem($"Unknown instruction \"{w[0]}\". Instructions: new, open, recipe, sculpt-face, figure, fit, shape, paint, hair, set, reset, color, face, turn, raise, curl, grip, reach, pose, wave, frame, key, undo, save, export, sheet, picture, list.");
         }
     }
     // Words are separated by spaces. A # starts a comment unless it begins a colour such as #7D3A2C.

@@ -4,6 +4,9 @@ Start here
 
 Keep the characters and vendor folders beside aRigStudio.exe and double-click it.
 You can work offline. Choose Celeste or Vesper for a detailed, dressed character.
+In Character, choose Sculpt face. Try Soft or Angular and adjust the eyes,
+jaw, cheeks, chin, nose and lips. Check the side view and double-click any
+slider to reset it. Return to Character to try facial expressions.
 Save a project to keep your design, pose, lighting and animation together.
 For an older project that uses a custom recipe, keep its original JSON file
 available until you open and save it once with this version.
