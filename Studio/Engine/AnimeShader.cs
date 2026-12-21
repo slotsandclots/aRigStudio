@@ -410,7 +410,10 @@ public static class AnimeShader
         }
         else if (look == RenderLook.Anime)
         {
-            float shift = mat.IsSkin ? mat.ShadowShift * 0.45f : mat.ShadowShift;
+            // Sculpted underbust & lower-curve fullness: gently nudges downward-facing skin curves (n.Y < -0.20)
+            // into warm peach-rose / mahogany shadow so curved bust, glutes & collarbones read with rich 3D volume.
+            float underBias = mat.IsSkin ? SmoothStep(-0.20f, -0.70f, n.Y) * 0.24f : 0f;
+            float shift = (mat.IsSkin ? mat.ShadowShift * 0.45f : mat.ShadowShift) - underBias;
             float t = ndotl + shift;
             float cel = mat.IsSkin ? SmoothStep(-0.02f, 0.085f, t) : SmoothStep(-0.025f, 0.045f, t);
             litWeight = cel;
@@ -431,6 +434,12 @@ public static class AnimeShader
 
             float litGrad = 0.94f + 0.075f * Math.Clamp(ndotl, 0f, 1f);
             V litCol = albedo * light.KeyColor * litGrad;
+            if (mat.IsSkin)
+            {
+                // Luminous upper-bust / shoulder / collarbone dome volume lift (keeps curved anime skin plush, never flat).
+                float upperDome = SmoothStep(0.16f, 0.72f, n.Y) * SmoothStep(0.12f, 0.78f, ndotl) * SmoothStep(0.18f, 0.72f, ndotv);
+                litCol += (albedo * 0.35f + light.KeyColor * 0.65f) * (upperDome * 0.055f);
+            }
             color = V.Lerp(shadowCol, litCol, cel);
 
             // Hemisphere IBL, ground bounce & core-shadow crescent right at the terminator.
@@ -525,7 +534,8 @@ public static class AnimeShader
         else // RenderLook.Soft
         {
             float halfLambert = ndotl * 0.5f + 0.5f;
-            float softRamp = SmoothStep(0.24f, 0.78f, halfLambert + mat.ShadowShift * 0.32f);
+            float underBiasSoft = mat.IsSkin ? SmoothStep(-0.20f, -0.70f, n.Y) * 0.18f : 0f;
+            float softRamp = SmoothStep(0.24f, 0.78f, halfLambert + mat.ShadowShift * 0.32f - underBiasSoft);
             litWeight = softRamp;
 
             V shadowTint = ResolveAdaptiveShadowTint(albedo, mat);
@@ -540,6 +550,11 @@ public static class AnimeShader
             V shadowCol = albedo * softShadowTint * light.Ambient;
             float litGrad = 0.92f + 0.08f * Math.Clamp(ndotl, 0f, 1f);
             V litCol = albedo * light.KeyColor * litGrad;
+            if (mat.IsSkin)
+            {
+                float upperDome = SmoothStep(0.16f, 0.72f, n.Y) * SmoothStep(0.12f, 0.78f, ndotl) * SmoothStep(0.18f, 0.72f, ndotv);
+                litCol += (albedo * 0.35f + light.KeyColor * 0.65f) * (upperDome * 0.050f);
+            }
             color = V.Lerp(shadowCol, litCol, softRamp);
 
             if (rs.BounceStrength > 0.005f)
@@ -866,23 +881,24 @@ public static class AnimeShader
                 if (settings.InteriorOutlines && silEdge < 0.95f)
                 {
                     int step = Math.Max(1, (int)MathF.Round(scale));
-                    int[] offsets = [
-                        (x + step < w) ? i + step : i,
-                        (x - step >= 0) ? i - step : i,
-                        (y + step < h) ? i + step * w : i,
-                        (y - step >= 0) ? i - step * w : i
+                    (int ni, float ox, float oy)[] offsets = [
+                        (x + step < w ? i + step : i,  1f,  0f),
+                        (x - step >= 0 ? i - step : i, -1f,  0f),
+                        (y + step < h ? i + step * w : i, 0f, -1f),
+                        (y - step >= 0 ? i - step * w : i, 0f,  1f)
                     ];
 
-                    foreach (int ni in offsets)
+                    foreach (var (ni, ox, oy) in offsets)
                     {
                         if (ni == i) continue;
                         int nk = hit[ni];
                         if (nk == 0 || outlineMask[ni] == 0) continue;
 
                         bool nbHair = layer != null && layer[ni] == 1;
+                        bool nbSkin = skinMask[ni] != 0;
                         float dz = d0 - depth[ni];
 
-                        // Crisp per-ribbon hair lock separation at >= 7.5mm depth jumps (ponytails & twin-tails)
+                        // Crisp per-ribbon hair lock separation at >= 6mm depth jumps (ponytails & twin-tails)
                         // without blotching smooth scalp domes.
                         if (isHair && nbHair)
                         {
@@ -897,6 +913,32 @@ public static class AnimeShader
                                 if (dot < 0.22f)
                                 {
                                     float s = SmoothStep(0.22f, -0.25f, dot) * (hairStrandAlpha * 0.72f);
+                                    if (s > interiorEdge) interiorEdge = s;
+                                }
+                            }
+                            continue;
+                        }
+
+                        // Delicate skin-on-skin contour & concave valley ink: accentuates cleavage valleys,
+                        // underbust folds, and overlapping curved bust silhouettes while keeping convex cheeks clean!
+                        if (isSkin && nbSkin)
+                        {
+                            float skinDepthMin = softLook ? 0.018f : 0.012f;
+                            float skinDepthMax = softLook ? 0.052f : 0.040f;
+                            if (dz > skinDepthMin)
+                            {
+                                float s = SmoothStep(skinDepthMin, skinDepthMax, dz) * (softLook ? 0.46f : 0.78f);
+                                if (s > interiorEdge) interiorEdge = s;
+                            }
+                            if (MathF.Abs(dz) < 0.014f)
+                            {
+                                // Concavity test: opposing normals converging into a valley (cleavage/underbust) -> > 0;
+                                // smooth convex cheeks/foreheads -> <= 0 (zero unwanted face lines!).
+                                V dn = normals[ni] - n0;
+                                float concavity = -(dn.X * ox + dn.Y * oy);
+                                if (concavity > 0.36f)
+                                {
+                                    float s = SmoothStep(0.36f, 0.92f, concavity) * (softLook ? 0.36f : 0.56f);
                                     if (s > interiorEdge) interiorEdge = s;
                                 }
                             }

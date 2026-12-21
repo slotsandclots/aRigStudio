@@ -473,10 +473,10 @@ public sealed class Painter
             return;
         }
 
-        // 5.5. Screen-Space Ambient Occlusion (crevice darkening before ink outlines).
+        // 5.5. Screen-Space Ambient Occlusion (tangent-plane-biased crevice darkening before ink outlines).
         if (rs.Ao > 0.005f)
         {
-            PostProcess.ApplySsao(fb.Rgb, fb.Depth, fb.Hit, hasExt ? fb.SkinMask : null, w, h, rs.Ao, renderScale, light);
+            PostProcess.ApplySsao(fb.Rgb, fb.Depth, fb.Hit, hasExt ? fb.Normals : null, hasExt ? fb.SkinMask : null, w, h, rs.Ao, renderScale, unit, light);
         }
 
         // 6. Pass 5: Outlines & selection highlight.
