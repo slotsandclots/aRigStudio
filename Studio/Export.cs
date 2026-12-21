@@ -675,18 +675,26 @@ public static class Export
             for (int i = 0; i < n; i++)
             {
                 float sum = 0f;
+                int count = 0, start = i * 4;
                 for (int k = 0; k < 4; k++)
                 {
-                    joints[i * 4 + k] = part.Bones[i * 4 + k];
-                    float w = MathF.Max(0f, part.Weights[i * 4 + k]);
-                    weights[i][k] = w;
+                    // At the end of a spring chain two neighboring influences
+                    // can resolve to the same bone. glTF requires unique active
+                    // joints and zero joint indices for unused components.
+                    float w = part.Weights[start + k];
+                    if (w <= 0 || !float.IsFinite(w)) continue;
+                    ushort bone = part.Bones[start + k];
+                    int slot = 0;
+                    while (slot < count && joints[start + slot] != bone) slot++;
+                    if (slot == count) joints[start + count++] = bone;
+                    weights[i][slot] += w;
                     sum += w;
                 }
-                if (sum > 1e-6f)
+                if (sum > 1e-6f && float.IsFinite(sum))
                     weights[i] /= sum;
                 else
                 {
-                    joints[i * 4] = 0;
+                    Array.Clear(joints, start, 4);
                     weights[i] = new Vector4(1, 0, 0, 0);
                 }
             }
@@ -737,6 +745,16 @@ public static class Export
         // Glow (emissive > 0.25) is strictly isolated (e.g. halo / eye highlights never leak onto skin or ears),
         // Gloss (clearcoat/metal) stays separate from Fabric (matte/velvet sheen) and Sheer (BLEND).
         var buckets = new Dictionary<string, List<Surface>>(StringComparer.Ordinal);
+        // Recipe faces can mix cut-out irises with soft lashes, brows and highlights.
+        // Keep the original Face material name when a single blend mode suffices.
+        bool splitSoftFace = rig.Procedural && parts.Any(p => InferMaterialGroup(p) == "Face" && p.Alpha == "BLEND")
+            && parts.Any(p => InferMaterialGroup(p) == "Face" && p.Alpha != "BLEND");
+        bool faceHasMask = splitSoftFace && parts.Any(p => InferMaterialGroup(p) == "Face" && p.Alpha == "MASK");
+        // The recipe uses the same opaque finish on the head and body. Share that atlas
+        // when possible. The morphing head still goes to the Face mesh below.
+        bool shareSkin = faceHasMask && parts.Any(p => p.Name == "skin_body" && InferMaterialGroup(p) == "Skin")
+            && parts.Where(p => InferMaterialGroup(p) == "Skin").All(p => p.Alpha == "OPAQUE");
+
         bool outfitHasOpaque = parts.Any(p => InferMaterialGroup(p) == "Outfit" && p.Alpha != "BLEND");
         bool outfitHasGloss = parts.Any(p => InferMaterialGroup(p) == "Outfit" && p.Alpha != "BLEND" && ((p.Style?.Clearcoat ?? 0f) >= 0.45f || (p.Style?.Metallic ?? 0f) >= 0.50f));
         bool outfitHasFabric = parts.Any(p => InferMaterialGroup(p) == "Outfit" && p.Alpha != "BLEND" && (p.Style?.Clearcoat ?? 0f) < 0.45f && (p.Style?.Metallic ?? 0f) < 0.50f);
@@ -747,7 +765,11 @@ public static class Export
         {
             string group = InferMaterialGroup(part);
             var st = part.Style ?? MaterialStyle.DefaultFor(part.Name);
-            if (st.Emissive > 0.25f && group != "Face")
+            if (group == "Face" && splitSoftFace && part.Alpha == "BLEND")
+                group = "Face_Soft";
+            else if (group == "Face" && faceHasMask && part.Name == "face_skin" && part.Alpha == "OPAQUE")
+                group = shareSkin ? "Skin" : "Face_Skin";
+            else if (st.Emissive > 0.25f && group != "Face")
                 group += "_Glow";
             else if (group == "Outfit" && part.Alpha == "BLEND" && outfitHasOpaque)
                 group = "Outfit_Sheer";
@@ -771,7 +793,9 @@ public static class Export
             float clearcoat = 0f, clearcoatRough = 0.08f, sheen = 0f, iridescence = 0f;
             float sss = 0f, anisotropy = 0f, hairRing = 0f;
             int sheenColor = 0xffffff, shadowTint = 0;
-            float cutoff = 0.5f;
+            // A recipe iris can specify a cutoff above 0.5. Keep the existing defaults for other groups.
+            bool recipeFace = rig.Procedural && groupName == "Face";
+            float cutoff = recipeFace ? 1f : 0.5f;
             bool twoSided = false;
             bool allBlend = true;
             bool anyMask = false;
@@ -818,7 +842,7 @@ public static class Export
             else if (anyMask || hasAlpha)
             {
                 matObj["alphaMode"] = "MASK";
-                matObj["alphaCutoff"] = Math.Clamp(cutoff, 0.05f, 0.95f);
+                matObj["alphaCutoff"] = recipeFace ? Math.Clamp(cutoff, 0f, 1f) : Math.Clamp(cutoff, 0.05f, 0.95f);
             }
             // Only emit emissiveFactor on dedicated Glow buckets (prevents eye highlight/halo leaking onto Face skin or ears!).
             bool isGlowGroup = groupName.EndsWith("_Glow", StringComparison.Ordinal);

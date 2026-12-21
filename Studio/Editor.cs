@@ -231,7 +231,7 @@ public partial class Editor : Window
         if (d.ShowDialog() != true) return;
         exportProfile = Math.Clamp(d.FilterIndex - 1, 0, ExportProfiles.All.Length - 1);
         var profile = ExportProfiles.All[exportProfile];
-        Scene.Write(d.FileName, Export.Glb(scene, rig, profile, groupMaterials: rig.Procedural));
+        Scene.Write(d.FileName, Export.Glb(scene, rig, profile, groupMaterials: rig.Procedural && profile.MergeMaterials));
         Say("Exported " + d.FileName + " for " + profile.Label + ". To change that, export again and use \"Save as type\".");
     }
     void Draw(bool update = false)
