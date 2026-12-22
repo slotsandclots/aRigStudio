@@ -2,6 +2,13 @@ aRigStudio   |   Windows preview
 
 Start here
 
+Choose Mira or a detailed character such as Vesper. In Animate, click
+Face study and press Space for a five-second performance in a new clip.
+For your own animation, start with three or more poses and try Smooth
+motion. Then move to a frame and add a blink, smile, glance or wink.
+Left and right are the character's own. Double-click the strength slider
+to reset it. These tools record individual frames. Ctrl+Z undoes a step.
+
 For an existing showcase character, choose Character, then Hips & legs.
 Try Balanced, choose Apply and refit clothing, then check the side view.
 Ctrl+Z restores the previous shape. Calves changes the muscle below the knee.

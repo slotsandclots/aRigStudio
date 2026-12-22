@@ -6,6 +6,25 @@ public sealed partial class Session
     partial void RunRigCommand(string[] w, string rest, ref bool handled)
     {
         string cmd = w[0].ToLowerInvariant();
+        if (cmd == "gesture")
+        {
+            if (w.Length is < 2 or > 3) throw Problem("Use gesture blink or gesture smile 80%.");
+            FacialMotion.Add(Scene, Rig, w[1].ToLowerInvariant(), w.Length == 3 ? Within("Strength", w[2], .1f, 1) : 1, Remember);
+            Rig.Update(Scene);
+            Say($"Added {w[1]} at frame {Scene.Playhead}.");
+            handled = true;
+            return;
+        }
+        if (cmd is "face-study" or "smooth-motion")
+        {
+            if (w.Length != 1) throw Problem($"Use {cmd} with no arguments.");
+            if (cmd == "face-study") FacialMotion.Example(Scene, Rig, Remember);
+            else MotionSmoothing.Apply(Scene, Remember);
+            Rig.Update(Scene);
+            Say(cmd == "face-study" ? $"Created {Scene.Clip}." : "Smoothed motion between the keys.");
+            handled = true;
+            return;
+        }
         if (cmd == "hold-feet")
         {
             if (w.Length != 1) throw Problem("Use hold-feet with no arguments.");
