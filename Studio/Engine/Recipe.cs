@@ -108,6 +108,8 @@ public sealed class BodySpec
     public float Shoulders { get; set; } = 0.96f;
     /// <summary>From 0 to 1: hips that flow into the thighs in one curve, and legs with shaped knees, calves and ankles.</summary>
     public float Curves { get; set; }
+    /// <summary>Uses the original male hands, with separate fingers modelled on the finger joints.</summary>
+    public bool MaleHands { get; set; }
     public string Skin { get; set; } = "#FFE4D8";
     public string SkinShadow { get; set; } = "#DBA4A4";
     public string RimColor { get; set; } = "#FFFFFF";

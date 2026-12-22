@@ -88,14 +88,15 @@ public static class Hands
     // side, and from underneath (the palm). The hand is shown with the arm straight out to the side
     // whatever the character's pose is, so clothes and the body never hide it; only the fingers'
     // own turns are kept.
-    public static int[] Picture(Scene scene, bool left, int w, int h)
+    public static int[] Picture(Scene scene, bool left, int w, int h, Rig? shown = null)
     {
         var copy = Scene.Read(scene.Pack());
         copy.Keys.Clear();
         string[] kept = [.. Fingers.SelectMany(f => Segments.Select(s => $"r/{Side(left)}{f}{s}/"))];
         foreach (string key in copy.Values.Keys.Where(k => (k.StartsWith("r/") || k.StartsWith("t/") || k.StartsWith("s/")) && !kept.Any(k.StartsWith)).ToArray())
             copy.Values.Remove(key);
-        var rig = new Rig(copy.Model);
+        // A character made from a recipe has a body of its own, which the model's name does not lead to.
+        var rig = shown ?? new Rig(copy.Model);
         rig.Update(copy);
         string hand = Side(left) + "Hand";
         if (!rig.World.TryGetValue(hand, out var wrist)) throw new InvalidOperationException($"There is no joint called {hand}, so there is no hand to show.");

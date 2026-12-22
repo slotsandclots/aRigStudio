@@ -543,7 +543,8 @@ public sealed partial class Session
                 if (Same(w[1], "leftHand") || Same(w[1], "rightHand"))
                 {
                     string close = string.Join(' ', w.Skip(2));
-                    var shown = Hands.Picture(Scene, Same(w[1], "leftHand"), 900, 1200);
+                    var shown = Hands.Picture(Scene, Same(w[1], "leftHand"), 900, 1200, Rig);
+                    Rig.Update(Scene);
                     Directory.CreateDirectory(Path.GetDirectoryName(PathOf(close))!);
                     Scene.Write(PathOf(close), Png.Write(shown, 900, 1200));
                     Say($"Picture ({w[1]}) saved as {close}");
