@@ -23,6 +23,7 @@ public class PropTests : IDisposable
     [InlineData("{\"name\": \"Crate\"}", "list of \"parts\"")]
     [InlineData("{\"name\": \"Crate\", \"parts\": [{\"name\": \"Lid\", \"shape\": \"sphere\"}]}", "Part \"Lid\" has shape \"sphere\"")]
     [InlineData("{\"name\": \"Crate\", \"parts\": [{\"shape\": \"box\", \"material\": \"oak\"}]}", "material \"oak\", which the recipe does not list")]
+    [InlineData("{\"name\": \"Jar\", \"materials\": {\"glass\": {\"color\": \"#FFFFFF\", \"clear\": 0.8}}, \"parts\": [{\"shape\": \"box\", \"material\": \"glass\"}]}", "Material \"glass\" has \"clear\", which needs \"format\"")]
     [InlineData("{\"name\": \"Crate\",\n \"parts\": [}", "not valid JSON (line 2)")]
     [InlineData("{\"format\": \"aRigStudio prop 9\", \"name\": \"Crate\", \"parts\": [{\"shape\": \"box\"}]}", "this aRigStudio reads")]
     public void RecipeMistakesAreExplainedBeforeBlenderStarts(string json, string expected)

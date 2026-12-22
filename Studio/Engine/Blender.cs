@@ -168,6 +168,8 @@ public static class PropRecipe
         }
         if (!newer)
         {
+            foreach (var (called, node) in materials)
+                if (node is JsonObject look && look.ContainsKey("clear")) throw new InvalidDataException($"Material \"{called}\" has \"clear\", {change}");
             if (recipe.ContainsKey("settings")) throw new InvalidDataException($"This recipe has \"settings\", {change}");
             if (PropSettings.FirstFormula(recipe) is { } where) throw new InvalidDataException($"{where}, {change}");
             return new(name, recipe, [], false);

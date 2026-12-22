@@ -17,6 +17,19 @@ public class MaterialMergeTests
         }
         public T[] Read<T>(JsonNode? accessor) where T : struct =>
             MemoryMarshal.Cast<byte, T>(View(List("accessors")[accessor!.GetValue<int>()]!["bufferView"]!.GetValue<int>())).ToArray();
+        // A face shape may list only the points it moves, over a start of all zeros.
+        public V[] Shape(JsonNode? accessor)
+        {
+            var a = List("accessors")[accessor!.GetValue<int>()]!;
+            if (a["sparse"] is not { } sparse) return Read<V>(accessor);
+            Assert.Null(a["bufferView"]);
+            Assert.Equal(5123, sparse["indices"]!["componentType"]!.GetValue<int>());
+            var all = new V[a["count"]!.GetValue<int>()];
+            var at = MemoryMarshal.Cast<byte, ushort>(View(sparse["indices"]!["bufferView"]!.GetValue<int>()));
+            var moved = MemoryMarshal.Cast<byte, V>(View(sparse["values"]!["bufferView"]!.GetValue<int>()));
+            for (int i = 0; i < sparse["count"]!.GetValue<int>(); i++) all[at[i]] = moved[i];
+            return all;
+        }
         public IEnumerable<JsonNode> Primitives() => List("meshes").SelectMany(m => m!["primitives"]!.AsArray()).Select(p => p!);
     }
 
@@ -155,7 +168,7 @@ public class MaterialMergeTests
                 var normals = f.Read<V>(p["attributes"]!["NORMAL"]);
                 var joints = f.Read<ushort>(p["attributes"]!["JOINTS_0"]);
                 var weights = f.Read<Vector4>(p["attributes"]!["WEIGHTS_0"]);
-                var shapes = (p["targets"]?.AsArray() ?? []).Select(t => f.Read<V>(t!["POSITION"])).ToArray();
+                var shapes = (p["targets"]?.AsArray() ?? []).Select(t => f.Shape(t!["POSITION"])).ToArray();
                 for (int i = 0; i < at.Length; i++)
                     list.Add($"{at[i]} {normals[i]} {joints[i * 4]},{joints[i * 4 + 1]},{joints[i * 4 + 2]},{joints[i * 4 + 3]} {weights[i]} " +
                         shapes.Length + ":" + string.Join(" ", shapes.Where(s => s[i] != default).Select(s => s[i].ToString())));
@@ -165,7 +178,7 @@ public class MaterialMergeTests
         }
         Assert.Equal(Points(plain), Points(merged));
 
-        var face = merged.List("meshes")[1]!;
+        var face = Assert.Single(merged.List("meshes"))!;
         Assert.Equal(56, face["weights"]!.AsArray().Count);
         Assert.Equal(56, face["extras"]!["targetNames"]!.AsArray().Count);
         Assert.All(face["primitives"]!.AsArray(), p => Assert.Equal(56, p!["targets"]!.AsArray().Count));

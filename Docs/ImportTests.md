@@ -1,6 +1,6 @@
 # Import tests for Unreal and Unity
 
-*Milestone M2. Plain steps for checking that an exported character drops into each engine. The cloud build can only check the file itself, so these are run by hand on a PC. Write down what you see next to each step, including anything that needed fixing by hand: every fix-up is a bug for us.*
+*Milestone M2. Plain steps for checking that an exported character drops into each engine. The cloud build can only check the file itself, so these are run on a PC. Write down what you see next to each step, including anything that needed fixing by hand: every fix-up is a bug for us.*
 
 ## Before either test
 
@@ -16,14 +16,20 @@ The three choices produce the same character. The engine choices rename the bone
 
 Use the same Unreal version as the Last Stop Motel project.
 
-1. Drag `Mira_Unreal.glb` into the Content Browser. In the import window leave **Combine Skeletal Meshes** and **Import Morph Targets** ticked and import. You should get one Skeletal Mesh, one Skeleton, one Physics Asset and one Animation Sequence, plus materials and textures.
+1. Drag `Mira_Unreal.glb` into the Content Browser. Leave the import window as it is and import. You should get one Skeletal Mesh with the face in it, one Skeleton, one Physics Asset and one Animation Sequence, plus materials and textures.
 2. **Skeleton:** open the skeleton it made. The bones should read `root`, `pelvis`, `spine_01`, `spine_02`, `spine_03`, `neck_01`, `head`, `clavicle_l`, `upperarm_l`, `lowerarm_l`, `hand_l`, `thigh_l`, `calf_l`, `foot_l`, `ball_l`, the same with `_r`, and fingers such as `index_01_l`.
 3. **Size and facing:** drop the character into a level next to the default mannequin. She should stand upright on the floor, about 1.6 m tall, facing the same way as the mannequin.
 4. **Skin:** in the skeleton editor, turn an upper arm and a thigh. The body should bend with the bone and nothing should be left behind.
-5. **Face shapes:** open the skeletal mesh and look at its Morph Target list. It should list the face shapes, and dragging one should move the face.
+5. **Face shapes:** open the skeletal mesh and look at its Morph Target list. It should list 54 face shapes (Unreal leaves out the ones that move nothing), and dragging one should move the face.
 6. **Materials:** there should be 8 material slots: `skin_body`, `skin_face`, `face`, `face_iris`, `face_soft`, `hair`, `clothes` and `accessories`. Check that colours and textures look right, and look closely at the eyes, lashes and brows: `face_soft` holds the see-through parts and `face_iris` the cut-out iris, and those are the ones most likely to need a setting changed in the engine. Then move the camera about 10 metres away and look at the skirt's waist and the trims: a thin line of the wrong colour there means neighbouring patches on a texture sheet are bleeding into each other. Note anything that looks different from the editor.
-7. **Animation:** open the Animation Sequence that came in with the file (it is named after the clip, "Take 01") and play it. She should wave.
+7. **Animation:** open the Animation Sequence that came in with the file (`Mira_Unreal_Anim`: Unreal names it after the file, not the clip) and play it. She should wave.
 8. **Optional, Unreal 5.4 or newer:** right-click a mannequin animation, choose **Retarget Animations** and pick Mira as the target. Note whether Unreal lines the bones up by itself. Mannequin animations are not expected to play on her without this step: her bones use the mannequin's naming, but she rests in a T-pose with fewer bones.
+
+### Props in Unreal
+
+1. Drag the prop's GLB in. A prop with glass arrives as two Static Meshes, the solid part and one ending in `_glass`. Place both at the same spot.
+2. **Nanite:** Unreal turns Nanite on for imported props. In a project where Nanite cannot run, such as one that does not target Shader Model 6, Unreal shows a rough stand-in with mangled lettering. If you see that, untick **Build Nanite** when importing, or turn Nanite off on the mesh.
+3. **Collision:** props arrive with none, so a player walks through them. Open the mesh and add a simple shape from the Collision menu.
 
 ## Unity test
 
@@ -39,7 +45,9 @@ Unity does not read GLB files by itself. Install Unity's free **glTFast** packag
 
 ## Known limits and open questions
 
-- Nothing from aRigStudio has been opened in Unreal or Unity so far. These tests are the first time, and the steps above come from each engine's documentation, not from a run.
+- **Tried in Unreal 5.9 on Dec 21, 2026**, in an empty project with the default import settings: Mira, Celeste (a recipe character), the potion bottle and the snack machine. Size, uprightness, bone names, materials, face shapes and the wave all came through. The run found two faults, both fixed: a recipe character arrived with no face, and every character arrived as two Skeletal Meshes, body and face. Not tried: comparing her with the mannequin, turning bones by hand, and retargeting (steps 3, 4 and 8).
+- In Unreal the characters are lit like any other object. The editor's anime shading is not part of the file yet.
+- **Unity has not been tried.** Those steps come from Unity's and glTFast's documentation, not from a run.
 - **Unreal:** the export aims at Unreal's retargeting, not at sharing the mannequin's own skeleton. Sharing it directly would need the mannequin's A-pose, bone directions and full bone set, which is a much larger change.
 - **Unity:** glTFast has no Rig tab, so a GLB cannot be set up as **Humanoid** in the Inspector. The bone names equal Unity's `HumanBodyBones` names, which leaves two ways forward: ship a small Unity editor script that builds the Humanoid Avatar from those names, or add FBX export for Unity. That is a decision for Noble.
 - A joint you add in the editor is called "Joint 1", with a space. Note whether either engine changes that name on import.

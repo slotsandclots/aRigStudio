@@ -282,4 +282,36 @@ public class PropSettingsTests : IDisposable
         File.WriteAllText(path, Recipe("""{ "name": "Vase", "shape": "spin", "profile": [[0.1, 0], [0.3, 0.2], [0.3, 0], [0.1, 0.2]] }"""));
         Assert.Contains("Part \"Vase\" profile crosses or touches itself", Assert.Throws<InvalidOperationException>(() => PropBuilder.Build(path, glb, sheet, blender, panelHeight: 200)).Message);
     }
+
+    [Fact]
+    public void BlenderKeepsSeeThroughPartsInAMeshOfTheirOwn()
+    {
+        if (BlenderBridge.Find() is not { } blender) return;
+        string path = Path.Combine(folder, "jar.json"), glb = Path.Combine(folder, "jar.glb"), sheet = Path.Combine(folder, "jar.png");
+        string Jar(string clear) => $$"""
+            { "format": "{{PropRecipe.NewFormat}}", "name": "Jam jar", "settings": [ { "name": "clear", "label": "Clear", "default": 0.75, "low": 0, "high": 0.9 } ],
+              "materials": { "glass": { "color": "#CCEEEE", "clear": {{clear}} }, "jam": { "color": "#AA2233" } },
+              "parts": [ { "name": "Glass", "shape": "cylinder", "radius": 0.05, "length": 0.12, "material": "glass" },
+                         { "name": "Jam", "shape": "cylinder", "radius": 0.045, "length": 0.08, "material": "jam" } ] }
+            """;
+        File.WriteAllText(path, Jar("\"=clear\""));
+        var made = PropBuilder.Build(path, glb, sheet, blender, panelHeight: 200);
+        Assert.Equal(.12f, made.Size[1], .001f);
+        Assert.Equal(["jam", "glass"], made.Materials);
+        var g = Mesh.GltfJson(File.ReadAllBytes(glb));
+        Assert.Equal(["Jam_jar", "Jam_jar_glass"], g["meshes"]!.AsArray().Select(m => m!["name"]!.ToString()).Order());
+        var nodes = g["nodes"]!.AsArray();
+        int child = Assert.Single(nodes.Single(n => n!["name"]!.ToString() == "Jam_jar")!["children"]!.AsArray())!.GetValue<int>();
+        Assert.Equal("Jam_jar_glass", nodes[child]!["name"]!.ToString());
+        var glass = g["materials"]!.AsArray().Single(m => m!["name"]!.ToString() == "glass")!;
+        Assert.Equal("BLEND", glass["alphaMode"]!.ToString());
+        Assert.Equal(.25f, glass["pbrMetallicRoughness"]!["baseColorFactor"]![3]!.GetValue<float>(), .001f);
+        Assert.Null(g["materials"]!.AsArray().Single(m => m!["name"]!.ToString() == "jam")!["alphaMode"]);
+
+        // Turned all the way down it is an ordinary solid prop, in one mesh.
+        PropBuilder.Build(path, glb, sheet, blender, panelHeight: 200, settings: new Dictionary<string, double> { ["clear"] = 0 });
+        Assert.Single(Mesh.GltfJson(File.ReadAllBytes(glb))["meshes"]!.AsArray());
+        File.WriteAllText(path, Jar("1"));
+        Assert.Contains("Material \"glass\" clear", Assert.Throws<InvalidOperationException>(() => PropBuilder.Build(path, glb, sheet, blender, panelHeight: 200)).Message);
+    }
 }
