@@ -197,6 +197,8 @@ public partial class Editor
         Go(6);
         Require(scene.Get("f/MTH_A") == 1 && scene.Get("f/BRW_Surprised") > 0 && scene.Get("r/chest/x") < 0, "Combined performance");
         History(undo, redo);
+        Require(scene.Playhead == 0, "Undo speech returns to insertion frame");
+        Go(6);
         Require(scene.Get("f/MTH_A") == 0 && scene.Get("f/BRW_Surprised") > 0, "Undo speech alone");
         LoadScene(new() { Model = "Mira" }, null); Wave(); Go(24); Switch("Animate"); Capture("wave");
         Scene.Write("checks/Wave.glb", Export.Glb(scene, rig));
