@@ -204,7 +204,12 @@ public static class HairGenerator
     {
         float lift = CapLift(spec);
         const int rings = 16, segs = 48;
-        int pole = mb.AddVertex(CrownPoint(m, lift, 0f, 0f), V.UnitY, new Vector2(0.5f, 0f), headBone);
+        // The inside needs a surface of its own: seen past the fringe, an open shell shows
+        // only the dark back of its outline.
+        foreach (bool inside in new[] { false, true })
+        {
+        if (inside) lift -= 0.002f;
+        int pole = mb.AddVertex(CrownPoint(m, lift, 0f, 0f), inside ? -V.UnitY : V.UnitY, new Vector2(0.5f, 0f), headBone);
         for (int i = 1; i <= rings; i++)
         {
             float v = (float)i / rings;
@@ -219,11 +224,18 @@ public static class HairGenerator
                 // Roll the hairline inward under the fringe and temples.
                 float inset = 0.009f * Smooth((v - 0.78f) / 0.22f);
                 V pos = CrownPoint(m, lift - inset, v * maxPhi, az);
-                int c = mb.AddVertex(pos, pos - m.SkullCenter, new Vector2(u, v * 0.36f), headBone);
+                int c = mb.AddVertex(pos, inside ? m.SkullCenter - pos : pos - m.SkullCenter, new Vector2(u, v * 0.36f), headBone);
                 if (j == 0) continue;
+                if (inside)
+                {
+                    if (i == 1) mb.AddTri(pole, c, c - 1);
+                    else mb.AddQuad(c - segs - 2, c - segs - 1, c, c - 1);
+                    continue;
+                }
                 if (i == 1) mb.AddTri(pole, c - 1, c);
                 else mb.AddQuad(c - segs - 2, c - 1, c, c - segs - 1);
             }
+        }
         }
     }
 
@@ -693,8 +705,14 @@ public static class HairGenerator
             V tieFwd = V.Normalize(V.Cross(tieDir, tieUp));
 
             scrunRedMb.AddTorus(tiePos, tieUp, tieFwd, 0.032f, 0.013f, 24, 10, headBone);
-            AddRuffledRing(scrunWhiteMb, tiePos + tieDir * 0.012f, tieDir, tieUp, tieFwd, 0.034f, 0.020f, 14, headBone);
-            AddRuffledRing(scrunWhiteMb, tiePos - tieDir * 0.008f, tieDir, tieUp, tieFwd, 0.030f, 0.015f, 14, headBone);
+            if (spec.RuffledTie)
+            {
+                AddRuffledRing(scrunWhiteMb, tiePos + tieDir * 0.012f, tieDir, tieUp, tieFwd, 0.034f, 0.020f, 14, headBone);
+                AddRuffledRing(scrunWhiteMb, tiePos - tieDir * 0.008f, tieDir, tieUp, tieFwd, 0.030f, 0.015f, 14, headBone);
+            }
+            else // A plain tie: two smooth cords either side of the band.
+                foreach (float along in new[] { 0.013f, -0.013f })
+                    scrunWhiteMb.AddTorus(tiePos + tieDir * along, tieUp, tieFwd, 0.036f, 0.0045f, 28, 8, headBone);
 
             mainMb.AddSphere(tiePos + tieDir * 0.022f, 0.034f, 0.034f, 0.034f, 8, 10, headBone, new Vector2(0.5f, 0.05f));
 
@@ -793,7 +811,7 @@ public static class HairGenerator
         int count = underLayer ? Math.Clamp(bk.UnderCount, 6, 12) : Math.Clamp(bk.Count, 10, 20);
         float baseLen = Math.Clamp(bk.Length, 0.22f, 1.12f);
         if (underLayer) baseLen *= isWolfBob ? 1.16f : 1.05f;
-        // Wide lush overlapping ribbon curtains (Asuna-style silky sheets, zero thin stringy gaps!)
+        // Wide lush overlapping ribbon curtains
         float baseW = Math.Clamp(bk.Width, 0.048f, 0.095f) * (underLayer ? 0.86f : (isWolfBob ? 1.08f : 1.28f));
         float baseT = Math.Clamp(bk.Thick, 0.012f, 0.024f);
         V sc = m.SkullCenter;

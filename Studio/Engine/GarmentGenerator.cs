@@ -27,8 +27,8 @@ public static class GarmentGenerator
         if (outfit.Corset is { } corset)
             BuildCorset(rig, skinBody, weldedNormals, culledTris, corset, m, sets);
 
-        // 3) Legacy Top / Jacket (for mira.json, nova.json, aria.json)
-        if (outfit.Top is { } top && outfit.Bodysuit == null && outfit.Corset == null)
+        // 3) Top (a blouse when worn with a corset) and jacket
+        if (outfit.Top is { } top && outfit.Bodysuit == null)
             BuildSimpleTop(rig, skinBody, weldedNormals, culledTris, top, m, sets);
         if (outfit.Jacket is { } jacket)
             BuildSimpleJacket(rig, skinBody, weldedNormals, jacket, m, sets);
@@ -872,8 +872,8 @@ public static class GarmentGenerator
         int rings = 10;
 
         int hipsB = m.BoneIdx("hips");
-        int lLegB = m.BoneIdx("leftUpperLeg");
-        int rLegB = m.BoneIdx("rightUpperLeg");
+        int lShinB = m.BoneIdx("leftLowerLeg"), rShinB = m.BoneIdx("rightLowerLeg");
+        int lThighB = m.BoneIdx("leftUpperLeg"), rThighB = m.BoneIdx("rightUpperLeg");
 
         // Cinch skirt top waistband & red hip belt snugly onto the actual waist-to-upper-hip radius (NO floating hula-hoop!)
         float topRx = float.Lerp(m.WaistRadiusX, m.HipRadiusX, 0.40f) + 0.010f;
@@ -901,6 +901,12 @@ public static class GarmentGenerator
 
         var outerMb = new MeshBuilder();
         var innerMb = new MeshBuilder();
+        V hipJoint = m.Bone("leftUpperLeg");
+        // Only what is drawn: the base body still holds the points of its own hidden skirt.
+        var body = rig.Parts.Single(p => p.Name == "skin_body");
+        float lapTop = 0.72f * body.Indices.Distinct().Select(i => body.Vertices[i])
+            .Where(p => MathF.Abs(p.X - hipJoint.X) < 0.05f && MathF.Abs(p.Y - hipJoint.Y + 0.16f) < 0.04f)
+            .Select(p => p.Z - hipJoint.Z).DefaultIfEmpty(m.ThighRadius).Max() + 0.015f;
 
         void AddSkirtShell(MeshBuilder mb, float radOffset, bool flipWinding)
         {
@@ -943,13 +949,29 @@ public static class GarmentGenerator
                     V nrm = V.Normalize(new V(MathF.Sin(az) / rx, 0.15f, MathF.Cos(az) / rz));
                     if (flipWinding) nrm = -nrm;
 
-                    float legShare = Math.Clamp((vf - 0.18f) / 0.82f, 0f, 0.72f);
                     float sideX = MathF.Sin(az);
-                    float lW = legShare * Math.Clamp(sideX * 0.9f + 0.15f, 0f, 1f);
-                    float rW = legShare * Math.Clamp(-sideX * 0.9f + 0.15f, 0f, 1f);
-                    float hW = MathF.Max(0.18f, 1f - lW - rW);
+                    // The lap stays covered in a chair because the skirt is drawn along by the shins:
+                    // sitting carries them forward and up without turning them, which lays the cloth
+                    // along the thighs. Turning with the thigh alone would stand it up like a shelf;
+                    // a little of it keeps the hem from shooting out past the knees.
+                    float front = Math.Clamp((MathF.Cos(az) + 0.25f) / 0.9f, 0f, 1f);
+                    front *= front * (3f - 2f * front);
+                    float rise = 0.826f * m.ThighLength; // How far a shin lifts at 80 degrees.
+                    float below = pos.Y - hipJoint.Y, ahead = pos.Z - hipJoint.Z;
+                    float lap = Math.Clamp((lapTop - 0.03f * vf - below) / (rise + 1.2f * MathF.Max(0f, 0.985f * ahead - 0.826f * below)), 0f, 0.45f) * Math.Clamp((hemLen * vf - 0.02f) / 0.07f, 0f, 1f);
+                    float rest = float.Lerp(0.34f, 0.38f, MathF.Abs(sideX)) * vf * vf;
+                    float shin = float.Lerp(rest, lap, front), thigh = 1.2f * lap * front;
+                    // The shins change over left of the middle and the thighs right of it, so no point needs five bones.
+                    float shinLeft = Math.Clamp(sideX / 0.35f, 0f, 1f), thighLeft = Math.Clamp(1f + sideX / 0.35f, 0f, 1f);
 
-                    mb.AddVertex(pos, nrm, new Vector2(u, vf), hipsB, hW, lLegB, lW, rLegB, rW);
+                    mb.AddVertex(pos, nrm, new Vector2(u, vf), hipsB, 1f - shin - thigh);
+                    var pulls = new List<(int Bone, float Weight)> { (hipsB, 1f - shin - thigh), (lShinB, shin * shinLeft), (rShinB, shin * (1f - shinLeft)), (lThighB, thigh * thighLeft), (rThighB, thigh * (1f - thighLeft)) };
+                    pulls.RemoveAll(p => p.Weight <= 0f);
+                    for (int k = 0; k < 4; k++)
+                    {
+                        mb.Bones[^(4 - k)] = (ushort)(k < pulls.Count ? pulls[k].Bone : hipsB);
+                        mb.Weights[^(4 - k)] = k < pulls.Count ? pulls[k].Weight : 0f;
+                    }
                 }
             }
 
@@ -1043,6 +1065,7 @@ public static class GarmentGenerator
             float beltH = 0.028f;
             float beltTilt = asym ? 0.022f : 0f;
             int bSegs = 40;
+            var under = FittedBand.Torso(rig, m, topY - 0.010f);
             int bBase = beltMb.Vertices.Count;
             for (int s = 0; s <= bSegs; s++)
             {
@@ -1052,14 +1075,27 @@ public static class GarmentGenerator
                 float rx = topRx + 0.008f;
                 float rz = topRz + 0.008f;
                 V dir = new(MathF.Sin(az), 0, MathF.Cos(az));
-                V pTop = new(dir.X * rx, yCenter + beltH * 0.5f, m.BackSpineZ + dir.Z * rz);
-                V pBot = new(dir.X * (rx + 0.004f), yCenter - beltH * 0.5f, m.BackSpineZ + dir.Z * (rz + 0.004f));
+                // Never narrower than what the belt is worn over.
+                float Worn(V p)
+                {
+                    V at = p - new V(0, 0, m.BackSpineZ);
+                    return MathF.Sqrt(at.X * at.X / (rx * rx) + at.Z * at.Z / (rz * rz));
+                }
+                float grow = under.Found ? MathF.Max(1f, Worn(under.At(az)) + 0.03f) : 1f, growLow = grow;
+                foreach (V p in outerMb.Vertices)
+                {
+                    if (p.Y < yCenter - beltH * 0.5f - 0.012f || MathF.Abs(MathF.IEEERemainder(MathF.Atan2(p.X / rx, (p.Z - m.BackSpineZ) / rz) - az, MathF.Tau)) > 0.14f) continue;
+                    growLow = MathF.Max(growLow, Worn(p) + 0.025f);
+                    if (p.Y > yCenter) grow = MathF.Max(grow, Worn(p) + 0.025f);
+                }
+                V pTop = new(dir.X * rx * grow, yCenter + beltH * 0.5f, m.BackSpineZ + dir.Z * rz * grow);
+                V pBot = new(dir.X * (rx * growLow + 0.004f), yCenter - beltH * 0.5f, m.BackSpineZ + dir.Z * (rz * growLow + 0.004f));
                 beltMb.AddVertex(pTop, dir, new Vector2(u, 0f), hipsB);
                 beltMb.AddVertex(pBot, dir, new Vector2(u, 1f), hipsB);
 
                 if (s < bSegs && s % 3 == 0)
                 {
-                    V sp = new(dir.X * (rx + 0.0055f), yCenter, m.BackSpineZ + dir.Z * (rz + 0.0055f));
+                    V sp = (pTop + pBot) / 2 + dir * 0.0025f;
                     studMb.AddSphere(sp, 0.0046f, 0.0046f, 0.0046f, 6, 8, hipsB);
                 }
             }
@@ -1068,7 +1104,7 @@ public static class GarmentGenerator
                 int i0 = bBase + s * 2;
                 beltMb.AddQuad(i0, i0 + 1, i0 + 3, i0 + 2);
             }
-            V bucklePos = new(0.015f, topY - 0.010f, m.BackSpineZ + topRz + 0.013f);
+            V bucklePos = (beltMb.Vertices[bBase] + beltMb.Vertices[bBase + 1]) / 2 + new V(0.012f, 0f, 0.004f);
             studMb.AddBox(bucklePos, new V(0.015f, 0.017f, 0.005f), V.UnitX, V.UnitY, V.UnitZ, hipsB);
 
             var beltStyle = new MaterialStyle { Roughness = 0.24f, Specular = 0.80f, Clearcoat = 0.72f, ClearcoatRoughness = 0.10f, Rim = 0.42f, ShadowTint = RecipeColor.Scale(beltRgb, 0.45f) };

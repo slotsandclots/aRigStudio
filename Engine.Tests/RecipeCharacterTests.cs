@@ -54,7 +54,7 @@ public class RecipeCharacterTests
     }
 
     [Theory]
-    [InlineData("celeste", 6, 4, true)]
+    [InlineData("test-halo", 6, 4, true)]
     [InlineData("vesper", 4, 3, false)]
     public void ShowcaseRecipesBuildWithSpringBonesMaterialGroupsAndCleanSkinCulling(string name, int minHairChains, int minSpringBonesPerHair, bool expectHalo)
     {
@@ -189,7 +189,7 @@ public class RecipeCharacterTests
     [Fact]
     public void ShowcaseRecipesPopulateTactileMaterialFinishes()
     {
-        var celeste = CharacterBuilder.BuildByName("celeste");
+        var celeste = CharacterBuilder.BuildByName("test-halo");
         var cSkin = celeste.Parts.Single(p => p.Name == "skin_body").Style!;
         var cFace = celeste.Parts.Single(p => p.Name == "face_skin").Style!;
         var cSuit = celeste.Parts.Single(p => p.Name == "outfit_bodysuit").Style!;
@@ -231,10 +231,10 @@ public class RecipeCharacterTests
     }
 
     [Fact]
-    public void Phase3NyxBuildsPonytailTanSkinDecalFishnetTightsAndReticleHalo()
+    public void PonytailFixtureBuildsPonytailTanSkinDecalFishnetTightsAndReticleHalo()
     {
-        var rig = CharacterBuilder.BuildByName("nyx");
-        var scene = new Scene { Model = "Empty", Recipe = "nyx" };
+        var rig = CharacterBuilder.BuildByName("test-ponytail");
+        var scene = new Scene { Model = "Empty", Recipe = "test-ponytail" };
         rig.Update(scene);
 
         Assert.True(rig.Procedural);
@@ -247,13 +247,13 @@ public class RecipeCharacterTests
         var groups = rig.Parts.Select(p => p.MaterialGroup).Distinct().ToArray();
         Assert.True(groups.Length <= 5, $"Expected <= 5 MaterialGroups, got: {string.Join(", ", groups)}");
 
-        // Warm tan anime skin (clearly darker than porcelain Celeste) + dark stencil "07" decal pixels stamped on left deltoid
+        // Warm tan anime skin (clearly darker than porcelain Celeste) + dark stencil "12" decal pixels stamped on left deltoid
         var skin = rig.Parts.Single(p => p.Name == "skin_body");
         Assert.NotNull(skin.Pixels);
         double meanLuma = skin.Pixels!.Average(px => 0.299 * ((px >> 16) & 255) + 0.587 * ((px >> 8) & 255) + 0.114 * (px & 255));
         Assert.InRange(meanLuma, 95.0, 165.0);
         int darkDecalPixels = skin.Pixels!.Count(px => ((px >> 16) & 255) < 95 && ((px >> 8) & 255) < 80);
-        Assert.True(darkDecalPixels >= 15, $"Expected stamped '07' arm decal pixels on Nyx skin_body, found {darkDecalPixels}");
+        Assert.True(darkDecalPixels >= 15, $"Expected stamped '12' arm decal pixels on Nyx skin_body, found {darkDecalPixels}");
 
         // Full-leg fishnet tights (BLEND, skin preserved underneath on legs!)
         var fishnet = rig.Parts.Single(p => p.Name == "outfit_fishnet_tights");
@@ -284,10 +284,10 @@ public class RecipeCharacterTests
     }
 
     [Fact]
-    public void Phase3LyraBuildsTwintailsGlossyBronzeSkinElfEarsBlindfoldHarnessAndShackles()
+    public void StrapsFixtureBuildsTwintailsGlossyBronzeSkinElfEarsBlindfoldHarnessAndShackles()
     {
-        var rig = CharacterBuilder.BuildByName("lyra");
-        var scene = new Scene { Model = "Empty", Recipe = "lyra" };
+        var rig = CharacterBuilder.BuildByName("test-straps");
+        var scene = new Scene { Model = "Empty", Recipe = "test-straps" };
         rig.Update(scene);
 
         Assert.True(rig.Procedural);
@@ -351,8 +351,8 @@ public class RecipeCharacterTests
 
     [Theory]
     [InlineData("celeste", 0.025f, true)]
-    [InlineData("nyx", 0.025f, true)]
-    [InlineData("lyra", 0.028f, true)]
+    [InlineData("test-ponytail", 0.025f, true)]
+    [InlineData("test-straps", 0.028f, true)]
     [InlineData("vesper", 0.012f, false)]
     public void Phase4CurvyAnatomyBuildsDualLobeBustCleavageHourglassHipsTaperedThighsAndBustBones(string name, float minCleavageDepth, bool expectLargeBust)
     {
@@ -378,8 +378,8 @@ public class RecipeCharacterTests
         // be able to build that shape and reopen existing recipe snapshots.
         (recipe.Body.Hips, recipe.Body.Thighs, recipe.Body.Glutes, recipe.Body.Waist) = name switch
         {
-            "lyra" => (1.28f, 1.30f, 1.28f, .89f),
-            "nyx" => (1.22f, 1.26f, 1.24f, .90f),
+            "test-straps" => (1.28f, 1.30f, 1.28f, .89f),
+            "test-ponytail" => (1.22f, 1.26f, 1.24f, .90f),
             "celeste" => (1.24f, 1.26f, 1.24f, .90f),
             "vesper" => (1.24f, 1.20f, 1.24f, .92f),
             _ => throw new ArgumentException(name)

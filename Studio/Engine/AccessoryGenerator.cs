@@ -48,6 +48,24 @@ public static class AccessoryGenerator
                 case "spikedchoker":
                     BuildSpikedChoker(rig, spec, m);
                     break;
+                case "mothwings":
+                    MothParts.BuildWings(rig, spec, m);
+                    break;
+                case "mothantennae":
+                    MothParts.BuildAntennae(rig, spec, m);
+                    break;
+                case "fluffcollar":
+                    MothParts.BuildFluffCollar(rig, spec, m);
+                    break;
+                case "sunpin":
+                    MothParts.BuildSunPin(rig, spec, m);
+                    break;
+                case "lyre":
+                    MothParts.BuildLyre(rig, spec, m);
+                    break;
+                case "moonpin":
+                    MothParts.BuildMoonPin(rig, spec, m);
+                    break;
                 case "thighgarter":
                     BuildThighGarter(rig, spec, m);
                     break;

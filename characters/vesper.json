@@ -8,7 +8,7 @@
     "legThickness": 0.99,
     "waist": 0.97,
     "bust": 1.34,
-    "cleavage": 0.50,
+    "cleavage": 0.5,
     "hips": 1.06,
     "thighs": 1.1,
     "glutes": 1.12,
@@ -20,14 +20,23 @@
     "sssColor": "#E5685A"
   },
   "face": {
-    "own": { "eyeOpening": 0.1, "eyeTilt": 0.75, "jawWidth": -0.15, "chinLength": 0.15, "cheeks": -0.2 },
+    "own": {
+      "eyeOpening": -0.35,
+      "eyeTilt": 1,
+      "jawWidth": -0.6,
+      "chinLength": 0.6,
+      "chinRoundness": -0.6,
+      "cheeks": -0.7,
+      "noseDepth": 0.4,
+      "lipFullness": -0.1
+    },
     "smile": 0.2,
     "eyes": {
       "color": "#2CE0C8"
     },
     "browColor": "#2B3242",
     "eyelineColor": "#181B24",
-    "overHairAlpha": 0.60
+    "overHairAlpha": 0.6
   },
   "hair": {
     "style": "wolfbob",
@@ -53,7 +62,7 @@
     "sides": {
       "count": 6,
       "length": 0.25,
-      "width": 0.030,
+      "width": 0.03,
       "curl": 0.45,
       "flare": 0.85,
       "thick": 0.013
@@ -119,13 +128,13 @@
       "lining": "#B82D3D",
       "beltColor": "#9E2836",
       "beltStudColor": "#D9B566",
-      "length": 0.30,
+      "length": 0.3,
       "flare": 0.42,
       "pleats": 10,
       "pleatDepth": 0.06,
       "jagged": 0.65,
       "asymmetry": 0.72,
-      "sheen": 0.40,
+      "sheen": 0.4,
       "sheenColor": "#8AA0B8",
       "anisotropy": 0.75
     },

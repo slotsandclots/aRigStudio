@@ -166,7 +166,7 @@ public partial class Editor : Window
         bool isVesper = key == "vesper";
         bool isNyx = key == "nyx";
         bool isLyra = key == "lyra";
-        bool darkReflect = isVesper || isLyra;
+        bool darkReflect = isVesper;
         var next = new Scene
         {
             Model = "Empty",
@@ -182,7 +182,7 @@ public partial class Editor : Window
                 Light = darkReflect ? LightPreset.Dramatic : LightPreset.Studio,
                 Outlines = true,
                 OutlineWidth = isVesper || isNyx ? 1.15f : isLyra ? 1.05f : 0.9f,
-                OutlineColor = isVesper || isLyra ? 0x14101A : isNyx ? 0x18131E : 0x261E34,
+                OutlineColor = isVesper ? 0x14101A : isNyx ? 0x18131E : 0x261E34,
                 FloorShadow = !darkReflect,
                 CastShadow = !darkReflect,
                 FloorReflection = darkReflect,
@@ -190,10 +190,10 @@ public partial class Editor : Window
                 Ao = 0.55f,
                 Sss = isNyx ? 0.35f : 0.55f,
                 BounceStrength = 0.35f,
-                EnvironmentIntensity = isLyra ? 0.65f : 0.45f,
-                Bloom = isLyra ? 0.22f : isVesper ? 0.18f : isNyx ? 0.25f : 0.35f,
-                BackgroundTop = isLyra ? 0x0C0D12 : isVesper ? 0x14151D : isNyx ? 0x2F3038 : 0x282A34,
-                BackgroundBottom = isLyra ? 0x050508 : isVesper ? 0x090A0F : isNyx ? 0x1B1C22 : 0x1C1E26
+                EnvironmentIntensity = 0.45f,
+                Bloom = isVesper ? 0.18f : isNyx ? 0.25f : 0.35f,
+                BackgroundTop = isVesper ? 0x14151D : isNyx ? 0x2F3038 : 0x282A34,
+                BackgroundBottom = isVesper ? 0x090A0F : isNyx ? 0x1B1C22 : 0x1C1E26
             }
         };
         if (isVesper) Poses.Contrapposto(next, built);

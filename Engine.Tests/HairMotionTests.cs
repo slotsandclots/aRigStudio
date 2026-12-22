@@ -73,6 +73,9 @@ public class HairMotionTests
 
     [Theory]
     [InlineData("nyx", false)]
+    [InlineData("vesper", false)]
+    [InlineData("test-ponytail", false)]
+    [InlineData("test-ponytail", true)]
     [InlineData("nyx", true)]
     [InlineData("lyra", false)]
     [InlineData("lyra", true)]
@@ -90,13 +93,14 @@ public class HairMotionTests
         scene.Key(60);
         SpringSolver.BakeHair(scene, session.Rig, soft);
         float Difference(int a, int b) => scene.Keys[a].Keys.Max(k => MathF.Abs(scene.Keys[a][k] - scene.Keys[b][k]));
-        Assert.InRange(Difference(59, 60), 0, .1f);
+        string worst = scene.Keys[59].Keys.MaxBy(k => MathF.Abs(scene.Keys[59][k] - scene.Keys[60][k]))!;
+        Assert.True(Difference(59, 60) <= .1f, $"{worst} still moves: {string.Join(" ", Enumerable.Range(50, 11).Select(f => scene.Keys[f][worst].ToString("0.00")))}");
         Assert.InRange(Difference(0, 60), 0, .5f);
     }
 
     [Theory]
     [InlineData("lyra", "twintail")]
-    [InlineData("nyx", "pony")]
+    [InlineData("test-ponytail", "pony")]
     [InlineData("celeste", "hair")]
     [InlineData("vesper", "hair")]
     public void HairFollowsMotionWithoutReplacingOtherTracks(string name, string prefix)
