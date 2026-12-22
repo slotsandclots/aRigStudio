@@ -14,7 +14,7 @@
       "jawWidth": 1,
       "chinLength": 0.5,
       "eyeOpening": -1,
-      "eyeSize": -0.85,
+      "eyeSize": -1,
       "eyeTilt": 0.35,
       "cheeks": -0.6,
       "noseDepth": 0.3,
@@ -23,10 +23,10 @@
       "browThickness": 1,
       "browTilt": 0.5,
       "browArch": -0.8,
-      "browHeight": -0.95,
+      "browHeight": -1,
       "chinRoundness": 1,
       "chinDepth": 0.5,
-      "lowerLid": 0.6
+      "lowerLid": 0.7
     },
     "smile": 0.05,
     "eyes": {

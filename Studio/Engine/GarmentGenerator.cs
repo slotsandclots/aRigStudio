@@ -555,7 +555,8 @@ public static class GarmentGenerator
 
     static void BuildUnderShorts(Rig rig, Surface skin, V[] weldedNormals, bool[] culledTris, BodyMetrics m, RegionSets sets, BottomSpec? shorts = null)
     {
-        float yTop = m.HipsY + 0.012f;
+        // Worn alone they sit a little higher, clear of the fold a seated body makes.
+        float yTop = m.HipsY + (shorts == null ? 0.012f : 0.034f);
         // Shorts worn on their own reach as far down the thigh as their length asks.
         float yBot = shorts == null ? m.CrotchY - 0.052f : m.CrotchY - Math.Clamp(shorts.Length, 0.08f, 0.40f) * m.ThighLength;
         int rgb = shorts == null ? 0x1A1B24 : RecipeColor.Parse(shorts.Color, 0x2C3140);

@@ -117,7 +117,7 @@ internal static class FaceFinish
     /// The base forehead and ears are a warmer shade that a fringe normally hides. With short or no hair
     /// it shows, so draw plain skin towards the body's colour. Lines, blush and lips are left alone.
     /// </summary>
-    public static void EvenSkin(int[] pixels, int bodyRgb)
+    public static void EvenSkin(int[] pixels, int w, int h, int bodyRgb)
     {
         var (r, g, b) = RecipeColor.Unpack(bodyRgb);
         for (int i = 0; i < pixels.Length; i++)
@@ -125,6 +125,12 @@ internal static class FaceFinish
             int p = pixels[i];
             float off = MathF.Max(MathF.Abs((p >> 16 & 255) - r), MathF.Max(MathF.Abs((p >> 8 & 255) - g), .8f * MathF.Abs((p & 255) - b)));
             float even = .92f * Math.Clamp((46f - off) / 20f, 0f, 1f);
+            // The closed mouth is a drawn line. Orange reads as lipstick on a man, so mute it.
+            if (i % w > .43f * w && i % w < .57f * w && i / w > .72f * h && i / w < .79f * h && (p >> 16 & 255) - (p & 255) > 85 && (p >> 8 & 255) < 165)
+            {
+                pixels[i] = RecipeColor.WithAlpha(RecipeColor.Lerp(p & 0xffffff, RecipeColor.Lerp(bodyRgb & 0xffffff, 0x4A2A28, .62f), .8f), (byte)(p >>> 24));
+                continue;
+            }
             // Ears and lips keep some of their warmth, at half its strength.
             if (even < .5f && (p >> 16 & 255) > 200 && (p >> 8 & 255) > 135 && off < 120f) even = .5f;
             if (even > 0f) pixels[i] = RecipeColor.WithAlpha(RecipeColor.Lerp(p & 0xffffff, bodyRgb & 0xffffff, even), (byte)(p >>> 24));

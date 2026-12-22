@@ -86,14 +86,15 @@ static class MaleBody
             // Highest beside the neck, running down to nothing at the shoulder tip. It reaches up onto the
             // foot of the neck, or a dip is left between the two.
             float across = MathF.Abs(p.X) / s, slope = Smooth(.020f, .040f, across) * Math.Clamp((shoulderX / s - across) / (shoulderX / s - .040f), 0f, 1f);
-            slope *= Smooth(1.43f, 1.49f, y) * Smooth(1.60f, 1.53f, y) * Smooth(.060f, .030f, p.Z / s) * (1f - armWeight) * Smooth(-.002f * s, -.030f * s, p.Y - Jaw(p, joints[index["head"]], s));
-            p.Y += (new Trio(.003f, .009f, .026f).At(build) + .005f * muscle) * s * slope;
+            slope *= slope * Smooth(1.43f, 1.49f, y) * Smooth(1.60f, 1.53f, y) * Smooth(.060f, .030f, p.Z / s) * (1f - armWeight) * Smooth(-.002f * s, -.030f * s, p.Y - Jaw(p, joints[index["head"]], s));
+            p.Y += (new Trio(.004f, .010f, .030f).At(build) + .005f * muscle) * s * slope;
             skin.Vertices[i] = p;
         }
 
         ShapeArms(skin, joints, index, s, build, muscle);
         ShapeLegs(skin, joints, index, s, build, muscle, thighs, calves);
         ShapeNeck(rig, joints, index, s, build);
+        WidenJaw(rig, joints[index["head"]], s, build);
         weld.Smooth(skin, p =>
         {
             float y = Level(p.Y), x = MathF.Abs(p.X) / s, edge = shoulderX / s;
@@ -105,6 +106,8 @@ static class MaleBody
             float behind = Smooth(1.27f, 1.33f, y) * Smooth(1.54f, 1.50f, y) * Smooth(edge - .085f, edge - .05f, x) * Smooth(edge + .07f, edge + .03f, x) * Smooth(.01f, -.02f, p.Z / s);
             return .5f * MathF.Max(MathF.Max(armpit, behind), seat);
         }, 14);
+        // One long curve from the waist over the hip to the thigh.
+        weld.Smooth(skin, p => .5f * Smooth(.80f, .90f, Level(p.Y)) * Smooth(1.14f, 1.06f, Level(p.Y)) * Smooth(.07f, .10f, MathF.Abs(p.X) / s) * (MathF.Abs(p.X) < shoulderX * 1.2f ? 1f : 0f), 8);
         weld.Smooth(skin, p =>
         {
             float y = Level(p.Y), x = MathF.Abs(p.X) / s, edge = shoulderX / s;
@@ -142,7 +145,8 @@ static class MaleBody
             float drop = (Jaw(p, head, s) - p.Y) / s, reach = .056f - .006f * build, aside = p.X / s / .052f;
             // It hangs lowest in the middle, like the chin that throws it.
             reach *= 1f - .45f * MathF.Min(1f, aside * aside);
-            float chin = .58f * Smooth(reach, reach * .55f, drop) * Smooth(-.034f, .002f, (p.Z - head.Z) / s) * Smooth(1.475f, 1.525f, HipsAt + (p.Y - hipsY) / s);
+            // Nothing above the jaw: the skull there shows beside the ears.
+            float chin = .58f * Smooth(-.020f, -.008f, drop) * Smooth(reach, reach * .55f, drop) * Smooth(-.034f, .002f, (p.Z - head.Z) / s) * Smooth(1.475f, 1.525f, HipsAt + (p.Y - hipsY) / s);
             if (chin > 0f) return chin;
             float x = MathF.Abs(p.X) / s / wide, y = HipsAt + (p.Y - hipsY) / s, z = p.Z / s, dark = 0f;
             void Line(float distance, float width, float strength) => dark = MathF.Max(dark, strength * Bell(distance / width));
@@ -210,7 +214,7 @@ static class MaleBody
             float sign = side == "left" ? 1f : -1f;
             V Old(string name) => joints[index[side + name]];
             V arm = Old("UpperArm"), elbow = Old("LowerArm"), hand = Old("Hand");
-            float outTo = new Trio(.163f, .184f, .228f).At(build) * shoulders * s;
+            float outTo = new Trio(.169f, .184f, .228f).At(build) * shoulders * s;
             const float longer = 1.05f;
             V newArm = arm with { X = sign * outTo };
             V newElbow = newArm + (elbow - arm) * longer, newHand = newElbow + (hand - elbow) * longer;
@@ -370,7 +374,7 @@ static class MaleBody
     {
         V low = joints[index["neck"]], high = joints[index["head"]];
         // The face is a part of its own that starts at the jaw line. Ease off before it, or the join opens.
-        float size = new Trio(1.16f, 1.38f, 1.85f).At(build), top = new Trio(1.10f, 1.20f, 1.30f).At(build);
+        float size = new Trio(1.27f, 1.42f, 1.88f).At(build), top = new Trio(1.10f, 1.20f, 1.30f).At(build);
         if (rig.Parts.Find(p => p.Name == "skin_body") is { } part)
         {
             for (int i = 0; i < part.Vertices.Length; i++)
@@ -381,6 +385,27 @@ static class MaleBody
                 float reach = V.Distance(p, axis) / s;
                 float amount = Smooth(-.45f, .15f, t) * Smooth(-.002f, -.060f * s, p.Y - Jaw(p, high, s)) * Smooth(.085f, .050f, reach);
                 if (amount > 0f) part.Vertices[i] = axis + (p - axis) * (1f + (float.Lerp(size, top, Smooth(.1f, .8f, t)) - 1f) * amount);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A heavier jaw for a heavier body. It works from position alone and moves the face and the skin
+    /// around it together, so the join between them stays closed.
+    /// </summary>
+    static void WidenJaw(Rig rig, V head, float s, float build)
+    {
+        float wider = new Trio(.02f, .05f, .15f).At(build);
+        foreach (var part in rig.Parts)
+        {
+            if (part.Name is not ("skin_body" or "face_skin")) continue;
+            for (int i = 0; i < part.Vertices.Length; i++)
+            {
+                V p = part.Vertices[i];
+                float y = (p.Y - head.Y) / s, across = MathF.Abs(p.X) / s;
+                // Stop below the eyes: the lid controls need the lids exactly where they fit the eyeballs.
+                if (y is < -.09f or > .045f || across > .12f) continue;
+                part.Vertices[i].X *= 1f + wider * Bell((y + .004f) / .036f) * Smooth(.045f, .022f, y) * Smooth(.004f, .034f, across) * Smooth(-.070f, -.020f, (p.Z - head.Z) / s);
             }
         }
     }

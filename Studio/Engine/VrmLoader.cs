@@ -393,7 +393,7 @@ public static class VrmLoader
                             refSkinMean ??= mean;
                             FillMaskedSkinHolesAndRecolor(tex.pixels, mean, targetSkinRgb);
                             FaceFinish.MatchBody(tex.pixels, targetSkinRgb);
-                            if (MaleBody.Wanted(body)) FaceFinish.EvenSkin(tex.pixels, targetSkinRgb);
+                            if (MaleBody.Wanted(body)) FaceFinish.EvenSkin(tex.pixels, tex.w, tex.h, targetSkinRgb);
                             FaceFinish.CleanChin(tex.pixels, tex.w, tex.h);
                             surf.Alpha = "OPAQUE";
                             surf.Color = 0xffffff;
