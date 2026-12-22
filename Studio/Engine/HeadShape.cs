@@ -80,7 +80,7 @@ internal static class HeadShape
             }
             float ear = Ramp(.77f, .90f, x) * Bell((y + .08f) / .48f) * Ramp(-.55f, -.75f, p.Z);
             // A man's ears lie closer to the head. The whole ear leans in alike, or it pinches in the middle.
-            move.X -= side * .62f * profile * Ramp(-.55f, -.75f, p.Z) * (1 - Ramp(.10f, .26f, y)) * Ramp(-.74f, -.54f, y) * MathF.Max(0, x - .87f);
+            move.X -= side * .62f * profile * Ramp(-.55f, -.75f, p.Z) * (1 - Ramp(.17f, .36f, y)) * Ramp(-.74f, -.54f, y) * MathF.Max(0, x - .87f);
             return move + .28f * ears * ear * (p - new V(side * .77f, -.12f, p.Z));
         }
 

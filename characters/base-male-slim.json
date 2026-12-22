@@ -5,7 +5,7 @@
     "build": 0,
     "muscle": 0.34,
     "height": 1.74,
-    "head": 0.84,
+    "head": 0.86,
     "legLength": 1.1,
     "skinShadow": "#FFE0CC",
     "skin": "#FFDCCF"
@@ -18,7 +18,7 @@
       "chinDepth": 0.6,
       "chinRoundness": 0.8,
       "eyeOpening": -0.4,
-      "eyeSize": -0.4,
+      "eyeSize": -0.3,
       "eyeLength": 0.7,
       "eyeTilt": 0.85,
       "lowerLid": -0.15,
@@ -30,7 +30,7 @@
       "lipFullness": -0.4,
       "mouthWidth": 0.1,
       "mouthHeight": 0,
-      "browThickness": 0.55,
+      "browThickness": 0.4,
       "browTilt": 0.75,
       "browArch": -1,
       "browHeight": -1
