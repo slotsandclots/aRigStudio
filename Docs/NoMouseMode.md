@@ -286,6 +286,7 @@ Use [the stance example](examples/stance.txt) for an editable bend and two GLB e
 | Instruction | Effect |
 | --- | --- |
 | `shape-legs length 1.06 calves 1.12` | Refit a recipe character and clothes. Length accepts 0.85–1.28 and calves accepts 0.8–1.2. Omit either to leave it alone. Check foot contact again after changing length. |
+| `shape-body build 0.7 muscle 0.5` | Male bodies only. Start with `recipe base-male-slim`, `recipe base-male-average` or `recipe base-male-broad`, which are plain bodies in shorts to dress. Build goes from 0 (slim) to 1 (broad) and muscle from 0 to 1. Also takes `shoulders` (0.82–1.15) and `waist` (0.75–1.15). |
 | `mirror-pose left` | Copy the character's left limb offsets and rotations to the right. Use `right` for the reverse or `swap` for both. Includes paired fingers and toes. |
 | `lower-hips 10` | Move the hips down another 10 cm at the current frame. Accepts 1–20 cm. The knees bend forward while both foot joints keep their position and orientation. |
 | `hold-feet` | Use the first keyed pose as the anchor. Solve both legs on every frame through the last key. If a pose is unreachable the clip stays unchanged. Undo restores the sparse keys. |

@@ -113,6 +113,22 @@ internal static class FaceFinish
         }
     }
 
+    /// <summary>
+    /// The base forehead and ears are a warmer shade that a fringe normally hides. With short or no hair
+    /// it shows, so draw plain skin towards the body's colour. Lines, blush and lips are left alone.
+    /// </summary>
+    public static void EvenSkin(int[] pixels, int bodyRgb)
+    {
+        var (r, g, b) = RecipeColor.Unpack(bodyRgb);
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            int p = pixels[i];
+            float off = MathF.Max(MathF.Abs((p >> 16 & 255) - r), MathF.Max(MathF.Abs((p >> 8 & 255) - g), .8f * MathF.Abs((p & 255) - b)));
+            float even = .92f * Math.Clamp((46f - off) / 20f, 0f, 1f);
+            if (even > 0f) pixels[i] = RecipeColor.WithAlpha(RecipeColor.Lerp(p & 0xffffff, bodyRgb & 0xffffff, even), (byte)(p >>> 24));
+        }
+    }
+
     /// <summary>The tongue's points, told apart from the teeth by where they sit on the mouth's texture.</summary>
     public static bool IsTongue(Surface mouth, int vertex) => mouth.Uv[vertex] is { X: > .5f, Y: < .5f };
     static bool IsLowerTooth(Surface mouth, int vertex) => mouth.Uv[vertex] is { X: < .4f, Y: > .25f and < .5f };

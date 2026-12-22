@@ -1,0 +1,47 @@
+{
+  "name": "Male base, slim",
+  "body": {
+    "form": "male",
+    "build": 0,
+    "muscle": 0.2,
+    "height": 1.74,
+    "head": 0.81,
+    "legLength": 1.1
+  },
+  "face": {
+    "own": {
+      "faceLength": 0.9,
+      "jawWidth": 0.35,
+      "chinLength": 0.5,
+      "eyeOpening": -0.75,
+      "eyeSize": -0.5,
+      "eyeTilt": 0.35,
+      "cheeks": -0.6,
+      "noseDepth": 0.3,
+      "noseBridge": 0.7,
+      "mouthWidth": 0.35,
+      "browThickness": 0.7,
+      "browTilt": 0.3,
+      "browArch": -0.8,
+      "browHeight": -0.5
+    },
+    "smile": 0.05,
+    "eyes": {
+      "lashes": false,
+      "irisSize": 0.86,
+      "color": "#7A6A4A"
+    },
+    "browColor": "#3A302C",
+    "eyelineColor": "#2A2220"
+  },
+  "hair": {
+    "style": "none"
+  },
+  "outfit": {
+    "bottom": {
+      "type": "shorts",
+      "color": "#5A5F6B",
+      "length": 0.3
+    }
+  }
+}

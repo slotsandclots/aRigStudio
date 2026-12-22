@@ -12,6 +12,9 @@ internal static class EyeShape
         float wide = Math.Clamp(face.EyeSize, -1, 1);
         float peak = Math.Clamp(face.LidArch, -1, 1), lower = Math.Clamp(face.LowerLid, -1, 1), length = Math.Clamp(face.EyeLength, -1, 1);
         if (tilt == 0 && open == 0 && wide == 0 && peak == 0 && lower == 0 && length == 0) return;
+        // The first two controls only move points up and down. Keep their arithmetic exactly as it
+        // was, so characters made before the others existed still build to the same bytes.
+        bool upright = wide == 0 && peak == 0 && lower == 0 && length == 0;
         var white = rig.Parts.Find(p => p.Name == "face_eye_white");
         var skin = rig.Parts.Find(p => p.Name == "face_skin");
         if (white == null || skin == null) return;
@@ -55,15 +58,29 @@ internal static class EyeShape
             V point = part.Vertices[i];
             V amount = Shift(point);
             foreach (var target in part.Morphs)
-                if (target[i] != V.Zero) target[i] += Shift(point + target[i]) - amount;
+                if (target[i] != V.Zero)
+                {
+                    V more = Shift(point + target[i]) - amount;
+                    if (upright) target[i].Y += more.Y; else target[i] += more;
+                }
             if (amount == V.Zero) continue;
             part.Vertices[i] = part.Original[i] = point + amount;
             // Inverse-transpose of the warp, preserving split normals.
             const float h = .00002f;
             V Along(V axis) => axis + (Shift(point + h * axis) - Shift(point - h * axis)) / (2 * h);
             var n = part.Normals[i];
-            V a = Along(V.UnitX), b = Along(V.UnitY), c = Along(V.UnitZ);
-            V normal = V.Cross(b, c) * n.X + V.Cross(c, a) * n.Y + V.Cross(a, b) * n.Z;
+            V normal;
+            if (upright)
+            {
+                float Slope(V axis) => (Shift(point + h * axis).Y - Shift(point - h * axis).Y) / (2 * h);
+                float y = n.Y / Math.Max(.1f, 1 + Slope(V.UnitY));
+                normal = new(n.X - y * Slope(V.UnitX), y, n.Z - y * Slope(V.UnitZ));
+            }
+            else
+            {
+                V a = Along(V.UnitX), b = Along(V.UnitY), c = Along(V.UnitZ);
+                normal = V.Cross(b, c) * n.X + V.Cross(c, a) * n.Y + V.Cross(a, b) * n.Z;
+            }
             if (normal.LengthSquared() > 1e-12f)
                 part.OriginalNormals[i] = part.Normals[i] = V.Normalize(normal);
         }

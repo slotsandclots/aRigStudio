@@ -25,15 +25,15 @@ static class MaleBody
     // half width, then how far the front and back stand from the origin.
     static readonly (float Y, Trio Width, Trio Front, Trio Back)[] Torso =
     [
-        (0.94f, new(.140f, .150f, .170f), new(.078f, .086f, .104f), new(.084f, .090f, .106f)),
-        (1.00f, new(.138f, .147f, .166f), new(.082f, .089f, .108f), new(.084f, .090f, .106f)),
-        (1.07f, new(.127f, .137f, .158f), new(.086f, .093f, .113f), new(.074f, .080f, .098f)),
+        (0.94f, new(.133f, .143f, .165f), new(.078f, .086f, .104f), new(.084f, .090f, .106f)),
+        (1.00f, new(.131f, .141f, .161f), new(.082f, .089f, .108f), new(.084f, .090f, .106f)),
+        (1.07f, new(.124f, .135f, .157f), new(.086f, .093f, .113f), new(.074f, .080f, .098f)),
         (1.15f, new(.114f, .127f, .153f), new(.086f, .093f, .115f), new(.053f, .059f, .080f)),
-        (1.22f, new(.115f, .131f, .163f), new(.087f, .097f, .121f), new(.044f, .052f, .078f)),
-        (1.30f, new(.125f, .146f, .187f), new(.092f, .105f, .134f), new(.055f, .066f, .096f)),
-        (1.38f, new(.134f, .159f, .206f), new(.092f, .107f, .140f), new(.067f, .080f, .113f)),
-        (1.44f, new(.136f, .162f, .208f), new(.080f, .094f, .124f), new(.070f, .083f, .116f)),
-        (1.50f, new(.130f, .155f, .196f), new(.060f, .070f, .092f), new(.066f, .078f, .108f)),
+        (1.22f, new(.119f, .134f, .168f), new(.087f, .097f, .121f), new(.044f, .052f, .078f)),
+        (1.30f, new(.135f, .156f, .202f), new(.092f, .104f, .127f), new(.055f, .066f, .096f)),
+        (1.38f, new(.147f, .172f, .224f), new(.092f, .106f, .131f), new(.067f, .080f, .113f)),
+        (1.44f, new(.148f, .175f, .226f), new(.080f, .094f, .124f), new(.070f, .083f, .116f)),
+        (1.50f, new(.140f, .165f, .210f), new(.060f, .070f, .092f), new(.066f, .078f, .108f)),
     ];
     const float HipsAt = 1.066f, NeckAt = 1.506f, Axis = .018f;
 
@@ -79,7 +79,7 @@ static class MaleBody
             {
                 float deeper = new Trio(1.02f, 1.10f, 1.38f).At(build) - 1f;
                 p.Z = Axis * s + (p.Z - Axis * s) * (1f + deeper * yoke * (1f - mask));
-                float slope = Smooth(.025f, .055f, MathF.Abs(p.X) / s) * Smooth(.170f, .080f, MathF.Abs(p.X) / s);
+                float slope = Smooth(.030f, .075f, MathF.Abs(p.X) / s) * Smooth(.190f, .080f, MathF.Abs(p.X) / s);
                 p.Y += (new Trio(.001f, .005f, .020f).At(build) + .004f * muscle) * s * yoke * slope;
             }
             skin.Vertices[i] = p;
@@ -91,11 +91,89 @@ static class MaleBody
         weld.Smooth(skin, p =>
         {
             float y = Level(p.Y), x = MathF.Abs(p.X) / s, edge = shoulderX / s;
-            float armpit = Smooth(1.30f, 1.37f, y) * Smooth(1.54f, 1.50f, y) * Smooth(edge - .075f, edge - .045f, x) * Smooth(edge + .055f, edge + .02f, x);
-            float seat = Smooth(.88f, .93f, y) * Smooth(1.05f, 1.0f, y) * .8f;
+            float armpit = Smooth(1.355f, 1.40f, y) * Smooth(1.54f, 1.50f, y) * Smooth(edge - .075f, edge - .045f, x) * Smooth(edge + .055f, edge + .02f, x);
+            float seat = Smooth(.86f, .92f, y) * Smooth(1.06f, .98f, y);
             return .5f * MathF.Max(armpit, seat);
-        }, 8);
+        }, 14);
+        weld.Smooth(skin, p =>
+        {
+            float y = Level(p.Y), x = MathF.Abs(p.X) / s, edge = shoulderX / s;
+            return .5f * Smooth(1.45f, 1.48f, y) * Smooth(1.57f, 1.54f, y) * MathF.Max(Smooth(.020f, .045f, x), Smooth(0f, -.02f, p.Z / s)) * Smooth(edge + .05f, edge, x);
+        }, 10);
+        // Take the corners off elbows, forearms and knees after they were thickened.
+        weld.Smooth(skin, p => MathF.Abs(p.X) > shoulderX && MathF.Abs(p.X) < MathF.Abs(joints[index["leftHand"]].X) - .03f * s && Level(p.Y) > 1.3f || p.Y < joints[index["leftUpperLeg"]].Y && p.Y > joints[index["leftFoot"]].Y + .04f * s ? .35f : 0f, 3);
         weld.Smooth(skin, p => Level(p.Y) is > .95f and < 1.50f && MathF.Abs(p.X) < shoulderX ? .25f : 0f, 2);
+    }
+
+    /// <summary>
+    /// Soft painted lines where the muscles meet. Shading in flat steps hides relief this shallow,
+    /// so an anime body needs them drawn, the way a figure painter would.
+    /// </summary>
+    public static void Paint(Rig rig, V[] joints, Dictionary<string, int> index, BodySpec spec, int shadow)
+    {
+        if (rig.Parts.Find(p => p.Name == "skin_body") is not { Pixels: { } pixels } skin) return;
+        float build = Math.Clamp(spec.Build, 0f, 1f), muscle = Math.Clamp(spec.Muscle, 0f, 1f);
+        float s = (joints[index["neck"]].Y - joints[index["hips"]].Y) / (NeckAt - HipsAt), hipsY = joints[index["hips"]].Y;
+        float wide = new Trio(.147f, .172f, .224f).At(build) / .172f;
+        var arm = new HashSet<int>(index.Where(b => b.Key.Contains("Arm") || b.Key.Contains("Hand") || Fingers.Any(b.Key.Contains)).Select(b => b.Value));
+
+        float Dark(V p)
+        {
+            float x = MathF.Abs(p.X) / s / wide, y = HipsAt + (p.Y - hipsY) / s, z = p.Z / s, dark = 0f;
+            void Line(float distance, float width, float strength) => dark = MathF.Max(dark, strength * Bell(distance / width));
+            if (z > Axis)
+            {
+                float lower = ChestEdge(x) + .004f;
+                // Crisp above the edge and fading below it, like a shadow the chest casts.
+                float under = y - lower;
+                Line(under, under > 0f ? .004f : .014f, (.20f + .32f * muscle) * Smooth(.010f, .045f, x) * Smooth(.140f, .085f, x));
+                Line(x, .005f, (.05f + .26f * muscle) * Smooth(1.325f, 1.345f, y) * Smooth(1.45f, 1.40f, y));
+                float cut = muscle * muscle * 1.15f;
+                Line(x, .0045f, (.06f + .24f * cut) * Smooth(1.085f, 1.13f, y) * Smooth(1.32f, 1.29f, y));
+                float side = .050f + .016f * Smooth(1.10f, 1.27f, y);
+                Line(x - side, .008f, .24f * cut * Smooth(1.09f, 1.15f, y) * Smooth(1.325f, 1.28f, y));
+                // Each step sags in the middle and fades towards both ends.
+                foreach (var (row, depth) in new[] { (1.160f, .7f), (1.214f, 1f), (1.268f, 1f) })
+                    Line(y - row - 9f * (x - .028f) * (x - .028f), .0045f, .27f * cut * depth * Smooth(.002f, .022f, x) * Smooth(side + .002f, side - .030f, x));
+                // The groin lines that run from the hip bones down under the shorts.
+                Line((x - .050f - (y - 1.03f) * .62f) * .85f, .006f, (.06f + .26f * muscle) * Smooth(1.03f, 1.07f, y) * Smooth(1.145f, 1.115f, y));
+                Line(MathF.Sqrt(x * x + (y - 1.108f) * (y - 1.108f) * .35f), .0055f, .45f);
+                // Collarbones.
+                Line(y - (1.472f + .16f * x), .0045f, (.20f + .14f * muscle) * Smooth(.014f, .030f, x) * Smooth(.125f, .095f, x));
+            }
+            else
+            {
+                Line(x, .008f, (.12f + .22f * muscle) * Smooth(1.09f, 1.15f, y) * Smooth(1.47f, 1.42f, y));
+                Line(MathF.Sqrt((x - .150f) * (x - .150f) + (y - 1.405f) * (y - 1.405f)) - .095f, .007f, (.08f + .26f * muscle) * Smooth(1.40f, 1.36f, y) * Smooth(.050f, .065f, x) * Smooth(.150f, .120f, x));
+            }
+            return dark;
+        }
+
+        int w = skin.W, h = skin.H;
+        var amount = new float[w * h];
+        for (int t = 0; t + 2 < skin.Indices.Length; t += 3)
+        {
+            int a = skin.Indices[t], b = skin.Indices[t + 1], c = skin.Indices[t + 2];
+            V pa = skin.Vertices[a], pb = skin.Vertices[b], pc = skin.Vertices[c];
+            if (MathF.Max(pa.Y, MathF.Max(pb.Y, pc.Y)) < hipsY - .06f * s || MathF.Min(pa.Y, MathF.Min(pb.Y, pc.Y)) > joints[index["neck"]].Y + .02f * s) continue;
+            if (Weight(skin, a, arm.Contains) > .5f || Weight(skin, b, arm.Contains) > .5f || Weight(skin, c, arm.Contains) > .5f) continue;
+            float ax = skin.Uv[a].X * w, ay = skin.Uv[a].Y * h, bx = skin.Uv[b].X * w, by = skin.Uv[b].Y * h, cx = skin.Uv[c].X * w, cy = skin.Uv[c].Y * h;
+            float area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+            if (MathF.Abs(area) < 1e-6f) continue;
+            // One pixel past the edge, so no seam shows between neighbouring triangles.
+            float slack = 1.5f * MathF.Max(MathF.Abs(bx - ax) + MathF.Abs(by - ay), MathF.Max(MathF.Abs(cx - ax) + MathF.Abs(cy - ay), MathF.Abs(cx - bx) + MathF.Abs(cy - by))) / MathF.Abs(area);
+            for (int y = Math.Max(0, (int)MathF.Min(ay, MathF.Min(by, cy)) - 1); y <= Math.Min(h - 1, (int)MathF.Max(ay, MathF.Max(by, cy)) + 1); y++)
+                for (int x = Math.Max(0, (int)MathF.Min(ax, MathF.Min(bx, cx)) - 1); x <= Math.Min(w - 1, (int)MathF.Max(ax, MathF.Max(bx, cx)) + 1); x++)
+                {
+                    float px = x + .5f - ax, py = y + .5f - ay;
+                    float v = (px * (cy - ay) - (cx - ax) * py) / area, u = ((bx - ax) * py - px * (by - ay)) / area;
+                    if (v < -slack || u < -slack || u + v > 1f + slack) continue;
+                    ref float at = ref amount[y * w + x];
+                    at = MathF.Max(at, Dark(pa + (pb - pa) * v + (pc - pa) * u));
+                }
+        }
+        for (int i = 0; i < amount.Length; i++)
+            if (amount[i] > .004f) pixels[i] = RecipeColor.WithAlpha(RecipeColor.Lerp(pixels[i] & 0xffffff, shadow & 0xffffff, MathF.Min(1f, amount[i])), 255);
     }
 
     static readonly string[] Fingers = ["Thumb", "Index", "Middle", "Ring", "Little"];
@@ -107,7 +185,7 @@ static class MaleBody
             float sign = side == "left" ? 1f : -1f;
             V Old(string name) => joints[index[side + name]];
             V arm = Old("UpperArm"), elbow = Old("LowerArm"), hand = Old("Hand");
-            float outTo = new Trio(.152f, .172f, .212f).At(build) * shoulders * s;
+            float outTo = new Trio(.163f, .184f, .228f).At(build) * shoulders * s;
             const float longer = 1.05f;
             V newArm = arm with { X = sign * outTo };
             V newElbow = newArm + (elbow - arm) * longer, newHand = newElbow + (hand - elbow) * longer;
@@ -124,6 +202,9 @@ static class MaleBody
             joints[index[side + "Toes"]] += step;
         }
     }
+
+    /// <summary>The lower edge of the chest muscles, for both the relief and the painted shadow.</summary>
+    static float ChestEdge(float x) => 1.318f + .036f * Smooth(.05f, .15f, x);
 
     static V OnTorso(V p, float y, float s, float build, float muscle, float shoulders, float waist, float hips)
     {
@@ -152,15 +233,15 @@ static class MaleBody
         {
             float facing = Smooth(.12f, .45f, dz);
             // Chest muscles: flat plates with a firm lower edge that rises towards the armpit.
-            float lower = 1.318f + .030f * Smooth(.05f, .14f, x);
-            float plate = Smooth(lower, lower + .030f, y) * Smooth(1.475f, 1.40f, y) * Smooth(width * .98f, width * .62f, x);
+            float lower = ChestEdge(x / width * .172f);
+            float plate = Smooth(lower - .008f, lower + .036f, y) * Smooth(1.475f, 1.40f, y) * Smooth(width * 1.05f, width * .55f, x);
             plate *= .55f + .45f * Smooth(.002f, .020f, x);
-            relief += plate * facing * (new Trio(.003f, .007f, .018f).At(build) + .009f * muscle);
+            relief += plate * facing * (new Trio(.003f, .006f, .011f).At(build) + .006f * muscle);
             // Stomach: a centre line, two outer lines and shallow steps between them.
             float column = Smooth(1.06f, 1.12f, y) * Smooth(1.33f, 1.29f, y);
             relief -= muscle * .0045f * column * Bell(x / .010f);
             relief -= muscle * .0045f * column * Bell((x - .062f * width / .13f) / .014f);
-            foreach (float row in new[] { 1.165f, 1.222f, 1.278f })
+            foreach (float row in new[] { 1.160f, 1.214f, 1.268f })
                 relief -= muscle * .0030f * Bell((y - row) / .010f) * Smooth(.066f, .045f, x) * Smooth(.004f, .014f, x);
         }
         else
@@ -257,22 +338,22 @@ static class MaleBody
         }
     }
 
-    /// <summary>Works from position alone, so the seam between body and face moves as one.</summary>
     static void ShapeNeck(Rig rig, V[] joints, Dictionary<string, int> index, float s, float build)
     {
         V low = joints[index["neck"]], high = joints[index["head"]];
-        float size = new Trio(1.14f, 1.34f, 1.78f).At(build);
-        foreach (var part in rig.Parts)
+        // The face is a part of its own that starts at the jaw line. Ease off before it, or the join opens.
+        float Jaw(V p) => high.Y + s * (-.026f + .88f * Math.Clamp(.043f - (p.Z - high.Z) / s, 0f, .058f));
+        float size = new Trio(1.14f, 1.32f, 1.62f).At(build), top = new Trio(1.10f, 1.20f, 1.30f).At(build);
+        if (rig.Parts.Find(p => p.Name == "skin_body") is { } part)
         {
-            if (part.Name is not ("skin_body" or "face_skin")) continue;
             for (int i = 0; i < part.Vertices.Length; i++)
             {
                 V p = part.Vertices[i];
                 float t = (p.Y - low.Y) / (high.Y - low.Y);
                 V axis = V.Lerp(low, high, Math.Clamp(t, 0f, 1.2f)) with { Y = p.Y };
                 float reach = V.Distance(p, axis) / s;
-                float amount = Smooth(-.45f, .15f, t) * Smooth(1.35f, .80f, t) * Smooth(.085f, .050f, reach);
-                if (amount > 0f) part.Vertices[i] = axis + (p - axis) * (1f + (size - 1f) * amount);
+                float amount = Smooth(-.45f, .15f, t) * Smooth(-.002f, -.060f * s, p.Y - Jaw(p)) * Smooth(.085f, .050f, reach);
+                if (amount > 0f) part.Vertices[i] = axis + (p - axis) * (1f + (float.Lerp(size, top, Smooth(.1f, .8f, t)) - 1f) * amount);
             }
         }
     }

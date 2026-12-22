@@ -327,7 +327,7 @@ public static class VrmLoader
                     {
                         var mean = refSkinMean ?? SampleAverageSkin(tex.pixels, tex.w, tex.h);
                         refSkinMean ??= mean;
-                        CleanBodySkinTexture(tex.pixels, mean, targetSkinRgb);
+                        CleanBodySkinTexture(tex.pixels, mean, targetSkinRgb, MaleBody.Wanted(body));
                         bodySurf.Pixels = tex.pixels;
                         bodySurf.W = tex.w;
                         bodySurf.H = tex.h;
@@ -375,6 +375,7 @@ public static class VrmLoader
                     string rawName = mat["name"]!.ToString();
                     string shortName = CleanFaceName(rawName);
                     if (shortName == "face_eye_extra") continue; // Skip unused empty extra overlay
+                    if (shortName == "face_eyelash" && !face.Eyes.Lashes) continue;
 
                     var surf = MergePrimitives(shortName, list, remap, ReadVec3Flipped, ReadVec2, ReadIndices, ReadSkinWeights, morphCount);
                     surf.MaterialGroup = "Face";
@@ -392,6 +393,7 @@ public static class VrmLoader
                             refSkinMean ??= mean;
                             FillMaskedSkinHolesAndRecolor(tex.pixels, mean, targetSkinRgb);
                             FaceFinish.MatchBody(tex.pixels, targetSkinRgb);
+                            if (MaleBody.Wanted(body)) FaceFinish.EvenSkin(tex.pixels, targetSkinRgb);
                             FaceFinish.CleanChin(tex.pixels, tex.w, tex.h);
                             surf.Alpha = "OPAQUE";
                             surf.Color = 0xffffff;
@@ -442,6 +444,7 @@ public static class VrmLoader
         if (male)
         {
             MaleBody.Shape(rig, boneWorld, boneIndex, body);
+            MaleBody.Paint(rig, boneWorld, boneIndex, body, RecipeColor.Scale(RecipeColor.Lerp(targetSkinRgb, skinShadowRgb, .8f), .80f));
             RecomputeWeldedSmoothNormals(rig.Parts.Single(p => p.Name == "skin_body"));
         }
 
@@ -666,7 +669,7 @@ public static class VrmLoader
         }
     }
 
-    static void CleanBodySkinTexture(int[] pixels, (float r, float g, float b) refMean, int targetRgb)
+    static void CleanBodySkinTexture(int[] pixels, (float r, float g, float b) refMean, int targetRgb, bool exact = false)
     {
         // VRoid Base_Female's Body_00_SKIN texture has painted-on pale-blue camisole straps, white underwear,
         // dark knee-high socks, and alpha-cutout holes. Compute the EXACT matched skin tone post-(kr,kg,kb)
@@ -701,6 +704,13 @@ public static class VrmLoader
         int matchedR = (int)MathF.Round(Math.Clamp(baseR * kr, 0f, 255f));
         int matchedG = (int)MathF.Round(Math.Clamp(baseG * kg, 0f, 255f));
         int matchedB = (int)MathF.Round(Math.Clamp(baseB * kb, 0f, 255f));
+        if (exact)
+        {
+            // The face is evened to exactly the asked colour (FaceFinish.EvenSkin). Start the body from the
+            // same flat colour, so neither the neck nor the old clothing patches show a step.
+            Array.Fill(pixels, RecipeColor.Pack(tr, tg, tb, 255));
+            return;
+        }
         int seamlessSkin = RecipeColor.Pack(matchedR, matchedG, matchedB, 255);
 
         for (int i = 0; i < pixels.Length; i++)

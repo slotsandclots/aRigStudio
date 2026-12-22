@@ -60,6 +60,25 @@ public sealed partial class Session
             else Say("Leg proportions are unchanged.");
             return;
         }
+        if (Same(w[0], "shape-body"))
+        {
+            handled = true;
+            if (Scene.Design is not { } man || !Rig.Procedural || !MaleBody.Wanted(man.Body))
+                throw Problem("Start with a male body, such as recipe base-male-average, before using shape-body.");
+            var updated = LegShape.Copy(man, null, null);
+            foreach (var (key, raw) in Options(w))
+                switch (key)
+                {
+                    case "build": updated.Body.Build = Within(key, raw, 0f, 1f); break;
+                    case "muscle": updated.Body.Muscle = Within(key, raw, 0f, 1f); break;
+                    case "shoulders": updated.Body.Shoulders = Within(key, raw, .82f, 1.15f); break;
+                    case "waist": updated.Body.Waist = Within(key, raw, .75f, 1.15f); break;
+                    default: throw Problem("Use build, muscle, shoulders or waist. Try shape-body build 0.7 muscle 0.5.");
+                }
+            Rig = LegShape.Refit(Scene, Rig, updated, Remember);
+            Say("Updated the body and refitted clothing across the animation.");
+            return;
+        }
         if (Same(w[0], "sculpt-face"))
         {
             handled = true;

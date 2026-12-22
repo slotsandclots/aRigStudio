@@ -561,7 +561,7 @@ public static class GarmentGenerator
         int rgb = shorts == null ? 0x1A1B24 : RecipeColor.Parse(shorts.Color, 0x2C3140);
         bool Eligible(int i, V v, V n) =>
             BodyMetrics.BoneWeightSum(skin, i, sets.Arms) <= 0.15f &&
-            v.Y <= yTop + 0.04f && v.Y >= yBot - 0.04f;
+            v.Y <= yTop + 0.04f && v.Y >= yBot - (shorts == null ? 0.04f : 0.20f); // thigh triangles are long: drop none that cross the hem
         float ShortsSdf(int i, V v, V n) => MathF.Min(yTop - v.Y, v.Y - yBot);
         Vector2 ShortsUv(V v, V n) => new(MathF.Abs(MathF.Atan2(v.X, v.Z - m.BackSpineZ)) / MathF.PI, Math.Clamp((yTop - v.Y) / MathF.Max(0.12f, yTop - yBot), 0f, 1f));
 

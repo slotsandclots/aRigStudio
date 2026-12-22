@@ -7,7 +7,8 @@ public partial class Editor
     void HipPanel()
     {
         if (scene.Design is not { } design) return;
-        Heading.Text = "Hips and legs";
+        bool male = MaleBody.Wanted(design.Body);
+        Heading.Text = male ? "Body" : "Hips and legs";
         Inspector.Children.Clear();
         InspectorScroll.ScrollToTop();
         var row = Row();
@@ -37,21 +38,36 @@ public partial class Editor
         var body = design.Body;
         var waist = Shape("Waist", body.Waist * scene.Get("waist", 1), .68f, 1.25f);
         var width = Shape("Hip width", body.Hips * scene.Get("hips", 1), .80f, 1.55f);
-        var seat = Shape("Seat depth", body.Glutes, .80f, 1.55f);
+        // A male body has its own back and takes a build instead of a seat depth.
+        var seat = male ? null : Shape("Seat depth", body.Glutes, .80f, 1.55f);
+        var build = male ? Shape("Build, slim to broad", body.Build, 0, 1) : null;
+        var muscle = male ? Shape("Muscle", body.Muscle, 0, 1) : null;
+        var shoulders = male ? Shape("Shoulders", body.Shoulders, .82f, 1.15f) : null;
         var thighs = Shape("Upper thighs", body.Thighs * scene.Get("s/leftUpperLeg/x", 1), .80f, 1.50f);
         var length = Shape("Leg length", body.LegLength, .85f, 1.28f);
         var calves = Shape("Calves", body.Calves, .80f, 1.20f);
-        Section(Inspector, "Hip and thigh presets");
+        Section(Inspector, male ? "Builds" : "Hip and thigh presets");
         var presets = Row();
-        void Set(double w, double h, double s, double t) =>
-            (waist.Value, width.Value, seat.Value, thighs.Value) = (w, h, s, t);
-        B(presets, "Straight", () => Set(1, 1, 1, 1));
-        B(presets, "Balanced", () => Set(.96, 1.075, 1.14, 1.13));
-        B(presets, "Curved", () => Set(.91, 1.20, 1.21, 1.20));
+        if (male)
+        {
+            void Man(double b, double m) => (build!.Value, muscle!.Value) = (b, m);
+            B(presets, "Slim", () => Man(0, .2));
+            B(presets, "Average", () => Man(.42, .45));
+            B(presets, "Broad", () => Man(1, .9));
+        }
+        else
+        {
+            void Set(double w, double h, double s, double t) =>
+                (waist.Value, width.Value, seat!.Value, thighs.Value) = (w, h, s, t);
+            B(presets, "Straight", () => Set(1, 1, 1, 1));
+            B(presets, "Balanced", () => Set(.96, 1.075, 1.14, 1.13));
+            B(presets, "Curved", () => Set(.91, 1.20, 1.21, 1.20));
+        }
         B(Inspector, "Apply and refit clothing", () =>
         {
-            ApplyHipAndLegShape(ChangeTo(waist), ChangeTo(width), ChangeTo(seat), ChangeTo(thighs),
-                ChangeTo(length), ChangeTo(calves));
+            ApplyHipAndLegShape(ChangeTo(waist), ChangeTo(width), seat == null ? null : ChangeTo(seat), ChangeTo(thighs),
+                ChangeTo(length), ChangeTo(calves), build == null ? null : ChangeTo(build), muscle == null ? null : ChangeTo(muscle),
+                shoulders == null ? null : ChangeTo(shoulders));
             HipPanel();
         }, true);
         Hint("Apply to refit clothing across the animation. Only sliders you change replace their matching Curves adjustments. Ctrl+Z restores your previous shape.");
@@ -60,15 +76,19 @@ public partial class Editor
     void ApplyHipShape(float waist, float width, float seat, float thighs)
         => ApplyHipAndLegShape(waist, width, seat, thighs, null, null);
 
-    void ApplyHipAndLegShape(float? waist, float? width, float? seat, float? thighs, float? length, float? calves)
+    void ApplyHipAndLegShape(float? waist, float? width, float? seat, float? thighs, float? length, float? calves,
+        float? build = null, float? muscle = null, float? shoulders = null)
     {
         if (scene.Design == null) return;
-        if ((waist ?? width ?? seat ?? thighs ?? length ?? calves) == null) return;
+        if ((waist ?? width ?? seat ?? thighs ?? length ?? calves ?? build ?? muscle ?? shoulders) == null) return;
         var recipe = LegShape.Copy(scene.Design, length, calves);
         if (waist.HasValue) recipe.Body.Waist = waist.Value;
         if (width.HasValue) recipe.Body.Hips = width.Value;
         if (seat.HasValue) recipe.Body.Glutes = seat.Value;
         if (thighs.HasValue) recipe.Body.Thighs = thighs.Value;
+        if (build.HasValue) recipe.Body.Build = build.Value;
+        if (muscle.HasValue) recipe.Body.Muscle = muscle.Value;
+        if (shoulders.HasValue) recipe.Body.Shoulders = shoulders.Value;
         rig = LegShape.Refit(scene, rig, recipe, Remember);
         if (waist.HasValue) scene.Values.Remove("waist");
         if (width.HasValue) scene.Values.Remove("hips");

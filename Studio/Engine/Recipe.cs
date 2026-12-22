@@ -165,6 +165,8 @@ public sealed record FaceSpec
 
 public sealed class EyeSpec
 {
+    /// <summary>Off, only the lid line is drawn, without the separate long lashes.</summary>
+    public bool Lashes { get; set; } = true;
     public string Color { get; set; } = "#3AA0C8";
     public string? Highlight { get; set; }
     /// <summary>Colour of the bright pool at the bottom of the iris. Left out, it is a paler eye colour.</summary>
