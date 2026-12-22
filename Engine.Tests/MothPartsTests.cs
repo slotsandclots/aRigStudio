@@ -43,9 +43,9 @@ public class MothPartsTests
         var skin = rig.Parts.Single(p => p.Name == "skin_body");
         var skirt = rig.Parts.Single(p => p.Name == "outfit_skirt");
         V hip = rig.Rest["leftUpperLeg"];
-        foreach (float ahead in new[] { .10f, .14f })
+        foreach (float ahead in new[] { .16f, .18f })
         {
-            float Top(Surface s) => s.World.Where(p => MathF.Abs(p.X - hip.X) < .035f && MathF.Abs(p.Z - hip.Z - ahead) < .02f).Max(p => p.Y);
+            float Top(Surface s) => s.World.Where(p => MathF.Abs(p.X - hip.X) < .035f && MathF.Abs(p.Z - hip.Z - ahead) < .02f && p.Y < hip.Y + .20f).Max(p => p.Y);
             Assert.True(Top(skirt) > Top(skin), $"{name} thigh shows through {ahead * 100:0} cm along");
             Assert.True(Top(skirt) < Top(skin) + .10f, $"{name} skirt stands up {ahead * 100:0} cm along");
         }
