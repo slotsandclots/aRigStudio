@@ -230,9 +230,11 @@ public partial class Editor : Window
     static float LensFov(float focalMm) => 2f * MathF.Atan(12f / Math.Clamp(focalMm, 12f, 300f)) * (180f / MathF.PI);
     void LoadScene(Scene next, string? path, Rig? prebuilt = null)
     {
+        Stop();
         var nextRig = prebuilt ?? next.BuildRig(Path.GetDirectoryName(path));
         nextRig.Update(next);
         scene = next; rig = nextRig; file = path; session = Guid.NewGuid().ToString("N"); copied = null;
+        recording = null;
         designingFace = false;
         undo.Clear(); redo.Clear(); dirty = false; frame = scene.Playhead; selected = FirstObject();
         bone = "head"; material = rig.Parts.FirstOrDefault()?.Name ?? "hair";

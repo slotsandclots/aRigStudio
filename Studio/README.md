@@ -26,6 +26,18 @@ Move to the starting frame and choose a gesture. Strength ranges from 10% to 100
 
 Batch scripts can use `face-study`, `smooth-motion` and `gesture blink`, `gesture smile 80%`, `gesture wink-left`, `gesture wink-right`, `gesture glance-left` or `gesture glance-right`. The optional strength applies to one gesture. See [the example](../Docs/examples/facial-motion.txt). GLB carries the recorded motion. VRM is for live tracking.
 
+### Dialogue and secondary motion
+
+Try [the performance example](../Docs/examples/performance.txt) on Vesper. Start with the body poses, then add the following in Animate. Each edit can be undone.
+
+- **Add breathing** layers staggered spine, chest and shoulder motion over the clip. Undo before changing depth. **Surprise**, **Concern** and **Delight** animate the brows, eyelids and mouth over 36 frames from the current frame. The gesture strength slider affects these tools and lip sync.
+- **Import WAV** uses the volume and pauses in a 16-bit PCM mono or stereo recording to drive jaw opening. Leave enough frames for the line at 24 fps. This does not identify words. **Play with voice** previews from the imported starting frame. Audio stays separate. After reopening, go to the starting frame and choose **Listen with WAV** to preview with the original recording.
+- **Apply vowel cues** replaces the five vowel tracks over the chosen interval. Count from the current frame, begin with `0:-`, enter increasing frames with A, I, U, E or O, and finish with a dash for rest. For example, `0:- 4:A 8:I 12:-` takes half a second.
+- **Loop hair smoothly** needs matching first and last poses. It warms up and blends the hair through the loop while keeping hand-posed strands. Use regular hair motion for an open-ended shot.
+- **Simulate shoulder cape** adds a short mantle with a pinned seam, simulated by a separate Blender installation. Finish timing the body first. The cape uses a simplified torso for collision. Check hair and accessories in a back view. One cape per character, up to 240 frames. Other clips see the resting shape. The baked project and GLB work without Blender. The GLB uses many shape targets, so check your game importer and budget before shipping.
+
+Batch equivalents include `breathe 70%`, `expression surprise 80%`, `voice Hello.wav 75%`, `visemes 0:- 4:A 8:I 12:-`, `physics hair-loop soft` and `physics cape`.
+
 ## Regression checks
 
 From the Studio directory run the following with no other test instance active. The test writes to checks in its working directory.

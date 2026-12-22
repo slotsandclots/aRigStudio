@@ -156,19 +156,9 @@ public static partial class Export
             Int32 = Buffer,
             Mat4 = Buffer
         };
-        var propMorphs = AppendProps(s, g, nodes, materials, meshes, accessors, ids, bound, bufDel, PaintTexture, Add);
-        // Clips are sampled at the editor's frame rate so Euler turns and facial curves play consistently.
+        var (clips, frames) = PrepareAnimation(s);
+        var shapes = AppendProps(s, g, nodes, materials, meshes, accessors, ids, bound, bufDel, PaintTexture, Add);
         var origins = rig.Base.Concat(s.Joints).ToDictionary(x => x.Name, x => x.Offset);
-        var clips = s.ExportClips();
-        // The meshes above took their shape weights from the pose on screen.
-        var shapes = propMorphs.Where(p => ids.ContainsKey(p.PropId)).Select(p =>
-        {
-            float[] Weights() => p.TargetNames.Select(k => s.Get(Prop.ShapeKeyParam(p.PropId, k), 0f)).ToArray();
-            return new Moving(ids[p.PropId], "weights", Weights, Weights());
-        }).ToArray();
-        // Outside any animation, the file rests in the first frame of the clip being edited.
-        var frames = clips.First(c => c.Active).Frames();
-        if (frames.Count > 0) s.Values = frames[0];
         var moving = new List<Moving>();
         void Moves(int node, string path, Func<float[]> read) => moving.Add(new(node, path, read, read()));
         foreach (var (id, i) in ids)
@@ -206,6 +196,16 @@ public static partial class Export
 
     // One thing an animation can move, and the value the file holds for it when nothing plays.
     sealed record Moving(int Node, string Path, Func<float[]> Read, float[] Rest);
+
+    // Capture other clips before sampling. Props, bones and faces all rest at the active
+    // clip's first frame, or at the current pose if that clip has no keys.
+    static (List<ExportClip> Clips, List<Dictionary<string, float>> Frames) PrepareAnimation(Scene s)
+    {
+        var clips = s.ExportClips();
+        var frames = clips.First(c => c.Active).Frames();
+        if (frames.Count > 0) s.Values = frames[0];
+        return (clips, frames);
+    }
 
     // Writes each clip that has keys as its own named animation, sampled at every frame.
     static void AddAnimations(JsonNode g, Scene s, List<ExportClip> clips, List<Dictionary<string, float>> current, List<Moving> moving,
@@ -439,20 +439,11 @@ public static partial class Export
 
         // 3. Serialize custom Props.
         var bound = new HashSet<string>();
-        var propMorphs = AppendProps(s, g, nodes, materials, meshes, accessors, ids, bound, bufDel, PortraitTexture, AddNode);
+        var (clips, frames) = PrepareAnimation(s);
+        var shapes = AppendProps(s, g, nodes, materials, meshes, accessors, ids, bound, bufDel, PortraitTexture, AddNode);
 
         // 4. Pose + 24 fps animations.
         var origins = rig.Base.Concat(s.Joints).ToDictionary(x => x.Name, x => x.Offset);
-        var clips = s.ExportClips();
-        // The meshes above took their shape weights from the pose on screen.
-        var shapes = propMorphs.Where(p => ids.ContainsKey(p.PropId)).Select(p =>
-        {
-            float[] Weights() => p.TargetNames.Select(k => s.Get(Prop.ShapeKeyParam(p.PropId, k), 0f)).ToArray();
-            return new Moving(ids[p.PropId], "weights", Weights, Weights());
-        }).ToArray();
-        // Outside any animation, the file rests in the first frame of the clip being edited.
-        var frames = clips.First(c => c.Active).Frames();
-        if (frames.Count > 0) s.Values = frames[0];
         var moving = new List<Moving>();
         void Moves(int node, string path, Func<float[]> read) => moving.Add(new(node, path, read, read()));
         foreach (var (id, i) in ids)
@@ -1641,7 +1632,7 @@ public static partial class Export
         return sparseAccIdx;
     }
 
-    static List<(string PropId, string[] TargetNames)> AppendProps(
+    static List<Moving> AppendProps(
         Scene s,
         JsonNode g,
         JsonArray nodes,
@@ -1654,7 +1645,7 @@ public static partial class Export
         Func<Surface, int> portraitTexture,
         Action<string, string, string> addNode)
     {
-        var exportedMorphs = new List<(string PropId, string[] TargetNames)>();
+        var exportedMorphs = new List<Moving>();
         // Append only to the export copy, after the objects that parent unskinned hair.
         var hairMaps = new Dictionary<Prop, Surface>();
         foreach (var owner in s.Props.ToArray())
@@ -1765,15 +1756,12 @@ public static partial class Export
                 primitive["attributes"]!["WEIGHTS_0"] = buf.Vec4(weights, "VEC4", 5126, 34962, null, null);
             }
             // Export authored Prop.ShapeKeys as native glTF 2.0 morph targets!
-            JsonArray? propTargetNames = null;
+            List<string>? propTargetNames = null;
             float[]? propMorphWeights = null;
-            List<string>? exportedKeyOrder = null;
             if (p.ShapeKeys is { Count: > 0 } skMap)
             {
                 var targets = new JsonArray();
-                propTargetNames = new JsonArray();
-                exportedKeyOrder = [];
-                var wList = new List<float>();
+                propTargetNames = [];
                 foreach (string skName in p.ShapeKeyNames())
                 {
                     var srcDeltas = skMap[skName];
@@ -1787,16 +1775,29 @@ public static partial class Export
                         dMin = V.Min(dMin, d); dMax = V.Max(dMax, d);
                     }
                     int tAcc = buf.Vec3(outDeltas, "VEC3", 5126, 34962, XYZ(dMin), XYZ(dMax));
-                    targets.Add(J(new { POSITION = tAcc }));
+                    var target = J(new { POSITION = tAcc });
+                    if (smoothNorms != null)
+                    {
+                        // A baked cape changes its shading as it folds. Compute normals before
+                        // UV splits, then map their deltas to the same vertices as POSITION.
+                        var points = p.Points.ToArray();
+                        for (int j = 0; j < points.Length; j++) points[j] += srcDeltas[j];
+                        var shaped = p.Normals(points);
+                        var normalDeltas = new V[pos.Count];
+                        for (int vi = 0; vi < pos.Count; vi++)
+                            normalDeltas[vi] = shaped[srcVertIndices[vi]] - normals[vi];
+                        target["NORMAL"] = buf.Vec3(normalDeltas, "VEC3", 5126, 34962, null, null);
+                    }
+                    targets.Add(target);
                     propTargetNames.Add(skName);
-                    exportedKeyOrder.Add(skName);
-                    wList.Add(s.Get(Prop.ShapeKeyParam(p.Id, skName), 0f));
                 }
                 if (targets.Count > 0)
                 {
                     primitive["targets"] = targets;
-                    propMorphWeights = wList.ToArray();
-                    exportedMorphs.Add((p.Id, exportedKeyOrder.ToArray()));
+                    var tracks = propTargetNames.Select(name => Prop.ShapeKeyParam(p.Id, name)).ToArray();
+                    float[] Weights() => tracks.Select(k => s.Get(k)).ToArray();
+                    propMorphWeights = Weights();
+                    exportedMorphs.Add(new Moving(ids[p.Id], "weights", Weights, propMorphWeights));
                 }
             }
             var material = J(new
@@ -1822,7 +1823,7 @@ public static partial class Export
             if (propTargetNames != null && propMorphWeights != null)
             {
                 meshObj["weights"] = J(propMorphWeights);
-                meshObj["extras"] = new JsonObject { ["targetNames"] = propTargetNames };
+                meshObj["extras"] = new JsonObject { ["targetNames"] = J(propTargetNames) };
             }
             meshes.Add(meshObj);
         }

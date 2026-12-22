@@ -96,6 +96,11 @@ public partial class Editor
         };
         timer.Tick += (_, _) =>
         {
+            if (voicePlayer != null && origin + clock.Elapsed.TotalSeconds * Scene.Fps >= scene.End)
+            {
+                Go(scene.End);
+                return;
+            }
             int t = (origin + (int)(clock.Elapsed.TotalSeconds * Scene.Fps)) % scene.End;
             if (t != frame) { frame = t; scene.Seek(t); Draw(true); TimeIndicator(); }
         };
@@ -107,6 +112,12 @@ public partial class Editor
     }
     void Stop()
     {
+        if (voicePlayer != null)
+        {
+            voicePlayer.Stop();
+            voicePlayer.Dispose();
+            voicePlayer = null;
+        }
         if (!playing) return;
         timer.Stop(); playing = false; play.Content = "▶"; Inspect();
     }
@@ -166,12 +177,32 @@ public partial class Editor
     void AnimationPanel()
     {
         ClipPanel();
-        if (FacialMotion.Available(rig)) FacialPanel();
+        if (FacialMotion.Available(rig))
+        {
+            FacialPanel();
+            PerformancePanel();
+        }
         Section(Inspector, "Motion between poses");
+        if (rig.Rest.ContainsKey("chest"))
+        {
+            B(Inspector, "Add breathing", () => AnimatePerformance(() =>
+                Performance.Breathe(scene, rig, gesturePercent / 100f, Remember), "Added breathing to the clip."));
+            Hint("Breathing layers onto the whole clip at the selected strength. Undo before changing its depth.");
+            B(Inspector, "Simulate shoulder cape", AddCape);
+            Hint("Uses installed Blender for clips up to 10 seconds. Finish the body motion first. Other clips use the resting cape.");
+        }
         B(Inspector, "Smooth motion", SmoothMotion).IsEnabled = scene.Keys.Count >= 3;
         Hint("Requires three or more keys. Smoothing records every frame between the first and last keys in this clip. Ctrl+Z restores the original keys.");
         Section(Inspector, "Clip name");
-        Field(scene.Clip, v => { string name = scene.CheckClipName(v, renaming: true); Change(() => scene.RenameClip(name)); });
+        Field(scene.Clip, v =>
+        {
+            string name = scene.CheckClipName(v, renaming: true);
+            Change(() =>
+            {
+                if (recording is { } track && track.Clip == scene.Clip) recording = (name, track.Path, track.Start);
+                scene.RenameClip(name);
+            });
+        });
         Section(Inspector, "Length in frames");
         Field(scene.End.ToString(), v =>
         {
@@ -195,6 +226,9 @@ public partial class Editor
             var hair = Row();
             B(hair, "Subtle", () => AddHairMotion(true));
             B(hair, "Flowing", () => AddHairMotion(false));
+            B(Inspector, "Loop hair smoothly", () => AnimatePerformance(() =>
+                SpringSolver.BakeLoopHair(scene, rig, false, Remember), "Recorded looping hair movement."));
+            Hint("Use matching start and end poses. Manually posed strands stay as you set them.");
             B(Inspector, "Load turn example", () => ReplaceClip(() =>
             {
                 Stop();
@@ -247,6 +281,7 @@ public partial class Editor
         Stop();
         if (!Settle()) return;
         string gone = scene.Clip;
+        if (recording?.Clip == gone) recording = null;
         Change(() => scene.DeleteClip(gone));
         Say($"Deleted \"{gone}\". Press Ctrl+Z to bring it back.");
     }
@@ -300,6 +335,7 @@ public partial class Editor
     void ReplaceClip(Action action)
     {
         if (scene.Keys.Count > 0 && MessageBox.Show(this, "Replace the current animation keys?", "Animation", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        if (recording?.Clip == scene.Clip) recording = null;
         Change(() => { scene.Pending = false; action(); scene.TidyClips(); });
     }
     void Wave() { Posing.Wave(scene, rig.Expressions.Length > 0); frame = 0; }
