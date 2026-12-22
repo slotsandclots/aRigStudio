@@ -64,6 +64,11 @@ out in glTF's standard frame, which Unreal, Unity and Blender all convert on imp
 | `metal` | 0 for paint, plastic, wood and rubber; 1 for bare metal. |
 | `rough` | 0 is mirror-shiny, 1 is fully matte. Brushed steel is about 0.35. |
 | `glow` | Makes it give off its own light, such as an indicator lamp. 0 is off. |
+| `clear` | How see-through it is, from 0 (solid) to 0.95. Window glass is about 0.9. Needs "prop 2". |
+
+See-through parts are saved as a second mesh in the same file, named after the prop with `_glass` on
+the end, because Unreal's Nanite format cannot draw them. (A prop that is all glass stays one mesh.) Put something inside a glass shape, such
+as a liquid a little smaller than its bottle, and it shows through.
 
 ### Which format to write
 
@@ -175,10 +180,10 @@ These eight have settings. All are original designs.
 | --- | --- | --- |
 | `bedside-table.json` | Last Stop Motel: walnut bedside table on brass-tipped legs. | `width`, `height`, `depth`, `drawers` |
 | `luggage-cart.json` | Last Stop Motel: brass birdcage luggage cart with carpeted deck and casters. | `length`, `width`, `height`, `rails` |
-| `vending-machine.json` | Last Stop Motel: lit snack machine with made-up snacks. Its window is open, with no glass. | `width`, `height`, `shelves`, `columns`, `light` |
+| `vending-machine.json` | Last Stop Motel: lit snack machine with made-up snacks. They sit behind a glass window. | `width`, `height`, `shelves`, `columns`, `light` |
 | `neon-sign.json` | Last Stop Motel: two-sided roadside neon sign. | `height`, `vacancy`, `arrow`, `glow` |
 | `treasure-chest.json` | JRPG: iron-strapped chest, shut, or open with treasure inside. | `width`, `depth`, `open`, `straps` |
-| `potion-bottle.json` | JRPG: round potion bottle in a gold cage. The glass is solid, not see-through. | `height`, `width`, `liquid`, `tag`, `glow` |
+| `potion-bottle.json` | JRPG: round potion bottle in a gold cage. See-through glass, a little over half full. | `height`, `width`, `liquid`, `tag`, `glow` |
 | `wishing-well.json` | JRPG: stone well with winch, bucket and tiled roof. | `radius`, `courses`, `roof` |
 | `market-stall.json` | JRPG: stall with striped awning and crates. A wider one gets more stripes and crates. | `width`, `height`, `goods`, `lanterns` |
 

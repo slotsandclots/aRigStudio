@@ -79,7 +79,10 @@ public class FaceMaterialTests
         Assert.Equal(56, names.Length);
         Assert.Equal(rig.Expressions, names);
 
-        var primitives = face["primitives"]!.AsArray();
+        // Unreal gets the face in the same mesh as the body, after the body's own parts.
+        var primitives = face["primitives"]!.AsArray().ToArray();
+        Assert.Equal(profile == "unreal", primitives.Length > 3);
+        primitives = primitives[^3..];
         JsonNode Material(JsonNode p) => materials[p["material"]!.GetValue<int>()]!;
         var byMode = primitives.ToDictionary(p => Mode(Material(p!)), p => p!);
         Assert.Equal(3, byMode.Count);

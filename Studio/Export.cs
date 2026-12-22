@@ -198,6 +198,7 @@ public static class Export
         if (profile.MergeMaterials && rig.Base.Count > 0)
             (g["asset"]!["extras"] ??= new JsonObject())["materials"] =
                 MaterialMerge.Apply(g, bin, rig.Source["materials"]!.AsArray().Count, rig.Source["meshes"]!.AsArray().Count) ? "merged" : "separate";
+        if (profile.OneMesh) JoinFaceToBody(g, bin, ids, rig.Base.Count);
         var finalBoneNames = RenameNodesForProfile(g, nodes, rig, s, ids, profile);
         AppendSpringBoneExtras(g, s, rig, ids, finalBoneNames);
         return PackGlb(g, bin);
@@ -473,7 +474,8 @@ public static class Export
         moving.AddRange(shapes);
         AddAnimations(g, s, clips, frames, moving, accessors, Buffer);
 
-        // 5. Engine profile bone renaming + extras.springBones metadata.
+        // 5. Engine profile mesh joining, bone renaming + extras.springBones metadata.
+        if (profile.OneMesh) JoinFaceToBody(g, bin, ids, rig.Base.Count);
         var finalBoneNames = RenameNodesForProfile(g, nodes, rig, s, ids, profile);
         AppendSpringBoneExtras(g, s, rig, ids, finalBoneNames);
         Pad4();
@@ -1444,6 +1446,99 @@ public static class Export
         assetExtras["springBones"] = BuildSpringPayload();
     }
 
+    // A shape that moves nothing, written as one point that moves by zero.
+    static int StillShape(JsonArray accessors, int count, int indexView, int valueView)
+    {
+        accessors.Add(new JsonObject
+        {
+            ["type"] = "VEC3",
+            ["componentType"] = 5126,
+            ["count"] = count,
+            ["min"] = J(XYZ(V.Zero)),
+            ["max"] = J(XYZ(V.Zero)),
+            ["sparse"] = new JsonObject
+            {
+                ["count"] = 1,
+                ["indices"] = new JsonObject { ["bufferView"] = indexView, ["byteOffset"] = 0, ["componentType"] = 5123 },
+                ["values"] = new JsonObject { ["bufferView"] = valueView, ["byteOffset"] = 0 }
+            }
+        });
+        return accessors.Count - 1;
+    }
+
+    // Unreal makes one Skeletal Mesh asset per mesh in the file, so a character whose face is a mesh
+    // of its own arrives in two pieces that someone has to fit together. This puts the face in with
+    // the body, which wear the same skeleton. Every part of one mesh needs the same list of shapes, so
+    // the body's parts get shapes that move nothing. Node numbers in ids are kept up to date.
+    static void JoinFaceToBody(JsonNode g, MemoryStream bin, Dictionary<string, int> ids, int baseCount)
+    {
+        var nodes = g["nodes"]!.AsArray();
+        var meshes = g["meshes"]!.AsArray();
+        var (faceMesh, faceNode) = FindMorphTargetMeshAndNode(g, baseCount);
+        if (faceMesh < 0 || faceNode < 0 || faceNode >= nodes.Count || nodes[faceNode]!["skin"] is not { } skin) return;
+        // An object the user bound to the character has a skin of its own, so it is never picked here.
+        int bodyNode = Enumerable.Range(0, nodes.Count).FirstOrDefault(i => i != faceNode && nodes[i]!["mesh"] != null &&
+            nodes[i]!["skin"] is { } other && Rig.Index(other) == Rig.Index(skin) && meshes[Rig.Index(nodes[i]!["mesh"])]!["extras"]?["targetNames"] == null, -1);
+        if (bodyNode < 0) return;
+        var body = meshes[Rig.Index(nodes[bodyNode]!["mesh"])]!;
+        var face = meshes[faceMesh]!;
+        var parts = body["primitives"]!.AsArray();
+        var faceParts = face["primitives"]!.AsArray();
+        int shapes = face["extras"]!["targetNames"]!.AsArray().Count;
+        if (parts.Any(p => p!["targets"] != null) || faceParts.Any(p => p!["targets"]?.AsArray().Count != shapes)) return;
+
+        var views = g["bufferViews"]!.AsArray();
+        var accessors = g["accessors"]!.AsArray();
+        int View(int bytes)
+        {
+            bin.Position = bin.Length;
+            while ((bin.Length & 3) != 0) bin.WriteByte(0);
+            views.Add(J(new { buffer = 0, byteOffset = bin.Length, byteLength = bytes }));
+            bin.Write(new byte[bytes]);
+            return views.Count - 1;
+        }
+        int indexView = View(2), valueView = View(12);
+        var still = new Dictionary<int, int>();
+        foreach (var part in parts)
+        {
+            int count = Rig.Index(accessors[Rig.Index(part!["attributes"]!["POSITION"])]!["count"]);
+            if (!still.TryGetValue(count, out int shape)) shape = still[count] = StillShape(accessors, count, indexView, valueView);
+            part["targets"] = new JsonArray([.. Enumerable.Range(0, shapes).Select(_ => (JsonNode)new JsonObject { ["POSITION"] = shape })]);
+        }
+        foreach (var part in faceParts) parts.Add(part!.DeepClone());
+        body["extras"] ??= new JsonObject();
+        body["extras"]!["targetNames"] = face["extras"]!["targetNames"]!.DeepClone();
+        if (face["weights"] is { } weights) body["weights"] = weights.DeepClone();
+        foreach (var channel in (g["animations"] as JsonArray ?? []).SelectMany(a => a!["channels"]!.AsArray()))
+            if (Rig.Index(channel!["target"]!["node"]) == faceNode) channel["target"]!["node"] = bodyNode;
+
+        // Take the emptied face out, and move every number after it down by one.
+        meshes.RemoveAt(faceMesh);
+        foreach (var node in nodes)
+            if (node!["mesh"] is { } m && Rig.Index(m) > faceMesh) node["mesh"] = Rig.Index(m) - 1;
+        int Moved(int node) => node > faceNode ? node - 1 : node;
+        void Renumber(JsonNode? holder, string key)
+        {
+            if (holder?[key] is JsonArray list)
+                holder[key] = new JsonArray([.. list.Select(n => Rig.Index(n)).Where(n => n != faceNode).Select(n => (JsonNode)Moved(n))]);
+        }
+        nodes.RemoveAt(faceNode);
+        foreach (var node in nodes)
+        {
+            Renumber(node, "children");
+            if (node!["children"] is JsonArray { Count: 0 }) node.AsObject().Remove("children");
+        }
+        foreach (var scene in g["scenes"]!.AsArray()) Renumber(scene, "nodes");
+        foreach (var each in g["skins"]!.AsArray())
+        {
+            Renumber(each, "joints");
+            if (each!["skeleton"] is { } top) each["skeleton"] = Moved(Rig.Index(top));
+        }
+        foreach (var channel in (g["animations"] as JsonArray ?? []).SelectMany(a => a!["channels"]!.AsArray()))
+            channel!["target"]!["node"] = Moved(Rig.Index(channel["target"]!["node"]));
+        foreach (string id in ids.Keys.ToList()) ids[id] = Moved(ids[id]);
+    }
+
     // Writes a morph target POSITION delta accessor using glTF 2.0 sparse accessors whenever
     // omitting zero/near-zero deltas saves bytes (cuts 56-morph face GLBs by ~75-85%).
     static int WriteMorphDeltaAccessor(V[] deltas, JsonArray accessors, BufferDelegate buf)
@@ -1463,20 +1558,11 @@ public static class Export
             }
         }
 
-        // If every delta is zero, glTF 2.0 allows a zero-initialized accessor with no bufferView (0 bytes!).
+        // A shape that leaves this part alone still has to point at some data. glTF allows an accessor
+        // with none, but Unreal then throws away every part of the face that has such a shape.
         if (nonZero == 0)
-        {
-            int accIdx = accessors.Count;
-            accessors.Add(new JsonObject
-            {
-                ["type"] = "VEC3",
-                ["componentType"] = 5126,
-                ["count"] = n,
-                ["min"] = J(new float[] { 0f, 0f, 0f }),
-                ["max"] = J(new float[] { 0f, 0f, 0f })
-            });
-            return accIdx;
-        }
+            return buf.ViewVec3 == null ? buf.Vec3(deltas, "VEC3", 5126, 34962, XYZ(V.Zero), XYZ(V.Zero))
+                : StillShape(accessors, n, buf.ViewUShort!([0]), buf.ViewVec3([V.Zero]));
 
         // Include zero in bounds whenever any vertex is omitted (implicit zero).
         if (nonZero < n)

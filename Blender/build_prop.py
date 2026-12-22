@@ -633,7 +633,7 @@ def build_part(spec, index, newer):
     return obj
 
 
-def make_material(name, spec):
+def make_material(name, spec, newer):
     what = f'Material "{name}"'
     if not isinstance(spec, dict):
         raise RecipeError(f"{what} should be a group in {{ }}.")
@@ -650,7 +650,16 @@ def make_material(name, spec):
         shader.inputs["Emission Color"].default_value = rgba
         shader.inputs["Emission Strength"].default_value = glow
     material.diffuse_color = rgba
-    # Props are closed shapes, so engines need not draw the inside faces.
+    if "clear" in spec and not newer:
+        raise RecipeError(f'{what} has "clear", which needs "format": "{FORMAT_2}" at the top of the recipe.')
+    clear = number(spec.get("clear", 0), f"{what} clear", 0, 0.95)
+    if clear > 0:
+        # Saved in the GLB as plain see-through blending, which every engine reads.
+        shader.inputs["Alpha"].default_value = 1 - clear
+        # The other way of drawing it, which is what Blender starts with, leaves a grain on the sheet.
+        material.surface_render_method = "BLENDED"
+    # Props are closed shapes, so engines need not draw the inside faces. On glass this also means
+    # one layer to look through instead of two, which no engine can sort wrongly.
     material.use_backface_culling = True
     return material
 
@@ -676,6 +685,11 @@ def box_uvs(bm):
 
 
 def build_prop(recipe):
+    """The finished prop as one object, or two when it has see-through parts: solid, then glass.
+
+    Unreal's fast mesh format (Nanite) can't draw see-through surfaces. One pane of glass would make
+    it swap the whole prop for a rough stand-in with mangled lettering, so glass is kept apart.
+    """
     if not isinstance(recipe, dict):
         raise RecipeError("The recipe should be one group in { }.")
     if recipe.get("format", FORMAT) not in (FORMAT, FORMAT_2):
@@ -689,18 +703,18 @@ def build_prop(recipe):
     specs = recipe.get("materials") or {}
     if not isinstance(specs, dict):
         raise RecipeError('"materials" should be a group of named materials.')
-    materials = {key: make_material(key, value) for key, value in specs.items()}
+    materials = {key: make_material(key, value, newer) for key, value in specs.items()}
     parts = recipe.get("parts")
     if not isinstance(parts, list) or not parts:
         raise RecipeError('The recipe needs a list of "parts".')
 
-    whole = bmesh.new()
-    slots = []
+    solid, glass = (bmesh.new(), []), (bmesh.new(), [])
     for i, spec in enumerate(parts):
         obj = build_part(spec, i, newer)
         key = spec.get("material")
         if key is not None and key not in materials:
             raise RecipeError(f'Part "{obj.name}" uses material "{key}", which the recipe does not list.')
+        whole, slots = glass if key is not None and specs[key].get("clear", 0) > 0 else solid
         if key not in slots:
             slots.append(key)
         before = len(whole.faces)
@@ -713,16 +727,24 @@ def build_prop(recipe):
         bpy.data.objects.remove(obj)
         bpy.data.meshes.remove(mesh)
 
-    box_uvs(whole)
     label = "_".join(name.split())
-    mesh = bpy.data.meshes.new(label)
-    whole.to_mesh(mesh)
-    whole.free()
-    for key in slots:
-        mesh.materials.append(materials[key] if key else None)
-    prop = bpy.data.objects.new(label, mesh)
-    bpy.context.scene.collection.objects.link(prop)
-    return prop, name
+    props = []
+    for whole, slots in (solid, glass):
+        if slots:
+            box_uvs(whole)
+            called = label + "_glass" if props else label
+            mesh = bpy.data.meshes.new(called)
+            whole.to_mesh(mesh)
+            for key in slots:
+                mesh.materials.append(materials[key] if key else None)
+            prop = bpy.data.objects.new(called, mesh)
+            bpy.context.scene.collection.objects.link(prop)
+            if props:
+                # Moving the prop moves its glass.
+                prop.parent = props[0]
+            props.append(prop)
+        whole.free()
+    return props, name
 
 
 # ---------------------------------------------------------------- pictures
@@ -812,12 +834,12 @@ def area_light(name, power, size):
     return obj
 
 
-def render_views(prop, folder, width, height, exposure):
+def render_views(props, folder, width, height, exposure):
     scene = bpy.context.scene
     setup_world(scene)
     engine = setup_render(scene, width, height)
     scene.view_settings.exposure = exposure
-    points = [prop.matrix_world @ v.co for v in prop.data.vertices]
+    points = [prop.matrix_world @ v.co for prop in props for v in prop.data.vertices]
     low = Vector((min(p[i] for p in points) for i in range(3)))
     high = Vector((max(p[i] for p in points) for i in range(3)))
     centre = (low + high) / 2
@@ -905,7 +927,7 @@ def main():
 
     for obj in list(bpy.data.objects):
         bpy.data.objects.remove(obj)
-    prop, name = build_prop(recipe)
+    props, name = build_prop(recipe)
 
     os.makedirs(os.path.dirname(os.path.abspath(options.glb)), exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=options.glb, export_format="GLB", export_yup=True,
@@ -920,19 +942,19 @@ def main():
         # The studio lights wash colours out. Newer recipes are shown closer to the colours they
         # ask for; older ones keep the pictures they have always had.
         exposure = -1.3 if recipe.get("format") == FORMAT_2 else 0.0
-        engine, files, size = render_views(prop, folder, *options.panel, exposure)
+        engine, files, size = render_views(props, folder, *options.panel, exposure)
 
-    mesh = prop.data
+    meshes = [prop.data for prop in props]
     if size is None:
-        points = [v.co for v in mesh.vertices]
+        points = [v.co for mesh in meshes for v in mesh.vertices]
         size = Vector((max(p[i] for p in points) - min(p[i] for p in points) for i in range(3)))
     report = {
         "name": name,
         "blender": bpy.app.version_string,
         "renderer": engine,
-        "points": len(mesh.vertices),
-        "triangles": sum(len(p.vertices) - 2 for p in mesh.polygons),
-        "materials": [m.name if m else "" for m in mesh.materials],
+        "points": sum(len(mesh.vertices) for mesh in meshes),
+        "triangles": sum(len(p.vertices) - 2 for mesh in meshes for p in mesh.polygons),
+        "materials": [m.name if m else "" for mesh in meshes for m in mesh.materials],
         # Width, height and depth in metres, back in aRigStudio's frame.
         "size": [round(size.x, 4), round(size.z, 4), round(size.y, 4)],
         "views": [os.path.splitext(os.path.basename(f))[0] for f in files],
