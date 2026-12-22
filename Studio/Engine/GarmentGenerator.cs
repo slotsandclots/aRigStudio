@@ -950,6 +950,14 @@ public static class GarmentGenerator
                     if (flipWinding) nrm = -nrm;
 
                     float sideX = MathF.Sin(az);
+                    if (!spec.LapCover)
+                    {
+                        float legShare = Math.Clamp((vf - 0.18f) / 0.82f, 0f, 0.72f);
+                        float lW = legShare * Math.Clamp(sideX * 0.9f + 0.15f, 0f, 1f);
+                        float rW = legShare * Math.Clamp(-sideX * 0.9f + 0.15f, 0f, 1f);
+                        mb.AddVertex(pos, nrm, new Vector2(u, vf), hipsB, MathF.Max(0.18f, 1f - lW - rW), lThighB, lW, rThighB, rW);
+                        continue;
+                    }
                     // The lap stays covered in a chair because the skirt is drawn along by the shins:
                     // sitting carries them forward and up without turning them, which lays the cloth
                     // along the thighs. Turning with the thigh alone would stand it up like a shelf;

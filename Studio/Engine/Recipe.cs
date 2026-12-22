@@ -295,6 +295,8 @@ public sealed class BottomSpec
     public string? BeltStudColor { get; set; }
     /// <summary>Lays the belt over the bodice and skirt instead of on a fixed ring that they can poke through.</summary>
     public bool FittedBelt { get; set; } = false;
+    /// <summary>Draws the skirt along with the shins so it covers the lap when seated. Off, it turns with the thighs.</summary>
+    public bool LapCover { get; set; } = true;
     public float Length { get; set; } = 0.28f;
     public float Flare { get; set; } = 0.38f;
     public int Pleats { get; set; } = 16;

@@ -44,7 +44,7 @@ public class MothPartsTests
     [Theory]
     [InlineData("test-moth")]
     [InlineData("test-lyre")]
-    [InlineData("vesper")]
+    [InlineData("test-fitted-belt")]
     public void SkirtCoversTheLapWhenSitting(string name)
     {
         var rig = CharacterBuilder.BuildByName(name);
@@ -61,5 +61,20 @@ public class MothPartsTests
             Assert.True(Top(skirt) > Top(skin), $"{name} thigh shows through {ahead * 100:0} cm along");
             Assert.True(Top(skirt) < Top(skin) + .10f, $"{name} skirt stands up {ahead * 100:0} cm along");
         }
+    }
+
+    [Fact]
+    public void FittedBeltAndInnerCapOnlyApplyWhenAskedFor()
+    {
+        Rig Build(bool on)
+        {
+            var recipe = CharacterRecipe.Load(CharacterRecipe.FindPath("test-fitted-belt"));
+            recipe.Hair.InnerCap = recipe.Outfit.Bottom!.FittedBelt = on;
+            return CharacterBuilder.Build(recipe);
+        }
+        Rig on = Build(true), off = Build(false);
+        V[] Points(Rig rig, string part) => rig.Parts.Single(p => p.Name == part).Vertices;
+        Assert.True(Points(on, "hair").Length > Points(off, "hair").Length);
+        Assert.True(Points(on, "outfit_hip_belt").Max(v => MathF.Abs(v.X)) > Points(off, "outfit_hip_belt").Max(v => MathF.Abs(v.X)) + .002f);
     }
 }

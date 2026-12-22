@@ -117,6 +117,7 @@
       "patternColor": "#535D75",
       "accentColor": "#2FB5B0",
       "lining": "#B82D3D",
+      "lapCover": false,
       "beltColor": "#9E2836",
       "beltStudColor": "#D9B566",
       "length": 0.30,
