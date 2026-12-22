@@ -119,6 +119,16 @@ public sealed record FaceSpec
 {
     public float EyeTilt { get; set; }
     public float EyeOpening { get; set; }
+    public float EyeSize { get; set; }
+    /// <summary>Where the upper lid peaks: above 0 towards the outer corner, below 0 towards the nose.</summary>
+    public float LidArch { get; set; }
+    /// <summary>Lower lid: above 0 is raised and flat, below 0 sags at the outer corner.</summary>
+    public float LowerLid { get; set; }
+    public float EyeLength { get; set; }
+    /// <summary>The ridge between the eyes and the tip: above 0 is high and straight, below 0 is scooped.</summary>
+    public float NoseBridge { get; set; }
+    /// <summary>Distance from the eyes to the chin.</summary>
+    public float FaceLength { get; set; }
     public float JawWidth { get; set; }
     public float ChinLength { get; set; }
     public float ChinDepth { get; set; }
@@ -126,6 +136,14 @@ public sealed record FaceSpec
     public float Cheeks { get; set; }
     public float NoseDepth { get; set; }
     public float LipFullness { get; set; }
+    public float NoseHeight { get; set; }
+    public float NoseWidth { get; set; }
+    public float MouthWidth { get; set; }
+    public float MouthHeight { get; set; }
+    public float BrowTilt { get; set; }
+    public float BrowArch { get; set; }
+    public float BrowThickness { get; set; }
+    public float BrowHeight { get; set; }
     /// <summary>Resting mouth: 0 is level, 1 is a clear smile, below 0 turns the corners down.</summary>
     public float Smile { get; set; } = .45f;
     /// <summary>
@@ -135,8 +153,9 @@ public sealed record FaceSpec
     public FaceSpec? Own { get; set; }
     public FaceSpec NeutralShape() => this with
     {
-        EyeTilt = 0, EyeOpening = 0, JawWidth = 0, ChinLength = 0, ChinDepth = 0, ChinRoundness = 0,
-        Cheeks = 0, NoseDepth = 0, LipFullness = 0
+        EyeTilt = 0, EyeOpening = 0, EyeSize = 0, LidArch = 0, LowerLid = 0, EyeLength = 0, NoseBridge = 0, FaceLength = 0, JawWidth = 0, ChinLength = 0, ChinDepth = 0, ChinRoundness = 0,
+        Cheeks = 0, NoseDepth = 0, LipFullness = 0, NoseHeight = 0, NoseWidth = 0, MouthWidth = 0, MouthHeight = 0,
+        BrowTilt = 0, BrowArch = 0, BrowThickness = 0, BrowHeight = 0
     };
     public EyeSpec Eyes { get; set; } = new();
     public string BrowColor { get; set; } = "#4A3C54";

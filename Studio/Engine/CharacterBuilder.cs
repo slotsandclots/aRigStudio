@@ -9,6 +9,7 @@ public static class CharacterBuilder
         {
             FaceSculpt.Apply(rig, own);
             EyeShape.Apply(rig, own);
+            BrowShape.Apply(rig, own);
         }
         var metrics = BodyMetrics.Measure(rig);
 

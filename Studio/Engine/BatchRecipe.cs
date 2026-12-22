@@ -74,6 +74,12 @@ public sealed partial class Session
                 {
                     "eyetilt" => nextFace with { EyeTilt = value },
                     "eyeopening" => nextFace with { EyeOpening = value },
+                    "eyesize" => nextFace with { EyeSize = value },
+                    "lidarch" => nextFace with { LidArch = value },
+                    "lowerlid" => nextFace with { LowerLid = value },
+                    "eyelength" => nextFace with { EyeLength = value },
+                    "nosebridge" => nextFace with { NoseBridge = value },
+                    "facelength" => nextFace with { FaceLength = value },
                     "jawwidth" => nextFace with { JawWidth = value },
                     "chinlength" => nextFace with { ChinLength = value },
                     "chindepth" => nextFace with { ChinDepth = value },
@@ -81,6 +87,14 @@ public sealed partial class Session
                     "cheeks" => nextFace with { Cheeks = value },
                     "nosedepth" => nextFace with { NoseDepth = value },
                     "lipfullness" => nextFace with { LipFullness = value },
+                    "noseheight" => nextFace with { NoseHeight = value },
+                    "nosewidth" => nextFace with { NoseWidth = value },
+                    "mouthwidth" => nextFace with { MouthWidth = value },
+                    "mouthheight" => nextFace with { MouthHeight = value },
+                    "browtilt" => nextFace with { BrowTilt = value },
+                    "browarch" => nextFace with { BrowArch = value },
+                    "browthickness" => nextFace with { BrowThickness = value },
+                    "browheight" => nextFace with { BrowHeight = value },
                     _ => throw Problem($"Unknown face shape control \"{key}\".")
                 };
             }

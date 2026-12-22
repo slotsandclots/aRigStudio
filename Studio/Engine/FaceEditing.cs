@@ -29,5 +29,6 @@ public sealed partial class Rig
         foreach (var source in neutralFace) source.Restore();
         FaceSculpt.Apply(this, face);
         EyeShape.Apply(this, face);
+        BrowShape.Apply(this, face);
     }
 }
