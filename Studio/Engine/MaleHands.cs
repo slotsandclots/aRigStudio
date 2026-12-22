@@ -56,10 +56,10 @@ static class MaleHands
         /// <summary>The wrist: the forearm's own outline where they meet, flattening evenly into the middle of the palm.</summary>
         public float Arm(Vector3 p)
         {
-            float t = Smooth(0, .062f, (p.X - Cut) / K); Vector3 knuckles = (Fingers[1].Joint[0] + Fingers[4].Joint[0]) / 2;
-            float high = float.Lerp(1, .0098f * K / WristRadius(0), t), wide = float.Lerp(1, .025f * K / WristRadius(MathF.PI / 2), t);
-            float y = (p.Y - float.Lerp(Middle, knuckles.Y - .001f * K, t)) / high, z = (p.Z - float.Lerp(Depth, knuckles.Z, t)) / wide;
-            return MathF.Max((MathF.Sqrt(y * y + z * z) - WristRadius(MathF.Atan2(z, y))) * MathF.Min(high, wide), p.X - Cut - .066f * K);
+            float t = Smooth(-.004f, .070f, (p.X - Cut) / K); Vector3 knuckles = (Fingers[1].Joint[0] + Fingers[4].Joint[0]) / 2;
+            float high = float.Lerp(1, .0112f * K / WristRadius(0), t), wide = float.Lerp(1, .025f * K / WristRadius(MathF.PI / 2), t);
+            float y = (p.Y - float.Lerp(Middle, knuckles.Y - .0030f * K, t)) / high, z = (p.Z - float.Lerp(Depth, knuckles.Z, t)) / wide;
+            return MathF.Max((MathF.Sqrt(y * y + z * z) - WristRadius(MathF.Atan2(z, y))) * MathF.Min(high, wide), p.X - Cut - .082f * K);
         }
 
         public float At(Vector3 p)
@@ -68,8 +68,16 @@ static class MaleHands
             for (int f = 0; f < 5; f++) fingers = MathF.Min(fingers, Chain(f, p));
             float hand = Min(Palm(p), fingers, .0075f * K);
             // Knuckles, just enough to catch the light.
-            for (int f = 1; f < 5; f++) hand = Min(hand, Vector3.Distance(p, Fingers[f].Joint[0] + new Vector3(-.001f, -.0010f, 0) * K) - .0098f * K, .008f * K);
+            for (int f = 1; f < 5; f++) hand = Min(hand, Vector3.Distance(p, Fingers[f].Joint[0] + new Vector3(-.001f, -.0022f, 0) * K) - .0098f * K, .008f * K);
             return Min(hand, Arm(p), .012f * K);
+        }
+
+        /// <summary>The palm and the back of the hand are shaded as one broad form, so no stray patches of shadow appear on them.</summary>
+        public Vector3 Shading(Vector3 p)
+        {
+            float finger = 1; for (int f = 0; f < 5; f++) finger = MathF.Min(finger, Chain(f, p));
+            float broad = Smooth(.0004f * K, .0040f * K, finger);
+            return broad <= 0 ? Facing(p) : Vector3.Normalize(Vector3.Lerp(Facing(p), Facing(p, .0085f * K), broad));
         }
 
         public Vector3 Facing(Vector3 p, float e = .0016f)
@@ -87,7 +95,7 @@ static class MaleHands
             if (Names.All(n => Segments.All(s => rig.Rest.ContainsKey(side + n + s)))) Replace(rig, skin, side, nails, nailIds);
         skin.Original = (Vector3[])skin.Vertices.Clone(); skin.OriginalNormals = (Vector3[])skin.Normals.Clone();
         if (nails.Count == 0) return;
-        int colour = RecipeColor.Lerp(RecipeColor.Parse(body.Skin, 0xFFDCCF), 0xF3B7AC, .45f);
+        int colour = RecipeColor.Lerp(RecipeColor.Parse(body.Skin, 0xFFDCCF), 0xEFA99C, .55f);
         var part = new Surface
         {
             Name = "skin_nails", MaterialGroup = skin.MaterialGroup, Color = colour, Tint = colour, Style = new() { Roughness = .45f, Specular = .2f, Rim = 0, Outline = false, ReceiveShadow = false },
@@ -121,7 +129,7 @@ static class MaleHands
         form.WristRadius = angle =>
         {
             float sum = 0, all = 0;
-            foreach (var (a, r) in polar) { float d = MathF.Abs(a - angle); d = MathF.Min(d, MathF.Tau - d) / .16f; float w = MathF.Exp(-d * d) + 1e-7f; sum += w * r; all += w; }
+            foreach (var (a, r) in polar) { float d = MathF.Abs(a - angle); d = MathF.Min(d, MathF.Tau - d) / .09f; float w = MathF.Exp(-d * d) + 1e-7f; sum += w * r; all += w; }
             return sum / all;
         };
         form.Fingers = Names.Select((name, f) =>
@@ -132,7 +140,7 @@ static class MaleHands
             Vector3 along = Vector3.Normalize(c - b), top = f == 0 ? Vector3.Normalize(new Vector3(-along.Z, 0, along.X) * .75f + Vector3.UnitY * .66f) : Vector3.UnitY;
             return new Finger
             {
-                Joint = [a, b, c, c + along * last], Thick = [.0092f * r, .0083f * r, .0074f * r, .0060f * r], Nail = Vector3.Normalize(top - along * Vector3.Dot(top, along)),
+                Joint = [a, b, c, c + along * last], Thick = [.0095f * r, .0087f * r, .0074f * r, .0057f * r], Nail = Vector3.Normalize(top - along * Vector3.Dot(top, along)),
                 Bone = [Bone(name + "Proximal"), Bone(name + "Intermediate"), Bone(name + "Distal")]
             };
         }).ToArray();
@@ -155,7 +163,7 @@ static class MaleHands
         var place = new Dictionary<int, int>();
         foreach (int i in kept.Distinct())
         {
-            Vector3 p = points[i], n = form.Facing(p); float near = Smooth(.016f * k, 0, p.X - cut);
+            Vector3 p = points[i], n = form.Shading(p); float near = Smooth(.016f * k, 0, p.X - cut);
             if (near > 0) n = Vector3.Normalize(Vector3.Lerp(n, rimFacing(p), near));
             place[i] = vertices.Count; vertices.Add(Turn(p)); normals.Add(Turn(n)); uv.Add(plain);
             var best = Hold(form, p, hand).ToDictionary(e => e.Key, e => e.Value * (1 - near));
@@ -183,14 +191,14 @@ static class MaleHands
         foreach (var g in form.Fingers)
         {
             Vector3 along = Vector3.Normalize(g.Joint[3] - g.Joint[2]), across = Vector3.Normalize(Vector3.Cross(g.Nail, along)); float r = g.Thick[3]; int first = nails.Count;
-            Vector3 middle = g.Joint[3] - along * r * .35f;
+            Vector3 middle = g.Joint[3] - along * r * .50f;
             const int long0 = 8, wide0 = 6;
             for (int i = 0; i <= long0; i++) for (int j = 0; j <= wide0; j++)
             {
-                float u = 2f * i / long0 - 1, v = 2f * j / wide0 - 1, half = .74f * r * MathF.Pow(1 - MathF.Pow(MathF.Abs(u), u > 0 ? 3.2f : 2.6f) * .96f, .5f);
-                Vector3 p = middle + along * u * r * 1.05f + across * v * half + g.Nail * r * 2;
+                float u = 2f * i / long0 - 1, v = 2f * j / wide0 - 1, half = .82f * r * MathF.Pow(1 - MathF.Pow(MathF.Abs(u), u > 0 ? 3.2f : 2.6f) * .96f, .5f);
+                Vector3 p = middle + along * u * r * 1.0f + across * v * half + g.Nail * r * 2;
                 for (int s = 0; s < 24; s++) { float d = form.At(p); if (d < .0001f) break; p -= g.Nail * d * .9f; }
-                nails.Add((Turn(p + form.Facing(p) * .0005f), Turn(form.Facing(p)), g.Bone[2]));
+                nails.Add((Turn(p + form.Facing(p) * .00025f), Turn(form.Facing(p)), g.Bone[2]));
                 if (i == 0 || j == 0) continue;
                 int c = nails.Count - 1, a0 = c - 1, b0 = c - wide0 - 1, d0 = b0 - 1;
                 bool flip = Vector3.Dot(Vector3.Cross(nails[a0].Item1 - nails[d0].Item1, nails[c].Item1 - nails[d0].Item1), nails[c].Item2) < 0;
