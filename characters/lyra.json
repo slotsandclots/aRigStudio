@@ -2,9 +2,9 @@
   "name": "lyra",
   "base": "vroid-female",
   "body": {
-    "height": 1.67,
-    "head": 0.93,
-    "legLength": 1.12,
+    "height": 1.72,
+    "head": 0.89,
+    "legLength": 1.14,
     "legThickness": 0.98,
     "waist": 1,
     "bust": 1.25,
@@ -25,20 +25,20 @@
   },
   "face": {
     "own": {
-      "eyeOpening": 0.2,
-      "eyeTilt": -0.2,
-      "jawWidth": 0.1,
-      "chinLength": -0.1,
-      "chinRoundness": 0.4,
-      "cheeks": 0.3,
+      "eyeOpening": -0.05,
+      "eyeTilt": 0.15,
+      "jawWidth": 0.15,
+      "chinLength": 0.35,
+      "chinRoundness": 0.2,
+      "cheeks": -0.15,
       "noseDepth": 0.6,
       "lipFullness": 0.7,
-      "eyeSize": 0.35
+      "eyeSize": -0.1
     },
     "smile": 0.7,
     "eyes": {
       "color": "#3FA9E0",
-      "irisSize": 1.08
+      "irisSize": 1
     },
     "browColor": "#A86A32",
     "eyelineColor": "#4A2A1C",
@@ -69,7 +69,7 @@
     },
     "sides": {
       "count": 4,
-      "length": 0.26,
+      "length": 0.2,
       "width": 0.028,
       "curl": 0.45,
       "flare": 0,
@@ -89,7 +89,8 @@
       "stiffness": 0.44,
       "drag": 0.32,
       "gravity": 0.48
-    }
+    },
+    "tailSweep": 0.15
   },
   "outfit": {
     "corset": {
@@ -103,7 +104,8 @@
       "clearcoatRoughness": 0.4,
       "anisotropy": 0.2,
       "halter": false,
-      "studs": true
+      "studs": false,
+      "style": "laced"
     },
     "bottom": {
       "type": "asymSkirt",
@@ -116,7 +118,7 @@
       "length": 0.27,
       "flare": 0.5,
       "pleats": 12,
-      "pleatDepth": 0.08,
+      "pleatDepth": 0.22,
       "jagged": 0,
       "asymmetry": 0.6,
       "sheen": 0.3,
@@ -134,16 +136,16 @@
     },
     "stockings": {
       "type": "sheer",
-      "color": "#FBF6EC",
-      "weltColor": "#2F6FB0",
-      "stripeColor": "#E9B95A",
-      "height": 0.6,
-      "opacity": 0.95,
+      "color": "#4A3026",
+      "weltColor": "#3A251D",
+      "stripeColor": "#3A251D",
+      "height": 0.85,
+      "opacity": 0.85,
       "sheen": 0.3,
       "sheenColor": "#FFFFFF"
     },
     "shoes": {
-      "type": "platform",
+      "type": "loafer",
       "color": "#A8623A",
       "sole": "#5A3422",
       "strapColor": "#E9B95A",
@@ -152,7 +154,8 @@
       "specular": 0.35,
       "roughness": 0.45,
       "clearcoat": 0.2,
-      "clearcoatRoughness": 0.3
+      "clearcoatRoughness": 0.3,
+      "shaft": 0.85
     },
     "top": {
       "color": "#FBF3E2",

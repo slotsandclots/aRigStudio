@@ -652,7 +652,7 @@ public static class HairGenerator
                     float dropY = len * 0.86f * MathF.Pow(frac, 1.24f) - archUp;
                     float sweepZ = -0.055f * MathF.Sin(frac * MathF.PI * 0.85f) + zOffs[c] * MathF.Pow(frac, 0.72f);
 
-                    V pos = new(tiePos.X + outX, tiePos.Y - dropY, tiePos.Z + sweepZ);
+                    V pos = Fall(new(tiePos.X + outX, tiePos.Y - dropY, tiePos.Z + sweepZ), tiePos, spec);
                     string bName = $"{cName}_{s}";
                     int idx = rig.Base.Count;
                     rig.Base.Add(new Joint(bName, parentName, pos - parentWorld));
@@ -680,6 +680,19 @@ public static class HairGenerator
             }
         }
         return chains;
+    }
+
+    // Draw in whatever reaches past the arch over the ear, and let it hang behind the shoulder.
+    static V Fall(V p, V tie, HairSpec spec)
+    {
+        float sweep = Math.Clamp(spec.TailSweep, 0f, 1f), side = MathF.Sign(tie.X), reach = (p.X - tie.X) * side;
+        // Slow down gradually. A hard stop would press every strand into one flat wall.
+        const float room = 0.17f;
+        if (reach > 0f) reach = float.Lerp(room * MathF.Tanh(reach / room), reach, sweep);
+        p.X = tie.X + side * reach;
+        if (p.Y > tie.Y) p.Y = tie.Y + (p.Y - tie.Y) * (0.5f + 0.5f * sweep);
+        p.Z -= 0.05f * (1f - sweep) * Smooth((tie.Y - p.Y) / 0.18f);
+        return p;
     }
 
     static void GenerateTwintails(Rig rig, MeshBuilder mainMb, HairSpec spec, BodyMetrics m, int headBone, List<ChainInfo> chains, Random rng)
@@ -751,6 +764,7 @@ public static class HairGenerator
                     // Flowing billowing S-wave ribbon curl across mid-to-tip!
                     float sRipple = MathF.Sin(vf * MathF.Tau * 1.15f + i * 0.75f) * 0.024f * MathF.Pow(vf, 1.15f);
                     pts[k] += new V(side * sRipple * 0.85f, 0f, MathF.Cos(vf * MathF.Tau + i * 0.6f) * 0.018f * vf);
+                    pts[k] = Fall(pts[k], tiePos, spec);
                 }
 
                 float lockW = baseW * (outerSweep ? 1.24f : 1.06f);
@@ -772,7 +786,9 @@ public static class HairGenerator
                 int chainIdx = (side > 0 ? 0 : 3) + chainSub;
                 var chain = chains[Math.Clamp(chainIdx, 0, chains.Count - 1)];
                 float u0 = (i % 4) * 0.25f;
-                V refC = tiePos + new V(side * 0.22f, -len * 0.42f, 0.02f);
+                // The middle of the tail, which every strand faces away from. A narrow tail hangs closer in.
+                float narrow = 1f - Math.Clamp(spec.TailSweep, 0f, 1f);
+                V refC = tiePos + new V(side * (0.22f - 0.11f * narrow), -len * 0.42f, 0.02f - 0.07f * narrow);
                 AddRibbonLock(mainMb, pts, ws, ts, tws, u0, u0 + 0.25f, refC, vf => SmoothSkinToChain(headBone, chain, vf));
             }
         }
@@ -933,13 +949,14 @@ public static class HairGenerator
 
                 var chain = ClosestChain(chains, WrapAngle(az));
                 float u0 = (i % 4) * 0.25f;
-                if (!isWolfBob && !underLayer)
+                // The inner layer stays broad and closes the gaps between the outer strands.
+                if (!isWolfBob && outer)
                     for (int k = 0; k <= segs; k++) ws[k] *= 1f - 0.38f * Smooth(((float)k / segs - 0.42f) / 0.40f);
                 AddRibbonLock(mb, pts, ws, ts, tws, u0, u0 + 0.25f, sc, vf => SmoothSkinToChain(headBone, chain, vf),
                     curl: vf => 1.35f / (m.SkullRx + lift) * (1f - 0.75f * Smooth((vf - 0.35f) / 0.30f)));
 
                 // Long hair parts into finer strands on its way down. Without them it hangs like a cape.
-                if (!isWolfBob && !underLayer)
+                if (!isWolfBob && outer)
                     for (int fine = -1; fine <= 1; fine += 2)
                     {
                         int from = 9 + (i * 3 + fine + layer) % 4, to = segs - (i * 5 + fine * 2 + layer * 3 + 9) % 7;
@@ -952,7 +969,7 @@ public static class HairGenerator
                             float q = (float)k / n, wave = MathF.Sin(q * MathF.Tau * 1.3f + i * 1.7f + fine);
                             float apart = fine * width * float.Lerp(0.30f, 0.52f, Smooth(q)) + wave * 0.010f * q * (0.5f + bk.Curl);
                             strand[k] = pts[from + k] + sideXZ * apart + dirXZ * (0.0045f * Smooth(q / 0.25f));
-                            sw[k] = width * 0.27f * (0.15f + 0.85f * Smooth(q / 0.22f)) * (1f - MathF.Pow(q, 1.9f));
+                            sw[k] = width * (0.27f + 0.08f * ((i + fine) % 3)) * (0.15f + 0.85f * Smooth(q / 0.22f)) * (1f - MathF.Pow(q, 3f));
                             st[k] = baseT * 0.55f * (1f - MathF.Pow(q, 2.4f));
                         }
                         float start = (float)from / segs, end = (float)to / segs;

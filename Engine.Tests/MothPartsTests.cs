@@ -42,6 +42,42 @@ public class MothPartsTests
     }
 
     [Theory]
+    [InlineData("nyx", .3f)]
+    [InlineData("lyra", .85f)]
+    public void BootsRiseUpTheShinAndStayBelowTheKnee(string name, float reach)
+    {
+        var rig = CharacterBuilder.BuildByName(name);
+        var boots = rig.Parts.Single(p => p.Name == "outfit_boots");
+        float knee = rig.Rest["leftLowerLeg"].Y, ankle = rig.Rest["leftFoot"].Y;
+        Assert.InRange(boots.Indices.Max(i => boots.Vertices[i].Y), ankle + (knee - ankle) * reach * .8f, knee);
+        Assert.Contains(rig.Parts, p => p.Name == "outfit_boot_cuffs");
+    }
+
+    [Theory]
+    [InlineData("nyx")]
+    [InlineData("lyra")]
+    [InlineData("vesper")]
+    public void SkirtSwingsFromTheWaistband(string name)
+    {
+        var rig = CharacterBuilder.BuildByName(name);
+        Assert.Equal(8, rig.Springs.Count(s => s.Name.StartsWith("skirt_")));
+        var scene = new Scene { Model = "Empty", Recipe = name };
+        foreach (string part in new[] { "outfit_skirt", "outfit_skirt_lining" })
+        {
+            if (rig.Parts.Find(p => p.Name == part) is not { } cloth) continue;
+            scene.Values.Clear();
+            rig.Update(scene);
+            var still = cloth.World.ToArray();
+            for (int i = 0; i < 8; i++) scene.Values[$"r/skirt_{i}_0/x"] = 10;
+            rig.Update(scene);
+            var moved = cloth.Indices.Distinct().Select(i => (still[i].Y, By: V.Distance(still[i], cloth.World[i]))).ToArray();
+            float top = moved.Max(p => p.Y);
+            Assert.All(moved.Where(p => p.Y > top - .015f), p => Assert.True(p.By < .012f, $"{part} waistband moves {p.By}"));
+            Assert.True(moved.Max(p => p.By) > .02f, $"{part} hem does not move");
+        }
+    }
+
+    [Theory]
     [InlineData("nyx")]
     [InlineData("lyra")]
     [InlineData("vesper")]

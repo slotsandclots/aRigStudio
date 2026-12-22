@@ -481,7 +481,7 @@ public static class GarmentGenerator
             return new Vector2(u, vf);
         }
 
-        var (tex, tw, th) = BuildCorsetTexture(512, 512, leatherRgb, panelRgb, brassRgb);
+        var (tex, tw, th) = BuildCorsetTexture(512, 512, leatherRgb, panelRgb, brassRgb, spec.Style);
         var style = new MaterialStyle
         {
             Roughness = Math.Clamp(spec.Roughness, 0.08f, 0.9f),
@@ -868,7 +868,7 @@ public static class GarmentGenerator
         // crests between them. A 48-segment ring cuts off most of these points.
         const int teeth = 10, segmentsPerTooth = 8;
         bool jagged = spec.Jagged > 0.005f;
-        int segs = jagged ? teeth * segmentsPerTooth : 48;
+        int segs = jagged ? teeth * segmentsPerTooth : Math.Max(48, Math.Min(spec.Pleats, 16) * 6);
         int rings = 10;
 
         int hipsB = m.BoneIdx("hips");
@@ -970,11 +970,11 @@ public static class GarmentGenerator
                     // sitting carries them forward and up without turning them, which lays the cloth
                     // along the thighs. Turning with the thigh alone would stand it up like a shelf;
                     // a little of it keeps the hem from shooting out past the knees.
-                    float front = Math.Clamp((MathF.Cos(az) + 0.25f) / 0.9f, 0f, 1f);
+                    float front = Math.Clamp((MathF.Cos(az) + 0.50f) / 1.05f, 0f, 1f);
                     front *= front * (3f - 2f * front);
                     float rise = 0.826f * m.ThighLength; // How far a shin lifts at 80 degrees.
                     float below = pos.Y - hipJoint.Y, ahead = pos.Z - hipJoint.Z;
-                    float lap = Math.Clamp((lapTop + 0.020f - 0.092f * MathF.Pow(vf, 1.8f) - below) / (rise + 1.2f * MathF.Max(0f, 0.985f * ahead - 0.826f * below)), 0f, 0.45f) * Math.Clamp((hemLen * vf - 0.02f) / 0.07f, 0f, 1f);
+                    float lap = Math.Clamp((lapTop + 0.020f - 0.092f * MathF.Pow(vf, 1.8f) - 0.10f * vf * sideX * sideX * sideX * sideX - below) / (rise + 1.2f * MathF.Max(0f, 0.985f * ahead - 0.826f * below)), 0f, 0.45f) * Math.Clamp((hemLen * vf - 0.02f) / 0.07f, 0f, 1f);
                     float rest = float.Lerp(0.34f, 0.38f, MathF.Abs(sideX)) * vf * vf;
                     float shin = float.Lerp(rest, lap, front), thigh = 1.2f * lap * front;
                     // The shins change over left of the middle and the thighs right of it, so no point needs five bones.
@@ -1214,6 +1214,24 @@ public static class GarmentGenerator
                     if (strap.Found)
                         accentMb.AddSphere(strap.At(side * 1.4f) + strap.Out(side * 1.4f) * 0.0035f, 0.0048f, 0.0048f, 0.0040f, 6, 8, footB);
                 }
+            }
+        }
+
+        if (fittedUpper != null && spec.Shaft > 0.01f)
+        {
+            float shaftTop = float.Lerp(m.AnkleY + 0.03f, m.KneeY - 0.03f, Math.Clamp(spec.Shaft, 0f, 1f));
+            var shaft = ClipShellByContour(skin, weldedNormals, culledTris, "outfit_boots", 0.0062f,
+                (i, v, n) => BodyMetrics.BoneWeightSum(skin, i, sets.Legs) >= 0.72f && v.Y < shaftTop + 0.06f && v.Y > m.AnkleY - 0.05f,
+                (i, v, n) => MathF.Min(shaftTop - v.Y, v.Y - m.AnkleY + 0.018f), 0.010f,
+                (v, n) => new Vector2(v.X, v.Y), upperRgb, new MaterialStyle { Roughness = Math.Clamp(spec.Roughness, 0.10f, 0.85f), Specular = Math.Clamp(spec.Specular, 0.2f, 1.4f), Rim = 0.50f, ShadowTint = RecipeColor.Scale(upperRgb, 0.42f), Outline = true }, addHemRim: true)?.Surface;
+            if (shaft != null)
+            {
+                rig.Parts.Add(shaft);
+                var cuffs = new MeshBuilder();
+                foreach (bool left in new[] { true, false })
+                    FittedBand.AddStrap(cuffs, FittedBand.Leg(rig, m, shaftTop - 0.002f, left), FittedBand.Leg(rig, m, shaftTop - 0.020f, left), 0.0012f, 0.0026f, m.BoneIdx(left ? "leftLowerLeg" : "rightLowerLeg"));
+                if (cuffs.Vertices.Count > 0)
+                    rig.Parts.Add(cuffs.ToSurface("outfit_boot_cuffs", "Outfit", strapRgb, new MaterialStyle { Roughness = 0.45f, Rim = 0.4f, ShadowTint = RecipeColor.Scale(strapRgb, 0.5f), Outline = true }, recomputeNormals: true));
             }
         }
 
@@ -1677,12 +1695,13 @@ public static class GarmentGenerator
         return (pixels, w, h);
     }
 
-    static (int[] pixels, int w, int h) BuildCorsetTexture(int w, int h, int leatherRgb, int panelRgb, int brassRgb)
+    static (int[] pixels, int w, int h) BuildCorsetTexture(int w, int h, int leatherRgb, int panelRgb, int brassRgb, string look = "ribbed")
     {
         var pixels = new int[w * h];
         int panelDark = RecipeColor.Scale(panelRgb, 0.58f);
         int panelHi = RecipeColor.Lerp(panelRgb, 0xFFE0D0, 0.18f);
         int leatherDark = RecipeColor.Scale(leatherRgb, 0.65f);
+        bool laced = look.Equals("laced", StringComparison.OrdinalIgnoreCase), petal = look.Equals("petal", StringComparison.OrdinalIgnoreCase);
 
         for (int y = 0; y < h; y++)
         {
@@ -1692,7 +1711,22 @@ public static class GarmentGenerator
             {
                 float u = (float)x / w; // 0 = dead front center, 0.5 = side, 1 = dead back spine (ZERO wrap seam!)
                 int c;
-                if (u < 0.19f)
+                if (laced)
+                {
+                    // Smooth cloth, open down the middle over the blouse and drawn together by crossed laces.
+                    float gap = 0.030f + 0.030f * MathF.Pow(1f - v, 2f), zig = MathF.Abs(v * 9f % 1f * 2f - 1f) * (gap + 0.018f);
+                    c = u < gap ? panelRgb : u < gap + 0.009f ? leatherDark : leatherRgb;
+                    if (MathF.Abs(u - zig) < 0.006f && u < gap + 0.018f) c = brassRgb;
+                    if (MathF.Abs(u - 0.24f - 0.05f * MathF.Cos(v * MathF.PI)) < 0.005f || MathF.Abs(u - 0.60f) < 0.004f) c = leatherDark;
+                }
+                else if (petal)
+                {
+                    // A front that narrows at the waist, crossed by soft chevrons like the bands on a moth.
+                    float edge = 0.115f + 0.115f * MathF.Pow(MathF.Abs(v - 0.62f) / 0.62f, 1.4f), band = (v * 7f + u * 6f) % 1f;
+                    c = u < edge ? RecipeColor.Lerp(panelRgb, panelDark, 0.38f * Math.Clamp((band - 0.72f) / 0.08f, 0f, 1f)) : u < edge + 0.016f ? brassRgb : leatherRgb;
+                    if (u > edge + 0.10f && u < edge + 0.106f) c = brassRgb;
+                }
+                else if (u < 0.19f)
                 {
                     // Burnt-vermilion ribbed center panel on front ONLY
                     c = RecipeColor.Lerp(panelDark, panelHi, 0.35f + 0.65f * rib);

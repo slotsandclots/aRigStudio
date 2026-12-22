@@ -242,7 +242,7 @@ public static partial class Export
                 comment = chain.Name,
                 // Our stiffness is a share from 0 to 1; VRM's pulls harder as it grows, up to 4.
                 // Wings and animal tails are light enough to show every movement of the body.
-                stiffiness = chain.Stiffness * (soft ? 3f : hangs ? .8f : chain.Name.StartsWith("wing_") ? .9f : chain.Name.StartsWith("skirt_") ? .6f : chain.Name.EndsWith("_tail") ? 1.4f : 2f),
+                stiffiness = chain.Stiffness * (soft ? 3f : hangs ? .8f : chain.Name.StartsWith("wing_") ? .9f : chain.Name.StartsWith("skirt_") ? .6f : chain.Name.EndsWith("_tail") ? 1.4f : chain.Name.StartsWith("twintail") ? 2.6f : 2f),
                 gravityPower = soft ? 0 : chain.Gravity * (hangs ? 2.2f : chain.Name.StartsWith("twintail") ? 1.3f : .15f),
                 gravityDir = new { x = 0, y = -1, z = 0 },
                 // Heavy bunches are weighed down and damped more, or a quick turn throws them out sideways.

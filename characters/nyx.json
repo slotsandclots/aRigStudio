@@ -23,15 +23,15 @@
   },
   "face": {
     "own": {
-      "eyeOpening": 1,
+      "eyeOpening": 0.6,
       "eyeTilt": -0.6,
-      "jawWidth": 0.45,
-      "chinLength": -0.45,
+      "jawWidth": 0.3,
+      "chinLength": -0.1,
       "chinRoundness": 0.8,
-      "cheeks": 0.8,
+      "cheeks": 0.45,
       "noseDepth": -0.3,
       "lipFullness": 0.1,
-      "eyeSize": 0.5
+      "eyeSize": 0.3
     },
     "smile": 0.55,
     "eyes": {
@@ -102,7 +102,8 @@
       "clearcoatRoughness": 0.4,
       "anisotropy": 0.2,
       "halter": false,
-      "studs": true
+      "studs": false,
+      "style": "petal"
     },
     "gloves": {
       "type": "opera",
@@ -124,7 +125,7 @@
       "length": 0.24,
       "flare": 0.55,
       "pleats": 10,
-      "pleatDepth": 0.1,
+      "pleatDepth": 0.2,
       "jagged": 0.35,
       "asymmetry": 0.15,
       "sheen": 0.4,
@@ -141,7 +142,7 @@
       "sheenColor": "#E8B0B8"
     },
     "shoes": {
-      "type": "platform",
+      "type": "loafer",
       "color": "#33202F",
       "sole": "#7A2A44",
       "strapColor": "#9FD8B4",
@@ -150,7 +151,8 @@
       "specular": 0.5,
       "roughness": 0.35,
       "clearcoat": 0.4,
-      "clearcoatRoughness": 0.2
+      "clearcoatRoughness": 0.2,
+      "shaft": 0.3
     }
   },
   "accessories": [

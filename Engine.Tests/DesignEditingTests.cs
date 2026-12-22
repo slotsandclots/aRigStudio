@@ -44,7 +44,7 @@ public class DesignEditingTests
         var byPoint = skin.Indices.Distinct().ToLookup(i => skin.Vertices[i]);
         var pairs = white.Indices.Distinct().SelectMany(i => byPoint[white.Vertices[i]].Select(j => (i, j))).ToArray();
         Assert.NotEmpty(pairs);
-        rig.ShapeDesignFace(new FaceSpec { EyeTilt = amount, EyeOpening = -amount });
+        rig.ShapeDesignFace(new FaceSpec { EyeTilt = amount, EyeOpening = -amount, EyeSize = amount });
         Assert.True(before.AsSpan().SequenceEqual(iris.Vertices));
         Assert.Contains(pairs, pair => Math.Abs(white.Vertices[pair.i].Y - original[pair.i].Y) > .001f);
         foreach (string pose in new[] { "blink 1", "Joy 0.8", "EYE_Surprised 1" })
@@ -70,7 +70,7 @@ public class DesignEditingTests
         var neutral = Geometry(editor.Rig);
         Assert.Throws<InvalidOperationException>(() => editor.Run("sculpt-face jawWidth 1 chinDepth 2"));
         Assert.Equal(before, editor.Scene.Pack());
-        const string edit = "sculpt-face eyeTilt 0.72 eyeOpening -0.6 jawWidth -0.3 cheeks 0.5 chinDepth 0.4 chinLength -0.3 chinRoundness 0.8 lipFullness 0.5 noseDepth 0.4";
+        const string edit = "sculpt-face eyeTilt 0.72 eyeOpening -0.6 eyeSize 0.4 jawWidth -0.3 cheeks 0.5 chinDepth 0.4 chinLength -0.3 chinRoundness 0.8 lipFullness 0.5 noseDepth 0.4";
         editor.Run(edit);
         var shaped = Geometry(editor.Rig);
         Assert.False(neutral.AsSpan().SequenceEqual(shaped));

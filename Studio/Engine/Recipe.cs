@@ -167,6 +167,8 @@ public sealed class HairSpec
     public string? TieColor { get; set; }
     public string? TieAccentColor { get; set; }
     public bool RuffledTie { get; set; } = false;
+    /// <summary>How far twin tails sweep out: 1 is windblown, 0 falls straight from the arch.</summary>
+    public float TailSweep { get; set; } = 1f;
     public BangsSpec Bangs { get; set; } = new();
     public SideLocksSpec Sides { get; set; } = new();
     public BackLocksSpec Back { get; set; } = new();
@@ -266,6 +268,8 @@ public sealed class CorsetSpec
     public float Clearcoat { get; set; } = 0.92f;
     public float ClearcoatRoughness { get; set; } = 0.07f;
     public float Anisotropy { get; set; } = 0.75f;
+    /// <summary>"ribbed", "laced" (smooth with crossed laces) or "petal" (curved front with chevrons).</summary>
+    public string Style { get; set; } = "ribbed";
     public bool Halter { get; set; } = true;
     public bool Studs { get; set; } = true;
 }
@@ -369,6 +373,8 @@ public sealed class ShoesSpec
     public string? BuckleColor { get; set; }
     public string? Trim { get; set; }
     public float HeelHeight { get; set; } = 0.065f;
+    /// <summary>Boot shaft on pumps and loafers: 0 is none, 1 reaches the knee.</summary>
+    public float Shaft { get; set; } = 0f;
     public float Specular { get; set; } = 0.95f;
     public float Roughness { get; set; } = 0.16f;
     public float Clearcoat { get; set; } = 0.90f;
