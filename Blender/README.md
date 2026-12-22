@@ -21,6 +21,7 @@ If none is found, the `build-prop` instruction says so in plain words and nothin
 | Script | What it does |
 | --- | --- |
 | `build_prop.py` | Builds a prop recipe (`props/*.json`, see `props/README.md`), saves a GLB, and renders eight views that aRigStudio lays out as a turnaround sheet. |
+| `drape_cape.py` | Simulates a cape pinned across the upper back using Blender Cloth. |
 
 Recipes with settings (`"aRigStudio prop 2"`, see `props/README.md`) reach the script with their
 formulas already worked out, so it only ever reads plain numbers. Build those through aRigStudio.
@@ -35,6 +36,31 @@ aRigStudio runs a script like this; you can run it by hand the same way:
 
 A mistake in the recipe is printed on a line starting `ARIG-ERROR:`, which aRigStudio shows as
 its message. Any other failure leaves Blender's last lines in the message.
+
+## Cape motion
+
+Run the simulation with two file paths after `--`.
+
+```powershell
+& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --background --factory-startup --python-exit-code 3 --python Blender\drape_cape.py -- input.json output.json
+```
+
+This example holds the cape still for one sample. For motion, supply one entry per frame at 24 fps.
+
+```json
+{"frames":[[0,1.35,-0.12,0,0,0,1]],"width":0.4,"length":0.62,"cols":9,"rows":13}
+```
+
+Each entry gives the world position of the top seam's centre on the back, followed by its
+rotation as a quaternion in `qx, qy, qz, qw` order. Studio uses metres, with Y up and Z forward.
+The cape starts flared slightly backwards. Blender holds the first pose for 24 extra frames
+to let gravity settle the fabric against a rounded torso. This simple collision shape follows
+the back and approximates the hips. Arms, hair and individual outfits can pass through the fabric.
+
+The output's `frames` array has one entry per input sample, excluding warmup. Each entry contains
+`rows × cols` points in `[x,y,z]` order relative to that sample's back position and rotation.
+Rows run from the pinned seam to the hem. Each row starts on the negative X side and runs
+towards positive X. The top row stays identical across samples.
 
 ## Licence
 

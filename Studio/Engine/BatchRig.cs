@@ -6,6 +6,33 @@ public sealed partial class Session
     partial void RunRigCommand(string[] w, string rest, ref bool handled)
     {
         string cmd = w[0].ToLowerInvariant();
+        if (cmd is "breathe" or "expression" or "visemes" or "voice")
+        {
+            float Strength(int index) => w.Length > index ? Within("Strength", w[index], .1f, 1) : 1;
+            switch (cmd)
+            {
+                case "breathe":
+                    if (w.Length > 2) throw Problem("Use breathe or breathe 70%.");
+                    Performance.Breathe(Scene, Rig, Strength(1), Remember);
+                    break;
+                case "expression":
+                    if (w.Length is < 2 or > 3) throw Problem("Use expression concern 80%.");
+                    Performance.Express(Scene, Rig, w[1].ToLowerInvariant(), Strength(2), Remember);
+                    break;
+                case "voice":
+                    if (w.Length is < 2 or > 3) throw Problem("Use voice dialogue.wav 80%.");
+                    using (var wav = File.OpenRead(PathOf(w[1])))
+                        LipSync.Voice(Scene, Rig, wav, Strength(2), Remember);
+                    break;
+                default:
+                    LipSync.Cues(Scene, Rig, rest, 1, Remember);
+                    break;
+            }
+            Rig.Update(Scene);
+            Say($"Applied {cmd} to {Scene.Clip}.");
+            handled = true;
+            return;
+        }
         if (cmd == "gesture")
         {
             if (w.Length is < 2 or > 3) throw Problem("Use gesture blink or gesture smile 80%.");
@@ -90,6 +117,21 @@ public sealed partial class Session
             string sub = w[1].ToLowerInvariant();
             switch (sub)
             {
+                case "cape":
+                    if (w.Length != 2) throw Problem("Use physics cape with no extra arguments.");
+                    CapeMotion.Add(Scene, Rig, Remember);
+                    Rig.Update(Scene);
+                    Say("Added a shoulder cape with recorded cloth motion.");
+                    handled = true;
+                    return;
+                case "hair-loop":
+                    if (w.Length > 3 || (w.Length == 3 && !Same(w[2], "soft") && !Same(w[2], "flow")))
+                        throw Problem("Use physics hair-loop soft or physics hair-loop flow.");
+                    SpringSolver.BakeLoopHair(Scene, Rig, w.Length == 3 && Same(w[2], "soft"), Remember);
+                    Rig.Update(Scene);
+                    Say("Recorded looping hair movement.");
+                    handled = true;
+                    return;
                 case "hair":
                 {
                     if (w.Length > 3 || (w.Length == 3 && !Same(w[2], "soft") && !Same(w[2], "flow")))

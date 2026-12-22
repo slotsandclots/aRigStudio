@@ -404,6 +404,7 @@ public sealed partial class Session
                 Remember();
                 string turned = Joint(w[1]);
                 for (int i = 0; i < 3; i++) Scene.Values["r/" + turned + "/" + "xyz"[i]] = Math.Clamp(Number(w[2 + i]), -180, 180);
+                SpringSolver.MarkAuthored(Scene, [turned]);
                 Posed(); Say($"Turned {turned}.");
                 break;
             case "raise":

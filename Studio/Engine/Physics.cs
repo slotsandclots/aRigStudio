@@ -174,10 +174,14 @@ public static class SpringSolver
     public static void BakeHair(Scene scene, Rig rig, bool soft = false)
         => Bake(scene, rig, 12, hairOnly: true, soft);
 
-    static void Bake(Scene scene, Rig rig, int warmupFrames, bool hairOnly, bool soft)
+    public static void BakeLoopHair(Scene scene, Rig rig, bool soft = false, Action? beforeApply = null)
+        => Bake(scene, rig, 12, hairOnly: true, soft, requireLoop: true, beforeApply: beforeApply);
+
+    static void Bake(Scene scene, Rig rig, int warmupFrames, bool hairOnly, bool soft, bool requireLoop = false,
+        Action? beforeApply = null)
     {
         var chains = AllChains(scene, rig);
-        if (chains.Count == 0) return;
+        if (chains.Count == 0 && !requireLoop) return;
         var colliders = AllColliders(scene, rig);
 
         var allBones = rig.Base.Concat(scene.Joints).ToList();
@@ -188,6 +192,19 @@ public static class SpringSolver
             if (states.Count == 0) throw new InvalidOperationException("Choose a character with movable hair.");
             if (scene.Keys.Count < 2) throw new InvalidOperationException("Record at least two poses before adding hair movement.");
             if (scene.Pending) throw new InvalidOperationException("Save or discard the current pose before adding hair movement.");
+            if (requireLoop)
+            {
+                if (scene.End < 1) throw new InvalidOperationException("A loop needs at least one frame.");
+                // Keep a hand-posed strand together. Curvature smoothing expects complete chains.
+                var tracks = scene.Tracks().ToHashSet();
+                var posed = states.Where(s => scene.PhysicsOwned?.Contains(s.Joint.Name) != true &&
+                    "xyz".Any(axis => tracks.Contains($"r/{s.Joint.Name}/{axis}") ||
+                                      scene.Get($"r/{s.Joint.Name}/{axis}") != 0))
+                    .Select(s => s.Chain).ToHashSet();
+                states.RemoveAll(s => posed.Contains(s.Chain));
+                if (states.Count == 0)
+                    throw new InvalidOperationException("All hair strands have hand-set poses. Leave at least one strand free to simulate.");
+            }
             if (soft)
                 foreach (var st in states)
                 {
@@ -221,11 +238,13 @@ public static class SpringSolver
         var baseEases = scene.Eases;
         var baseTracks = baseKeys.Values.SelectMany(d => d.Keys).Distinct().ToArray();
 
+        // The loop pass works off the timeline until all samples are ready.
+        var sample = requireLoop ? new Scene() : scene;
         void ApplyBasePoseAt(int frame)
         {
-            scene.Values.Clear();
-            foreach (var (k, v) in baseValues) scene.Values[k] = v;
-            Easing.Sample(baseKeys, baseEases, frame, baseTracks, scene.Values);
+            sample.Values.Clear();
+            foreach (var (k, v) in baseValues) sample.Values[k] = v;
+            Easing.Sample(baseKeys, baseEases, frame, baseTracks, sample.Values);
         }
 
         // Only loop hair when the rest of the pose closes. Allow roundoff and full turns.
@@ -243,35 +262,92 @@ public static class SpringSolver
             });
         }
 
+        if (requireLoop && !loop)
+            throw new InvalidOperationException("The first and last poses must match for a loop. Match the body and face or use regular hair movement.");
+
         // Lead into frame zero with two seconds of motion, skipping the duplicate end pose.
         int start = loop ? -2 * Scene.Fps : 0;
         int SampleFrame(int frame) => frame < 0 ? (frame % scene.End + scene.End) % scene.End : frame;
         ApplyBasePoseAt(SampleFrame(start));
-        var world = ComputeBoneWorld(scene, allBones);
+        var world = ComputeBoneWorld(sample, allBones);
         InitRestTips(states, world);
 
         int warmup = Math.Clamp(warmupFrames, 0, 120);
         for (int w = 0; w < warmup; w++)
-            StepSimulation(scene, states, colliders, world, substeps: 2, staticSettle: !hairOnly, finalExactClearance: w == warmup - 1);
+            StepSimulation(sample, states, colliders, world, substeps: 2, staticSettle: !hairOnly, finalExactClearance: w == warmup - 1);
 
         // Open clips still start from rest.
         foreach (var st in states) st.PrevTip = st.CurrTip;
 
-        // Every frame gets its own key with the easing already in it.
-        scene.Keys.Clear(); scene.Eases = null;
-        for (int frame = start; frame <= scene.End; frame++)
+        void Advance(int frame)
         {
             ApplyBasePoseAt(SampleFrame(frame));
-            world = ComputeBoneWorld(scene, allBones);
-            StepSimulation(scene, states, colliders, world, substeps: 2, staticSettle: false, finalExactClearance: false);
-            if (frame < 0) continue;
-
-            WriteEulerToDict(scene.Values, states);
-            scene.Key(frame);
+            world = ComputeBoneWorld(sample, allBones);
+            StepSimulation(sample, states, colliders, world, substeps: 2, staticSettle: false, finalExactClearance: false);
         }
 
-        // Match the seam exactly without changing any authored tracks.
-        if (loop) WriteEulerToDict(scene.Keys[0], states);
+        if (requireLoop)
+        {
+            var baked = new SortedDictionary<int, Dictionary<string, float>>();
+            var eases = new SortedDictionary<int, string>();
+            int previous = -1;
+            for (int frame = start; frame <= scene.End; frame++)
+            {
+                Advance(frame);
+                if (frame < 0) continue;
+                Dictionary<string, float> key;
+                if (baseKeys.TryGetValue(frame, out var original))
+                {
+                    // Retain sparse poses and the exact instant of each held jump.
+                    if (previous >= 0 && scene.EaseAt(previous) == Easing.Hold)
+                        eases[frame - 1] = Easing.Hold;
+                    previous = frame;
+                    key = new(original);
+                }
+                else key = baseTracks.ToDictionary(k => k, k => sample.Values[k]);
+                WriteEulerToDict(key, states);
+                baked.Add(frame, key);
+            }
+            if (Easing.Stored(scene.EaseAt(scene.End))) eases[scene.End] = scene.EaseAt(scene.End);
+
+            // Continue through the seam without stepping the duplicate pose twice.
+            // Fade back to the first pass over half a second, with zero slope at both ends.
+            // Hair rotations are cone-limited, so these local angles cannot wrap at 180 degrees.
+            int overlap = Math.Min(Scene.Fps / 2, scene.End);
+            WriteEulerToDict(baked[0], states);
+            for (int frame = 1; frame < overlap; frame++)
+            {
+                Advance(frame);
+                float weight = Easing.Share(Easing.Smooth, (float)frame / overlap);
+                var key = baked[frame];
+                foreach (var st in states)
+                {
+                    string prefix = "r/" + st.Joint.Name + "/";
+                    key[prefix + "x"] = float.Lerp(st.EulerDeg.X, key[prefix + "x"], weight);
+                    key[prefix + "y"] = float.Lerp(st.EulerDeg.Y, key[prefix + "y"], weight);
+                    key[prefix + "z"] = float.Lerp(st.EulerDeg.Z, key[prefix + "z"], weight);
+                }
+            }
+            beforeApply?.Invoke();
+            scene.Keys = baked;
+            scene.Eases = eases.Count == 0 ? null : eases;
+        }
+        else
+        {
+            // Every frame gets its own key with the easing already in it.
+            scene.Keys.Clear(); scene.Eases = null;
+            for (int frame = start; frame <= scene.End; frame++)
+            {
+                Advance(frame);
+                if (frame < 0) continue;
+
+                WriteEulerToDict(scene.Values, states);
+                scene.Key(frame);
+            }
+
+            // Match the seam exactly without changing any authored tracks.
+            if (loop) WriteEulerToDict(scene.Keys[0], states);
+        }
         (scene.PhysicsOwned ??= []).UnionWith(springSet);
 
         scene.Seek(Math.Clamp(origPlayhead, 0, scene.End));

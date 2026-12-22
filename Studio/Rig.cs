@@ -202,7 +202,12 @@ public sealed partial class Rig
     }
     T[] Read<T>(JsonNode? n) where T : struct => MemoryMarshal.Cast<byte, T>(View(Source["accessors"]![Index(n)]!["bufferView"])).ToArray();
     public M Parent(string id) => id == "" ? M.Identity : World[id];
-    public float[] Face(Scene scene) => Expressions.Select(name => scene.Get("f/" + name)).ToArray();
+    public float[] Face(Scene scene)
+    {
+        var weights = Expressions.Select(name => scene.Get("f/" + name)).ToArray();
+        LipSync.Mix(scene, Expressions, weights);
+        return weights;
+    }
     float[] Share(Surface s, string[] joints)
     {
         var counted = Base.Select(b => joints.Contains(b.Name)).ToArray();

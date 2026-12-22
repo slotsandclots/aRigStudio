@@ -579,7 +579,17 @@ public partial class Editor
             }
         }
         Hint("Drag a hand or foot to bend the limb. Click a joint for precise rotation. New joints follow the selected joint.");
-        Axes("Rotation", "r", bone, -180, 180);
+        Section(Inspector, "Rotation");
+        string joint = bone;
+        foreach (char axis in "xyz")
+        {
+            string key = $"r/{joint}/{axis}";
+            Slide(char.ToUpper(axis).ToString(), key, -180, 180, custom: value =>
+            {
+                scene.Values[key] = value;
+                SpringSolver.MarkAuthored(scene, [joint]);
+            });
+        }
         B(Inspector, "Reset joint", () => Change(() => { foreach (char a in "xyz") { scene.Values.Remove("r/" + bone + "/" + a); scene.Values.Remove("t/" + bone + "/" + a); } Edited(); }));
         Axes("Joint offset   /   metres", "t", bone, -1, 1);
         if (scene.Joints.Any(j => j.Name == bone) && !scene.Joints.Any(j => j.Parent == bone) && !scene.Props.Any(p => p.Parent == bone || p.Skin?.Uses(bone) == true))
