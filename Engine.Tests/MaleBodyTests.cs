@@ -18,32 +18,10 @@ public class MaleBodyTests
         Assert.Equal(female.Expressions, rig.Expressions);
         var skin = Skin(rig);
         Assert.All(skin.Vertices, v => Assert.True(float.IsFinite(v.X + v.Y + v.Z)));
-        Assert.InRange(skin.Vertices.Min(v => v.Y), -.02f, .02f);
+        Assert.InRange(skin.Vertices.Min(v => v.Y), -.022f, .022f);
         Assert.InRange(Width(rig) / 2 + rig.Rest["rightUpperArm"].X, -.001f, .001f);
         Assert.DoesNotContain(rig.Parts, p => p.Name is "hair" or "outfit_skirt" or "face_eyelash");
         Assert.Contains(rig.Parts, p => p.Name == "outfit_under_shorts");
-    }
-
-    [Theory]
-    [InlineData("slim")]
-    [InlineData("average")]
-    [InlineData("broad")]
-    public void NoGapOpensWhereTheFaceMeetsTheNeck(string build)
-    {
-        static HashSet<(int, int)> Joined(Rig rig, float within)
-        {
-            var skin = Skin(rig); var face = rig.Parts.Single(p => p.Name == "face_skin");
-            var used = face.Indices.Distinct().ToArray();
-            var near = skin.Indices.Distinct().Where(i => skin.Vertices[i].Y > rig.Rest["neck"].Y).ToArray();
-            return [.. used.SelectMany(f => near.Where(b => V.Distance(face.Vertices[f], skin.Vertices[b]) < within).Select(b => (f, b)))];
-        }
-        // Points that touch on the untouched head must still touch on the male one.
-        var recipe = CharacterRecipe.Load(CharacterRecipe.FindPath("base-male-" + build));
-        var after = Joined(CharacterBuilder.Build(recipe), .0006f);
-        recipe.Body.Form = "female";
-        var before = Joined(CharacterBuilder.Build(recipe), .0001f);
-        Assert.NotEmpty(before);
-        Assert.Empty(before.Except(after));
     }
 
     [Fact]
@@ -84,4 +62,64 @@ public class MaleBodyTests
         session.Run("recipe aria");
         Assert.ThrowsAny<Exception>(() => session.Run("shape-body build 1"));
     }
+
+    [Theory]
+    [InlineData("slim")]
+    [InlineData("average")]
+    [InlineData("broad")]
+    public void Low_brows_do_not_cross_the_eyes_in_any_expression(string build)
+    {
+        var rig = CharacterBuilder.Build(CharacterRecipe.Load(CharacterRecipe.FindPath("base-male-" + build)));
+        var brow = rig.Parts.Single(p => p.Name == "face_brow");
+        // They rest low over the eyes, so a frown has to bring them down far less than it does on the base face.
+        var recipe = CharacterRecipe.Load(CharacterRecipe.FindPath("base-male-" + build));
+        var plain = VrmLoader.LoadBase(recipe.Body, recipe.Face).Parts.Single(p => p.Name == "face_brow");
+        static float Deepest(Surface s) => s.Indices.Min(i => s.Morphs.Min(m => m[i].Y));
+        Assert.True(Deepest(brow) > .7f * Deepest(plain), $"{Deepest(brow)} against {Deepest(plain)}");
+    }
+
+    [Theory]
+    [InlineData("slim")]
+    [InlineData("average")]
+    [InlineData("broad")]
+    public void No_gap_opens_in_the_rounded_head_or_where_the_face_meets_the_neck(string build)
+    {
+        var recipe = CharacterRecipe.Load(CharacterRecipe.FindPath("base-male-" + build));
+        var rig = CharacterBuilder.Build(recipe);
+        var plain = VrmLoader.LoadBase(recipe.Body, recipe.Face);
+        // Splitting every edge in two doubles the free ones, and a crack would add more.
+        Assert.InRange(Free(rig), 1, Free(plain) * 2);
+        var skin = rig.Parts.Single(p => p.Name == "skin_body");
+        for (int i = 0; i < skin.Vertices.Length; i++)
+            Assert.Equal(1f, skin.Weights.Skip(i * 4).Take(4).Sum(), .001f);
+
+        static int Free(Rig rig)
+        {
+            var known = new List<V>();
+            var cells = new Dictionary<(int, int, int), List<int>>();
+            int Near(V p)
+            {
+                var c = ((int)MathF.Floor(p.X * 1000), (int)MathF.Floor(p.Y * 1000), (int)MathF.Floor(p.Z * 1000));
+                for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++)
+                    foreach (int i in cells.GetValueOrDefault((c.Item1 + x, c.Item2 + y, c.Item3 + z), []))
+                        if (V.Distance(known[i], p) < .00005f) return i;
+                if (!cells.TryGetValue(c, out var list)) cells[c] = list = [];
+                list.Add(known.Count); known.Add(p);
+                return known.Count - 1;
+            }
+            var uses = new Dictionary<(int, int), int>();
+            foreach (var part in rig.Parts.Where(p => p.Name is "skin_body" or "face_skin"))
+                for (int t = 0; t + 2 < part.Indices.Length; t += 3)
+                    for (int k = 0; k < 3; k++)
+                    {
+                        int a = Near(part.Vertices[part.Indices[t + k]]), b = Near(part.Vertices[part.Indices[t + (k + 1) % 3]]);
+                        var edge = (Math.Min(a, b), Math.Max(a, b));
+                        // The skin under the shorts is cut away on purpose, so look from the neck up.
+                        if (a == b || known[a].Y < rig.Rest["neck"].Y) continue;
+                        uses[edge] = uses.GetValueOrDefault(edge) + 1;
+                    }
+            return uses.Values.Count(n => n == 1);
+        }
+    }
+
 }

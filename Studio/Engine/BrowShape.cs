@@ -39,6 +39,17 @@ internal static class BrowShape
                         + length * (.20f * tilt * (t - .4f) + .15f * arch * (4 * t * (1 - t) - .6f) + .16f * height + .22f * ridge)
                 };
                 if (Front(p) is { } was && Front(to) is { } now) to.Z += now - was;
+                // A brow that already sits low has less room to come down when it frowns, and wherever an
+                // expression takes it, it has to keep resting on the skin there.
+                float room = Math.Clamp(1 + 1.1f * MathF.Min(0, to.Y - p.Y) / (.38f * length), .2f, 1);
+                foreach (var target in brow.Morphs)
+                {
+                    V given = target[i], move = given;
+                    if (given == V.Zero) continue;
+                    if (move.Y < 0) move.Y *= room;
+                    if (Front(p) is { } a0 && Front(p + given) is { } a1 && Front(to) is { } b0 && Front(to + move) is { } b1) move.Z += b1 - b0 - (a1 - a0);
+                    target[i] = move;
+                }
                 brow.Vertices[i] = brow.Original[i] = to;
             }
         }

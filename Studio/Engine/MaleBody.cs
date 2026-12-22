@@ -31,10 +31,10 @@ static class MaleBody
         (0.94f, new(.133f, .143f, .165f), new(.078f, .086f, .104f), new(.084f, .090f, .106f)),
         (1.00f, new(.131f, .141f, .161f), new(.082f, .089f, .108f), new(.084f, .090f, .106f)),
         (1.07f, new(.124f, .135f, .157f), new(.086f, .093f, .113f), new(.074f, .080f, .098f)),
-        (1.15f, new(.114f, .127f, .153f), new(.086f, .093f, .115f), new(.053f, .059f, .080f)),
+        (1.15f, new(.113f, .123f, .150f), new(.086f, .093f, .115f), new(.053f, .059f, .080f)),
         (1.22f, new(.119f, .134f, .168f), new(.087f, .097f, .121f), new(.044f, .052f, .078f)),
         (1.30f, new(.135f, .156f, .202f), new(.092f, .104f, .127f), new(.055f, .066f, .096f)),
-        (1.38f, new(.147f, .172f, .224f), new(.092f, .106f, .131f), new(.067f, .080f, .113f)),
+        (1.38f, new(.147f, .176f, .226f), new(.092f, .106f, .131f), new(.067f, .080f, .113f)),
         (1.44f, new(.148f, .175f, .226f), new(.080f, .094f, .120f), new(.069f, .081f, .106f)),
         (1.50f, new(.140f, .165f, .210f), new(.060f, .070f, .090f), new(.062f, .072f, .088f)),
     ];
@@ -200,12 +200,12 @@ static class MaleBody
                 Line(x - side, .008f, .24f * cut * Smooth(1.09f, 1.15f, y) * Smooth(1.325f, 1.28f, y));
                 // Each step sags in the middle and fades towards both ends.
                 foreach (var (row, depth) in new[] { (1.160f, .7f), (1.214f, 1f), (1.268f, 1f) })
-                    Line(y - row - 9f * (x - .028f) * (x - .028f), .0045f, .27f * cut * depth * Smooth(.002f, .022f, x) * Smooth(side + .002f, side - .030f, x));
+                    Line(y - row - 9f * (x - .028f) * (x - .028f), .0060f, .21f * cut * depth * Smooth(.002f, .022f, x) * Smooth(side + .002f, side - .030f, x));
                 // The groin lines that run from the hip bones down under the shorts.
                 Line((x - .050f - (y - 1.03f) * .62f) * .85f, .006f, (.06f + .26f * muscle) * Smooth(1.03f, 1.07f, y) * Smooth(1.145f, 1.115f, y));
                 Line(MathF.Sqrt(x * x + (y - 1.108f) * (y - 1.108f) * .35f), .0055f, .45f);
                 // Collarbones.
-                Line(y - (1.472f + .16f * x), .0045f, (.20f + .14f * muscle) * Smooth(.014f, .030f, x) * Smooth(.125f, .095f, x));
+                Line(y - (1.472f + .16f * x), .0045f, (.20f + .14f * muscle) * Smooth(.012f, .045f, x) * Smooth(.125f, .060f, x));
             }
             else
             {
@@ -322,8 +322,8 @@ static class MaleBody
     static void ShapeArms(Surface skin, V[] joints, Dictionary<string, int> index, float s, float build, float muscle)
     {
         float bulge = .75f + .5f * muscle;
-        float upper = new Trio(1.10f, 1.34f, 1.98f).At(build), elbowSize = new Trio(1.06f, 1.18f, 1.52f).At(build);
-        float fore = new Trio(1.08f, 1.26f, 1.66f).At(build), wrist = new Trio(1.08f, 1.20f, 1.50f).At(build), hand = new Trio(1.06f, 1.14f, 1.32f).At(build);
+        float upper = new Trio(1.10f, 1.45f, 2.00f).At(build), elbowSize = new Trio(1.06f, 1.26f, 1.62f).At(build);
+        float fore = new Trio(1.08f, 1.36f, 1.88f).At(build), wrist = new Trio(1.08f, 1.24f, 1.66f).At(build), hand = new Trio(1.06f, 1.16f, 1.42f).At(build);
         foreach (string side in new[] { "left", "right" })
         {
             float sign = side == "left" ? 1f : -1f;
@@ -343,7 +343,7 @@ static class MaleBody
                     t = (x - sign * a.X) / MathF.Abs(b.X - a.X);
                     axis = V.Lerp(a, b, Math.Clamp(t, -.1f, 1f));
                     size = float.Lerp(upper, elbowSize, Smooth(.45f, 1f, t));
-                    size += (upper - 1f) * .22f * bulge * Bell((t - .12f) / .24f);
+                    size += (upper - 1f) * .30f * bulge * Bell((t - .12f) / .24f);
                     // Biceps in front and triceps behind, just past the middle.
                     size += (.05f + .10f * build) * muscle * Bell((t - .50f) / .24f);
                 }
@@ -370,8 +370,8 @@ static class MaleBody
 
     static void ShapeLegs(Surface skin, V[] joints, Dictionary<string, int> index, float s, float build, float muscle, float thighs, float calves)
     {
-        float top = new Trio(1.06f, 1.15f, 1.38f).At(build) * thighs, middle = new Trio(.99f, 1.07f, 1.28f).At(build) * thighs, knee = new Trio(1.05f, 1.13f, 1.32f).At(build);
-        float calf = new Trio(1.03f, 1.15f, 1.40f).At(build) * calves, ankle = new Trio(1.08f, 1.16f, 1.34f).At(build), foot = new Trio(1.05f, 1.10f, 1.20f).At(build);
+        float top = new Trio(1.06f, 1.23f, 1.50f).At(build) * thighs, middle = new Trio(.99f, 1.15f, 1.42f).At(build) * thighs, knee = new Trio(1.05f, 1.13f, 1.32f).At(build);
+        float calf = new Trio(1.03f, 1.20f, 1.50f).At(build) * calves, ankle = new Trio(1.08f, 1.16f, 1.34f).At(build), foot = new Trio(1.05f, 1.10f, 1.20f).At(build);
         foreach (string side in new[] { "left", "right" })
         {
             float sign = side == "left" ? 1f : -1f;
@@ -411,7 +411,7 @@ static class MaleBody
     {
         V low = joints[index["neck"]], high = joints[index["head"]];
         // The face is a part of its own that starts at the jaw line. Ease off before it, or the join opens.
-        float size = new Trio(1.27f, 1.42f, 1.88f).At(build), top = new Trio(1.10f, 1.20f, 1.30f).At(build);
+        float size = new Trio(1.27f, 1.56f, 2.00f).At(build), top = new Trio(1.10f, 1.28f, 1.44f).At(build);
         if (rig.Parts.Find(p => p.Name == "skin_body") is { } part)
         {
             for (int i = 0; i < part.Vertices.Length; i++)

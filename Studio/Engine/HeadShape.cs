@@ -12,6 +12,7 @@ internal static class HeadShape
         static float Amount(float value) => float.IsFinite(value) ? Math.Clamp(value, -1, 1) : 0;
         float apart = Amount(head.EyeSpacing), raised = Amount(head.EyeHeight), wide = Amount(head.SkullWidth), tall = Amount(head.SkullHeight);
         float cheeks = Amount(head.Cheekbones), cheekUp = Amount(head.CheekboneHeight), corner = Amount(head.JawCorner), chin = Amount(head.ChinWidth), ears = Amount(head.EarSize);
+        float profile = MathF.Max(0, Amount(head.Profile));
         var skin = rig.Parts.Find(p => p.Name == "face_skin");
         var mouth = rig.Parts.Find(p => p.Name == "face_mouth");
         if (skin == null || mouth == null || !rig.Rest.TryGetValue("leftEye", out var left) || !rig.Rest.TryGetValue("rightEye", out var right)) return;
@@ -38,6 +39,12 @@ internal static class HeadShape
                 side * (.034f * apart * eyes + .055f * cheeks * bone * free + .085f * corner * jaw * free) + p.X * (.075f * wide * skull + .75f * chin * tip * free),
                 .065f * raised * band + .13f * tall * Ramp(.30f, 1.30f, y),
                 .020f * cheeks * bone * free);
+            if (profile > 0)
+            {
+                float line = Bell(x / .17f) * front, nose = line * Bell((y + .37f) / .17f);
+                move += profile * new V(p.X * .30f * nose, -.050f * nose,
+                    .085f * line * Bell((y + .17f) / .37f) - .062f * nose + .035f * Bell(x / .60f) * Bell((y - .26f) / .24f) * front + .060f * Bell(x / .45f) * Ramp(-.74f, -.92f, y) * free);
+            }
             float ear = Ramp(.77f, .90f, x) * Bell((y + .08f) / .48f) * Ramp(-.55f, -.75f, p.Z);
             return move + .28f * ears * ear * (p - new V(side * .77f, -.12f, p.Z));
         }

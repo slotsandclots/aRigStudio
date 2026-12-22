@@ -138,6 +138,8 @@ public sealed record HeadSpec
     public float EarSize { get; set; }
     /// <summary>Below 0 sets the brows down close over the eyes, further than the brow height slider goes.</summary>
     public float BrowRidge { get; set; }
+    /// <summary>From 0 to 1: a straighter bridge, a lower and blunter nose tip, a stronger brow and a deeper chin, seen from the side.</summary>
+    public float Profile { get; set; }
 }
 
 public sealed record FaceSpec

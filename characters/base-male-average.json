@@ -2,37 +2,37 @@
   "name": "Male base, average",
   "body": {
     "form": "male",
-    "build": 0.42,
-    "muscle": 0.45,
+    "build": 0.5,
+    "muscle": 0.5,
     "height": 1.8,
-    "head": 0.8,
+    "head": 0.86,
     "legLength": 1.1
   },
   "face": {
     "own": {
-      "faceLength": 0.9,
-      "jawWidth": 0.5,
-      "chinLength": 0.45,
+      "faceLength": 0.8,
+      "jawWidth": 0.65,
+      "chinLength": 0.35,
       "chinDepth": 0.6,
-      "chinRoundness": 0.5,
-      "eyeOpening": -1,
-      "eyeSize": -0.85,
-      "eyeTilt": 0.2,
+      "chinRoundness": 0.6,
+      "eyeOpening": -0.8,
+      "eyeSize": -0.6,
+      "eyeTilt": 0.15,
       "lowerLid": 0.15,
-      "cheeks": -0.7,
-      "noseDepth": 0.5,
-      "noseBridge": 0.9,
-      "noseHeight": -0.3,
-      "mouthWidth": 0.4,
+      "cheeks": -0.4,
+      "noseDepth": 0.3,
+      "noseBridge": 0.8,
+      "noseHeight": -0.5,
+      "mouthWidth": 0.45,
       "browThickness": 0.8,
-      "browTilt": 0.6,
+      "browTilt": 0.5,
       "browArch": -1,
       "browHeight": -1
     },
     "smile": 0.05,
     "eyes": {
       "lashes": false,
-      "irisSize": 0.8,
+      "irisSize": 0.88,
       "color": "#7A6A4A",
       "lineWeight": 0.55
     },
@@ -40,12 +40,13 @@
     "eyelineColor": "#2A2220",
     "head": {
       "eyeSpacing": 0.05,
-      "cheekbones": 0.15,
+      "cheekbones": 0.1,
       "cheekboneHeight": 0.3,
-      "jawCorner": 0.2,
-      "chinWidth": 0.4,
+      "jawCorner": 0.3,
+      "chinWidth": 0.5,
       "earSize": -0.7,
-      "browRidge": -0.6
+      "browRidge": -0.55,
+      "profile": 0.75
     }
   },
   "hair": {

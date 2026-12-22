@@ -16,8 +16,12 @@ internal static class SkinRefine
         int Point(V p)
         {
             var key = ((int)MathF.Round(p.X * 20000f), (int)MathF.Round(p.Y * 20000f), (int)MathF.Round(p.Z * 20000f));
-            if (!known.TryGetValue(key, out int g)) { known[key] = g = place.Count; place.Add(p); }
-            return g;
+            // Two copies can fall on either side of a rounding step, so look in the steps around it too.
+            for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++)
+                if (known.TryGetValue((key.Item1 + x, key.Item2 + y, key.Item3 + z), out int near) && V.DistanceSquared(place[near], p) < 1.6e-9f) return near;
+            known[key] = place.Count;
+            place.Add(p);
+            return place.Count - 1;
         }
         var numbers = parts.Select(p => p.Vertices.Select(Point).ToArray()).ToArray();
         var facing = new V[place.Count];
@@ -52,6 +56,9 @@ internal static class SkinRefine
         }
 
         for (int k = 0; k < parts.Length; k++) Split(parts[k], numbers[k], Bulge);
+        // The rounder forehead stands out a little further. Keep the brows in front of it in every expression.
+        if (rig.Parts.Find(p => p.Name == "face_brow") is { } brow)
+            foreach (int i in brow.Indices.Distinct()) brow.Vertices[i] = brow.Original[i] = brow.Vertices[i] + new V(0, 0, .0018f);
     }
 
     static void Split(Surface s, int[] number, Func<int, int, V> bulge)
