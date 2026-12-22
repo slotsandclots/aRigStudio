@@ -1,0 +1,10 @@
+recipe vesper
+look anime
+ssaa on
+bg 182035 594254
+face-study
+save Vesper-Face.arig
+export Vesper-Face-unity.glb for unity
+export Vesper-Face-unreal.glb for unreal
+frame 68
+render face Vesper-Wink.png 640 720
