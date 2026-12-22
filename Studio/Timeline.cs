@@ -39,40 +39,60 @@ public partial class Editor
         B(Keys, "‹", () => Go(scene.Keys.Keys.LastOrDefault(i => i < frame, 0)), false, "Previous key");
         B(Keys, "›", () => Go(scene.Keys.Keys.FirstOrDefault(i => i > frame, scene.End)), false, "Next key");
         Ruler.SizeChanged += (_, _) => Timeline();
-        int At(MouseEventArgs e)
+        int At(double x)
         {
-            float fraction = (float)((e.GetPosition(Ruler).X - 14) / Math.Max(1, Ruler.ActualWidth - 28));
+            float fraction = (float)((x - 14) / Math.Max(1, Ruler.ActualWidth - 28));
             return Math.Clamp((int)MathF.Round(fraction * scene.End), 0, scene.End);
         }
         Ruler.MouseLeftButtonDown += (_, e) =>
         {
-            if (!Settle()) return;
+            // The pose prompt can move the pointer and consume the mouse-up.
             var pt = e.GetPosition(Ruler);
             keyStart = pt.X;
             var key = scene.Keys.Keys.OrderBy(t => Math.Abs(X(t) - pt.X)).FirstOrDefault(-1);
-            movingKey = key >= 0 && Math.Abs(X(key) - pt.X) < 8 && Math.Abs(pt.Y - 41) < 10 ? key : null;
-            Ruler.CaptureMouse(); Go(movingKey ?? At(e));
+            int? hit = key >= 0 && Math.Abs(X(key) - pt.X) < 8 && Math.Abs(pt.Y - 41) < 10 ? key : null;
+            int target = hit ?? At(pt.X);
+            if (!Settle()) return;
+            Go(target);
+            if (Mouse.LeftButton == MouseButtonState.Pressed && Ruler.CaptureMouse()) movingKey = hit;
+        };
+        Ruler.LostMouseCapture += (_, _) =>
+        {
+            movingKey = null;
+            TimeIndicator();
         };
         Ruler.MouseMove += (_, e) =>
         {
             if (!Ruler.IsMouseCaptured) return;
+            double x = e.GetPosition(Ruler).X;
+            int dest = At(x);
             if (movingKey != null)
             {
-                if (Math.Abs(e.GetPosition(Ruler).X - keyStart) < 5) { TimeIndicator(); return; }
-                Canvas.SetLeft(cursor, X(At(e)) - 1); Say("Move key to frame " + At(e));
+                if (Math.Abs(x - keyStart) < 5) { TimeIndicator(); return; }
+                Canvas.SetLeft(cursor, X(dest) - 1); Say("Move key to frame " + dest);
             }
-            else Go(At(e));
+            else if (dest != frame) Go(dest);
         };
         Ruler.MouseLeftButtonUp += (_, e) =>
         {
-            Ruler.ReleaseMouseCapture(); int dest = At(e);
-            if (movingKey is int source && source != dest && Math.Abs(e.GetPosition(Ruler).X - keyStart) >= 5)
+            if (!Ruler.IsMouseCaptured) return;
+            var dragged = movingKey;
+            double x = e.GetPosition(Ruler).X;
+            int dest = At(x);
+            Ruler.ReleaseMouseCapture();
+            if (dragged == null)
             {
-                if (scene.Keys.ContainsKey(dest)) { Say("That frame already has a key."); TimeIndicator(); }
-                else Change(() => { scene.MoveKey(source, dest); scene.Seek(dest); });
+                if (dest != frame) Go(dest);
             }
-            movingKey = null;
-            TimeIndicator();
+            else if (dragged is int source && source != dest && Math.Abs(x - keyStart) >= 5)
+            {
+                if (scene.Keys.ContainsKey(dest)) Say("That frame already has a key.");
+                else
+                {
+                    Change(() => { scene.MoveKey(source, dest); scene.Seek(dest); });
+                    Say($"Moved key to frame {dest}. Ctrl+Z to undo.");
+                }
+            }
         };
         timer.Tick += (_, _) =>
         {
@@ -97,6 +117,7 @@ public partial class Editor
         if (scene.Keys.Count < 2) { Say("Add two different poses at different frames, or try the Wave clip in Animate."); return; }
         if (mode == "Sculpt") Switch("Animate");
         origin = frame; clock.Restart(); timer.Start(); playing = true; play.Content = "Ⅱ";
+        if (mode == "Animate") Inspect();
     }
     void Go(int value)
     {
@@ -145,6 +166,10 @@ public partial class Editor
     void AnimationPanel()
     {
         ClipPanel();
+        if (FacialMotion.Available(rig)) FacialPanel();
+        Section(Inspector, "Motion between poses");
+        B(Inspector, "Smooth motion", SmoothMotion).IsEnabled = scene.Keys.Count >= 3;
+        Hint("Requires three or more keys. Smoothing records every frame between the first and last keys in this clip. Ctrl+Z restores the original keys.");
         Section(Inspector, "Clip name");
         Field(scene.Clip, v => { string name = scene.CheckClipName(v, renaming: true); Change(() => scene.RenameClip(name)); });
         Section(Inspector, "Length in frames");
@@ -228,6 +253,7 @@ public partial class Editor
     void EasingPanel()
     {
         if (scene.Keys.Count == 0) return;
+        if (playing) { Hint("Pause on a key to change how the movement leaves it."); return; }
         int key = frame;
         Section(Inspector, scene.Keys.ContainsKey(key) ? $"Movement after the key at frame {key}" : "Movement between keys");
         if (!scene.Keys.ContainsKey(key)) { Hint("Go to a key on the timeline to choose how the movement leaves it."); return; }
@@ -245,6 +271,15 @@ public partial class Editor
             scene.Seek(frame);
         });
         Say(keys.Length > 1 ? $"Every key: {Easing.Label(kind).ToLowerInvariant()}." : $"After frame {keys[0]}: {Easing.Label(kind).ToLowerInvariant()}.");
+    }
+    void SmoothMotion()
+    {
+        Stop();
+        if (!Settle()) return;
+        if (scene.Keys.Count < 3) { Say("Record at least three keys first."); return; }
+        MotionSmoothing.Apply(scene, Remember);
+        Refresh();
+        Say("Smoothed the current clip. Press Space to play or Ctrl+Z to undo.");
     }
     void HoldFeet()
     {

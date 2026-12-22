@@ -16,6 +16,16 @@ Showcase projects use format 3 to save a snapshot of their editable recipe. A fa
 
 Non-neutral calf shaping uses format 6. Returning calf size to 100% uses the earliest format that preserves the remaining edits. Older projects default to neutral calves. Mirrored poses and planted feet are saved as ordinary joint channels.
 
+## Facial animation and smoothing
+
+In Animate, choose **Face study** on Mira or a detailed recipe character to create a five-second looping clip from the current body pose. The eyes move before the head turns. The character blinks, smiles, winks and settles back to the starting pose. The original clip stays in the project. Use **Face close-up** to pause on a detail and F to fit the scene again.
+
+To build a performance by hand, record the main poses first. **Smooth motion** rounds changes in speed through three or more poses and slows into reversals. It keeps your keyed poses and samples existing easing at 24 fps. A held pose still jumps at the next key. Smoothing writes every frame between the first and last keys, so use it before adding gestures or baking hair. Duplicate a clip first if you want to keep its sparse keys for later edits.
+
+Move to the starting frame and choose a gesture. Strength ranges from 10% to 100%. Left and right follow the character's perspective. A blink ends six frames later, a wink 13, a glance 24 and a smile 32. Gestures record each frame and can add keys in adjacent eased intervals to preserve existing movement at whole frames. Between-frame samples can change. Each operation is one undo step.
+
+Batch scripts can use `face-study`, `smooth-motion` and `gesture blink`, `gesture smile 80%`, `gesture wink-left`, `gesture wink-right`, `gesture glance-left` or `gesture glance-right`. The optional strength applies to one gesture. See [the example](../Docs/examples/facial-motion.txt). GLB carries the recorded motion. VRM is for live tracking.
+
 ## Regression checks
 
 From the Studio directory run the following with no other test instance active. The test writes to checks in its working directory.
