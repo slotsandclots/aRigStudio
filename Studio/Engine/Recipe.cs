@@ -166,6 +166,8 @@ public sealed class HairSpec
     public string? TieColor { get; set; }
     public string? TieAccentColor { get; set; }
     public bool RuffledTie { get; set; } = false;
+    /// <summary>Gives the scalp cap an inside surface, so gaps in a fringe show hair and not outline.</summary>
+    public bool InnerCap { get; set; } = false;
     public BangsSpec Bangs { get; set; } = new();
     public SideLocksSpec Sides { get; set; } = new();
     public BackLocksSpec Back { get; set; } = new();
@@ -291,6 +293,8 @@ public sealed class BottomSpec
     public string? Waistband { get; set; }
     public string? BeltColor { get; set; }
     public string? BeltStudColor { get; set; }
+    /// <summary>Lays the belt over the bodice and skirt instead of on a fixed ring that they can poke through.</summary>
+    public bool FittedBelt { get; set; } = false;
     public float Length { get; set; } = 0.28f;
     public float Flare { get; set; } = 0.38f;
     public int Pleats { get; set; } = 16;

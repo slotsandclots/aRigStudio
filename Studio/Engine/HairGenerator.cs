@@ -206,7 +206,7 @@ public static class HairGenerator
         const int rings = 16, segs = 48;
         // The inside needs a surface of its own: seen past the fringe, an open shell shows
         // only the dark back of its outline.
-        foreach (bool inside in new[] { false, true })
+        foreach (bool inside in spec.InnerCap ? new[] { false, true } : new[] { false })
         {
         if (inside) lift -= 0.002f;
         int pole = mb.AddVertex(CrownPoint(m, lift, 0f, 0f), inside ? -V.UnitY : V.UnitY, new Vector2(0.5f, 0f), headBone);

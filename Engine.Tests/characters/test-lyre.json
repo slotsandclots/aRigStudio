@@ -1,0 +1,194 @@
+{
+  "name": "test-lyre",
+  "base": "vroid-female",
+  "body": {
+    "height": 1.64,
+    "head": 0.93,
+    "legLength": 1.12,
+    "legThickness": 0.98,
+    "waist": 0.96,
+    "bust": 1.3,
+    "cleavage": 0.5,
+    "hips": 1.05,
+    "thighs": 1.1,
+    "glutes": 1.08,
+    "shoulders": 0.94,
+    "skin": "#D9A27C",
+    "skinShadow": "#96603F",
+    "rimColor": "#FFE2CE",
+    "sss": 0.7,
+    "sssColor": "#E86C58",
+    "skinRoughness": 0.64,
+    "skinSpecular": 0.1,
+    "skinClearcoat": 0
+  },
+  "face": {
+    "own": {
+      "eyeOpening": 0.2,
+      "eyeTilt": 0.1,
+      "jawWidth": 0.1,
+      "chinLength": -0.1,
+      "chinRoundness": 0.4,
+      "cheeks": 0.3,
+      "noseDepth": 0.6,
+      "lipFullness": 0.7
+    },
+    "smile": 0.7,
+    "eyes": {
+      "color": "#3FA9E0"
+    },
+    "browColor": "#A86A32",
+    "eyelineColor": "#4A2A1C",
+    "overHairAlpha": 0.6
+  },
+  "hair": {
+    "innerCap": true,
+    "style": "twintails",
+    "color": "#F0B75E",
+    "tip": "#EE7F5C",
+    "highlightColor": "#FFF0C8",
+    "highlightSecondary": "#FFC89A",
+    "tieColor": "#33679C",
+    "tieAccentColor": "#E9B95A",
+    "ruffledTie": false,
+    "hairRing": 0.6,
+    "volume": 0.06,
+    "gloss": 0.5,
+    "seed": 43,
+    "flyaways": 4,
+    "bangs": {
+      "count": 10,
+      "spread": 68,
+      "width": 0.035,
+      "length": 0.142,
+      "part": 12,
+      "thick": 0.011,
+      "choppy": false
+    },
+    "sides": {
+      "count": 4,
+      "length": 0.26,
+      "width": 0.028,
+      "curl": 0.45,
+      "flare": 0,
+      "thick": 0.012
+    },
+    "back": {
+      "count": 14,
+      "length": 0.58,
+      "width": 0.062,
+      "curl": 0.65,
+      "thick": 0.018,
+      "vary": 0.16
+    },
+    "springs": {
+      "chains": 6,
+      "segments": 4,
+      "stiffness": 0.44,
+      "drag": 0.32,
+      "gravity": 0.48
+    }
+  },
+  "outfit": {
+    "corset": {
+      "color": "#8A4F30",
+      "panelColor": "#FBF3E2",
+      "pipingColor": "#E9B95A",
+      "specular": 0.25,
+      "roughness": 0.55,
+      "metallic": 0.05,
+      "clearcoat": 0.1,
+      "clearcoatRoughness": 0.4,
+      "anisotropy": 0.2,
+      "halter": false,
+      "studs": true
+    },
+    "bottom": {
+      "type": "asymSkirt",
+      "color": "#33679C",
+      "pattern": "plain",
+      "accentColor": "#E9B95A",
+      "lining": "#24476B",
+      "fittedBelt": true,
+      "beltColor": "#6B3A24",
+      "beltStudColor": "#E9B95A",
+      "length": 0.27,
+      "flare": 0.5,
+      "pleats": 12,
+      "pleatDepth": 0.08,
+      "jagged": 0,
+      "asymmetry": 0.6,
+      "sheen": 0.3,
+      "sheenColor": "#CFE6FF"
+    },
+    "gloves": {
+      "type": "cuffs",
+      "color": "#8A4F30",
+      "trim": "#E9B95A",
+      "buckleColor": "#E9B95A",
+      "length": 0.25,
+      "scalloped": false,
+      "clearcoat": 0.2,
+      "anisotropy": 0.3
+    },
+    "stockings": {
+      "type": "sheer",
+      "color": "#FBF6EC",
+      "weltColor": "#2F6FB0",
+      "stripeColor": "#E9B95A",
+      "height": 0.6,
+      "opacity": 0.95,
+      "sheen": 0.3,
+      "sheenColor": "#FFFFFF"
+    },
+    "shoes": {
+      "type": "platform",
+      "color": "#A8623A",
+      "sole": "#5A3422",
+      "strapColor": "#E9B95A",
+      "buckleColor": "#E9B95A",
+      "heelHeight": 0.05,
+      "specular": 0.35,
+      "roughness": 0.45,
+      "clearcoat": 0.2,
+      "clearcoatRoughness": 0.3
+    },
+    "top": {
+      "color": "#FBF3E2",
+      "sleeve": 0.3,
+      "hem": 0.6
+    }
+  },
+  "accessories": [
+    {
+      "type": "elfEars",
+      "color": "#D9A27C",
+      "length": 0.108,
+      "width": 0.036,
+      "metalColor": "#E9B95A",
+      "sss": 0.7,
+      "sssColor": "#E86C58"
+    },
+    {
+      "type": "sunPin",
+      "side": "left",
+      "color": "#FFF6DC",
+      "radius": 0.042
+    },
+    {
+      "type": "neckBow",
+      "color": "#8A4F30",
+      "accentColor": "#33679C",
+      "metalColor": "#E9B95A",
+      "sheen": 0.3,
+      "sheenColor": "#CFE6FF"
+    },
+    {
+      "type": "lyre",
+      "side": "right",
+      "color": "#E3B878",
+      "metalColor": "#FFF1C4",
+      "length": 0.46
+    }
+  ]
+}
