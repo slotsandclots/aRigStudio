@@ -91,6 +91,7 @@
       "trim": "#e86a7a"
     },
     "shoes": {
+      "type": "loafer",
       "color": "#2f3550",
       "sole": "#f6f3ee",
       "shaft": 0.06,

@@ -23,6 +23,6 @@
     "top": { "color": "#ffffff", "sleeve": 0.25 },
     "bottom": { "type": "skirt", "color": "#3a4a7a", "length": 0.2, "flare": 0.4 },
     "socks": { "color": "#ffffff", "height": 0.12 },
-    "shoes": { "color": "#5a3a2a" }
+    "shoes": { "type": "loafer", "color": "#5a3a2a" }
   }
 }

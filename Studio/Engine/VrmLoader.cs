@@ -391,13 +391,20 @@ public static class VrmLoader
                             var mean = refSkinMean ?? SampleAverageSkin(tex.pixels, tex.w, tex.h);
                             refSkinMean ??= mean;
                             FillMaskedSkinHolesAndRecolor(tex.pixels, mean, targetSkinRgb);
+                            FaceFinish.CleanChin(tex.pixels, tex.w, tex.h);
                             surf.Alpha = "OPAQUE";
                             surf.Color = 0xffffff;
                             surf.Tint = 0xffffff;
                         }
                         else if (shortName == "face_eye_iris")
                         {
-                            RecolorIris(tex.pixels, eyeRgb);
+                            FaceFinish.PaintIris(tex.pixels, tex.w, tex.h, eyeRgb, face.Eyes.Glow is { } glow ? RecipeColor.Parse(glow, eyeRgb) : null);
+                            surf.Color = 0xffffff;
+                            surf.Tint = 0xffffff;
+                        }
+                        else if (shortName == "face_eye_highlight")
+                        {
+                            FaceFinish.PaintHighlight(tex.pixels, tex.w, tex.h, RecipeColor.Parse(face.Eyes.Highlight, 0xffffff));
                             surf.Color = 0xffffff;
                             surf.Tint = 0xffffff;
                         }
@@ -423,6 +430,9 @@ public static class VrmLoader
                 }
             }
         }
+
+        FaceFinish.SizeIris(rig, Math.Clamp(face.Eyes.IrisSize, .8f, 1.3f));
+        FaceFinish.RestMouth(rig, Math.Clamp(face.Smile, -1, 1));
 
         // Apply recipe body proportion scaling & smooth anatomical shaping BEFORE hair & garments
         ApplyBodyProportions(rig, boneWorld, boneIndex, body);
@@ -844,30 +854,6 @@ public static class VrmLoader
                     body.Pixels[idx] = RecipeColor.WithAlpha(RecipeColor.Lerp(bg, rgb, 0.86f), 255);
                 }
             }
-        }
-    }
-
-    static void RecolorIris(int[] pixels, int targetRgb)
-    {
-        var (tr, tg, tb) = RecipeColor.Unpack(targetRgb);
-        for (int i = 0; i < pixels.Length; i++)
-        {
-            int p = pixels[i];
-            int a = (p >>> 24) & 255;
-            if (a == 0) continue;
-            int r = (p >> 16) & 255, g = (p >> 8) & 255, b = p & 255;
-            float lum = (0.299f * r + 0.587f * g + 0.114f * b) / 255f;
-            int maxC = Math.Max(r, Math.Max(g, b));
-            int minC = Math.Min(r, Math.Min(g, b));
-            float sat = maxC > 0 ? (maxC - minC) / (float)maxC : 0f;
-            // Preserve dark pupil and bright white catchlights while vividly tinting iris color
-            if (lum < 0.12f || (lum > 0.90f && sat < 0.12f)) continue;
-            float lift = MathF.Pow(Math.Clamp(lum * 1.18f, 0f, 1.35f), 0.92f);
-            float tintMix = Math.Clamp(0.45f + sat * 1.2f, 0.55f, 1f);
-            int nr = (int)MathF.Round(Math.Clamp(tr * lift * tintMix + r * (1f - tintMix), 0f, 255f));
-            int ng = (int)MathF.Round(Math.Clamp(tg * lift * tintMix + g * (1f - tintMix), 0f, 255f));
-            int nb = (int)MathF.Round(Math.Clamp(tb * lift * tintMix + b * (1f - tintMix), 0f, 255f));
-            pixels[i] = RecipeColor.Pack(nr, ng, nb, a);
         }
     }
 

@@ -18,7 +18,10 @@ public static class HairGenerator
         int shadowTint = RecipeColor.Scale(mainRgb, 0.56f);
 
         bool isWolfBob = spec.Style.Equals("wolfbob", StringComparison.OrdinalIgnoreCase)
-            || spec.Style.Equals("bob", StringComparison.OrdinalIgnoreCase);
+            || spec.Style.Equals("bob", StringComparison.OrdinalIgnoreCase)
+            // Hair that ends above the shoulder blades hangs as a bob. The long curtain
+            // folds up on itself when it is squeezed into so short a drop.
+            || spec.Style.Equals("long", StringComparison.OrdinalIgnoreCase) && spec.Back.Length < 0.36f;
         bool isPonytail = spec.Style.Equals("ponytail", StringComparison.OrdinalIgnoreCase);
         bool isTwintails = spec.Style.Equals("twintails", StringComparison.OrdinalIgnoreCase);
 
@@ -177,7 +180,7 @@ public static class HairGenerator
                 Drag = Math.Clamp(spec.Springs.Drag, 0.28f, 0.50f),
                 Gravity = Math.Clamp(spec.Springs.Gravity, 0.35f, 0.65f),
                 Radius = 0.018f,
-                MaxAngle = isWolfBob ? 16f : 18f
+                MaxAngle = isWolfBob ? 26f : 32f
             });
         }
 
@@ -243,7 +246,7 @@ public static class HairGenerator
             float variation = (float)rng.NextDouble() - 0.5f;
             float sweep = side * (choppy ? 0.075f : 0.16f) + variation * 0.14f;
             if (b.Blunt) sweep *= 0.14f;
-            float layer = (i % 3) switch { 0 => 0.35f, 1 => 0f, _ => 1f };
+            float layer = (i % 3) switch { 0 => 0.5f, 1 => 0f, _ => 1f };
             AddFringeLock(false);
             if (!b.Blunt && i > 0 && i < count - 1 && i % 3 == 2)
                 AddFringeLock(true);
@@ -286,22 +289,23 @@ public static class HairGenerator
                     float angle = az + part * 0.52f * (1f - fan) + sweep * v * v * v;
                     angle -= side * (choppy ? 0.055f : 0.08f) * arch;
                     if (accent) angle += side * float.Lerp(0.06f, 0.135f, fan);
-                    float radius = lift + (0.010f + layer * 0.004f) * arch - 0.002f;
+                    // Give every other lock its own depth from just below the crown, so
+                    // neighbours lie over one another instead of cutting through.
+                    float radius = lift + 0.006f * arch + (accent ? 0.0125f : layer * 0.0095f) * Smooth(v / 0.22f) - 0.002f;
                     radius -= 0.005f * (1f - temple) * Smooth((v - 0.77f) / 0.23f);
-                    if (accent) radius += 0.005f * arch;
                     pts[k] = CrownPoint(m, radius, phi, angle);
 
                     // Blunt locks retain some width at the cut edge.
                     float taper = 1f - MathF.Pow(v, accent ? 2.5f : (choppy ? 3.4f : 4.6f));
                     float widthTaper = b.Blunt ? 1f - 0.78f * MathF.Pow(v, 3.4f) : taper;
                     float body = MathF.Sin(phi) * widthTaper;
-                    ws[k] = width * (accent ? 0.66f : (choppy ? 1.46f : 1.55f) + variation * 0.49f) * body;
-                    ts[k] = thick * (0.36f + 0.74f * arch) * taper * (accent ? 0.52f : 1f);
+                    ws[k] = width * (b.Blunt ? 1.18f : 1f) * (accent ? 0.66f : (choppy ? 1.46f : 1.55f) + variation * 0.49f) * body;
+                    ts[k] = thick * (0.30f + 0.42f * arch) * taper * (accent ? 0.60f : 1f);
                     tws[k] = -side * 0.13f * v;
                 }
                 float u0 = (i % 4) * 0.25f;
                 AddRibbonLock(mb, pts, ws, ts, tws, u0, u0 + 0.25f, m.SkullCenter,
-                    _ => new Skin4(headBone, 1f, 0, 0, 0, 0, 0, 0), vScale: b.Blunt ? 0.52f : 1f);
+                    _ => new Skin4(headBone, 1f, 0, 0, 0, 0, 0, 0), vScale: b.Blunt ? 0.52f : 1f, curl: _ => 1.35f / (m.SkullRx + lift));
             }
         }
     }
@@ -442,7 +446,7 @@ public static class HairGenerator
                 Drag = Math.Clamp(spec.Springs.Drag, 0.28f, 0.48f),
                 Gravity = Math.Clamp(spec.Springs.Gravity, 0.35f, 0.62f),
                 Radius = 0.018f,
-                MaxAngle = 18f
+                MaxAngle = 32f
             });
         }
         return chains;
@@ -618,7 +622,7 @@ public static class HairGenerator
                     Drag = Math.Clamp(spec.Springs.Drag, 0.30f, 0.50f),
                     Gravity = Math.Clamp(spec.Springs.Gravity, 0.22f, 0.42f),
                     Radius = 0.022f,
-                    MaxAngle = 15f
+                    MaxAngle = 26f
                 });
             }
         }
@@ -722,7 +726,7 @@ public static class HairGenerator
 
     static void AddRuffledRing(MeshBuilder mb, V center, V axisDir, V axisU, V axisV, float innerR, float frillW, int ruffles, int bone)
     {
-        int segs = ruffles * 4;
+        int segs = ruffles * 10;
         int baseV = mb.Vertices.Count;
         for (int i = 0; i <= segs; i++)
         {
@@ -731,7 +735,7 @@ public static class HairGenerator
             float wave = MathF.Sin(u * ruffles * MathF.Tau);
             V rad = axisU * MathF.Cos(a) + axisV * MathF.Sin(a);
             V pIn = center + rad * innerR;
-            V pOut = center + rad * (innerR + frillW * (0.78f + 0.25f * MathF.Abs(wave))) + axisDir * (wave * 0.009f);
+            V pOut = center + rad * (innerR + frillW * (0.78f + 0.25f * wave * wave)) + axisDir * (wave * 0.009f);
             mb.AddVertex(pIn, rad, new Vector2(u, 0f), bone);
             mb.AddVertex(pOut, V.Normalize(rad + axisDir * (wave * 0.5f)), new Vector2(u, 1f), bone);
         }
@@ -788,6 +792,9 @@ public static class HairGenerator
 
                 float dropStartY = m.NeckY + 0.015f;
                 float tipY = sc.Y - len;
+                // Short locks can end above the nape. Start their drop higher so the
+                // curve keeps falling and the tip does not fold back on itself.
+                if (isWolfBob) dropStartY = MathF.Max(dropStartY, float.Lerp(p2.Y, tipY, 0.14f));
                 float curtainWidthX = isWolfBob ? (m.SkullRx + 0.042f) : (m.ChestRadiusX * 1.15f + 0.022f);
                 // Route long central back curtain cleanly ~2cm behind bunny pom-pom tail (zero white dot peeking through!)
                 float pomClear = (!isWolfBob && MathF.Abs(offsetAngle) < 0.75f) ? 0.032f * MathF.Cos(offsetAngle / 0.75f * MathF.PI * 0.5f) : 0f;
@@ -844,6 +851,8 @@ public static class HairGenerator
                         if (dLen < minPomR && dLen > 1e-5f)
                             pts[k] = pomC + new V(dp.X, dp.Y, MathF.Min(dp.Z, -0.02f)) * (minPomR / dLen);
                     }
+                    // Keep neighbouring locks at their own depth all the way down.
+                    pts[k] += dirXZ * ((outer ? 0.009f + (i % 2) * 0.010f : (i % 2) * 0.004f) * Smooth((vf - 0.30f) / 0.25f));
                 }
 
                 float crownWidth = (m.SkullRx + lift + clearance) * 2f * spreadHalf / (layerCount - 1);
@@ -865,7 +874,8 @@ public static class HairGenerator
 
                 var chain = ClosestChain(chains, WrapAngle(az));
                 float u0 = (i % 4) * 0.25f;
-                AddRibbonLock(mb, pts, ws, ts, tws, u0, u0 + 0.25f, sc, vf => SmoothSkinToChain(headBone, chain, vf));
+                AddRibbonLock(mb, pts, ws, ts, tws, u0, u0 + 0.25f, sc, vf => SmoothSkinToChain(headBone, chain, vf),
+                    curl: vf => 1.35f / (m.SkullRx + lift) * (1f - 0.75f * Smooth((vf - 0.35f) / 0.30f)));
             }
         }
     }
@@ -906,7 +916,8 @@ public static class HairGenerator
         float uMax,
         V refCenter,
         Func<float, Skin4> skinAtV,
-        float vScale = 1f)
+        float vScale = 1f,
+        Func<float, float>? curl = null)
     {
         int n = pts.Length - 1;
         if (n < 2) return;
@@ -951,14 +962,18 @@ public static class HairGenerator
             float hw = MathF.Max(0.0005f, widths[i] * 0.5f);
             float ht = MathF.Max(0.0003f, thicknesses[i] * 0.5f);
             var sk = skinAtV(vf);
+            // A flat ribbon on a round head lifts at both edges and cuts through
+            // its neighbours. Bend the section around the head so edges tuck under.
+            float bend = 0.5f * (curl?.Invoke(vf) ?? 0f);
+            V edge = fwd * MathF.Min(hw * hw * bend, hw * 0.6f), half = edge * (0.48f * 0.48f);
 
             V[] ringOffsets =
             [
-                -right * hw,
-                -right * (hw * 0.48f) + fwd * (ht * 0.84f),
+                -right * hw - edge,
+                -right * (hw * 0.48f) + fwd * (ht * 0.84f) - half,
                 fwd * ht,
-                right * (hw * 0.48f) + fwd * (ht * 0.84f),
-                right * hw,
+                right * (hw * 0.48f) + fwd * (ht * 0.84f) - half,
+                right * hw - edge,
                 -fwd * (ht * 0.62f)
             ];
             V[] ringNormals =

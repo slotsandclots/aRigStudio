@@ -1,0 +1,299 @@
+using System.Runtime.InteropServices;
+
+namespace Studio;
+
+// Who made the avatar and what its owner may do with it. VRM files carry this inside them.
+public sealed record VrmInfo(string Title, string Author, string Version = "1.0", string Contact = "");
+
+// VRM 0.x, the avatar file VTuber programs open. It is a GLB with one more block that says which
+// bone is which, which shapes are blinks, mouth sounds and moods, how hair and ears swing, and how
+// the anime shading looks. 0.x is chosen over 1.0 because VSeeFace opens only 0.x, and the others
+// open both. Three things differ from our own GLBs: the avatar faces -Z, it stands in a T-pose with
+// unturned bones, and it holds no animation, because the performer's tracking moves it.
+public static partial class Export
+{
+    static readonly string[] VrmRequired =
+    [
+        "hips", "spine", "chest", "neck", "head", "leftUpperArm", "leftLowerArm", "leftHand", "rightUpperArm", "rightLowerArm", "rightHand",
+        "leftUpperLeg", "leftLowerLeg", "leftFoot", "rightUpperLeg", "rightLowerLeg", "rightFoot"
+    ];
+
+    public static byte[] Vrm(Scene original, Rig rig, VrmInfo info)
+    {
+        if (!rig.Procedural || VrmRequired.Any(b => rig.Base.All(j => j.Name != b)) || rig.Expressions.Length == 0)
+            throw new InvalidOperationException("Avatar files (VRM) need a dressed character with a face and a full skeleton. Start from a recipe such as Celeste.");
+
+        var s = Scene.Read(original.Pack());
+        s.Keys.Clear(); s.OtherClips = null; s.Playhead = 0; s.Pending = false; s.BeforePose = null;
+        var bones = rig.Base.Concat(s.Joints).Select(b => b.Name).ToHashSet();
+        foreach (string k in s.Values.Keys.Where(k => k.StartsWith("f/") || bones.Any(b => k.StartsWith("r/" + b + "/") || k.StartsWith("t/" + b + "/"))).ToArray())
+            s.Values.Remove(k);
+        if (s.Values.Any(v => v.Value != 1 && bones.Any(b => v.Key.StartsWith("s/" + b + "/"))))
+            throw new InvalidOperationException("Avatar files (VRM) cannot hold resized bones. Change the character's proportions in its recipe instead.");
+
+        // The tracking shapes exist only in the avatar file, so they are lent to the rig while it is written.
+        var expressions = rig.Expressions;
+        var morphs = rig.Parts.ToDictionary(p => p, p => p.Morphs);
+        var (tracked, shapes) = FaceTracking.Build(rig);
+        byte[] glb;
+        try
+        {
+            rig.Expressions = [.. expressions, .. tracked];
+            foreach (var (part, extra) in shapes) part.Morphs = [.. part.Morphs, .. extra];
+            glb = BuildProceduralOrGroupedGlb(s, rig, ExportProfiles.Neutral, groupMaterials: true);
+        }
+        finally
+        {
+            rig.Expressions = expressions;
+            foreach (var (part, kept) in morphs) part.Morphs = kept;
+        }
+
+        int jsonLength = BitConverter.ToInt32(glb, 12);
+        var g = JsonNode.Parse(glb.AsSpan(20, jsonLength))!;
+        var data = glb.AsSpan(28 + jsonLength).ToArray();
+        FaceBackwards(g, data);
+        using var bin = new MemoryStream();
+        bin.Write(data);
+
+        var nodes = g["nodes"]!.AsArray();
+        int Node(string name) => Enumerable.Range(0, nodes.Count).First(i => nodes[i]!["name"]?.ToString() == name);
+        var meshes = g["meshes"]!.AsArray();
+        int face = Enumerable.Range(0, meshes.Count).First(i => meshes[i]!["extras"]?["targetNames"] != null);
+        var names = meshes[face]!["extras"]!["targetNames"]!.AsArray().Select(n => n!.ToString()).ToList();
+        // Some readers look for the shape names on the mesh and some on its parts.
+        foreach (var part in meshes[face]!["primitives"]!.AsArray())
+            part!["extras"] = new JsonObject { ["targetNames"] = J(names) };
+
+        rig.Update(s);
+        var portrait = Png.Write(Sheet.Picture(s, rig, "face", 512, 512), 512, 512);
+        rig.Update(original);
+        g["images"]!.AsArray().Add(J(new { name = "Thumbnail", bufferView = g["bufferViews"]!.AsArray().Count, mimeType = "image/png" }));
+        g["bufferViews"]!.AsArray().Add(J(new { buffer = 0, byteOffset = bin.Length, byteLength = portrait.Length }));
+        bin.Write(portrait);
+        while ((bin.Length & 3) != 0) bin.WriteByte(0);
+        g["textures"]!.AsArray().Add(J(new { sampler = 0, source = g["images"]!.AsArray().Count - 1 }));
+
+        g["asset"]!.AsObject().Remove("extras");
+        g.AsObject().Remove("extras");
+        g["extensionsUsed"] = J(new[] { "KHR_materials_unlit", "VRM" });
+        g["extensions"] = new JsonObject
+        {
+            ["VRM"] = new JsonObject
+            {
+                ["exporterVersion"] = "aRigStudio",
+                ["specVersion"] = "0.0",
+                // A sold avatar is for its buyer: it may be used to earn money, but not passed on.
+                ["meta"] = J(new
+                {
+                    title = info.Title, version = info.Version, author = info.Author, contactInformation = info.Contact, reference = "",
+                    texture = g["textures"]!.AsArray().Count - 1,
+                    allowedUserName = "ExplicitlyLicensedPerson", violentUssageName = "Disallow", sexualUssageName = "Disallow", commercialUssageName = "Allow",
+                    otherPermissionUrl = "", licenseName = "Redistribution_Prohibited", otherLicenseUrl = ""
+                }),
+                ["humanoid"] = VrmHumanoid(rig, Node),
+                ["firstPerson"] = VrmLook(meshes.Count, Node("head")),
+                ["blendShapeMaster"] = new JsonObject { ["blendShapeGroups"] = VrmClips(names, face) },
+                ["secondaryAnimation"] = VrmSprings(s, rig, Node),
+                ["materialProperties"] = VrmMaterials(g)
+            }
+        };
+        return PackGlb(g, bin);
+    }
+
+    // Turns the whole file half way round, so what faced +Z faces -Z: x and z change sign everywhere.
+    static void FaceBackwards(JsonNode g, byte[] data)
+    {
+        var views = g["bufferViews"]!.AsArray();
+        var accessors = g["accessors"]!.AsArray();
+        Span<float> Floats(JsonNode holder, int count)
+        {
+            var view = views[Rig.Index(holder["bufferView"])]!;
+            int start = (view["byteOffset"]?.GetValue<int>() ?? 0) + (holder["byteOffset"]?.GetValue<int>() ?? 0);
+            return MemoryMarshal.Cast<byte, float>(data.AsSpan(start, count * 4));
+        }
+        static void Turn(Span<float> v)
+        {
+            for (int i = 0; i + 2 < v.Length; i += 3) { v[i] = -v[i]; v[i + 2] = -v[i + 2]; }
+        }
+        var vectors = new HashSet<int>();
+        var used = g["meshes"]!.AsArray().SelectMany(m => m!["primitives"]!.AsArray());
+        foreach (var part in used)
+        {
+            vectors.Add(Rig.Index(part!["attributes"]!["POSITION"]));
+            vectors.Add(Rig.Index(part["attributes"]!["NORMAL"]));
+            foreach (var target in part["targets"]?.AsArray() ?? [])
+                foreach (var (_, a) in target!.AsObject()) vectors.Add(Rig.Index(a));
+        }
+        // Different accessors may read the same bytes, which must be turned only once.
+        var done = new HashSet<(int, int)>();
+        void Once(JsonNode holder, int count)
+        {
+            if (done.Add((Rig.Index(holder["bufferView"]), holder["byteOffset"]?.GetValue<int>() ?? 0))) Turn(Floats(holder, count));
+        }
+        foreach (int i in vectors)
+        {
+            var a = accessors[i]!;
+            if (a["bufferView"] != null) Once(a, Rig.Index(a["count"]) * 3);
+            if (a["sparse"] is { } sparse) Once(sparse["values"]!, Rig.Index(sparse["count"]) * 3);
+            if (a["min"] == null) continue;
+            var lo = Rig.ArrayOf(a["min"]); var hi = Rig.ArrayOf(a["max"]);
+            a["min"] = J(new[] { -hi[0], lo[1], -hi[2] });
+            a["max"] = J(new[] { -lo[0], hi[1], -lo[2] });
+        }
+        foreach (var skin in g["skins"]?.AsArray() ?? [])
+        {
+            var a = accessors[Rig.Index(skin!["inverseBindMatrices"])]!;
+            if (!done.Add((Rig.Index(a["bufferView"]), 0))) continue;
+            var m = Floats(a, Rig.Index(a["count"]) * 16);
+            for (int i = 0; i < m.Length; i++)
+                if ((i % 4 is 0 or 2) != (i % 16 / 4 is 0 or 2)) m[i] = -m[i];
+        }
+        foreach (var node in g["nodes"]!.AsArray())
+        {
+            if (node!["translation"] is { } t) { var v = Rig.ArrayOf(t); node["translation"] = J(new[] { -v[0], v[1], -v[2] }); }
+            if (node["rotation"] is { } r) { var q = Rig.ArrayOf(r); node["rotation"] = J(new[] { -q[0], q[1], -q[2], q[3] }); }
+        }
+    }
+
+    static JsonObject VrmHumanoid(Rig rig, Func<string, int> node) => new()
+    {
+        // Our bone names are VRM's own, apart from the root and the extra swinging bones.
+        ["humanBones"] = J(rig.Base.Where(b => VrmBone(b.Name)).Select(b => new { bone = b.Name, node = node(b.Name), useDefaultValues = true })),
+        ["armStretch"] = .05f, ["legStretch"] = .05f, ["upperArmTwist"] = .5f, ["lowerArmTwist"] = .5f,
+        ["upperLegTwist"] = .5f, ["lowerLegTwist"] = .5f, ["feetSpacing"] = 0, ["hasTranslationDoF"] = false
+    };
+    static bool VrmBone(string name) =>
+        ExportProfiles.Unity.Bones.ContainsKey(name) && name != "root";
+
+    static JsonObject VrmLook(int meshCount, int head)
+    {
+        static JsonNode Map(float degrees) => J(new { curve = new[] { 0, 0, 0, 1, 1, 1, 1, 0 }, xRange = 90, yRange = degrees });
+        return new()
+        {
+            ["firstPersonBone"] = head,
+            ["firstPersonBoneOffset"] = J(new { x = 0, y = .06f, z = 0 }),
+            ["meshAnnotations"] = J(Enumerable.Range(0, meshCount).Select(i => new { mesh = i, firstPersonFlag = "Auto" })),
+            ["lookAtTypeName"] = "Bone",
+            // The turns the CC0 base was made with: further than this the iris leaves the eye.
+            ["lookAtHorizontalInner"] = Map(8), ["lookAtHorizontalOuter"] = Map(12), ["lookAtVerticalDown"] = Map(10), ["lookAtVerticalUp"] = Map(10)
+        };
+    }
+
+    static JsonArray VrmClips(List<string> names, int mesh)
+    {
+        var clips = new JsonArray();
+        void Clip(string name, string preset, params (string Shape, int Weight)[] shapes)
+        {
+            var binds = new JsonArray();
+            foreach (var (shape, weight) in shapes)
+            {
+                int index = names.FindIndex(n => n.Equals(shape, StringComparison.OrdinalIgnoreCase));
+                if (index >= 0) binds.Add(J(new { mesh, index, weight }));
+            }
+            clips.Add(new JsonObject { ["name"] = name, ["presetName"] = preset, ["isBinary"] = false, ["binds"] = binds, ["materialValues"] = new JsonArray() });
+        }
+        Clip("Neutral", "neutral");
+        foreach (string vowel in new[] { "A", "I", "U", "E", "O" }) Clip(vowel, vowel.ToLowerInvariant(), ("MTH_" + vowel, 100));
+        Clip("Blink", "blink", ("EYE_Close", 100));
+        Clip("Blink_L", "blink_l", ("EYE_Close_L", 100));
+        Clip("Blink_R", "blink_r", ("EYE_Close_R", 100));
+        // Programs add the tracked mouth on top of a mood. A mood that already opens the
+        // mouth fully would tear it, so moods leave most of the mouth to the speaker.
+        foreach (string mood in new[] { "Joy", "Angry", "Sorrow", "Fun" }) Mood(mood, mood.ToLowerInvariant());
+        foreach (string look in new[] { "LookUp", "LookDown", "LookLeft", "LookRight" }) Clip(look, look.ToLowerInvariant());
+        Mood("Surprised", "unknown");
+        // Clips with nothing in them still count: programs check that all 52 are there.
+        foreach (string name in FaceTracking.Names) Clip(name, "unknown", (name, 100));
+        return clips;
+
+        void Mood(string mood, string preset) => Clip(mood, preset, ("EYE_" + mood, 100), ("BRW_" + mood, 100), ("MTH_" + mood, 40));
+    }
+
+    static JsonObject VrmSprings(Scene s, Rig rig, Func<string, int> node)
+    {
+        // Offsets are kept in Unity's handedness, which is our own with x mirrored.
+        var colliders = SpringSolver.AllColliders(s, rig).GroupBy(c => c.Bone).Select(c => (Bone: c.Key, Group: J(new
+        {
+            node = node(c.Key),
+            colliders = c.Select(b => new { offset = new { x = -b.Offset.X, y = b.Offset.Y, z = b.Offset.Z }, radius = b.Radius })
+        }))).ToList();
+        var groups = new JsonArray();
+        foreach (var chain in SpringSolver.AllChains(s, rig))
+        {
+            bool soft = chain.Name.Contains("Bust", StringComparison.OrdinalIgnoreCase);
+            bool hair = chain.Name.StartsWith("hair", StringComparison.OrdinalIgnoreCase) || chain.Name.Contains("tail", StringComparison.OrdinalIgnoreCase);
+            groups.Add(J(new
+            {
+                comment = chain.Name,
+                // Our stiffness is a share from 0 to 1; VRM's pulls harder as it grows, up to 4.
+                stiffiness = chain.Stiffness * (soft ? 3f : 2f),
+                gravityPower = soft ? 0 : chain.Gravity * .15f,
+                gravityDir = new { x = 0, y = -1, z = 0 },
+                dragForce = Math.Clamp(chain.Drag + .1f, 0, 1),
+                center = -1,
+                hitRadius = chain.Radius,
+                // VRM follows a chain from its first bone down.
+                bones = new[] { node(chain.Bones[0]) },
+                // Hair already lies against the head and neck it grows from.
+                colliderGroups = hair ? Enumerable.Range(0, colliders.Count).Where(i => colliders[i].Bone is not ("head" or "neck")).ToArray() : []
+            }));
+        }
+        return new() { ["boneGroups"] = groups, ["colliderGroups"] = new JsonArray([.. colliders.Select(c => (JsonNode)c.Group)]) };
+    }
+
+    // MToon, VRM's anime shading: a lit colour, a shadow colour with a soft step between them,
+    // a light edge and a thin outline. The plain glTF material stays underneath for other viewers.
+    static JsonArray VrmMaterials(JsonNode g)
+    {
+        var list = new JsonArray();
+        int cutouts = 0, clear = 0;
+        foreach (var m in g["materials"]!.AsArray())
+        {
+            string name = m!["name"]!.ToString();
+            string alpha = m["alphaMode"]?.ToString() ?? "OPAQUE";
+            bool twoSided = m["doubleSided"]?.GetValue<bool>() == true;
+            bool face = name.StartsWith("Face", StringComparison.Ordinal), glow = name.EndsWith("_Glow", StringComparison.Ordinal);
+            bool skin = name is "Skin" or "Face_Skin", hair = name.StartsWith("Hair", StringComparison.Ordinal);
+            int mode = alpha == "MASK" ? 1 : alpha == "BLEND" ? 2 : 0;
+            bool lined = mode != 2 && !glow && (!face || skin);
+            var texture = Rig.Index(m["pbrMetallicRoughness"]!["baseColorTexture"]!["index"]);
+            var tint = Rig.ArrayOf(m["pbrMetallicRoughness"]!["baseColorFactor"]);
+            float opacity = m["extras"]?["materialStyle"]?["opacity"]?.GetValue<float>() ?? 1;
+            float[] shade = face && !skin ? [1, 1, 1, 1] : skin ? [.95f, .76f, .78f, 1] : hair ? [.76f, .72f, .88f, 1] : [.70f, .68f, .82f, 1];
+            var keywords = new JsonObject();
+            if (mode == 1) keywords["_ALPHATEST_ON"] = true;
+            if (mode == 2) keywords["_ALPHABLEND_ON"] = true;
+            if (lined) { keywords["MTOON_OUTLINE_WIDTH_WORLD"] = true; keywords["MTOON_OUTLINE_COLOR_MIXED"] = true; }
+            float glowing = glow ? .45f : 0;
+            list.Add(new JsonObject
+            {
+                ["name"] = name,
+                ["shader"] = "VRM/MToon",
+                ["renderQueue"] = mode == 0 ? 2000 : mode == 1 ? 2450 + cutouts++ : 3000 + clear++,
+                ["floatProperties"] = J(new Dictionary<string, float>
+                {
+                    ["_Cutoff"] = m["alphaCutoff"]?.GetValue<float>() ?? .5f, ["_BumpScale"] = 1, ["_ReceiveShadowRate"] = face || skin ? 0 : 1, ["_ShadingGradeRate"] = 1,
+                    ["_ShadeShift"] = skin ? -.25f : -.1f, ["_ShadeToony"] = .85f, ["_LightColorAttenuation"] = 0, ["_IndirectLightIntensity"] = .1f,
+                    ["_RimLightingMix"] = .6f, ["_RimFresnelPower"] = 5, ["_RimLift"] = 0,
+                    ["_OutlineWidth"] = skin ? .06f : .08f, ["_OutlineScaledMaxDistance"] = 1, ["_OutlineLightingMix"] = 1, ["_DebugMode"] = 0,
+                    ["_BlendMode"] = mode, ["_OutlineWidthMode"] = lined ? 1 : 0, ["_OutlineColorMode"] = 1, ["_CullMode"] = twoSided ? 0 : 2, ["_OutlineCullMode"] = 1,
+                    ["_SrcBlend"] = mode == 2 ? 5 : 1, ["_DstBlend"] = mode == 2 ? 10 : 0, ["_ZWrite"] = mode == 2 ? 0 : 1, ["_AlphaToMask"] = mode == 1 ? 1 : 0
+                }),
+                ["vectorProperties"] = J(new Dictionary<string, float[]>
+                {
+                    ["_Color"] = [tint[0], tint[1], tint[2], mode == 2 ? Math.Min(tint[3], opacity) : 1], ["_ShadeColor"] = shade,
+                    ["_MainTex"] = [0, 0, 1, 1], ["_ShadeTexture"] = [0, 0, 1, 1],
+                    ["_RimColor"] = face ? [0, 0, 0, 1] : [.12f, .11f, .14f, 1],
+                    ["_EmissionColor"] = [glowing, glowing, glowing, 1], ["_OutlineColor"] = skin ? [.45f, .2f, .2f, 1] : [.22f, .16f, .26f, 1]
+                }),
+                ["textureProperties"] = J(glow ? new Dictionary<string, int> { ["_MainTex"] = texture, ["_ShadeTexture"] = texture, ["_EmissionMap"] = texture }
+                    : new Dictionary<string, int> { ["_MainTex"] = texture, ["_ShadeTexture"] = texture }),
+                ["keywordMap"] = keywords,
+                ["tagMap"] = new JsonObject { ["RenderType"] = mode == 0 ? "Opaque" : mode == 1 ? "TransparentCutout" : "Transparent" }
+            });
+            m.AsObject().Remove("extras");
+            m["extensions"] = new JsonObject { ["KHR_materials_unlit"] = new JsonObject() };
+        }
+        return list;
+    }
+}

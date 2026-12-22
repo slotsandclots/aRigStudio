@@ -9,6 +9,9 @@ public static class GarmentGenerator
         var skinBody = rig.Parts.Find(p => p.Name == "skin_body");
         if (skinBody == null) return;
 
+        var fitted = FittedShoes.For(outfit.Shoes, m);
+        fitted?.ShapeFeet(skinBody);
+
         int triCount = skinBody.Indices.Length / 3;
         var culledTris = new bool[triCount];
         var sets = new RegionSets(m);
@@ -41,7 +44,7 @@ public static class GarmentGenerator
         // 6) Sheer Thigh-High Stockings or Socks (sheer PRESERVES skin underneath!)
         var legwear = outfit.Stockings ?? outfit.Socks;
         if (legwear != null)
-            BuildStockings(rig, skinBody, weldedNormals, culledTris, legwear, m, sets);
+            BuildStockings(rig, skinBody, weldedNormals, culledTris, legwear, m, sets, fitted);
 
         // 7) Patterned Asymmetrical Skirt / Pleated Skirt (+ modest dark under-shorts when no bodysuit!)
         if (outfit.Bottom is { } bottom)
@@ -53,7 +56,7 @@ public static class GarmentGenerator
 
         // 8) Sculpted Footwear (High-Heeled Pointed Pumps / Contoured Split-Wedge Platform Heels)
         if (outfit.Shoes is { } shoes)
-            BuildShoes(rig, skinBody, culledTris, shoes, m, sets);
+            BuildShoes(rig, skinBody, weldedNormals, culledTris, shoes, m, sets, fitted);
 
         // 9) Apply geometric under-skin culling to skin_body (opaque garments only)
         ApplyUnderSkinCulling(skinBody, culledTris);
@@ -728,7 +731,7 @@ public static class GarmentGenerator
             BuildWristShackles(rig, skin, m, spec);
     }
 
-    static void BuildStockings(Rig rig, Surface skin, V[] weldedNormals, bool[] culledTris, StockingsSpec spec, BodyMetrics m, RegionSets sets)
+    static void BuildStockings(Rig rig, Surface skin, V[] weldedNormals, bool[] culledTris, StockingsSpec spec, BodyMetrics m, RegionSets sets, FittedShoes? fitted)
     {
         bool sheer = spec.Type.Equals("sheer", StringComparison.OrdinalIgnoreCase);
         bool fishnet = spec.Type.Equals("fishnet", StringComparison.OrdinalIgnoreCase);
@@ -751,6 +754,8 @@ public static class GarmentGenerator
         float StockingSdf(int i, V v, V n)
         {
             float dTop = topY - v.Y;
+            // Run down inside a fitted shoe, and stop once it is out of sight.
+            if (fitted != null) return MathF.Min(dTop, 0.014f - fitted.Inside(v));
             if (fishnet)
             {
                 // Tuck fishnet smoothly into the pump collar without piercing lower shoe side wall (ankle/foot ONLY — never clip thighs!)
@@ -1074,7 +1079,7 @@ public static class GarmentGenerator
         }
     }
 
-    static void BuildShoes(Rig rig, Surface skin, bool[] culledTris, ShoesSpec spec, BodyMetrics m, RegionSets sets)
+    static void BuildShoes(Rig rig, Surface skin, V[] weldedNormals, bool[] culledTris, ShoesSpec spec, BodyMetrics m, RegionSets sets, FittedShoes? fitted)
     {
         int upperRgb = RecipeColor.Parse(spec.Color, 0x2D1848);
         int soleRgb = RecipeColor.Parse(spec.Sole, 0x1C1428);
@@ -1089,6 +1094,15 @@ public static class GarmentGenerator
         var accentMb = new MeshBuilder();
         var shackleBandMb = new MeshBuilder();
         var shackleMetalMb = new MeshBuilder();
+        bool isLoafer = spec.Type.Equals("loafer", StringComparison.OrdinalIgnoreCase);
+        Surface? fittedUpper = null;
+        if (fitted != null)
+        {
+            fittedUpper = ClipShellByContour(skin, weldedNormals, culledTris, "outfit_shoes", 0.0042f,
+                (i, v, n) => v.Y < m.AnkleY + 0.06f, (i, v, n) => fitted.Inside(v), 0.010f,
+                (v, n) => new Vector2(v.X, v.Z), upperRgb, new MaterialStyle())?.Surface;
+            if (fittedUpper != null) fitted.ShapeToes(fittedUpper);
+        }
 
         for (int side = -1; side <= 1; side += 2)
         {
@@ -1120,27 +1134,26 @@ public static class GarmentGenerator
             }
             else
             {
-                // Sleek High-Heeled Pointed Pumps with sculpted arched sole & slender curved stiletto heel!
-                AddArchedPumpSole(soleMb, cx, halfW, zHeel + 0.008f, zToe, yFloor, 0.009f, 0.044f, footB, toesB);
-                // Slender curved stiletto heel post + gleaming metallic tip grounded cleanly at y = 0.000f!
-                AddCurvedStilettoHeel(spec.AnkleShackles ? accentMb : upperMb, accentMb, new V(cx, 0.050f, zHeel + 0.020f), yFloor, 0.011f, 0.005f, footB);
-                // Sleek low-cut curved pointed vamp & contoured heel counter
-                AddContouredShoeUpper(upperMb, cx, halfW + 0.002f, zHeel, zToe, yFloor + 0.007f, MathF.Min(ankleP.Y - 0.005f, 0.068f), footB, toesB, pointed: true);
+                if (fittedUpper != null)
+                {
+                    fitted!.AddSole(soleMb, fittedUpper, left, footB, toesB, out V heel);
+                    if (!isLoafer)
+                        AddCurvedStilettoHeel(spec.AnkleShackles ? accentMb : soleMb, accentMb, heel, yFloor, 0.013f, 0.005f, footB);
+                }
                 if (spec.AnkleShackles)
                 {
                     // Crimson-and-silver cuffed ankle shackles + dangling silver D-ring (Lyra)
                     AddCuffedShackle(shackleBandMb, shackleMetalMb, new V(cx, ankleP.Y + 0.016f, ankleP.Z),
                         V.UnitX, V.UnitZ, V.UnitY, ankleR + 0.0038f, 0.028f, side, footB);
-                    // Crisp metallic silver toe-tip stiletto accent & vamp collar trim on white pumps!
-                    accentMb.AddCone(new V(cx, yFloor + 0.013f, zToe - 0.026f), new V(cx, yFloor + 0.010f, zToe + 0.003f), 0.012f, 10, toesB);
-                    accentMb.AddTorus(new V(cx, yFloor + 0.052f, zHeel + 0.018f), V.UnitX, V.UnitZ, halfW * 0.62f, 0.0026f, 18, 6, footB);
                 }
-                else if (!isStraplessStiletto)
+                else if (!isStraplessStiletto && !isLoafer)
                 {
                     // Snug slim ankle strap hugging measured ankle radius + delicate gold clasp (Celeste)
-                    float strapY = ankleP.Y + 0.004f;
-                    upperMb.AddTorus(new V(cx, strapY, ankleP.Z), V.UnitX, V.UnitZ, ankleR + 0.003f, 0.0035f, 22, 8, footB);
-                    accentMb.AddSphere(new V(cx + side * (ankleR + 0.0055f), strapY, ankleP.Z + 0.004f), 0.0048f, 0.0048f, 0.0040f, 6, 8, footB);
+                    float strapY = ankleP.Y + 0.014f;
+                    var strap = FittedBand.Leg(rig, m, strapY, left);
+                    FittedBand.AddStrap(upperMb, FittedBand.Leg(rig, m, strapY + 0.0045f, left), FittedBand.Leg(rig, m, strapY - 0.0045f, left), 0.0012f, 0.0022f, footB);
+                    if (strap.Found)
+                        accentMb.AddSphere(strap.At(side * 1.4f) + strap.Out(side * 1.4f) * 0.0035f, 0.0048f, 0.0048f, 0.0040f, 6, 8, footB);
                 }
             }
         }
@@ -1151,7 +1164,7 @@ public static class GarmentGenerator
         for (int t = 0; t < tCount; t++)
         {
             int ia = skin.Indices[t * 3], ib = skin.Indices[t * 3 + 1], ic = skin.Indices[t * 3 + 2];
-            if (BodyMetrics.BoneWeightSum(skin, ia, sets.Feet) > 0.6f &&
+            if (fitted == null && BodyMetrics.BoneWeightSum(skin, ia, sets.Feet) > 0.6f &&
                 BodyMetrics.BoneWeightSum(skin, ib, sets.Feet) > 0.6f &&
                 BodyMetrics.BoneWeightSum(skin, ic, sets.Feet) > 0.6f &&
                 skin.Vertices[ia].Y < cullMaxY && skin.Vertices[ib].Y < cullMaxY && skin.Vertices[ic].Y < cullMaxY)
@@ -1190,7 +1203,17 @@ public static class GarmentGenerator
             Outline = true
         };
 
-        rig.Parts.Add(upperMb.ToSurface("outfit_shoes", "Outfit", upperRgb, upperStyle, recomputeNormals: true));
+        if (fittedUpper != null)
+        {
+            fittedUpper.Style = upperStyle;
+            rig.Parts.Add(fittedUpper);
+        }
+        if (upperMb.Vertices.Count > 0)
+        {
+            var straps = upperMb.ToSurface(fittedUpper == null ? "outfit_shoes" : "outfit_shoe_straps", "Outfit", upperRgb, upperStyle, recomputeNormals: true);
+            if (fittedUpper != null) CopyNearestSkinWeights(straps, skin);
+            rig.Parts.Add(straps);
+        }
         rig.Parts.Add(soleMb.ToSurface("outfit_shoes_sole", "Outfit", soleRgb, soleStyle, recomputeNormals: true));
         if (accentMb.Vertices.Count > 0)
             rig.Parts.Add(accentMb.ToSurface("outfit_shoes_accent", "Outfit", accentRgb, metalStyle, recomputeNormals: true));

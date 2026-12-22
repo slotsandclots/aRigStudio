@@ -149,6 +149,7 @@
       "heightRight": 0.1
     },
     "shoes": {
+      "type": "loafer",
       "color": "#3a3d52",
       "sole": "#23242e"
     },

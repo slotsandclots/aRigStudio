@@ -502,6 +502,18 @@ public sealed partial class Session
                 break;
             case "export":
                 Count(1, 99, "export my-character.glb   (or: export my-character.glb for unreal)");
+                if (Path.GetExtension(w[1]).Equals(".vrm", StringComparison.OrdinalIgnoreCase) || rest.Contains(".vrm by ", StringComparison.OrdinalIgnoreCase) || rest.EndsWith(".vrm", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Everything after "by" is the author written inside the avatar file.
+                    int by = rest.IndexOf(".vrm by ", StringComparison.OrdinalIgnoreCase);
+                    string avatar = by < 0 ? rest : rest[..(by + 4)];
+                    if (!avatar.EndsWith(".vrm", StringComparison.OrdinalIgnoreCase)) throw Problem("Write it like this: export my-character.vrm   (or: export my-character.vrm by Studio Name)");
+                    Directory.CreateDirectory(Path.GetDirectoryName(PathOf(avatar))!);
+                    Scene.Write(PathOf(avatar), Export.Vrm(Scene, Rig, new VrmInfo(Path.GetFileNameWithoutExtension(avatar), by < 0 ? "aRigStudio" : rest[(by + 8)..].Trim())));
+                    Rig.Update(Scene);
+                    Say("Exported " + avatar + " as an avatar for VTuber programs");
+                    break;
+                }
                 // "for unreal" or "for unity" at the end picks that engine's bone names and merged materials.
                 var profile = ExportProfiles.Neutral;
                 if (w.Length >= 4 && w[^2].Equals("for", StringComparison.OrdinalIgnoreCase))

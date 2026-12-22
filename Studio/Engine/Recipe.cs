@@ -120,6 +120,8 @@ public sealed record FaceSpec
     public float Cheeks { get; set; }
     public float NoseDepth { get; set; }
     public float LipFullness { get; set; }
+    /// <summary>Resting mouth: 0 is level, 1 is a clear smile, below 0 turns the corners down.</summary>
+    public float Smile { get; set; } = .45f;
     public FaceSpec NeutralShape() => this with
     {
         EyeTilt = 0, EyeOpening = 0, JawWidth = 0, ChinLength = 0, ChinDepth = 0, ChinRoundness = 0,
@@ -135,6 +137,9 @@ public sealed class EyeSpec
 {
     public string Color { get; set; } = "#3AA0C8";
     public string? Highlight { get; set; }
+    /// <summary>Colour of the bright pool at the bottom of the iris. Left out, it is a paler eye colour.</summary>
+    public string? Glow { get; set; }
+    public float IrisSize { get; set; } = 1.12f;
 }
 
 public sealed class HairSpec
