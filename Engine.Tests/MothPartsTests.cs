@@ -5,9 +5,9 @@ namespace Studio.Tests;
 public class MothPartsTests
 {
     [Fact]
-    public void NyxWearsWingsThatStartAtHerBackAndSwing()
+    public void WingsStartAtTheBackAndSwing()
     {
-        var rig = CharacterBuilder.BuildByName("nyx");
+        var rig = CharacterBuilder.BuildByName("test-moth");
         var skin = rig.Parts.Single(p => p.Name == "skin_body");
         foreach (string root in new[] { "wing_fore_L_0", "wing_fore_R_0", "wing_hind_L_0", "wing_hind_R_0" })
             Assert.True(skin.Vertices.Min(v => V.Distance(v, rig.Rest[root])) < .03f, root);
@@ -19,9 +19,9 @@ public class MothPartsTests
     }
 
     [Fact]
-    public void LyraCarriesHerLyreClearOfHerBack()
+    public void LyreSitsClearOfTheBack()
     {
-        var rig = CharacterBuilder.BuildByName("lyra");
+        var rig = CharacterBuilder.BuildByName("test-lyre");
         var lyre = rig.Parts.Single(p => p.Name == "acc_lyre");
         var back = rig.Parts.Single(p => p.Name == "outfit_corset");
         float behind = back.Vertices.Where(v => MathF.Abs(v.X) < .05f).Min(v => v.Z);
@@ -30,8 +30,8 @@ public class MothPartsTests
     }
 
     [Theory]
-    [InlineData("celeste", "acc_moon_pin")]
-    [InlineData("lyra", "acc_sun_pin")]
+    [InlineData("test-moonpin", "acc_moon_pin")]
+    [InlineData("test-lyre", "acc_sun_pin")]
     public void HairPinsRestOnTheHair(string name, string part)
     {
         var rig = CharacterBuilder.BuildByName(name);
@@ -42,9 +42,9 @@ public class MothPartsTests
     }
 
     [Theory]
-    [InlineData("nyx")]
-    [InlineData("lyra")]
-    [InlineData("vesper")]
+    [InlineData("test-moth")]
+    [InlineData("test-lyre")]
+    [InlineData("test-fitted-belt")]
     public void SkirtCoversTheLapWhenSitting(string name)
     {
         var rig = CharacterBuilder.BuildByName(name);
@@ -61,5 +61,20 @@ public class MothPartsTests
             Assert.True(Top(skirt) > Top(skin), $"{name} thigh shows through {ahead * 100:0} cm along");
             Assert.True(Top(skirt) < Top(skin) + .10f, $"{name} skirt stands up {ahead * 100:0} cm along");
         }
+    }
+
+    [Fact]
+    public void FittedBeltAndInnerCapOnlyApplyWhenAskedFor()
+    {
+        Rig Build(bool on)
+        {
+            var recipe = CharacterRecipe.Load(CharacterRecipe.FindPath("test-fitted-belt"));
+            recipe.Hair.InnerCap = recipe.Outfit.Bottom!.FittedBelt = on;
+            return CharacterBuilder.Build(recipe);
+        }
+        Rig on = Build(true), off = Build(false);
+        V[] Points(Rig rig, string part) => rig.Parts.Single(p => p.Name == part).Vertices;
+        Assert.True(Points(on, "hair").Length > Points(off, "hair").Length);
+        Assert.True(Points(on, "outfit_hip_belt").Max(v => MathF.Abs(v.X)) > Points(off, "outfit_hip_belt").Max(v => MathF.Abs(v.X)) + .002f);
     }
 }

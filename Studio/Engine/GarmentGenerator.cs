@@ -950,6 +950,14 @@ public static class GarmentGenerator
                     if (flipWinding) nrm = -nrm;
 
                     float sideX = MathF.Sin(az);
+                    if (!spec.LapCover)
+                    {
+                        float legShare = Math.Clamp((vf - 0.18f) / 0.82f, 0f, 0.72f);
+                        float lW = legShare * Math.Clamp(sideX * 0.9f + 0.15f, 0f, 1f);
+                        float rW = legShare * Math.Clamp(-sideX * 0.9f + 0.15f, 0f, 1f);
+                        mb.AddVertex(pos, nrm, new Vector2(u, vf), hipsB, MathF.Max(0.18f, 1f - lW - rW), lThighB, lW, rThighB, rW);
+                        continue;
+                    }
                     // The lap stays covered in a chair because the skirt is drawn along by the shins:
                     // sitting carries them forward and up without turning them, which lays the cloth
                     // along the thighs. Turning with the thigh alone would stand it up like a shelf;
@@ -1081,8 +1089,8 @@ public static class GarmentGenerator
                     V at = p - new V(0, 0, m.BackSpineZ);
                     return MathF.Sqrt(at.X * at.X / (rx * rx) + at.Z * at.Z / (rz * rz));
                 }
-                float grow = under.Found ? MathF.Max(1f, Worn(under.At(az)) + 0.03f) : 1f, growLow = grow;
-                foreach (V p in outerMb.Vertices)
+                float grow = spec.FittedBelt && under.Found ? MathF.Max(1f, Worn(under.At(az)) + 0.03f) : 1f, growLow = grow;
+                if (spec.FittedBelt) foreach (V p in outerMb.Vertices)
                 {
                     if (p.Y < yCenter - beltH * 0.5f - 0.012f || MathF.Abs(MathF.IEEERemainder(MathF.Atan2(p.X / rx, (p.Z - m.BackSpineZ) / rz) - az, MathF.Tau)) > 0.14f) continue;
                     growLow = MathF.Max(growLow, Worn(p) + 0.025f);
@@ -1095,7 +1103,8 @@ public static class GarmentGenerator
 
                 if (s < bSegs && s % 3 == 0)
                 {
-                    V sp = (pTop + pBot) / 2 + dir * 0.0025f;
+                    V sp = spec.FittedBelt ? (pTop + pBot) / 2 + dir * 0.0025f
+                        : new(dir.X * (rx + 0.0055f), yCenter, m.BackSpineZ + dir.Z * (rz + 0.0055f));
                     studMb.AddSphere(sp, 0.0046f, 0.0046f, 0.0046f, 6, 8, hipsB);
                 }
             }
@@ -1104,7 +1113,8 @@ public static class GarmentGenerator
                 int i0 = bBase + s * 2;
                 beltMb.AddQuad(i0, i0 + 1, i0 + 3, i0 + 2);
             }
-            V bucklePos = (beltMb.Vertices[bBase] + beltMb.Vertices[bBase + 1]) / 2 + new V(0.012f, 0f, 0.004f);
+            V bucklePos = spec.FittedBelt ? (beltMb.Vertices[bBase] + beltMb.Vertices[bBase + 1]) / 2 + new V(0.012f, 0f, 0.004f)
+                : new(0.015f, topY - 0.010f, m.BackSpineZ + topRz + 0.013f);
             studMb.AddBox(bucklePos, new V(0.015f, 0.017f, 0.005f), V.UnitX, V.UnitY, V.UnitZ, hipsB);
 
             var beltStyle = new MaterialStyle { Roughness = 0.24f, Specular = 0.80f, Clearcoat = 0.72f, ClearcoatRoughness = 0.10f, Rim = 0.42f, ShadowTint = RecipeColor.Scale(beltRgb, 0.45f) };
