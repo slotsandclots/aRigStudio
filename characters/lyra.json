@@ -23,6 +23,8 @@
     "skinClearcoat": 0.32
   },
   "face": {
+    "own": { "eyeOpening": 0.35, "eyeTilt": 0.1, "chinLength": 0.1, "noseDepth": 0.2, "lipFullness": 0.35 },
+    "smile": 0.4,
     "eyes": {
       "color": "#68C4F2"
     },
@@ -144,7 +146,7 @@
     {
       "type": "blindfold",
       "color": "#161720",
-      "width": 0.046
+      "width": 0.062
     },
     {
       "type": "laceHeadband",

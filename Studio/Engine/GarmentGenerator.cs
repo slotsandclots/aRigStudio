@@ -9,6 +9,9 @@ public static class GarmentGenerator
         var skinBody = rig.Parts.Find(p => p.Name == "skin_body");
         if (skinBody == null) return;
 
+        var fitted = FittedShoes.For(outfit.Shoes, m);
+        fitted?.ShapeFeet(skinBody);
+
         int triCount = skinBody.Indices.Length / 3;
         var culledTris = new bool[triCount];
         var sets = new RegionSets(m);
@@ -41,7 +44,7 @@ public static class GarmentGenerator
         // 6) Sheer Thigh-High Stockings or Socks (sheer PRESERVES skin underneath!)
         var legwear = outfit.Stockings ?? outfit.Socks;
         if (legwear != null)
-            BuildStockings(rig, skinBody, weldedNormals, culledTris, legwear, m, sets);
+            BuildStockings(rig, skinBody, weldedNormals, culledTris, legwear, m, sets, fitted);
 
         // 7) Patterned Asymmetrical Skirt / Pleated Skirt (+ modest dark under-shorts when no bodysuit!)
         if (outfit.Bottom is { } bottom)
@@ -53,7 +56,7 @@ public static class GarmentGenerator
 
         // 8) Sculpted Footwear (High-Heeled Pointed Pumps / Contoured Split-Wedge Platform Heels)
         if (outfit.Shoes is { } shoes)
-            BuildShoes(rig, skinBody, culledTris, shoes, m, sets);
+            BuildShoes(rig, skinBody, weldedNormals, culledTris, shoes, m, sets, fitted);
 
         // 9) Apply geometric under-skin culling to skin_body (opaque garments only)
         ApplyUnderSkinCulling(skinBody, culledTris);
@@ -330,7 +333,7 @@ public static class GarmentGenerator
         float cleav = Math.Clamp(body.Cleavage, 0f, 1f);
         bool curvyBust = body.Bust >= 1.30f;
         // Deep anime plunge sweetheart neckline on curvy busts: reveals lush upper bust swell & center cleavage valley
-        // while cradling the full curved lower & mid bust (Asuna p8FzC, Karin pt7NO, Elf pvNJR)!
+        // while cradling the full curved lower & mid bust.
         float bustTop = curvyBust
             ? MathF.Min(m.UpperChestY + 0.056f, m.BustPeakY + 0.038f)
             : m.UpperChestY + 0.068f;
@@ -728,7 +731,7 @@ public static class GarmentGenerator
             BuildWristShackles(rig, skin, m, spec);
     }
 
-    static void BuildStockings(Rig rig, Surface skin, V[] weldedNormals, bool[] culledTris, StockingsSpec spec, BodyMetrics m, RegionSets sets)
+    static void BuildStockings(Rig rig, Surface skin, V[] weldedNormals, bool[] culledTris, StockingsSpec spec, BodyMetrics m, RegionSets sets, FittedShoes? fitted)
     {
         bool sheer = spec.Type.Equals("sheer", StringComparison.OrdinalIgnoreCase);
         bool fishnet = spec.Type.Equals("fishnet", StringComparison.OrdinalIgnoreCase);
@@ -751,6 +754,8 @@ public static class GarmentGenerator
         float StockingSdf(int i, V v, V n)
         {
             float dTop = topY - v.Y;
+            // Run down inside a fitted shoe, and stop once it is out of sight.
+            if (fitted != null) return MathF.Min(dTop, 0.014f - fitted.Inside(v));
             if (fishnet)
             {
                 // Tuck fishnet smoothly into the pump collar without piercing lower shoe side wall (ankle/foot ONLY — never clip thighs!)
@@ -1074,7 +1079,7 @@ public static class GarmentGenerator
         }
     }
 
-    static void BuildShoes(Rig rig, Surface skin, bool[] culledTris, ShoesSpec spec, BodyMetrics m, RegionSets sets)
+    static void BuildShoes(Rig rig, Surface skin, V[] weldedNormals, bool[] culledTris, ShoesSpec spec, BodyMetrics m, RegionSets sets, FittedShoes? fitted)
     {
         int upperRgb = RecipeColor.Parse(spec.Color, 0x2D1848);
         int soleRgb = RecipeColor.Parse(spec.Sole, 0x1C1428);
@@ -1089,6 +1094,15 @@ public static class GarmentGenerator
         var accentMb = new MeshBuilder();
         var shackleBandMb = new MeshBuilder();
         var shackleMetalMb = new MeshBuilder();
+        bool isLoafer = spec.Type.Equals("loafer", StringComparison.OrdinalIgnoreCase);
+        Surface? fittedUpper = null;
+        if (fitted != null)
+        {
+            fittedUpper = ClipShellByContour(skin, weldedNormals, culledTris, "outfit_shoes", 0.0042f,
+                (i, v, n) => v.Y < m.AnkleY + 0.06f, (i, v, n) => fitted.Inside(v), 0.010f,
+                (v, n) => new Vector2(v.X, v.Z), upperRgb, new MaterialStyle())?.Surface;
+            if (fittedUpper != null) fitted.ShapeToes(fittedUpper);
+        }
 
         for (int side = -1; side <= 1; side += 2)
         {
@@ -1120,27 +1134,26 @@ public static class GarmentGenerator
             }
             else
             {
-                // Sleek High-Heeled Pointed Pumps with sculpted arched sole & slender curved stiletto heel!
-                AddArchedPumpSole(soleMb, cx, halfW, zHeel + 0.008f, zToe, yFloor, 0.009f, 0.044f, footB, toesB);
-                // Slender curved stiletto heel post + gleaming metallic tip grounded cleanly at y = 0.000f!
-                AddCurvedStilettoHeel(spec.AnkleShackles ? accentMb : upperMb, accentMb, new V(cx, 0.050f, zHeel + 0.020f), yFloor, 0.011f, 0.005f, footB);
-                // Sleek low-cut curved pointed vamp & contoured heel counter
-                AddContouredShoeUpper(upperMb, cx, halfW + 0.002f, zHeel, zToe, yFloor + 0.007f, MathF.Min(ankleP.Y - 0.005f, 0.068f), footB, toesB, pointed: true);
+                if (fittedUpper != null)
+                {
+                    fitted!.AddSole(soleMb, fittedUpper, left, footB, toesB, out V heel);
+                    if (!isLoafer)
+                        AddCurvedStilettoHeel(spec.AnkleShackles ? accentMb : soleMb, accentMb, heel, yFloor, 0.013f, 0.005f, footB);
+                }
                 if (spec.AnkleShackles)
                 {
                     // Crimson-and-silver cuffed ankle shackles + dangling silver D-ring (Lyra)
                     AddCuffedShackle(shackleBandMb, shackleMetalMb, new V(cx, ankleP.Y + 0.016f, ankleP.Z),
                         V.UnitX, V.UnitZ, V.UnitY, ankleR + 0.0038f, 0.028f, side, footB);
-                    // Crisp metallic silver toe-tip stiletto accent & vamp collar trim on white pumps!
-                    accentMb.AddCone(new V(cx, yFloor + 0.013f, zToe - 0.026f), new V(cx, yFloor + 0.010f, zToe + 0.003f), 0.012f, 10, toesB);
-                    accentMb.AddTorus(new V(cx, yFloor + 0.052f, zHeel + 0.018f), V.UnitX, V.UnitZ, halfW * 0.62f, 0.0026f, 18, 6, footB);
                 }
-                else if (!isStraplessStiletto)
+                else if (!isStraplessStiletto && !isLoafer)
                 {
                     // Snug slim ankle strap hugging measured ankle radius + delicate gold clasp (Celeste)
-                    float strapY = ankleP.Y + 0.004f;
-                    upperMb.AddTorus(new V(cx, strapY, ankleP.Z), V.UnitX, V.UnitZ, ankleR + 0.003f, 0.0035f, 22, 8, footB);
-                    accentMb.AddSphere(new V(cx + side * (ankleR + 0.0055f), strapY, ankleP.Z + 0.004f), 0.0048f, 0.0048f, 0.0040f, 6, 8, footB);
+                    float strapY = ankleP.Y + 0.014f;
+                    var strap = FittedBand.Leg(rig, m, strapY, left);
+                    FittedBand.AddStrap(upperMb, FittedBand.Leg(rig, m, strapY + 0.0045f, left), FittedBand.Leg(rig, m, strapY - 0.0045f, left), 0.0012f, 0.0022f, footB);
+                    if (strap.Found)
+                        accentMb.AddSphere(strap.At(side * 1.4f) + strap.Out(side * 1.4f) * 0.0035f, 0.0048f, 0.0048f, 0.0040f, 6, 8, footB);
                 }
             }
         }
@@ -1151,7 +1164,7 @@ public static class GarmentGenerator
         for (int t = 0; t < tCount; t++)
         {
             int ia = skin.Indices[t * 3], ib = skin.Indices[t * 3 + 1], ic = skin.Indices[t * 3 + 2];
-            if (BodyMetrics.BoneWeightSum(skin, ia, sets.Feet) > 0.6f &&
+            if (fitted == null && BodyMetrics.BoneWeightSum(skin, ia, sets.Feet) > 0.6f &&
                 BodyMetrics.BoneWeightSum(skin, ib, sets.Feet) > 0.6f &&
                 BodyMetrics.BoneWeightSum(skin, ic, sets.Feet) > 0.6f &&
                 skin.Vertices[ia].Y < cullMaxY && skin.Vertices[ib].Y < cullMaxY && skin.Vertices[ic].Y < cullMaxY)
@@ -1190,7 +1203,17 @@ public static class GarmentGenerator
             Outline = true
         };
 
-        rig.Parts.Add(upperMb.ToSurface("outfit_shoes", "Outfit", upperRgb, upperStyle, recomputeNormals: true));
+        if (fittedUpper != null)
+        {
+            fittedUpper.Style = upperStyle;
+            rig.Parts.Add(fittedUpper);
+        }
+        if (upperMb.Vertices.Count > 0)
+        {
+            var straps = upperMb.ToSurface(fittedUpper == null ? "outfit_shoes" : "outfit_shoe_straps", "Outfit", upperRgb, upperStyle, recomputeNormals: true);
+            if (fittedUpper != null) CopyNearestSkinWeights(straps, skin);
+            rig.Parts.Add(straps);
+        }
         rig.Parts.Add(soleMb.ToSurface("outfit_shoes_sole", "Outfit", soleRgb, soleStyle, recomputeNormals: true));
         if (accentMb.Vertices.Count > 0)
             rig.Parts.Add(accentMb.ToSurface("outfit_shoes_accent", "Outfit", accentRgb, metalStyle, recomputeNormals: true));
@@ -1262,39 +1285,6 @@ public static class GarmentGenerator
         int f0 = baseV, l0 = baseV + segs * 6;
         mb.AddQuad(f0 + 0, f0 + 1, f0 + 3, f0 + 4);
         mb.AddQuad(l0 + 1, l0 + 0, l0 + 4, l0 + 3);
-    }
-
-    static void AddArchedPumpSole(MeshBuilder mb, float cx, float halfW, float zHeel, float zToe, float yFloor, float thick, float heelSeatY, int footB, int toesB)
-    {
-        const int segs = 16;
-        int baseV = mb.Vertices.Count;
-        for (int i = 0; i <= segs; i++)
-        {
-            float f = (float)i / segs;
-            float z = float.Lerp(zHeel, zToe, f);
-            // Sleek designer pointed pump silhouette
-            float wProf = f < 0.20f ? 0.58f + 0.14f * (f / 0.20f)
-                : f < 0.55f ? float.Lerp(0.72f, 0.96f, (f - 0.20f) / 0.35f)
-                : MathF.Pow(1f - (f - 0.55f) / 0.45f, 0.72f) * 0.96f;
-            float w = MathF.Max(0.004f, halfW * wProf);
-            // Graceful arched sole rising from forefoot floor contact (f>=0.52) back up to heel seat!
-            float arch = f < 0.52f ? heelSeatY * MathF.Pow(1f - f / 0.52f, 1.45f) : 0f;
-            float yBot = yFloor + arch;
-            float yTop = yBot + thick;
-            float tw = Math.Clamp((f - 0.48f) / 0.44f, 0f, 1f);
-            mb.AddVertex(new V(cx - w, yTop, z), V.UnitY, new Vector2(0, f), footB, 1f - tw, toesB, tw);
-            mb.AddVertex(new V(cx + w, yTop, z), V.UnitY, new Vector2(1, f), footB, 1f - tw, toesB, tw);
-            mb.AddVertex(new V(cx - w, yBot, z), -V.UnitY, new Vector2(0, f), footB, 1f - tw, toesB, tw);
-            mb.AddVertex(new V(cx + w, yBot, z), -V.UnitY, new Vector2(1, f), footB, 1f - tw, toesB, tw);
-        }
-        for (int i = 0; i < segs; i++)
-        {
-            int a = baseV + i * 4, b = a + 4;
-            mb.AddQuad(a, b, b + 1, a + 1);
-            mb.AddQuad(a + 2, a + 3, b + 3, b + 2);
-            mb.AddQuad(a, a + 2, b + 2, b);
-            mb.AddQuad(a + 1, b + 1, b + 3, a + 3);
-        }
     }
 
     static void AddCurvedStilettoHeel(MeshBuilder upperMb, MeshBuilder tipMb, V topCenter, float yFloor, float rTop, float rBot, int footB)
@@ -1443,8 +1433,8 @@ public static class GarmentGenerator
                 int b = a + stride;
                 int c = b + 1;
                 int d = a + 1;
-                if (sideSign > 0) mb.AddQuad(a, b, c, d);
-                else mb.AddQuad(a, d, c, b);
+                if (sideSign > 0) mb.AddQuad(a, d, c, b);
+                else mb.AddQuad(a, b, c, d);
             }
     }
 
@@ -1950,6 +1940,27 @@ public static class GarmentGenerator
         rig.Parts.Add(gromSurf);
     }
 
+    /// <summary>The outermost skin met on the way from a middle point toward another.</summary>
+    static SurfaceHit OuterSurface(Surface mesh, V middle, V toward)
+    {
+        V dir = V.Normalize(toward - middle);
+        float best = 0;
+        V normal = dir;
+        for (int i = 0; i < mesh.Indices.Length; i += 3)
+        {
+            int ia = mesh.Indices[i], ib = mesh.Indices[i + 1], ic = mesh.Indices[i + 2];
+            V a = mesh.Vertices[ia], ab = mesh.Vertices[ib] - a, ac = mesh.Vertices[ic] - a, h = V.Cross(dir, ac);
+            float det = V.Dot(ab, h);
+            if (MathF.Abs(det) < 1e-12f) continue;
+            V s = middle - a, q = V.Cross(s, ab);
+            float u = V.Dot(s, h) / det, v = V.Dot(dir, q) / det, t = V.Dot(ac, q) / det;
+            if (u < 0 || v < 0 || u + v > 1 || t <= best || t > .15f) continue; // Farther than this is the head.
+            best = t;
+            normal = V.Normalize(mesh.Normals[ia] * (1 - u - v) + mesh.Normals[ib] * u + mesh.Normals[ic] * v);
+        }
+        return best > 0 ? new SurfaceHit(middle + dir * best, normal, 0) : ProjectOntoSurface(mesh, toward);
+    }
+
     static void BuildTacticalHarness(Rig rig, Surface suit, Surface skin, V[] weldedNormals, BodyMetrics m, BodysuitSpec spec, RegionSets sets, float bustTop)
     {
         int strapRgb = RecipeColor.Parse(spec.HarnessColor, 0x161720);
@@ -1963,9 +1974,9 @@ public static class GarmentGenerator
         int hips = m.BoneIdx("hips");
 
         // Helper: project a strap curve tightly onto target surface (+offset) so straps NEVER hover in mid-air!
-        void AddSurfaceStrap(Surface targetSurf, V[] guidePts, float width, float thick, float surfOffset, int bStart, int bEnd)
+        void AddSurfaceStrap(Surface targetSurf, V[] guidePts, float width, float thick, float surfOffset, int bStart, int bEnd, V? over = null)
         {
-            const int segs = 14;
+            int segs = over == null ? 14 : 32;
             var pts = new V[segs + 1];
             var nrms = new V[segs + 1];
             for (int i = 0; i <= segs; i++)
@@ -1974,8 +1985,10 @@ public static class GarmentGenerator
                 float f = t * (guidePts.Length - 1);
                 int idx = Math.Min(guidePts.Length - 2, (int)MathF.Floor(f));
                 V raw = V.Lerp(guidePts[idx], guidePts[idx + 1], f - idx);
-                var hit = ProjectOntoSurface(targetSurf, raw);
+                var hit = over is { } middle ? OuterSurface(targetSurf, middle with { X = raw.X }, raw) : ProjectOntoSurface(targetSurf, raw);
                 pts[i] = hit.Point + hit.Normal * surfOffset;
+                // A strap over the shoulder starts on its ring, which stands off the skin.
+                if (over != null) pts[i] = V.Lerp(raw, pts[i], Math.Clamp(i / 4f, 0f, 1f));
                 nrms[i] = hit.Normal;
             }
             for (int i = 1; i < segs; i++)
@@ -2032,15 +2045,20 @@ public static class GarmentGenerator
         for (int side = -1; side <= 1; side += 2)
         {
             // Upper collarbone halter strap projected cleanly onto skin_body over collarbone to upper back!
-            float shX = side * (m.ArmStartX * 0.44f);
+            float shX = side * (m.ArmStartX * 0.66f);
             V p0 = sternumRing + sRight * (side * 0.011f) + sUp * 0.008f;
             V p1 = new(shX * 0.80f, float.Lerp(ringY, m.NeckY, 0.55f), m.BustFrontZ + 0.02f);
-            V p2 = new(shX, m.NeckY + 0.008f, m.BackSpineZ + 0.018f);
-            V p3 = new(side * 0.042f, m.UpperChestY + 0.036f, m.BackSpineZ - 0.095f);
-            AddSurfaceStrap(skin, [p0, p1, p2, p3], 0.012f, 0.0034f, 0.0040f, uChest, chest);
+            // Measured outward from the middle of the shoulder, so the strap goes over it and down
+            // the back into the suit. The nearest skin to a point inside would jump front to back.
+            V middle = new(0, m.UpperChestY + 0.030f, m.BackSpineZ + 0.010f);
+            V p2 = new(shX, middle.Y + 0.20f, middle.Z + 0.03f);
+            V p3 = new(side * 0.060f, middle.Y + 0.08f, middle.Z - 0.20f);
+            V p4 = new(side * 0.046f, m.UpperChestY - 0.004f, middle.Z - 0.20f);
+            AddSurfaceStrap(skin, [p0, p1, p2, p3, p4], 0.012f, 0.0034f, 0.0040f, uChest, chest, middle);
 
             // Sleek surface-tangent silver adjuster buckle flush on collarbone strap (NO horizontal sticking-up tab!)
-            var bHit = ProjectOntoSurface(skin, V.Lerp(p0, p1, 0.56f));
+            V bAt = V.Lerp(p0, p1, 0.56f);
+            var bHit = OuterSurface(skin, middle with { X = bAt.X }, bAt);
             V bTang = V.Normalize(p1 - p0);
             AddSurfaceBuckle(bHit.Point + bHit.Normal * 0.0056f, bTang, bHit.Normal, 0.0085f, 0.0060f, 0.0022f, uChest);
 

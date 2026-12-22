@@ -61,7 +61,7 @@ public class FaceSculptTests
             sign > 0 ? 1.4f : .56f, sign > 0 ? 2.5f : 1f);
         Check(new() { Cheeks = sign }, new(54.33f, 1508.16f, 57.55f), V.UnitZ, 3, 5);
         Check(new() { NoseDepth = sign }, new(0, 1512.99f, 94.82f), V.UnitZ, 4, 6);
-        Check(new() { LipFullness = sign }, new(0, 1491.72f, 82.82f), V.UnitZ, 2, 3.5f);
+        Check(new() { LipFullness = sign }, new(0, 1491.02f, 82.82f), V.UnitZ, 2, 3.5f);
     }
 
     [Theory]

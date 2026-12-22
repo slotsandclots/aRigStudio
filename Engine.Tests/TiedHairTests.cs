@@ -33,7 +33,7 @@ public class TiedHairTests
     [Theory]
     [InlineData("nyx", "pony_")]
     [InlineData("lyra", "twintail_")]
-    public void SideLocksStayWithTheHeadAndLongEndsFollowTheirTails(string name, string prefix)
+    public void SideLocksSwingApartFromTheTailsAndLongEndsFollowTheirTails(string name, string prefix)
     {
         var rig = CharacterBuilder.BuildByName(name);
         var m = BodyMetrics.Measure(rig);
@@ -51,8 +51,10 @@ public class TiedHairTests
             if (p.Y < -m.SkullRy && p.Z > 0.5f * m.SkullRz && MathF.Abs(p.X) < 1.5f * m.SkullRx)
             {
                 sides.Add(Math.Sign(p.X));
-                Assert.Equal(head, (int)hair.Bones[4 * i]);
-                Assert.Equal(1f, hair.Weights[4 * i], 0.001f);
+                // They swing on their own joints, never on the tails'.
+                for (int j = 4 * i; j < 4 * i + 4; j++)
+                    Assert.True(hair.Weights[j] < 0.001f || hair.Bones[j] == head ||
+                        rig.Base[hair.Bones[j]].Name.StartsWith(p.X > 0 ? "hair_side_L" : "hair_side_R", StringComparison.Ordinal));
             }
 
             // Only the long tails reach this far down. Check each strand tip

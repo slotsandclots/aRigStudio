@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 namespace Studio;
 
-public static class Export
+public static partial class Export
 {
     static readonly byte[] PngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
     static readonly uint[] PngCrc = Enumerable.Range(0, 256).Select(n =>

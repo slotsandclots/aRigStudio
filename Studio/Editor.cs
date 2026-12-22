@@ -284,12 +284,23 @@ public partial class Editor : Window
         var d = new SaveFileDialog
         {
             Title = "Export character: choose where it is going under \"Save as type\"",
-            Filter = string.Join("|", ExportProfiles.All.Select(p => "For " + p.Label + " (*.glb)|*.glb")),
+            Filter = string.Join("|", ExportProfiles.All.Select(p => "For " + p.Label + " (*.glb)|*.glb")
+                .Append("For VTuber programs (*.vrm)|*.vrm")),
             FilterIndex = exportProfile + 1,
             FileName = file == null ? CharacterLabel : Path.GetFileNameWithoutExtension(file)
         };
         if (d.ShowDialog() != true) return;
-        exportProfile = Math.Clamp(d.FilterIndex - 1, 0, ExportProfiles.All.Length - 1);
+        exportProfile = Math.Clamp(d.FilterIndex - 1, 0, ExportProfiles.All.Length);
+        if (exportProfile == ExportProfiles.All.Length)
+        {
+            try
+            {
+                Scene.Write(d.FileName, Export.Vrm(scene, rig, new VrmInfo(Path.GetFileNameWithoutExtension(d.FileName), "aRigStudio")));
+                Say("Exported " + d.FileName + " for VTuber programs. It has eye, mouth and face tracking shapes and moving hair.");
+            }
+            catch (InvalidOperationException ex) { MessageBox.Show(this, ex.Message, "Could not export for VTuber programs"); }
+            return;
+        }
         var profile = ExportProfiles.All[exportProfile];
         Scene.Write(d.FileName, Export.Glb(scene, rig, profile, groupMaterials: rig.Procedural && profile.MergeMaterials));
         Say("Exported " + d.FileName + " for " + profile.Label + ". To change that, export again and use \"Save as type\".");

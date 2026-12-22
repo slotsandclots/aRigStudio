@@ -154,7 +154,9 @@ public static class AccessoryGenerator
             float t = (float)i / bSegs;
             float ang = float.Lerp(-MathF.PI * 0.48f, MathF.PI * 0.48f, t);
             V dir = new(MathF.Sin(ang), MathF.Cos(ang), 0f);
-            float rx = m.SkullRx + 0.022f, ry = m.SkullRy + 0.020f;
+            // The ends dive under the hair instead of hanging loose beside it.
+            float tuck = 0.034f * MathF.Pow(Math.Clamp((MathF.Abs(t - 0.5f) - 0.26f) / 0.24f, 0f, 1f), 1.5f);
+            float rx = m.SkullRx + 0.022f - tuck, ry = m.SkullRy + 0.020f - tuck;
             V c = bandCenter + new V(dir.X * rx, dir.Y * ry, 0f);
             outerMb.AddVertex(c + new V(0, 0, 0.008f), dir, new Vector2(t, 0), headB);
             outerMb.AddVertex(c - new V(0, 0, 0.008f), dir, new Vector2(t, 1), headB);
@@ -427,11 +429,11 @@ public static class AccessoryGenerator
         float totalLen = Math.Clamp(spec.Length, 0.55f, 1.15f);
         float baseR = Math.Clamp(spec.Radius, 0.011f, 0.024f);
 
-        // Sinuous S-curve tail launching cleanly BELOW & BEHIND the asymmetrical skirt hem (ZERO fabric piercing!)
-        // Exits well beneath the back-left skirt fold and sweeps gracefully out past the right calf (-X)!
-        V p0 = new(0f, m.HipsY - 0.175f, m.BackSpineZ - m.HipRadiusX - 0.082f);
-        V p1 = new(-0.09f, m.HipsY - 0.43f, m.BackSpineZ - 0.41f);
-        V p2 = new(-0.31f, m.HipsY - 0.48f, m.BackSpineZ - 0.24f);
+        // The tail grows from the base of the spine, out through the back of the skirt near its
+        // waist, then drops behind the hem and curls round past the right calf (-X).
+        V p0 = new(0f, m.HipsY + 0.005f, m.BackSpineZ - 0.085f);
+        V p1 = new(-0.05f, m.HipsY - 0.02f, m.BackSpineZ - 0.62f);
+        V p2 = new(-0.36f, m.HipsY - 0.74f, m.BackSpineZ - 0.34f);
         V p3 = new(-0.40f, m.HipsY - 0.28f, m.BackSpineZ + 0.06f);
 
         // Scale curve span gently toward totalLen
@@ -546,16 +548,15 @@ public static class AccessoryGenerator
         int goldRgb = RecipeColor.Parse(spec.MetalColor ?? spec.TrimColor, 0xF0C869);
 
         float cy = neckP.Y + 0.032f;
-        float r = m.NeckRadius + 0.0028f;
-        V center = new(0f, cy, neckP.Z + 0.004f);
+        var ring = FittedBand.Neck(rig, m, cy);
 
         // Velvet choker band
         var chokerMb = new MeshBuilder();
-        AddCylinderBand(chokerMb, center, r, r, 0.016f, 0.0035f, 28, neckB);
+        AddNeckStrap(chokerMb, rig, m, cy, 0.016f, 0.0026f, neckB);
 
         // 3D Sculpted Double-Loop Ribbon Bow + Two Flared Ribbon Tails at front throat
         var bowMb = new MeshBuilder();
-        V front = center + new V(0f, -0.004f, r + 0.009f);
+        V front = ring.At(0) + new V(0f, -0.004f, 0.011f);
         for (int side = -1; side <= 1; side += 2)
         {
             // Sculpted puffed bow wing (tapered ribbon loop)
@@ -591,11 +592,10 @@ public static class AccessoryGenerator
         int metalRgb = RecipeColor.Parse(spec.MetalColor ?? spec.AccentColor, 0xD9B566);
 
         float cy = neckP.Y + 0.032f;
-        float r = m.NeckRadius + 0.0030f;
-        V center = new(0f, cy, neckP.Z + 0.004f);
+        var ring = FittedBand.Neck(rig, m, cy);
 
         var bandMb = new MeshBuilder();
-        AddCylinderBand(bandMb, center, r, r, 0.018f, 0.004f, 28, neckB);
+        AddNeckStrap(bandMb, rig, m, cy, 0.018f, 0.0028f, neckB);
 
         var metalMb = new MeshBuilder();
         int spikes = Math.Clamp(spec.Studs > 0 ? spec.Studs : 8, 6, 14);
@@ -603,12 +603,12 @@ public static class AccessoryGenerator
         {
             float a = MathF.Tau * i / spikes;
             if (MathF.Abs(MathF.Sin(a)) < 0.22f && MathF.Cos(a) > 0.8f) continue; // leave front center for O-ring
-            V dir = new(MathF.Sin(a), 0f, MathF.Cos(a));
-            V bPos = center + dir * (r + 0.003f);
+            V dir = ring.Out(a);
+            V bPos = ring.At(a) + dir * 0.003f;
             metalMb.AddCone(bPos, bPos + dir * 0.011f, 0.0038f, 6, neckB);
         }
         // Dangling front brass O-ring & stud mount
-        V ringTop = center + new V(0f, -0.002f, r + 0.006f);
+        V ringTop = ring.At(0) + new V(0f, -0.002f, 0.007f);
         metalMb.AddSphere(ringTop, 0.0045f, 0.0045f, 0.0045f, 6, 8, neckB);
         metalMb.AddTorus(ringTop + new V(0f, -0.014f, 0.005f), V.UnitX, V.UnitY, 0.013f, 0.0028f, 20, 8, neckB);
 
@@ -792,41 +792,71 @@ public static class AccessoryGenerator
         }
     }
 
+    static void AddNeckStrap(MeshBuilder mb, Rig rig, BodyMetrics m, float y, float height, float thick, int bone) =>
+        FittedBand.AddStrap(mb, FittedBand.Neck(rig, m, y + height / 2), FittedBand.Neck(rig, m, y - height / 2), 0.0008f, thick, bone);
+
     static void BuildBandAccessory(Rig rig, AccessorySpec spec, BodyMetrics m, int idx)
     {
-        int rgb = RecipeColor.Parse(spec.Color, 0x23242E);
         string on = (spec.On ?? "").ToLowerInvariant();
+        float width = Math.Clamp(spec.Width, 0.006f, 0.04f), thick = Math.Clamp(spec.Thickness * 0.5f, 0.002f, 0.005f);
+        // Accept the older recipes, where a leg band could name no side and meant both.
+        bool?[] sides = on == "leg" && string.IsNullOrWhiteSpace(spec.Side) ? [true, false]
+            : [!string.Equals(spec.Side, "right", StringComparison.OrdinalIgnoreCase)];
+        var skin = rig.Parts.Find(p => p.Name == "skin_body");
         var mb = new MeshBuilder();
-        int bone;
-        V center;
-        float rx, rz;
+        var metal = new MeshBuilder();
+        foreach (bool? side in sides)
+        {
+            bool left = side == true;
+            int bone;
+            float y;
+            FittedBand Ring(float at) => on switch
+            {
+                "neck" => FittedBand.Neck(rig, m, at),
+                "torso" => FittedBand.Torso(rig, m, at),
+                _ => FittedBand.Leg(rig, m, at, left)
+            };
+            if (on == "neck") (bone, y) = (m.BoneIdx("neck"), m.Bone("neck").Y + 0.026f);
+            else if (on == "torso") (bone, y) = (m.BoneIdx("hips"), float.Lerp(m.HipsY - 0.02f, m.UpperChestY, Math.Clamp(spec.At, 0.1f, 0.9f)));
+            else
+            {
+                bone = m.BoneIdx(left ? "leftUpperLeg" : "rightUpperLeg");
+                float hip = m.Bone("leftUpperLeg").Y - 0.06f;
+                y = float.Lerp(hip, m.AnkleY + 0.03f, Math.Clamp(spec.At, 0.02f, 1f));
+            }
+            if (!FittedBand.AddStrap(mb, Ring(y + width / 2), Ring(y - width / 2), 0.0012f, thick, bone)) continue;
 
-        if (on == "neck")
-        {
-            bone = m.BoneIdx("neck");
-            V np = m.Bone("neck");
-            center = new(0, np.Y + 0.02f, np.Z + 0.006f);
-            rx = rz = m.NeckRadius + 0.004f;
+            var ring = Ring(y);
+            float lift = 0.0012f + thick;
+            for (int s = 0; s < spec.Studs; s++)
+            {
+                float a = MathF.Tau * (s + 0.5f) / spec.Studs;
+                metal.AddSphere(ring.At(a) + ring.Out(a) * lift, 0.0036f, 0.0036f, 0.0036f, 6, 8, bone);
+            }
+            if (spec.Buckle != null)
+            {
+                V c = ring.At(0) + ring.Out(0) * (lift + 0.0015f);
+                float h = width * 0.5f + 0.004f, w = h * 1.15f;
+                foreach (int e in new[] { -1, 1 })
+                {
+                    metal.AddBox(c + new V(0, e * h, 0), new V(w + 0.0015f, 0.0018f, 0.002f), V.UnitX, V.UnitY, V.UnitZ, bone);
+                    metal.AddBox(c + new V(e * w, 0, 0), new V(0.0018f, h, 0.002f), V.UnitX, V.UnitY, V.UnitZ, bone);
+                }
+                metal.AddBox(c + new V(w * 0.45f, 0, 0.001f), new V(w * 0.6f, 0.0014f, 0.0014f), V.UnitX, V.UnitY, V.UnitZ, bone);
+            }
         }
-        else if (on == "torso")
-        {
-            bone = m.BoneIdx("hips");
-            float y = float.Lerp(m.HipsY - 0.02f, m.UpperChestY, Math.Clamp(spec.At, 0.1f, 0.9f));
-            center = new(0, y, m.BackSpineZ);
-            rx = float.Lerp(m.HipRadiusX, m.WaistRadiusX, Math.Clamp(spec.At, 0f, 1f)) + 0.012f;
-            rz = rx * 0.82f;
-        }
-        else
-        {
-            bool left = !string.Equals(spec.Side, "right", StringComparison.OrdinalIgnoreCase);
-            bone = m.BoneIdx(left ? "leftUpperLeg" : "rightUpperLeg");
-            center = V.Lerp(m.Bone(left ? "leftUpperLeg" : "rightUpperLeg"), m.Bone(left ? "leftLowerLeg" : "rightLowerLeg"), Math.Clamp(spec.At, 0.1f, 0.9f));
-            rx = rz = m.ThighRadius + 0.005f;
-        }
+        if (mb.Vertices.Count == 0) return;
+        Add(mb, $"acc_band_{idx}", RecipeColor.Parse(spec.Color, 0x23242E), new MaterialStyle { Roughness = 0.32f, Specular = 0.65f, Rim = 0.35f }, true);
+        if (metal.Vertices.Count > 0)
+            Add(metal, $"acc_band_{idx}_metal", RecipeColor.Parse(spec.Buckle ?? spec.StudColor, 0xE9C46A),
+                new MaterialStyle { Roughness = 0.18f, Specular = 1f, Metallic = 0.92f, Rim = 0.55f }, false);
 
-        AddCylinderBand(mb, center, rx, rz, Math.Clamp(spec.Width, 0.006f, 0.04f), Math.Clamp(spec.Thickness, 0.003f, 0.015f), 28, bone);
-        var style = new MaterialStyle { Roughness = 0.32f, Specular = 0.65f, Rim = 0.35f };
-        rig.Parts.Add(mb.ToSurface($"acc_band_{idx}", "Accessories", rgb, style, recomputeNormals: true));
+        void Add(MeshBuilder part, string name, int rgb, MaterialStyle style, bool smooth)
+        {
+            var surface = part.ToSurface(name, "Accessories", rgb, style, recomputeNormals: smooth);
+            if (skin != null) CopyNearestWeights(surface, skin);
+            rig.Parts.Add(surface);
+        }
     }
 
     // ---- Sculpted Geometry Primitives ----
@@ -861,13 +891,14 @@ public static class AccessoryGenerator
 
     static void AddBowLoop(MeshBuilder mb, V center, float sideSign, float len, float height, float depth, int bone)
     {
-        const int uSegs = 10, vSegs = 8;
+        const int uSegs = 16, vSegs = 10;
         int baseV = mb.Vertices.Count;
         for (int i = 0; i <= uSegs; i++)
         {
             float u = (float)i / uSegs; // 0 = knot, 1 = outer loop tip
             float x = sideSign * u * len;
-            float hHalf = height * 0.5f * (0.28f + 0.72f * MathF.Sin(u * MathF.PI * 0.75f + 0.1f));
+            float hHalf = height * 0.5f * (0.28f + 0.72f * MathF.Sin(u * MathF.PI * 0.75f + 0.1f))
+                * MathF.Sqrt(MathF.Max(0.0025f, 1f - MathF.Pow(u, 7f))); // Close the end in a soft curve.
             float zOff = depth * MathF.Sin(u * MathF.PI);
             for (int j = 0; j <= vSegs; j++)
             {
@@ -1022,12 +1053,11 @@ public static class AccessoryGenerator
         int pinRgb = RecipeColor.Parse(spec.MetalColor ?? spec.TrimColor, 0xDCE4EE);
 
         float cy = neckP.Y + 0.028f;
-        float r = m.NeckRadius + 0.0038f;
-        V center = new(0f, cy, neckP.Z + 0.004f);
+        var ring = FittedBand.Neck(rig, m, cy + 0.005f);
 
         // Crisp detached white shirt collar band + two turned-down pointed collar wings!
         var collarMb = new MeshBuilder();
-        AddCylinderBand(collarMb, center + new V(0f, 0.005f, 0f), r, r, 0.022f, 0.0042f, 28, neckB);
+        AddNeckStrap(collarMb, rig, m, cy + 0.005f, 0.022f, 0.003f, neckB);
 
         for (int side = -1; side <= 1; side += 2)
         {
@@ -1038,11 +1068,12 @@ public static class AccessoryGenerator
             {
                 float t = (float)i / segs; // 0 = front notch, 1 = side/back neck
                 float ang = side * float.Lerp(0.18f, 2.25f, t);
-                V rad = new(MathF.Sin(ang), 0f, MathF.Cos(ang));
+                V rad = ring.Out(ang), edge = ring.At(ang) + rad * 0.0055f;
+                edge.Y = cy;
                 float drop = float.Lerp(0.026f, 0.014f, MathF.Pow(t, 0.75f));
                 float flare = float.Lerp(0.015f, 0.007f, t);
-                V pTop = center + new V(0f, 0.014f, 0f) + rad * (r + 0.0045f);
-                V pBot = center + new V(0f, 0.014f - drop, 0f) + rad * (r + 0.0045f + flare);
+                V pTop = edge + new V(0f, 0.0165f, 0f);
+                V pBot = edge + new V(0f, 0.0165f - drop, 0f) + rad * flare;
                 V nrm = V.Normalize(rad + new V(0f, 0.25f, 0f));
                 collarMb.AddVertex(pTop, nrm, new Vector2(t, 0f), neckB);
                 collarMb.AddVertex(pBot, nrm, new Vector2(t, 1f), neckB);
@@ -1057,7 +1088,7 @@ public static class AccessoryGenerator
 
         // Crisp 3D cyan bow tie centered cleanly at throat notch
         var bowMb = new MeshBuilder();
-        V front = center + new V(0f, -0.002f, r + 0.014f);
+        V front = ring.At(0) + new V(0f, -0.007f, 0.017f);
         for (int side = -1; side <= 1; side += 2)
         {
             AddBowLoop(bowMb, front, side, 0.042f, 0.022f, 0.011f, neckB);
@@ -1227,7 +1258,7 @@ public static class AccessoryGenerator
         var mb = new MeshBuilder();
         const int segs = 48, rings = 6;
         int baseV = mb.Vertices.Count;
-        float eyeY = m.EyeY - 0.002f;
+        float eyeY = m.EyeY - 0.005f; // The lower lid needs more cover than the brow, which the fringe hides.
 
         for (int r = 0; r <= rings; r++)
         {
@@ -1326,7 +1357,7 @@ public static class AccessoryGenerator
 
         // 2) Crisp white scalloped ruffled maid-style lace crest arching behind the bangs!
         var laceMb = new MeshBuilder();
-        int lSegs = 56;
+        int lSegs = 240; // Eight samples to each pleat, so frills curve instead of spiking.
         const int lRings = 4;
         int lBase = laceMb.Vertices.Count;
         for (int r = 0; r <= lRings; r++)

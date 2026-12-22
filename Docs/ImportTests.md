@@ -51,3 +51,13 @@ Unity does not read GLB files by itself. Install Unity's free **glTFast** packag
 - **Unreal:** the export aims at Unreal's retargeting, not at sharing the mannequin's own skeleton. Sharing it directly would need the mannequin's A-pose, bone directions and full bone set, which is a much larger change.
 - **Unity:** glTFast has no Rig tab, so a GLB cannot be set up as **Humanoid** in the Inspector. The bone names equal Unity's `HumanBodyBones` names, which leaves two ways forward: ship a small Unity editor script that builds the Humanoid Avatar from those names, or add FBX export for Unity. That is a decision for Noble.
 - A joint you add in the editor is called "Joint 1", with a space. Note whether either engine changes that name on import.
+
+## VTuber program test
+
+Not yet run in a real VTuber program. The file has been opened in three-vrm, a browser viewer, where expressions, blinks and hair worked.
+
+1. Open a recipe character such as Celeste, click **Export GLB** and choose **For VTuber programs** in **Save as type**.
+2. Open the `.vrm` file in VSeeFace, Warudo or VMagicMirror.
+3. She should stand facing you with her arms following the program's own idle pose.
+4. Blink, talk and smile at the camera. Her eyes and mouth should follow. With an iPhone face tracker, turn on Perfect Sync (the name varies) and try raised brows, puffed cheeks and tongue out.
+5. Nod and turn your head. Hair should swing and stay outside the body.

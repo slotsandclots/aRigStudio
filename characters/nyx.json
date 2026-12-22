@@ -24,6 +24,8 @@
     "armDecalColor": "#24202C"
   },
   "face": {
+    "own": { "eyeOpening": 0.45, "eyeTilt": 0.35, "cheeks": 0.15, "lipFullness": 0.45 },
+    "smile": 0.45,
     "eyes": {
       "color": "#E8A828"
     },
