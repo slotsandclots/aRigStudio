@@ -73,7 +73,7 @@ colour such as `#6C96F3`. Capital letters do not matter, and `hairLength`, `hair
 Use `recipe celeste`, `recipe vesper` or `recipe my-character.json`. These commands start a new scene. Saving an `.arig` captures the design, so editing the JSON later does not change the saved character. Reopen it with the matching app and its bundled vendor folder.
 
 Use `sculpt-face` on a recipe character. Each setting goes from −1 to 1. Try
-`eyeTilt`, `eyeOpening`, `jawWidth`, `cheeks`, `chinLength`, `chinRoundness`, `chinDepth`,
+`eyeTilt`, `eyeOpening`, `eyeSize`, `jawWidth`, `cheeks`, `chinLength`, `chinRoundness`, `chinDepth`,
 `noseDepth` and `lipFullness`. One line is one undo step. `sculpt-face reset`
 restores the original base proportions. The shape applies to all expressions
 and keyframes. See [face-study.txt](examples/face-study.txt).

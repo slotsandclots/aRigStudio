@@ -3,16 +3,16 @@
   "base": "vroid-female",
   "body": {
     "height": 1.58,
-    "head": 0.96,
+    "head": 0.95,
     "legLength": 1.08,
     "legThickness": 0.99,
     "waist": 0.96,
-    "bust": 1.22,
-    "cleavage": 0.4,
-    "hips": 1.04,
-    "thighs": 1.08,
+    "bust": 1.18,
+    "cleavage": 0.35,
+    "hips": 1.05,
+    "thighs": 1.06,
     "glutes": 1.06,
-    "shoulders": 0.96,
+    "shoulders": 0.93,
     "skin": "#C08A68",
     "skinShadow": "#7E4E3A",
     "rimColor": "#FFDCC6",
@@ -30,12 +30,14 @@
       "chinRoundness": 0.8,
       "cheeks": 0.8,
       "noseDepth": -0.3,
-      "lipFullness": 0.1
+      "lipFullness": 0.1,
+      "eyeSize": 0.5
     },
     "smile": 0.55,
     "eyes": {
       "color": "#E0608C",
-      "glow": "#FFC0B8"
+      "glow": "#FFC0B8",
+      "irisSize": 1.12
     },
     "browColor": "#5A2434",
     "eyelineColor": "#3A1624",

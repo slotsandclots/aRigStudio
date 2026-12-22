@@ -39,6 +39,7 @@ public partial class Editor
             Slide(title, "portrait", -1, 1, 0, v => SetDesignFace(edit(design.Face, v)), current);
         Shape("Outer tilt", face.EyeTilt, (f, v) => f with { EyeTilt = v });
         Shape("Eye opening", face.EyeOpening, (f, v) => f with { EyeOpening = v });
+        Shape("Eye size", face.EyeSize, (f, v) => f with { EyeSize = v });
         Section(Inspector, "Jaw and cheeks");
         Shape("Jaw width", face.JawWidth, (f, v) => f with { JawWidth = v });
         Shape("Cheek fullness", face.Cheeks, (f, v) => f with { Cheeks = v });

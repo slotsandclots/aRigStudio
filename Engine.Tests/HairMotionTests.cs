@@ -110,7 +110,8 @@ public class HairMotionTests
         var scene = editor.Scene;
         scene.End = 40;
         var chain = editor.Rig.Springs.First(c => c.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
-        var other = editor.Rig.Springs.First(c => !c.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+        // Something that is not hair at all: the strands beside the face move with the rest of the hair.
+        var other = editor.Rig.Springs.First(c => !c.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && !c.Name.StartsWith("hair", StringComparison.OrdinalIgnoreCase));
         var keep = "r/" + other.Bones[0] + "/z";
         foreach (var (frame, yaw) in new[] { (0, 0), (8, 32), (17, -25), (23, 0), (40, 0) })
         {

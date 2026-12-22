@@ -113,6 +113,7 @@ public sealed record FaceSpec
 {
     public float EyeTilt { get; set; }
     public float EyeOpening { get; set; }
+    public float EyeSize { get; set; }
     public float JawWidth { get; set; }
     public float ChinLength { get; set; }
     public float ChinDepth { get; set; }
@@ -129,7 +130,7 @@ public sealed record FaceSpec
     public FaceSpec? Own { get; set; }
     public FaceSpec NeutralShape() => this with
     {
-        EyeTilt = 0, EyeOpening = 0, JawWidth = 0, ChinLength = 0, ChinDepth = 0, ChinRoundness = 0,
+        EyeTilt = 0, EyeOpening = 0, EyeSize = 0, JawWidth = 0, ChinLength = 0, ChinDepth = 0, ChinRoundness = 0,
         Cheeks = 0, NoseDepth = 0, LipFullness = 0
     };
     public EyeSpec Eyes { get; set; } = new();

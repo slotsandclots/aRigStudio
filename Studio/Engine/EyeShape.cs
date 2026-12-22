@@ -9,7 +9,8 @@ internal static class EyeShape
     {
         float tilt = Math.Clamp(face.EyeTilt, -1, 1);
         float open = Math.Clamp(face.EyeOpening, -1, 1);
-        if (tilt == 0 && open == 0) return;
+        float wide = Math.Clamp(face.EyeSize, -1, 1);
+        if (tilt == 0 && open == 0 && wide == 0) return;
         var white = rig.Parts.Find(p => p.Name == "face_eye_white");
         var skin = rig.Parts.Find(p => p.Name == "face_skin");
         if (white == null || skin == null) return;
@@ -31,7 +32,7 @@ internal static class EyeShape
             t = Math.Clamp(t, 0, 1);
             return 1 - t * t * (3 - 2 * t);
         }
-        float Shift(V position)
+        V Shift(V position)
         {
             bool side = position.X > mid;
             var (center, size) = side ? left : right;
@@ -40,24 +41,24 @@ internal static class EyeShape
             // Limit the warp at the nasal bridge, brow, ears and cheek.
             float mask = Fade((Math.Abs(x) - 1.02f) / .58f) * Fade((Math.Abs(v.Y) - .59f) / 1.12f)
                 * Fade((Math.Abs(v.Z) - .85f) / .74f) * Fade(1 - Math.Abs(position.X - mid) / (.52f * size));
-            return size * mask * (.21f * open * v.Y + .16f * tilt * (x + .18f));
+            return size * mask * new V(.17f * wide * v.X, .21f * open * v.Y + .16f * tilt * (x + .18f) + .24f * wide * v.Y, 0);
         }
         // Leave the pupils and glints round behind the lids.
         foreach (var part in rig.Parts.Where(p => p.Name is "face_skin" or "face_eye_white" or "face_eyeline" or "face_eyelash" or "face_brow"))
         foreach (int i in part.Indices.Distinct())
         {
             V point = part.Vertices[i];
-            float amount = Shift(point);
+            V amount = Shift(point);
             foreach (var target in part.Morphs)
-                if (target[i] != V.Zero) target[i].Y += Shift(point + target[i]) - amount;
-            if (amount == 0) continue;
-            part.Vertices[i].Y = part.Original[i].Y = point.Y + amount;
-            // Inverse-transpose for the vertical warp, preserving split normals.
+                if (target[i] != V.Zero) target[i] += Shift(point + target[i]) - amount;
+            if (amount == V.Zero) continue;
+            part.Vertices[i] = part.Original[i] = point + amount;
+            // Inverse-transpose of the warp, preserving split normals.
             const float h = .00002f;
-            float Slope(V axis) => (Shift(point + h * axis) - Shift(point - h * axis)) / (2 * h);
+            V Along(V axis) => axis + (Shift(point + h * axis) - Shift(point - h * axis)) / (2 * h);
             var n = part.Normals[i];
-            float y = n.Y / Math.Max(.1f, 1 + Slope(V.UnitY));
-            V normal = new(n.X - y * Slope(V.UnitX), y, n.Z - y * Slope(V.UnitZ));
+            V a = Along(V.UnitX), b = Along(V.UnitY), c = Along(V.UnitZ);
+            V normal = V.Cross(b, c) * n.X + V.Cross(c, a) * n.Y + V.Cross(a, b) * n.Z;
             if (normal.LengthSquared() > 1e-12f)
                 part.OriginalNormals[i] = part.Normals[i] = V.Normalize(normal);
         }

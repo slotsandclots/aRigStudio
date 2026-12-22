@@ -57,9 +57,25 @@ public class MothPartsTests
         V hip = rig.Rest["leftUpperLeg"];
         foreach (float ahead in new[] { .16f, .20f, .25f, .30f })
         {
-            float Top(Surface s) => s.Indices.Distinct().Select(i => s.World[i]).Where(p => MathF.Abs(p.X - hip.X) < .035f && MathF.Abs(p.Z - hip.Z - ahead) < .02f && p.Y < hip.Y + .20f).Max(p => p.Y);
+            // The surface itself, not its corners: a long thigh has rows of corners farther apart than any window.
+            float Top(Surface s)
+            {
+                float top = float.MinValue;
+                for (int i = 0; i < s.Indices.Length; i += 3)
+                {
+                    V a = s.World[s.Indices[i]], b = s.World[s.Indices[i + 1]], c = s.World[s.Indices[i + 2]];
+                    float x = hip.X, z = hip.Z + ahead, area = (b.X - a.X) * (c.Z - a.Z) - (c.X - a.X) * (b.Z - a.Z);
+                    if (MathF.Abs(area) < 1e-9f) continue;
+                    float v = ((x - a.X) * (c.Z - a.Z) - (c.X - a.X) * (z - a.Z)) / area, w = ((b.X - a.X) * (z - a.Z) - (x - a.X) * (b.Z - a.Z)) / area;
+                    if (v < 0 || w < 0 || v + w > 1) continue;
+                    float y = a.Y + v * (b.Y - a.Y) + w * (c.Y - a.Y);
+                    if (y < hip.Y + .20f) top = MathF.Max(top, y);
+                }
+                Assert.True(top > float.MinValue, $"{name} {s.Name} is missing {ahead * 100:0} cm along");
+                return top;
+            }
             Assert.True(Top(skirt) > Top(skin), $"{name} thigh shows through {ahead * 100:0} cm along");
-            Assert.True(Top(skirt) < Top(skin) + .10f, $"{name} skirt stands up {ahead * 100:0} cm along");
+            Assert.True(Top(skirt) < Top(skin) + .07f, $"{name} skirt stands up {ahead * 100:0} cm along");
         }
     }
 }

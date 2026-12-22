@@ -908,6 +908,22 @@ public static class GarmentGenerator
             .Where(p => MathF.Abs(p.X - hipJoint.X) < 0.05f && MathF.Abs(p.Y - hipJoint.Y + 0.16f) < 0.04f)
             .Select(p => p.Z - hipJoint.Z).DefaultIfEmpty(m.ThighRadius).Max() + 0.015f;
 
+        // One swing bone each way round the waist: straight ahead, then every 45 degrees.
+        var swing = new int[8];
+        for (int i = 0; i < swing.Length; i++)
+        {
+            float az = i * MathF.Tau / swing.Length;
+            V top = new(MathF.Sin(az) * topRx, topY, m.BackSpineZ + MathF.Cos(az) * topRz);
+            V hem = new(MathF.Sin(az) * (hipRx + flare * 0.14f), topY - baseLen, m.BackSpineZ + MathF.Cos(az) * (hipRz + flare * 0.14f));
+            string root = $"skirt_{i}_0", end = $"skirt_{i}_1";
+            swing[i] = rig.Base.Count;
+            rig.Base.Add(new Joint(root, "hips", top - m.Bone("hips")));
+            rig.Base.Add(new Joint(end, root, hem - top));
+            rig.Rest[root] = top;
+            rig.Rest[end] = hem;
+            rig.Springs.Add(new SpringChain { Name = $"skirt_{i}", Bones = [root, end], Stiffness = 0.38f, Drag = 0.22f, Gravity = 0.05f, Radius = 0.01f, MaxAngle = 16f });
+        }
+
         void AddSkirtShell(MeshBuilder mb, float radOffset, bool flipWinding)
         {
             int baseV = mb.Vertices.Count;
@@ -958,14 +974,21 @@ public static class GarmentGenerator
                     front *= front * (3f - 2f * front);
                     float rise = 0.826f * m.ThighLength; // How far a shin lifts at 80 degrees.
                     float below = pos.Y - hipJoint.Y, ahead = pos.Z - hipJoint.Z;
-                    float lap = Math.Clamp((lapTop - 0.03f * vf - below) / (rise + 1.2f * MathF.Max(0f, 0.985f * ahead - 0.826f * below)), 0f, 0.45f) * Math.Clamp((hemLen * vf - 0.02f) / 0.07f, 0f, 1f);
+                    float lap = Math.Clamp((lapTop + 0.020f - 0.092f * MathF.Pow(vf, 1.8f) - below) / (rise + 1.2f * MathF.Max(0f, 0.985f * ahead - 0.826f * below)), 0f, 0.45f) * Math.Clamp((hemLen * vf - 0.02f) / 0.07f, 0f, 1f);
                     float rest = float.Lerp(0.34f, 0.38f, MathF.Abs(sideX)) * vf * vf;
                     float shin = float.Lerp(rest, lap, front), thigh = 1.2f * lap * front;
                     // The shins change over left of the middle and the thighs right of it, so no point needs five bones.
                     float shinLeft = Math.Clamp(sideX / 0.35f, 0f, 1f), thighLeft = Math.Clamp(1f + sideX / 0.35f, 0f, 1f);
 
                     mb.AddVertex(pos, nrm, new Vector2(u, vf), hipsB, 1f - shin - thigh);
-                    var pulls = new List<(int Bone, float Weight)> { (hipsB, 1f - shin - thigh), (lShinB, shin * shinLeft), (rShinB, shin * (1f - shinLeft)), (lThighB, thigh * thighLeft), (rThighB, thigh * (1f - thighLeft)) };
+                    // What the legs leave hangs from the two nearest swing bones, so the hem sways.
+                    float turn = az / MathF.Tau * swing.Length;
+                    int near = (int)turn % swing.Length;
+                    float past = turn - MathF.Floor(turn), hang = 1f - shin - thigh;
+                    // Near the middle in front the legs may take three of the four places, which leaves one swing bone.
+                    if (near == 0) past = MathF.Max(0f, (past - 0.46f) / 0.54f);
+                    if (near == swing.Length - 1) past = MathF.Min(1f, past / 0.54f);
+                    var pulls = new List<(int Bone, float Weight)> { (swing[near], hang * (1f - past)), (swing[(near + 1) % swing.Length], hang * past), (lShinB, shin * shinLeft), (rShinB, shin * (1f - shinLeft)), (lThighB, thigh * thighLeft), (rThighB, thigh * (1f - thighLeft)) };
                     pulls.RemoveAll(p => p.Weight <= 0f);
                     for (int k = 0; k < 4; k++)
                     {

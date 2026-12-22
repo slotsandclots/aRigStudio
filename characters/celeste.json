@@ -21,18 +21,20 @@
   },
   "face": {
     "own": {
-      "eyeOpening": 0.45,
-      "eyeTilt": 0.35,
+      "eyeOpening": 0.1,
+      "eyeTilt": 0.5,
       "jawWidth": -0.35,
       "chinLength": 0.3,
       "chinRoundness": 0.1,
       "cheeks": -0.15,
       "noseDepth": 0.3,
-      "lipFullness": 0.5
+      "lipFullness": 0.5,
+      "eyeSize": -0.1
     },
     "smile": 0.6,
     "eyes": {
-      "color": "#C9742E"
+      "color": "#C9742E",
+      "irisSize": 1
     },
     "browColor": "#8C7560",
     "eyelineColor": "#3E2A22",
@@ -60,7 +62,7 @@
     },
     "sides": {
       "count": 4,
-      "length": 0.38,
+      "length": 0.2,
       "width": 0.034,
       "curl": 0.72,
       "flare": 0,
@@ -73,7 +75,7 @@
       "curl": 0.55,
       "innerLength": 1.08,
       "thick": 0.017,
-      "vary": 0.14
+      "vary": 0.2
     },
     "springs": {
       "chains": 6,

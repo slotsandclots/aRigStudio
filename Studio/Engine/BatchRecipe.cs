@@ -74,6 +74,7 @@ public sealed partial class Session
                 {
                     "eyetilt" => nextFace with { EyeTilt = value },
                     "eyeopening" => nextFace with { EyeOpening = value },
+                    "eyesize" => nextFace with { EyeSize = value },
                     "jawwidth" => nextFace with { JawWidth = value },
                     "chinlength" => nextFace with { ChinLength = value },
                     "chindepth" => nextFace with { ChinDepth = value },

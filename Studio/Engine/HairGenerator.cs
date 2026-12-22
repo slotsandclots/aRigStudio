@@ -933,8 +933,31 @@ public static class HairGenerator
 
                 var chain = ClosestChain(chains, WrapAngle(az));
                 float u0 = (i % 4) * 0.25f;
+                if (!isWolfBob && !underLayer)
+                    for (int k = 0; k <= segs; k++) ws[k] *= 1f - 0.38f * Smooth(((float)k / segs - 0.42f) / 0.40f);
                 AddRibbonLock(mb, pts, ws, ts, tws, u0, u0 + 0.25f, sc, vf => SmoothSkinToChain(headBone, chain, vf),
                     curl: vf => 1.35f / (m.SkullRx + lift) * (1f - 0.75f * Smooth((vf - 0.35f) / 0.30f)));
+
+                // Long hair parts into finer strands on its way down. Without them it hangs like a cape.
+                if (!isWolfBob && !underLayer)
+                    for (int fine = -1; fine <= 1; fine += 2)
+                    {
+                        int from = 9 + (i * 3 + fine + layer) % 4, to = segs - (i * 5 + fine * 2 + layer * 3 + 9) % 7;
+                        int n = to - from;
+                        var strand = new V[n + 1];
+                        var sw = new float[n + 1];
+                        var st = new float[n + 1];
+                        for (int k = 0; k <= n; k++)
+                        {
+                            float q = (float)k / n, wave = MathF.Sin(q * MathF.Tau * 1.3f + i * 1.7f + fine);
+                            float apart = fine * width * float.Lerp(0.30f, 0.52f, Smooth(q)) + wave * 0.010f * q * (0.5f + bk.Curl);
+                            strand[k] = pts[from + k] + sideXZ * apart + dirXZ * (0.0045f * Smooth(q / 0.25f));
+                            sw[k] = width * 0.27f * (0.15f + 0.85f * Smooth(q / 0.22f)) * (1f - MathF.Pow(q, 1.9f));
+                            st[k] = baseT * 0.55f * (1f - MathF.Pow(q, 2.4f));
+                        }
+                        float start = (float)from / segs, end = (float)to / segs;
+                        AddRibbonLock(mb, strand, sw, st, new float[n + 1], u0 + 0.06f, u0 + 0.19f, sc, vf => SmoothSkinToChain(headBone, chain, float.Lerp(start, end, vf)));
+                    }
             }
         }
     }

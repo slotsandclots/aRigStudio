@@ -2,17 +2,17 @@
   "name": "lyra",
   "base": "vroid-female",
   "body": {
-    "height": 1.64,
+    "height": 1.67,
     "head": 0.93,
     "legLength": 1.12,
     "legThickness": 0.98,
-    "waist": 0.96,
-    "bust": 1.3,
+    "waist": 1,
+    "bust": 1.25,
     "cleavage": 0.5,
     "hips": 1.05,
-    "thighs": 1.1,
+    "thighs": 1.18,
     "glutes": 1.08,
-    "shoulders": 0.94,
+    "shoulders": 1.02,
     "skin": "#D9A27C",
     "skinShadow": "#96603F",
     "rimColor": "#FFE2CE",
@@ -20,22 +20,25 @@
     "sssColor": "#E86C58",
     "skinRoughness": 0.64,
     "skinSpecular": 0.1,
-    "skinClearcoat": 0
+    "skinClearcoat": 0,
+    "calves": 1.08
   },
   "face": {
     "own": {
       "eyeOpening": 0.2,
-      "eyeTilt": 0.1,
+      "eyeTilt": -0.2,
       "jawWidth": 0.1,
       "chinLength": -0.1,
       "chinRoundness": 0.4,
       "cheeks": 0.3,
       "noseDepth": 0.6,
-      "lipFullness": 0.7
+      "lipFullness": 0.7,
+      "eyeSize": 0.35
     },
     "smile": 0.7,
     "eyes": {
-      "color": "#3FA9E0"
+      "color": "#3FA9E0",
+      "irisSize": 1.08
     },
     "browColor": "#A86A32",
     "eyelineColor": "#4A2A1C",
