@@ -50,7 +50,7 @@ public static class GarmentGenerator
         if (outfit.Bottom is { } bottom)
         {
             if (outfit.Bodysuit == null)
-                BuildUnderShorts(rig, skinBody, weldedNormals, culledTris, m, sets);
+                BuildUnderShorts(rig, skinBody, weldedNormals, culledTris, m, sets, legwear);
             BuildSkirt(rig, bottom, m);
         }
 
@@ -552,10 +552,17 @@ public static class GarmentGenerator
         }
     }
 
-    static void BuildUnderShorts(Rig rig, Surface skin, V[] weldedNormals, bool[] culledTris, BodyMetrics m, RegionSets sets)
+    static void BuildUnderShorts(Rig rig, Surface skin, V[] weldedNormals, bool[] culledTris, BodyMetrics m, RegionSets sets, StockingsSpec? legwear)
     {
         float yTop = m.HipsY + 0.012f;
         float yBot = m.CrotchY - 0.052f;
+        int rgb = 0x1A1B24;
+        // The longest stockings meet the shorts and share their colour, so the two read as tights.
+        if (legwear is { Height: >= 0.85f })
+        {
+            yBot = MathF.Min(yBot, float.Lerp(m.AnkleY, m.HipsY - 0.04f, 0.85f) - 0.012f);
+            rgb = RecipeColor.Parse(legwear.WeltColor ?? legwear.Color, rgb);
+        }
         bool Eligible(int i, V v, V n) =>
             BodyMetrics.BoneWeightSum(skin, i, sets.Arms) <= 0.15f &&
             v.Y <= yTop + 0.04f && v.Y >= yBot - 0.04f;
@@ -563,7 +570,7 @@ public static class GarmentGenerator
         Vector2 ShortsUv(V v, V n) => new(MathF.Abs(MathF.Atan2(v.X, v.Z - m.BackSpineZ)) / MathF.PI, Math.Clamp((yTop - v.Y) / MathF.Max(0.12f, yTop - yBot), 0f, 1f));
 
         var style = new MaterialStyle { Roughness = 0.78f, Specular = 0.08f, Rim = 0.15f, ShadowTint = 0x0E0F16, Outline = false };
-        var clipped = ClipShellByContour(skin, weldedNormals, culledTris, "outfit_under_shorts", 0.0032f, Eligible, ShortsSdf, 0.008f, ShortsUv, 0x1A1B24, style, addHemRim: true);
+        var clipped = ClipShellByContour(skin, weldedNormals, culledTris, "outfit_under_shorts", 0.0032f, Eligible, ShortsSdf, 0.008f, ShortsUv, rgb, style, addHemRim: true);
         if (clipped is { } res) rig.Parts.Add(res.Surface);
     }
 
@@ -2442,7 +2449,7 @@ public static class GarmentGenerator
         }
     }
 
-    static void CopyNearestSkinWeights(Surface dst, Surface skin)
+    internal static void CopyNearestSkinWeights(Surface dst, Surface skin)
     {
         for (int i = 0; i < dst.Vertices.Length; i++)
         {

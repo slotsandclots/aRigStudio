@@ -2,14 +2,14 @@
   "name": "nyx",
   "base": "vroid-female",
   "body": {
-    "height": 1.58,
-    "head": 0.95,
-    "legLength": 1.08,
+    "height": 1.66,
+    "head": 0.89,
+    "legLength": 1.13,
     "legThickness": 0.99,
     "waist": 0.96,
-    "bust": 1.18,
-    "cleavage": 0.35,
-    "hips": 1.05,
+    "bust": 1.27,
+    "cleavage": 0.45,
+    "hips": 1.08,
     "thighs": 1.06,
     "glutes": 1.06,
     "shoulders": 0.93,
@@ -23,21 +23,21 @@
   },
   "face": {
     "own": {
-      "eyeOpening": 0.6,
-      "eyeTilt": -0.6,
-      "jawWidth": 0.3,
-      "chinLength": -0.1,
-      "chinRoundness": 0.8,
-      "cheeks": 0.45,
+      "eyeOpening": 0.1,
+      "eyeTilt": -0.15,
+      "jawWidth": 0.25,
+      "chinLength": 0.3,
+      "chinRoundness": 0.5,
+      "cheeks": 0.1,
       "noseDepth": -0.3,
-      "lipFullness": 0.1,
-      "eyeSize": 0.3
+      "lipFullness": 0.6,
+      "eyeSize": -0.1
     },
     "smile": 0.55,
     "eyes": {
       "color": "#E0608C",
       "glow": "#FFC0B8",
-      "irisSize": 1.12
+      "irisSize": 1.02
     },
     "browColor": "#5A2434",
     "eyelineColor": "#3A1624",

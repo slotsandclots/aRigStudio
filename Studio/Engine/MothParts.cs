@@ -270,6 +270,70 @@ internal static class MothParts
     }
 
     /// <summary>A small wooden lyre slung across the back, its horns showing above one shoulder.</summary>
+    // A strap drawn tight from one shoulder to the opposite hip: the outline of the body where a slanted slice cuts it.
+    static void BuildLyreStrap(Rig rig, AccessorySpec spec, BodyMetrics m, int shoulder)
+    {
+        const float half = .011f, gap = .004f;
+        V high = new(shoulder * .085f, m.NeckY - .03f, m.BackSpineZ), low = new(-shoulder * m.WaistRadiusX, m.HipsY + .09f, m.BackSpineZ);
+        V along = V.Normalize(high - low), across = V.Cross(along, V.UnitZ);
+        var arms = m.BoneIndices.Where(b => b.Key.Contains("Arm") || b.Key.Contains("Hand")).Select(b => b.Value).ToHashSet();
+        var points = new List<Vector2>();
+        foreach (var part in rig.Parts.Where(p => p.Name is "skin_body" or "outfit_corset" or "outfit_top"))
+            foreach (float shift in new[] { -half, 0, half })
+                for (int i = 0; i < part.Indices.Length; i += 3)
+                    for (int e = 0; e < 3; e++)
+                    {
+                        int ia = part.Indices[i + e], ib = part.Indices[i + (e + 1) % 3];
+                        V a = part.Vertices[ia] - low, b = part.Vertices[ib] - low;
+                        float da = V.Dot(a, across) - shift, db = V.Dot(b, across) - shift;
+                        if (da > 0 == db > 0 || BodyMetrics.BoneWeightSum(part, ia, arms) > .3f) continue;
+                        V hit = V.Lerp(a, b, da / (da - db));
+                        points.Add(new(V.Dot(hit, along), hit.Z));
+                    }
+        if (points.Count < 8) return;
+        var sorted = points.Distinct().OrderBy(p => p.X).ThenBy(p => p.Y).ToArray();
+        List<Vector2> Side(IEnumerable<Vector2> from)
+        {
+            var line = new List<Vector2>();
+            foreach (var p in from)
+            {
+                while (line.Count > 1 && (line[^1].X - line[^2].X) * (p.Y - line[^2].Y) - (line[^1].Y - line[^2].Y) * (p.X - line[^2].X) <= 0) line.RemoveAt(line.Count - 1);
+                line.Add(p);
+            }
+            line.RemoveAt(line.Count - 1);
+            return line;
+        }
+        var ring = Side(sorted).Concat(Side(sorted.Reverse())).ToArray();
+        float total = 0;
+        for (int i = 0; i < ring.Length; i++) total += Vector2.Distance(ring[i], ring[(i + 1) % ring.Length]);
+        const int steps = 72;
+        var even = new Vector2[steps];
+        int at = 0;
+        float done = 0;
+        for (int k = 0; k < steps; k++)
+        {
+            float want = total * k / steps, length;
+            while (done + (length = Vector2.Distance(ring[at], ring[(at + 1) % ring.Length])) < want && at < ring.Length - 1) { done += length; at++; }
+            even[k] = Vector2.Lerp(ring[at], ring[(at + 1) % ring.Length], Math.Clamp((want - done) / MathF.Max(1e-6f, length), 0, 1));
+        }
+        var strap = new MeshBuilder();
+        int bone = m.BoneIdx("upperChest");
+        for (int k = 0; k <= steps; k++)
+        {
+            Vector2 p = even[k % steps], t = Vector2.Normalize(even[(k + 1) % steps] - even[(k + steps - 1) % steps]);
+            V outward = along * t.Y - V.UnitZ * t.X, centre = low + along * p.X + V.UnitZ * p.Y;
+            V[] corner = [centre + outward * (gap + .003f) - across * half, centre + outward * (gap + .003f) + across * half, centre + outward * (gap * .3f) + across * half, centre + outward * (gap * .3f) - across * half];
+            for (int j = 0; j < 4; j++) strap.AddVertex(corner[j], j < 2 ? outward : -outward, new Vector2(j is 1 or 2 ? 1 : 0, (float)k / steps), bone);
+        }
+        for (int k = 0; k < steps; k++)
+            for (int j = 0; j < 4; j++)
+                strap.AddQuad(k * 4 + j, k * 4 + 4 + j, k * 4 + 4 + (j + 1) % 4, k * 4 + (j + 1) % 4);
+        int leather = RecipeColor.Scale(RecipeColor.Parse(spec.Color, 0x8A4F30), .38f);
+        var surface = strap.ToSurface("acc_lyre_strap", "Accessories", leather, new() { Roughness = .6f, Specular = .2f, Rim = .3f, ShadowTint = RecipeColor.Scale(leather, .6f) }, twoSided: true, recomputeNormals: true);
+        GarmentGenerator.CopyNearestSkinWeights(surface, rig.Parts.Single(p => p.Name == "skin_body"));
+        rig.Parts.Add(surface);
+    }
+
     public static void BuildLyre(Rig rig, AccessorySpec spec, BodyMetrics m)
     {
         float r = Math.Clamp(spec.Length, .20f, .60f) / 2;
@@ -277,7 +341,7 @@ internal static class MothParts
         float y = float.Lerp(m.ChestY, m.UpperChestY, .5f);
         float back = rig.Parts.Where(p => p.Name == "skin_body" || p.Name.StartsWith("outfit_")).SelectMany(p => p.Vertices)
             .Where(p => MathF.Abs(p.X) < .10f && MathF.Abs(p.Y - y) < r * .8f).Select(p => p.Z).DefaultIfEmpty(m.BackSpineZ - .07f).Min();
-        V centre = new(side * r * .22f, y + r * .10f, back - r * .16f), up = V.Normalize(new(side * .42f, 1, 0)), across = V.Cross(up, V.UnitZ);
+        V centre = new(side * r * .22f, y - r * .22f, back - r * .16f), up = V.Normalize(new(side * .62f, 1, 0)), across = V.Cross(up, V.UnitZ);
         V At(float x, float h, float z = 0) => centre + (across * x + up * h + V.UnitZ * z) * r;
         var wood = new MeshBuilder();
         var metal = new MeshBuilder();
@@ -309,6 +373,7 @@ internal static class MothParts
             metal.AddSphere(At(x, .65f, -.04f), r * .028f, r * .028f, r * .028f, 6, 8, bone);
         }
         Rod(metal, [At(-.22f, -.70f, -.16f), At(.22f, -.70f, -.16f)], .025f, .025f, 2);
+        BuildLyreStrap(rig, spec, m, -side);
         int brown = RecipeColor.Parse(spec.Color, 0x8A4F30), gold = RecipeColor.Parse(spec.MetalColor ?? "#E9B95A", 0xE9B95A);
         rig.Parts.Add(wood.ToSurface("acc_lyre", "Accessories", brown, new() { Roughness = .4f, Specular = .35f, Rim = .35f, ShadowTint = RecipeColor.Scale(brown, .6f) }, recomputeNormals: true));
         rig.Parts.Add(metal.ToSurface("acc_lyre_strings", "Accessories", gold, new() { Roughness = .2f, Specular = .9f, Metallic = .85f, Rim = .5f, ShadowTint = RecipeColor.Scale(gold, .62f), Outline = false }, recomputeNormals: true));

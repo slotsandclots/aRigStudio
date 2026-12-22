@@ -281,7 +281,7 @@ public static partial class Export
             var texture = Rig.Index(m["pbrMetallicRoughness"]!["baseColorTexture"]!["index"]);
             var tint = Rig.ArrayOf(m["pbrMetallicRoughness"]!["baseColorFactor"]);
             float opacity = m["extras"]?["materialStyle"]?["opacity"]?.GetValue<float>() ?? 1;
-            float[] shade = face && !skin ? [1, 1, 1, 1] : skin ? [.95f, .76f, .78f, 1] : hair ? [.76f, .72f, .88f, 1] : [.70f, .68f, .82f, 1];
+            float[] shade = face && !skin ? [1, 1, 1, 1] : skin ? [.93f, .82f, .82f, 1] : hair ? [.76f, .72f, .88f, 1] : [.70f, .68f, .82f, 1];
             var keywords = new JsonObject();
             if (mode == 1) keywords["_ALPHATEST_ON"] = true;
             if (mode == 2) keywords["_ALPHABLEND_ON"] = true;
