@@ -180,6 +180,12 @@ public sealed record FaceSpec
     public FaceSpec? Own { get; set; }
     /// <summary>The head under the features. Left out, it is the head every character starts from.</summary>
     public HeadSpec? Head { get; set; }
+    /// <summary>Rounds the outline of the head and neck, so it curves where the base mesh has straight edges.</summary>
+    public bool SmoothOutline { get; set; }
+    /// <summary>From 0 to 1: a painted shadow under the chin.</summary>
+    public float ChinShadow { get; set; }
+    /// <summary>From 0 to 1: draws the ears closer to the plain skin colour.</summary>
+    public float SoftEars { get; set; }
     public FaceSpec NeutralShape() => this with
     {
         EyeTilt = 0, EyeOpening = 0, EyeSize = 0, LidArch = 0, LowerLid = 0, EyeLength = 0, NoseBridge = 0, FaceLength = 0, JawWidth = 0, ChinLength = 0, ChinDepth = 0, ChinRoundness = 0,
@@ -198,6 +204,8 @@ public sealed class EyeSpec
     public bool Lashes { get; set; } = true;
     /// <summary>Thickness of the drawn lid line, from .3 to 1. At 1 it is the line as painted.</summary>
     public float LineWeight { get; set; } = 1f;
+    /// <summary>From 0 to 1: more painted depth in the iris, with streaks running out from the pupil.</summary>
+    public float Depth { get; set; }
     public string Color { get; set; } = "#3AA0C8";
     public string? Highlight { get; set; }
     /// <summary>Colour of the bright pool at the bottom of the iris. Left out, it is a paler eye colour.</summary>

@@ -6,7 +6,7 @@ namespace Studio;
 /// </summary>
 internal static class SkinRefine
 {
-    internal static void Apply(Rig rig)
+    internal static void Apply(Rig rig, float above = float.NegativeInfinity)
     {
         var parts = rig.Parts.Where(p => p.Name is "skin_body" or "face_skin").ToArray();
         // Copies of a point, on both sides of a texture seam or of the line where the face meets the neck,
@@ -31,6 +31,7 @@ internal static class SkinRefine
             var ids = parts[k].Indices;
             for (int t = 0; t + 2 < ids.Length; t += 3)
             {
+                if (!Upper(parts[k], t, above)) continue;
                 int a = numbers[k][ids[t]], b = numbers[k][ids[t + 1]], c = numbers[k][ids[t + 2]];
                 V n = V.Cross(place[b] - place[a], place[c] - place[a]);
                 facing[a] += n; facing[b] += n; facing[c] += n;
@@ -46,7 +47,7 @@ internal static class SkinRefine
         V Bulge(int a, int b)
         {
             // A free edge borders the eyes or the mouth, which keep their straight edges.
-            if (uses[(Math.Min(a, b), Math.Max(a, b))] != 2) return V.Zero;
+            if (uses.GetValueOrDefault((Math.Min(a, b), Math.Max(a, b))) != 2) return V.Zero;
             // Sharp folds, such as lids and between fingers, stay folds.
             float round = Math.Clamp((V.Dot(facing[a], facing[b]) - .1f) / .4f, 0f, 1f);
             V along = place[b] - place[a];
@@ -55,13 +56,15 @@ internal static class SkinRefine
             return length > most ? push * (most / length) : push;
         }
 
-        for (int k = 0; k < parts.Length; k++) Split(parts[k], numbers[k], Bulge);
+        for (int k = 0; k < parts.Length; k++) Split(parts[k], numbers[k], Bulge, above, uses);
         // The rounder forehead stands out a little further. Keep the brows in front of it in every expression.
         if (rig.Parts.Find(p => p.Name == "face_brow") is { } brow)
             foreach (int i in brow.Indices.Distinct()) brow.Vertices[i] = brow.Original[i] = brow.Vertices[i] + new V(0, 0, .0018f);
     }
 
-    static void Split(Surface s, int[] number, Func<int, int, V> bulge)
+    static bool Upper(Surface s, int t, float above) => s.Vertices[s.Indices[t]].Y > above || s.Vertices[s.Indices[t + 1]].Y > above || s.Vertices[s.Indices[t + 2]].Y > above;
+
+    static void Split(Surface s, int[] number, Func<int, int, V> bulge, float above, Dictionary<(int, int), int> divided)
     {
         // Parts share a pool of points and use a few of them. Keep only what this part needs.
         var source = new List<(int A, int B)>();
@@ -76,7 +79,26 @@ internal static class SkinRefine
         for (int t = 0; t + 2 < s.Indices.Length; t += 3)
         {
             int a = s.Indices[t], b = s.Indices[t + 1], c = s.Indices[t + 2];
-            int pa = Take(a, a), pb = Take(b, b), pc = Take(c, c), ab = Take(a, b), bc = Take(b, c), ca = Take(c, a);
+            int pa = Take(a, a), pb = Take(b, b), pc = Take(c, c);
+            if (!Upper(s, t, above))
+            {
+                // Next to the rounded skin, a triangle takes the new middle of the edge they share. Without it, specks show through.
+                bool Has(int from, int to) => divided.ContainsKey((Math.Min(number[from], number[to]), Math.Max(number[from], number[to])));
+                (int from, int to, bool cut)[] sides = [(a, b, Has(a, b)), (b, c, Has(b, c)), (c, a, Has(c, a))];
+                int cuts = sides.Count(e => e.cut);
+                if (cuts == 0) { indices.AddRange([pa, pb, pc]); continue; }
+                if (cuts < 3)
+                {
+                    // Turn it so that the divided edges come first.
+                    int first = cuts == 1 ? Array.FindIndex(sides, e => e.cut) : (Array.FindIndex(sides, e => !e.cut) + 1) % 3;
+                    int x = sides[first].from, y = sides[first].to, z = sides[(first + 1) % 3].to;
+                    int px = Take(x, x), py = Take(y, y), pz = Take(z, z), xy = Take(x, y);
+                    if (cuts == 1) indices.AddRange([px, xy, pz, xy, py, pz]);
+                    else { int yz = Take(y, z); indices.AddRange([xy, py, yz, px, xy, yz, px, yz, pz]); }
+                    continue;
+                }
+            }
+            int ab = Take(a, b), bc = Take(b, c), ca = Take(c, a);
             indices.AddRange([pa, ab, ca, ab, pb, bc, ca, bc, pc, ab, bc, ca]);
         }
 

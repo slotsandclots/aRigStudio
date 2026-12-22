@@ -178,12 +178,7 @@ static class MaleBody
         V head = joints[index["head"]];
         float Dark(V p)
         {
-            // The shadow the chin throws on the neck. It separates the jaw from the neck in flat light.
-            float drop = (Jaw(p, head, s) - p.Y) / s, reach = .056f - .006f * build, aside = p.X / s / .052f;
-            // It hangs lowest in the middle, like the chin that throws it.
-            reach *= 1f - .45f * MathF.Min(1f, aside * aside);
-            // Nothing above the jaw: the skull there shows beside the ears.
-            float chin = .58f * Smooth(-.020f, -.008f, drop) * Smooth(reach, reach * .55f, drop) * Smooth(-.034f, .002f, (p.Z - head.Z) / s) * Smooth(1.475f, 1.525f, HipsAt + (p.Y - hipsY) / s);
+            float chin = UnderChin(p, head, s, hipsY, build);
             if (chin > 0f) return chin;
             float x = MathF.Abs(p.X) / s / wide, y = HipsAt + (p.Y - hipsY) / s, z = p.Z / s, dark = 0f;
             void Line(float distance, float width, float strength) => dark = MathF.Max(dark, strength * Bell(distance / width));
@@ -214,15 +209,38 @@ static class MaleBody
             }
             return dark;
         }
+        PaintSkin(skin, pixels, Dark, i => Weight(skin, i, arm.Contains) > .5f, hipsY - .06f * s, head.Y + .06f * s, shadow);
+    }
 
+    /// <summary>The shadow the chin throws on the neck. It separates the jaw from the neck in flat light.</summary>
+    static float UnderChin(V p, V head, float s, float hipsY, float build)
+    {
+        float drop = (Jaw(p, head, s) - p.Y) / s, reach = .056f - .006f * build, aside = p.X / s / .052f;
+        // It hangs lowest in the middle, like the chin that throws it.
+        reach *= 1f - .45f * MathF.Min(1f, aside * aside);
+        // Nothing above the jaw: the skull there shows beside the ears.
+        return .58f * Smooth(-.020f, -.008f, drop) * Smooth(reach, reach * .55f, drop) * Smooth(-.034f, .002f, (p.Z - head.Z) / s) * Smooth(1.475f, 1.525f, HipsAt + (p.Y - hipsY) / s);
+    }
+
+    /// <summary>The same chin shadow for a body that is otherwise left alone.</summary>
+    public static void PaintChinShadow(Rig rig, V[] joints, Dictionary<string, int> index, float strength, int shadow)
+    {
+        if (rig.Parts.Find(p => p.Name == "skin_body") is not { Pixels: { } pixels } skin) return;
+        V head = joints[index["head"]];
+        float hipsY = joints[index["hips"]].Y, s = (joints[index["neck"]].Y - hipsY) / (NeckAt - HipsAt);
+        PaintSkin(skin, pixels, p => strength * UnderChin(p, head, s, hipsY, 0f), _ => false, joints[index["neck"]].Y - .06f * s, head.Y + .06f * s, shadow);
+    }
+
+    static void PaintSkin(Surface skin, int[] pixels, Func<V, float> dark, Func<int, bool> skip, float bottom, float top, int shadow)
+    {
         int w = skin.W, h = skin.H;
         var amount = new float[w * h];
         for (int t = 0; t + 2 < skin.Indices.Length; t += 3)
         {
             int a = skin.Indices[t], b = skin.Indices[t + 1], c = skin.Indices[t + 2];
             V pa = skin.Vertices[a], pb = skin.Vertices[b], pc = skin.Vertices[c];
-            if (MathF.Max(pa.Y, MathF.Max(pb.Y, pc.Y)) < hipsY - .06f * s || MathF.Min(pa.Y, MathF.Min(pb.Y, pc.Y)) > head.Y + .06f * s) continue;
-            if (Weight(skin, a, arm.Contains) > .5f || Weight(skin, b, arm.Contains) > .5f || Weight(skin, c, arm.Contains) > .5f) continue;
+            if (MathF.Max(pa.Y, MathF.Max(pb.Y, pc.Y)) < bottom || MathF.Min(pa.Y, MathF.Min(pb.Y, pc.Y)) > top) continue;
+            if (skip(a) || skip(b) || skip(c)) continue;
             float ax = skin.Uv[a].X * w, ay = skin.Uv[a].Y * h, bx = skin.Uv[b].X * w, by = skin.Uv[b].Y * h, cx = skin.Uv[c].X * w, cy = skin.Uv[c].Y * h;
             float area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
             if (MathF.Abs(area) < 1e-6f) continue;
@@ -235,7 +253,7 @@ static class MaleBody
                     float v = (px * (cy - ay) - (cx - ax) * py) / area, u = ((bx - ax) * py - px * (by - ay)) / area;
                     if (v < -slack || u < -slack || u + v > 1f + slack) continue;
                     ref float at = ref amount[y * w + x];
-                    at = MathF.Max(at, Dark(pa + (pb - pa) * v + (pc - pa) * u));
+                    at = MathF.Max(at, dark(pa + (pb - pa) * v + (pc - pa) * u));
                 }
         }
         for (int i = 0; i < amount.Length; i++)

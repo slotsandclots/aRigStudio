@@ -26,6 +26,8 @@ public static class CharacterBuilder
         HairGenerator.Generate(rig, recipe, metrics);
         GarmentGenerator.Generate(rig, recipe, metrics);
         AccessoryGenerator.Generate(rig, recipe, metrics);
+        // Hair, clothes and accessories are measured on the skin as it is, so they stay exactly the same.
+        if (recipe.Face.SmoothOutline && !MaleBody.Wanted(recipe.Body)) SkinRefine.Apply(rig, rig.Rest["neck"].Y - .01f);
 
         PopulateColliders(rig, metrics);
         rig.Procedural = true;

@@ -45,7 +45,25 @@ internal static class FaceFinish
         }
     }
 
-    public static void PaintIris(int[] pixels, int w, int h, int rgb, int? glow)
+    public static void SoftenEars(Surface face, float amount, int bodyRgb)
+    {
+        if (face.Pixels is not { } pixels) return;
+        // The ears are the outermost part of the face. Find where they sit on its texture.
+        float edge = .86f * face.Indices.Max(i => MathF.Abs(face.Vertices[i].X));
+        var done = new HashSet<int>();
+        for (int t = 0; t + 2 < face.Indices.Length; t += 3)
+        {
+            int[] ids = [face.Indices[t], face.Indices[t + 1], face.Indices[t + 2]];
+            if (ids.All(i => MathF.Abs(face.Vertices[i].X) < edge)) continue;
+            var low = ids.Select(i => face.Uv[i]).Aggregate(Vector2.Min); var high = ids.Select(i => face.Uv[i]).Aggregate(Vector2.Max);
+            for (int y = Math.Max(0, (int)(low.Y * face.H)); y <= Math.Min(face.H - 1, (int)(high.Y * face.H)); y++)
+                for (int x = Math.Max(0, (int)(low.X * face.W)); x <= Math.Min(face.W - 1, (int)(high.X * face.W)); x++)
+                    if (done.Add(y * face.W + x))
+                        pixels[y * face.W + x] = RecipeColor.WithAlpha(RecipeColor.Lerp(pixels[y * face.W + x] & 0xffffff, bodyRgb & 0xffffff, .6f * amount), (byte)(pixels[y * face.W + x] >>> 24));
+        }
+    }
+
+    public static void PaintIris(int[] pixels, int w, int h, int rgb, int? glow, float depth = 0)
     {
         int deep = RecipeColor.Lerp(RecipeColor.Scale(rgb, .30f), 0x241A3C, .35f);
         int bright = glow ?? RecipeColor.Lerp(rgb, 0xFFFFFF, .50f);
@@ -56,7 +74,7 @@ internal static class FaceFinish
             // Fine fibres running out from the pupil.
             float a = MathF.Atan2(y, x);
             float fibre = MathF.Sin(a * 23) * .5f + MathF.Sin(a * 41 + 1.7f) * .5f;
-            c = RecipeColor.Lerp(c, fibre > 0 ? bright : deep, MathF.Abs(fibre) * .13f * Smooth(.35f, .60f, r) * (1 - Smooth(.78f, .92f, r)));
+            c = RecipeColor.Lerp(c, fibre > 0 ? bright : deep, MathF.Abs(fibre) * (.13f + .37f * depth) * Smooth(.35f, .60f, r) * (1 - Smooth(.78f, .92f, r)));
             // Light gathers opposite the catchlight.
             float px = x / .74f, py = (y - .58f) / .36f;
             c = RecipeColor.Lerp(c, bright, .85f * (1 - Smooth(.25f, 1, MathF.Sqrt(px * px + py * py))));

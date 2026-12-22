@@ -401,7 +401,7 @@ public static class VrmLoader
                         }
                         else if (shortName == "face_eye_iris")
                         {
-                            FaceFinish.PaintIris(tex.pixels, tex.w, tex.h, eyeRgb, face.Eyes.Glow is { } glow ? RecipeColor.Parse(glow, eyeRgb) : null);
+                            FaceFinish.PaintIris(tex.pixels, tex.w, tex.h, eyeRgb, face.Eyes.Glow is { } glow ? RecipeColor.Parse(glow, eyeRgb) : null, Math.Clamp(face.Eyes.Depth, 0, 1));
                             surf.Color = 0xffffff;
                             surf.Tint = 0xffffff;
                         }
@@ -448,6 +448,10 @@ public static class VrmLoader
             MaleBody.Paint(rig, boneWorld, boneIndex, body, RecipeColor.Scale(RecipeColor.Lerp(targetSkinRgb, skinShadowRgb, .8f), .80f));
             RecomputeWeldedSmoothNormals(rig.Parts.Single(p => p.Name == "skin_body"));
         }
+
+        else if (face.ChinShadow > 0)
+            MaleBody.PaintChinShadow(rig, boneWorld, boneIndex, Math.Clamp(face.ChinShadow, 0, 1), RecipeColor.Scale(RecipeColor.Lerp(targetSkinRgb, skinShadowRgb, .8f), .80f));
+        if (face.SoftEars > 0 && rig.Parts.Find(p => p.Name == "face_skin") is { } eared) FaceFinish.SoftenEars(eared, Math.Clamp(face.SoftEars, 0, 1), targetSkinRgb);
 
         // Stamp subtle warm cleavage/underbust shading on curvy skin_body (keeps fair skin r>=165!)
         if (!male && (body.Bust >= 1.25f || body.Cleavage >= 0.25f) && rig.Parts.Find(p => p.Name == "skin_body") is { } shadedBody && shadedBody.Pixels != null)
