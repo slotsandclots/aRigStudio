@@ -27,8 +27,8 @@ public static class GarmentGenerator
         if (outfit.Corset is { } corset)
             BuildCorset(rig, skinBody, weldedNormals, culledTris, corset, m, sets);
 
-        // 3) Legacy Top / Jacket (for mira.json, nova.json, aria.json)
-        if (outfit.Top is { } top && outfit.Bodysuit == null && outfit.Corset == null)
+        // 3) Top (a blouse when worn with a corset) and jacket
+        if (outfit.Top is { } top && outfit.Bodysuit == null)
             BuildSimpleTop(rig, skinBody, weldedNormals, culledTris, top, m, sets);
         if (outfit.Jacket is { } jacket)
             BuildSimpleJacket(rig, skinBody, weldedNormals, jacket, m, sets);
@@ -872,8 +872,8 @@ public static class GarmentGenerator
         int rings = 10;
 
         int hipsB = m.BoneIdx("hips");
-        int lLegB = m.BoneIdx("leftUpperLeg");
-        int rLegB = m.BoneIdx("rightUpperLeg");
+        int lShinB = m.BoneIdx("leftLowerLeg"), rShinB = m.BoneIdx("rightLowerLeg");
+        int lThighB = m.BoneIdx("leftUpperLeg"), rThighB = m.BoneIdx("rightUpperLeg");
 
         // Cinch skirt top waistband & red hip belt snugly onto the actual waist-to-upper-hip radius (NO floating hula-hoop!)
         float topRx = float.Lerp(m.WaistRadiusX, m.HipRadiusX, 0.40f) + 0.010f;
@@ -902,9 +902,11 @@ public static class GarmentGenerator
         var outerMb = new MeshBuilder();
         var innerMb = new MeshBuilder();
         V hipJoint = m.Bone("leftUpperLeg");
-        float thighTop = rig.Parts.Single(p => p.Name == "skin_body").Vertices
+        // Only what is drawn: the base body still holds the points of its own hidden skirt.
+        var body = rig.Parts.Single(p => p.Name == "skin_body");
+        float lapTop = 0.72f * body.Indices.Distinct().Select(i => body.Vertices[i])
             .Where(p => MathF.Abs(p.X - hipJoint.X) < 0.05f && MathF.Abs(p.Y - hipJoint.Y + 0.16f) < 0.04f)
-            .Select(p => p.Z - hipJoint.Z).DefaultIfEmpty(m.ThighRadius).Max();
+            .Select(p => p.Z - hipJoint.Z).DefaultIfEmpty(m.ThighRadius).Max() + 0.015f;
 
         void AddSkirtShell(MeshBuilder mb, float radOffset, bool flipWinding)
         {
@@ -947,25 +949,29 @@ public static class GarmentGenerator
                     V nrm = V.Normalize(new V(MathF.Sin(az) / rx, 0.15f, MathF.Cos(az) / rz));
                     if (flipWinding) nrm = -nrm;
 
-                    float legShare = Math.Clamp((vf - 0.18f) / 0.82f, 0f, 0.72f);
                     float sideX = MathF.Sin(az);
-                    float lW = legShare * Math.Clamp(sideX * 0.9f + 0.15f, 0f, 1f);
-                    float rW = legShare * Math.Clamp(-sideX * 0.9f + 0.15f, 0f, 1f);
-                    // A lifted thigh carries the front of the skirt with it, so the lap stays
-                    // covered when sitting. The cloth between the legs is shared by both.
-                    float front = Math.Clamp((MathF.Cos(az) + 0.25f) / 0.6f, 0f, 1f);
+                    // The lap stays covered in a chair because the skirt is drawn along by the shins:
+                    // sitting carries them forward and up without turning them, which lays the cloth
+                    // along the thighs. Turning with the thigh alone would stand it up like a shelf;
+                    // a little of it keeps the hem from shooting out past the knees.
+                    float front = Math.Clamp((MathF.Cos(az) + 0.25f) / 0.9f, 0f, 1f);
                     front *= front * (3f - 2f * front);
-                    // Take just enough of the thigh's turn to lie on top of it in a chair (80 degrees).
+                    float rise = 0.826f * m.ThighLength; // How far a shin lifts at 80 degrees.
                     float below = pos.Y - hipJoint.Y, ahead = pos.Z - hipJoint.Z;
-                    float lifted = below * 0.174f + ahead * 0.985f;
-                    float share = Math.Clamp((thighTop + 0.015f + 0.27f * MathF.Min(0f, below + 0.05f) - below) / MathF.Max(0.02f, lifted - below), 0f, 1f);
-                    float lap = share * front * Math.Clamp((hemLen * vf - 0.02f) / 0.07f, 0f, 1f);
-                    float left = Math.Clamp(0.5f + sideX * 1.1f, 0f, 1f);
-                    lW = lW * (1f - front) + left * lap;
-                    rW = rW * (1f - front) + (1f - left) * lap;
-                    float hW = MathF.Max(0f, 1f - lW - rW);
+                    float lap = Math.Clamp((lapTop - 0.03f * vf - below) / (rise + 1.2f * MathF.Max(0f, 0.985f * ahead - 0.826f * below)), 0f, 0.45f) * Math.Clamp((hemLen * vf - 0.02f) / 0.07f, 0f, 1f);
+                    float rest = float.Lerp(0.34f, 0.38f, MathF.Abs(sideX)) * vf * vf;
+                    float shin = float.Lerp(rest, lap, front), thigh = 1.2f * lap * front;
+                    // The shins change over left of the middle and the thighs right of it, so no point needs five bones.
+                    float shinLeft = Math.Clamp(sideX / 0.35f, 0f, 1f), thighLeft = Math.Clamp(1f + sideX / 0.35f, 0f, 1f);
 
-                    mb.AddVertex(pos, nrm, new Vector2(u, vf), hipsB, hW, lLegB, lW, rLegB, rW);
+                    mb.AddVertex(pos, nrm, new Vector2(u, vf), hipsB, 1f - shin - thigh);
+                    var pulls = new List<(int Bone, float Weight)> { (hipsB, 1f - shin - thigh), (lShinB, shin * shinLeft), (rShinB, shin * (1f - shinLeft)), (lThighB, thigh * thighLeft), (rThighB, thigh * (1f - thighLeft)) };
+                    pulls.RemoveAll(p => p.Weight <= 0f);
+                    for (int k = 0; k < 4; k++)
+                    {
+                        mb.Bones[^(4 - k)] = (ushort)(k < pulls.Count ? pulls[k].Bone : hipsB);
+                        mb.Weights[^(4 - k)] = k < pulls.Count ? pulls[k].Weight : 0f;
+                    }
                 }
             }
 

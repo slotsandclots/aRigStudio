@@ -24,13 +24,14 @@
   },
   "face": {
     "own": {
-      "eyeOpening": 0.4,
-      "eyeTilt": 0.25,
-      "jawWidth": -0.15,
-      "chinLength": 0.1,
-      "cheeks": 0.1,
-      "noseDepth": 0.25,
-      "lipFullness": 0.35
+      "eyeOpening": 0.2,
+      "eyeTilt": 0.1,
+      "jawWidth": 0.1,
+      "chinLength": -0.1,
+      "chinRoundness": 0.4,
+      "cheeks": 0.3,
+      "noseDepth": 0.6,
+      "lipFullness": 0.7
     },
     "smile": 0.7,
     "eyes": {
@@ -73,7 +74,7 @@
     },
     "back": {
       "count": 14,
-      "length": 0.78,
+      "length": 0.58,
       "width": 0.062,
       "curl": 0.65,
       "thick": 0.018,
@@ -98,7 +99,7 @@
       "clearcoat": 0.1,
       "clearcoatRoughness": 0.4,
       "anisotropy": 0.2,
-      "halter": true,
+      "halter": false,
       "studs": true
     },
     "bottom": {
@@ -106,7 +107,7 @@
       "color": "#33679C",
       "pattern": "plain",
       "accentColor": "#E9B95A",
-      "lining": "#FBF6EC",
+      "lining": "#24476B",
       "beltColor": "#6B3A24",
       "beltStudColor": "#E9B95A",
       "length": 0.27,
@@ -149,6 +150,11 @@
       "roughness": 0.45,
       "clearcoat": 0.2,
       "clearcoatRoughness": 0.3
+    },
+    "top": {
+      "color": "#FBF3E2",
+      "sleeve": 0.3,
+      "hem": 0.6
     }
   },
   "accessories": [
@@ -174,6 +180,13 @@
       "metalColor": "#E9B95A",
       "sheen": 0.3,
       "sheenColor": "#CFE6FF"
+    },
+    {
+      "type": "lyre",
+      "side": "right",
+      "color": "#8A4F30",
+      "metalColor": "#E9B95A",
+      "length": 0.46
     }
   ]
 }

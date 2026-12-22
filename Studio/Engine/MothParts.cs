@@ -269,6 +269,51 @@ internal static class MothParts
         rig.Parts.Add(mb.ToSurface("acc_sun_pin", "Accessories", gold, new() { Roughness = .2f, Specular = .95f, Metallic = .85f, Rim = .5f, ShadowTint = RecipeColor.Scale(gold, .62f) }));
     }
 
+    /// <summary>A small wooden lyre slung across the back, its horns showing above one shoulder.</summary>
+    public static void BuildLyre(Rig rig, AccessorySpec spec, BodyMetrics m)
+    {
+        float r = Math.Clamp(spec.Length, .20f, .60f) / 2;
+        int bone = m.BoneIdx("upperChest"), side = spec.Side == "right" ? -1 : 1;
+        float y = float.Lerp(m.ChestY, m.UpperChestY, .5f);
+        float back = rig.Parts.Where(p => p.Name == "skin_body" || p.Name.StartsWith("outfit_")).SelectMany(p => p.Vertices)
+            .Where(p => MathF.Abs(p.X) < .10f && MathF.Abs(p.Y - y) < r * .8f).Select(p => p.Z).DefaultIfEmpty(m.BackSpineZ - .07f).Min();
+        V centre = new(side * r * .22f, y + r * .10f, back - r * .16f), up = V.Normalize(new(side * .42f, 1, 0)), across = V.Cross(up, V.UnitZ);
+        V At(float x, float h, float z = 0) => centre + (across * x + up * h + V.UnitZ * z) * r;
+        var wood = new MeshBuilder();
+        var metal = new MeshBuilder();
+        void Rod(MeshBuilder mb, V[] p, float from, float to, int rings = 22, float swell = 0) => Tube(mb, rings, 10, t =>
+        {
+            V Point(float q)
+            {
+                float f = Math.Clamp(q, 0, 1) * (p.Length - 1);
+                int i = Math.Min(p.Length - 2, (int)f);
+                V a = p[Math.Max(0, i - 1)], b = p[i], c = p[i + 1], d = p[Math.Min(p.Length - 1, i + 2)];
+                f -= i;
+                return .5f * (2 * b + (c - a) * f + (2 * a - 5 * b + 4 * c - d) * f * f + (3 * b - a - 3 * c + d) * f * f * f);
+            }
+            return (Point(t), V.Normalize(Point(t + .02f) - Point(t - .02f)), r * MathF.Max(.001f, float.Lerp(from, to, t) + swell * MathF.Sin(MathF.PI * t)));
+        }, _ => (bone, bone, 0));
+
+        // A shallow rounded sound box, two horned arms and a crossbar.
+        wood.AddSphere(At(0, -.62f), r * .46f, r * .38f, r * .15f, 14, 22, bone);
+        foreach (int s in new[] { 1, -1 })
+        {
+            Rod(wood, [At(s * .28f, -.55f), At(s * .56f, -.18f), At(s * .50f, .30f), At(s * .40f, .66f), At(s * .56f, .98f), At(s * .74f, .92f)], .085f, .035f, 34, .02f);
+            metal.AddSphere(At(s * .74f, .92f), r * .06f, r * .06f, r * .06f, 8, 10, bone);
+        }
+        Rod(wood, [At(-.56f, .62f), At(0, .66f), At(.56f, .62f)], .05f, .05f);
+        for (int i = 0; i < 5; i++)
+        {
+            float x = (i - 2) * .11f;
+            Rod(metal, [At(x, .64f, -.05f), At(x * .8f, -.62f, -.17f)], .010f, .010f, 1);
+            metal.AddSphere(At(x, .65f, -.04f), r * .028f, r * .028f, r * .028f, 6, 8, bone);
+        }
+        Rod(metal, [At(-.22f, -.70f, -.16f), At(.22f, -.70f, -.16f)], .025f, .025f, 2);
+        int brown = RecipeColor.Parse(spec.Color, 0x8A4F30), gold = RecipeColor.Parse(spec.MetalColor ?? "#E9B95A", 0xE9B95A);
+        rig.Parts.Add(wood.ToSurface("acc_lyre", "Accessories", brown, new() { Roughness = .4f, Specular = .35f, Rim = .35f, ShadowTint = RecipeColor.Scale(brown, .6f) }, recomputeNormals: true));
+        rig.Parts.Add(metal.ToSurface("acc_lyre_strings", "Accessories", gold, new() { Roughness = .2f, Specular = .9f, Metallic = .85f, Rim = .5f, ShadowTint = RecipeColor.Scale(gold, .62f), Outline = false }, recomputeNormals: true));
+    }
+
     // Sit on whatever hair is there, not on a guessed distance from the skull.
     static (V Centre, V Outward, V Up, V Across, int Head, float Radius) OnHair(Rig rig, AccessorySpec spec, BodyMetrics m)
     {

@@ -60,6 +60,9 @@ public static class AccessoryGenerator
                 case "sunpin":
                     MothParts.BuildSunPin(rig, spec, m);
                     break;
+                case "lyre":
+                    MothParts.BuildLyre(rig, spec, m);
+                    break;
                 case "moonpin":
                     MothParts.BuildMoonPin(rig, spec, m);
                     break;

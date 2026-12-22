@@ -204,7 +204,12 @@ public static class HairGenerator
     {
         float lift = CapLift(spec);
         const int rings = 16, segs = 48;
-        int pole = mb.AddVertex(CrownPoint(m, lift, 0f, 0f), V.UnitY, new Vector2(0.5f, 0f), headBone);
+        // The inside needs a surface of its own: seen past the fringe, an open shell shows
+        // only the dark back of its outline.
+        foreach (bool inside in new[] { false, true })
+        {
+        if (inside) lift -= 0.002f;
+        int pole = mb.AddVertex(CrownPoint(m, lift, 0f, 0f), inside ? -V.UnitY : V.UnitY, new Vector2(0.5f, 0f), headBone);
         for (int i = 1; i <= rings; i++)
         {
             float v = (float)i / rings;
@@ -219,11 +224,18 @@ public static class HairGenerator
                 // Roll the hairline inward under the fringe and temples.
                 float inset = 0.009f * Smooth((v - 0.78f) / 0.22f);
                 V pos = CrownPoint(m, lift - inset, v * maxPhi, az);
-                int c = mb.AddVertex(pos, pos - m.SkullCenter, new Vector2(u, v * 0.36f), headBone);
+                int c = mb.AddVertex(pos, inside ? m.SkullCenter - pos : pos - m.SkullCenter, new Vector2(u, v * 0.36f), headBone);
                 if (j == 0) continue;
+                if (inside)
+                {
+                    if (i == 1) mb.AddTri(pole, c, c - 1);
+                    else mb.AddQuad(c - segs - 2, c - segs - 1, c, c - 1);
+                    continue;
+                }
                 if (i == 1) mb.AddTri(pole, c - 1, c);
                 else mb.AddQuad(c - segs - 2, c - 1, c, c - segs - 1);
             }
+        }
         }
     }
 

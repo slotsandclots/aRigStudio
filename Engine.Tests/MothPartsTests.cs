@@ -18,6 +18,17 @@ public class MothPartsTests
         Assert.Contains(rig.Parts, p => p.Name == "acc_fluff_collar");
     }
 
+    [Fact]
+    public void LyraCarriesHerLyreClearOfHerBack()
+    {
+        var rig = CharacterBuilder.BuildByName("lyra");
+        var lyre = rig.Parts.Single(p => p.Name == "acc_lyre");
+        var back = rig.Parts.Single(p => p.Name == "outfit_corset");
+        float behind = back.Vertices.Where(v => MathF.Abs(v.X) < .05f).Min(v => v.Z);
+        Assert.InRange(behind - lyre.Vertices.Max(v => v.Z), -.03f, .03f);
+        Assert.Contains(rig.Parts, p => p.Name == "outfit_top");
+    }
+
     [Theory]
     [InlineData("celeste", "acc_moon_pin")]
     [InlineData("lyra", "acc_sun_pin")]
@@ -39,13 +50,14 @@ public class MothPartsTests
         var rig = CharacterBuilder.BuildByName(name);
         var scene = new Scene { Model = "Empty", Recipe = name };
         scene.Values["r/leftUpperLeg/x"] = scene.Values["r/rightUpperLeg/x"] = -80;
+        scene.Values["r/leftLowerLeg/x"] = scene.Values["r/rightLowerLeg/x"] = 80;
         rig.Update(scene);
         var skin = rig.Parts.Single(p => p.Name == "skin_body");
         var skirt = rig.Parts.Single(p => p.Name == "outfit_skirt");
         V hip = rig.Rest["leftUpperLeg"];
-        foreach (float ahead in new[] { .16f, .18f })
+        foreach (float ahead in new[] { .16f, .20f, .25f, .30f })
         {
-            float Top(Surface s) => s.World.Where(p => MathF.Abs(p.X - hip.X) < .035f && MathF.Abs(p.Z - hip.Z - ahead) < .02f && p.Y < hip.Y + .20f).Max(p => p.Y);
+            float Top(Surface s) => s.Indices.Distinct().Select(i => s.World[i]).Where(p => MathF.Abs(p.X - hip.X) < .035f && MathF.Abs(p.Z - hip.Z - ahead) < .02f && p.Y < hip.Y + .20f).Max(p => p.Y);
             Assert.True(Top(skirt) > Top(skin), $"{name} thigh shows through {ahead * 100:0} cm along");
             Assert.True(Top(skirt) < Top(skin) + .10f, $"{name} skirt stands up {ahead * 100:0} cm along");
         }
