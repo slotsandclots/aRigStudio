@@ -14,7 +14,7 @@ public static class CharacterBuilder
 
         // Append damped soft-body bust bones (leftBust/rightBust) BEFORE garments so lifted bodysuits/corsets
         // inherit exact bust weights with ZERO sternum tearing or poke-through!
-        if (recipe.Body.Bust >= 1.25f)
+        if (recipe.Body.Bust >= 1.25f && !MaleBody.Wanted(recipe.Body))
         {
             AddSoftBodyBustBones(rig, recipe.Body, metrics);
             metrics = BodyMetrics.Measure(rig);

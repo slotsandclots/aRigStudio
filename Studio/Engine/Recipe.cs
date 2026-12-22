@@ -84,6 +84,12 @@ public sealed class CharacterRecipe
 
 public sealed class BodySpec
 {
+    /// <summary>"female" or "male".</summary>
+    public string Form { get; set; } = "female";
+    /// <summary>Male bodies only: 0 is slim, 0.5 average, 1 broad and heavy.</summary>
+    public float Build { get; set; } = 0.35f;
+    /// <summary>Male bodies only: how clearly the muscles show, from 0 to 1.</summary>
+    public float Muscle { get; set; } = 0.35f;
     public float Height { get; set; } = 1.66f;
     public float Head { get; set; } = 0.90f;
     public float LegLength { get; set; } = 1.10f;

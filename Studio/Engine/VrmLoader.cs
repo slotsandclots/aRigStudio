@@ -437,10 +437,16 @@ public static class VrmLoader
         FaceFinish.OpenMouth(rig);
 
         // Apply recipe body proportion scaling & smooth anatomical shaping BEFORE hair & garments
-        ApplyBodyProportions(rig, boneWorld, boneIndex, body);
+        bool male = MaleBody.Wanted(body);
+        ApplyBodyProportions(rig, boneWorld, boneIndex, male ? MaleBody.Neutral(body) : body);
+        if (male)
+        {
+            MaleBody.Shape(rig, boneWorld, boneIndex, body);
+            RecomputeWeldedSmoothNormals(rig.Parts.Single(p => p.Name == "skin_body"));
+        }
 
         // Stamp subtle warm cleavage/underbust shading on curvy skin_body (keeps fair skin r>=165!)
-        if ((body.Bust >= 1.25f || body.Cleavage >= 0.25f) && rig.Parts.Find(p => p.Name == "skin_body") is { } shadedBody && shadedBody.Pixels != null)
+        if (!male && (body.Bust >= 1.25f || body.Cleavage >= 0.25f) && rig.Parts.Find(p => p.Name == "skin_body") is { } shadedBody && shadedBody.Pixels != null)
             PaintAnatomicalBustShading(shadedBody, boneWorld, boneIndex, body, targetSkinRgb, skinShadowRgb);
 
         // Stamp optional crisp deltoid arm decal (e.g. "07" on Nyx's left upper arm)
