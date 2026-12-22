@@ -303,6 +303,43 @@ internal static class FaceFinish
     }
 
     /// <summary>
+    /// The resting lips were brought together after the expressions were made, so an expression that
+    /// presses them closer folds the skin over the drawn mouth and hides it. Move that strip as one piece.
+    /// </summary>
+    public static void MeetLips(Rig rig)
+    {
+        var skin = rig.Parts.Find(p => p.Name == "face_skin");
+        var mouth = rig.Parts.Find(p => p.Name == "face_mouth");
+        if (skin == null || mouth == null) return;
+        var points = skin.Indices.Distinct().GroupBy(i => skin.Vertices[i]).ToDictionary(g => g.Key, g => g.First());
+        var ring = mouth.Indices.Distinct().Select(i => mouth.Vertices[i]).Where(points.ContainsKey).Distinct().ToArray();
+        if (ring.Length < 6) return;
+        float half = (ring.Max(p => p.X) - ring.Min(p => p.X)) / 2, mid = (ring.Max(p => p.X) + ring.Min(p => p.X)) / 2, seam = ring.Average(p => p.Y);
+        for (int shape = 0; shape < skin.Morphs.Length; shape++)
+        {
+            var moved = ring.Select(p => (p.X, Up: p.Y > seam, By: skin.Morphs[shape][points[p]])).ToArray();
+            if (!moved.Any(m => m.Up) || moved.All(m => m.Up)) continue;
+            float opens = moved.Where(m => m.Up).Average(m => m.By.Y) - moved.Where(m => !m.Up).Average(m => m.By.Y);
+            if (opens > half * .02f || moved.All(m => m.By.LengthSquared() < 1e-12f)) continue;
+            foreach (var part in new[] { skin, mouth })
+                foreach (int i in part.Indices.Distinct())
+                {
+                    V p = part.Vertices[i];
+                    if (part == mouth && !points.ContainsKey(p)) continue;
+                    float hold = (1 - Smooth(half * .22f, half * .75f, MathF.Abs(p.Y - seam))) * (1 - Smooth(1f, 1.5f, MathF.Abs(p.X - mid) / half));
+                    if (hold <= 0 || p.Z < ring.Min(q => q.Z) - half * .5f) continue;
+                    V sum = V.Zero; float weight = 0;
+                    foreach (var m in moved)
+                    {
+                        float w = MathF.Exp(-(m.X - p.X) * (m.X - p.X) / (half * half * .05f)) + 1e-6f;
+                        sum += w * m.By; weight += w;
+                    }
+                    part.Morphs[shape][i] = V.Lerp(part.Morphs[shape][i], sum / weight, hold);
+                }
+        }
+    }
+
+    /// <summary>
     /// Bring the resting lips together so no teeth show, then lift the corners.
     /// Expressions still add their own movement on top.
     /// </summary>

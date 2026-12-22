@@ -35,6 +35,8 @@ internal static class HeadShape
         V tipOf = middle.Where(p => p.Y is > -.60f and < -.25f).DefaultIfEmpty().MaxBy(p => p.Z);
         float root = Ridge(.02f);
 
+        float lipY = (lips.Average(p => p.Y) - origin.Y) / unit;
+
         V Offset(V p)
         {
             float x = MathF.Abs(p.X), side = MathF.Sign(p.X), y = p.Y;
@@ -65,6 +67,8 @@ internal static class HeadShape
                     move.Z += .75f * profile * MathF.Max(0, line2 - Ridge(y)) * Bell(x / .20f) * front;
                 }
             }
+            // Closed lips meet at the surface, not in a notch.
+            move.Z += .030f * profile * Bell((y - lipY) / .075f) * Bell(x / .24f) * front;
             if (angle > 0)
             {
                 // The seam between the face and the neck runs in a straight slope from the chin to the ear. Bend it down
@@ -72,11 +76,11 @@ internal static class HeadShape
                 float bend = Ramp(.18f, .46f, x) * Bell((y + .52f) / .46f) * Bell((p.Z + .82f) / .46f);
                 move += angle * new V(0, -.15f * bend, .02f * bend);
                 // Fill the crease under the back of the skull.
-                move.Z -= angle * .11f * Bell((y + .62f) / .55f) * Ramp(-1.15f, -1.45f, p.Z);
+                move.Z -= angle * .16f * Bell((y + .70f) / .75f) * Ramp(-1.05f, -1.45f, p.Z);
             }
             float ear = Ramp(.77f, .90f, x) * Bell((y + .08f) / .48f) * Ramp(-.55f, -.75f, p.Z);
-            // A man's ears lie closer to the head.
-            move.X -= side * .45f * profile * ear * MathF.Max(0, x - .80f);
+            // A man's ears lie closer to the head. The whole ear leans in alike, or it pinches in the middle.
+            move.X -= side * .62f * profile * Ramp(-.55f, -.75f, p.Z) * (1 - Ramp(.10f, .26f, y)) * Ramp(-.74f, -.54f, y) * MathF.Max(0, x - .87f);
             return move + .28f * ears * ear * (p - new V(side * .77f, -.12f, p.Z));
         }
 

@@ -70,7 +70,9 @@ internal static class SkinRefine
         var numbers = parts.Select(p => p.Vertices.Select(point).ToArray()).ToArray();
         int count = known();
         var normal = new V[count];
-        var hand = new bool[count];
+        // Behind the arm the surface folds in and out, and flat shading turns that into a ragged patch.
+        bool[] hand = new bool[count], back = new bool[count];
+        float armY = rig.Rest["leftUpperArm"].Y, armX = MathF.Abs(rig.Rest["leftUpperArm"].X);
         var near = new HashSet<int>[count];
         float wrist = MathF.Abs(rig.Rest["leftHand"].X) - .01f;
         for (int k = 0; k < parts.Length; k++)
@@ -83,16 +85,18 @@ internal static class SkinRefine
                 (near[a] ??= []).Add(b); (near[b] ??= []).Add(a);
                 // Fingers are thin: smoothed as much as the rest, they would shade like mittens.
                 if (MathF.Abs(parts[k].Vertices[ids[t]].X) > wrist) hand[a] = true;
+                V at = parts[k].Vertices[ids[t]];
+                if (at.Z < .02f && MathF.Abs(at.X) > armX * .4f && MathF.Abs(at.X) < armX * 1.4f && MathF.Abs(at.Y - armY) < armX) back[a] = true;
             }
             foreach (int i in ids.Distinct()) normal[numbers[k][i]] += parts[k].Normals[i];
         }
         for (int i = 0; i < count; i++) if (normal[i].LengthSquared() > 1e-12f) normal[i] = V.Normalize(normal[i]);
-        for (int round = 0; round < 14; round++)
+        for (int round = 0; round < 40; round++)
         {
             var next = (V[])normal.Clone();
             for (int i = 0; i < count; i++)
             {
-                if (near[i] == null || hand[i] && round >= 2) continue;
+                if (near[i] == null || round >= (hand[i] ? 2 : back[i] ? 40 : 14)) continue;
                 V sum = V.Zero;
                 foreach (int n in near[i]) sum += normal[n];
                 sum = normal[i] + sum / near[i].Count * 1.5f;
@@ -117,7 +121,7 @@ internal static class SkinRefine
             {
                 V n = normal[numbers[k][i]], p = parts[k].Vertices[i];
                 // The lips are too small to shade in flat steps: only their drawn lines should show.
-                float close = half <= 0 || parts[k].Name != "face_skin" ? 0 : 1 - Math.Clamp((V.Distance(p, mouth) / half - 1.15f) / .6f, 0, 1);
+                float close = half <= 0 || parts[k].Name != "face_skin" ? 0 : 1 - Math.Clamp((V.Distance(p, mouth) / half - 1.05f) / 1.5f, 0, 1);
                 if (close > 0) n = V.Normalize(V.Lerp(n, V.Normalize(new V(p.X * .5f, .1f * half, half * 2)), close * .92f));
                 parts[k].Normals[i] = parts[k].OriginalNormals[i] = n;
             }
