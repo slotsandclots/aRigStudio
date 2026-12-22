@@ -94,7 +94,7 @@ public static partial class Export
                 ["firstPerson"] = VrmLook(meshes.Count, Node("head")),
                 ["blendShapeMaster"] = new JsonObject { ["blendShapeGroups"] = VrmClips(names, face) },
                 ["secondaryAnimation"] = VrmSprings(s, rig, Node),
-                ["materialProperties"] = VrmMaterials(g)
+                ["materialProperties"] = VrmMaterials(g, rig)
             }
         };
         return PackGlb(g, bin);
@@ -206,7 +206,7 @@ public static partial class Export
         foreach (string name in FaceTracking.Names) Clip(name, "unknown", (name, 100));
         return clips;
 
-        void Mood(string mood, string preset) => Clip(mood, preset, ("EYE_" + mood, 100), ("BRW_" + mood, 100), ("MTH_" + mood, 40));
+        void Mood(string mood, string preset) => Clip(mood, preset, ("EYE_" + mood, 100), ("BRW_" + mood, 100), ("MTH_" + mood, mood == "Surprised" ? 60 : 40));
     }
 
     static JsonObject VrmSprings(Scene s, Rig rig, Func<string, int> node)
@@ -258,8 +258,13 @@ public static partial class Export
 
     // MToon, VRM's anime shading: a lit colour, a shadow colour with a soft step between them,
     // a light edge and a thin outline. The plain glTF material stays underneath for other viewers.
-    static JsonArray VrmMaterials(JsonNode g)
+    static JsonArray VrmMaterials(JsonNode g, Rig rig)
     {
+        // Hair is lined in a dark shade of its own colour. A black line round pale hair looks cut
+        // out, and shows as a black hole wherever the inside of the hair can be seen.
+        float[] hairLine = [.22f, .16f, .26f, 1];
+        if (rig.Parts.Find(p => p.Name == "hair") is { Pixels: { Length: > 0 } pixels })
+            for (int k = 0; k < 3; k++) hairLine[k] = (float)pixels.Average(p => p >> (16 - 8 * k) & 255) / 255 * .5f;
         var list = new JsonArray();
         int cutouts = 0, clear = 0;
         foreach (var m in g["materials"]!.AsArray())
@@ -299,7 +304,7 @@ public static partial class Export
                     ["_Color"] = [tint[0], tint[1], tint[2], mode == 2 ? Math.Min(tint[3], opacity) : 1], ["_ShadeColor"] = shade,
                     ["_MainTex"] = [0, 0, 1, 1], ["_ShadeTexture"] = [0, 0, 1, 1],
                     ["_RimColor"] = face ? [0, 0, 0, 1] : [.12f, .11f, .14f, 1],
-                    ["_EmissionColor"] = [glowing, glowing, glowing, 1], ["_OutlineColor"] = skin ? [.45f, .2f, .2f, 1] : [.22f, .16f, .26f, 1]
+                    ["_EmissionColor"] = [glowing, glowing, glowing, 1], ["_OutlineColor"] = skin ? [.45f, .2f, .2f, 1] : hair ? hairLine : [.22f, .16f, .26f, 1]
                 }),
                 ["textureProperties"] = J(glow ? new Dictionary<string, int> { ["_MainTex"] = texture, ["_ShadeTexture"] = texture, ["_EmissionMap"] = texture }
                     : new Dictionary<string, int> { ["_MainTex"] = texture, ["_ShadeTexture"] = texture }),

@@ -38,6 +38,7 @@ public class VrmTests
         foreach (string need in new[] { "jawopen", "mouthsmileleft", "eyeblinkleft", "eyeblinkright", "browinnerup", "tongueout", "cheekpuff" })
             Assert.Contains(need, names);
         Assert.True(names.Count >= 52);
+        Assert.NotEmpty(clips.Single(c => c!["name"]!.ToString() == "TongueOut")!["binds"]!.AsArray());
         foreach (var bind in clips.SelectMany(c => c!["binds"]!.AsArray()))
         {
             var first = g["meshes"]![(int)bind!["mesh"]!]!["primitives"]![0]!;
@@ -68,6 +69,30 @@ public class VrmTests
         editor.Run("sculpt-face reset");
         var back = Face();
         for (int i = 0; i < own.Length; i++) Assert.True(V.Distance(own[i], back[i]) < 1e-5f);
+    }
+
+    [Fact]
+    public void OpenMouthKeepsItsTeethInsideTheFace()
+    {
+        var rig = CharacterBuilder.BuildByName("celeste");
+        var mouth = rig.Parts.Single(p => p.Name == "face_mouth");
+        var skin = rig.Parts.Single(p => p.Name == "face_skin");
+        foreach (string shape in new[] { "MTH_A", "MTH_O", "MTH_Surprised" })
+        {
+            int k = Array.IndexOf(rig.Expressions, shape);
+            float inside = mouth.Indices.Distinct().Min(i => mouth.Vertices[i].Y + mouth.Morphs[k][i].Y);
+            float chin = skin.Indices.Distinct().Where(i => skin.Vertices[i].Z > .04f).Min(i => skin.Vertices[i].Y + skin.Morphs[k][i].Y);
+            Assert.True(inside > chin, shape);
+        }
+    }
+
+    [Fact]
+    public void SpadeTailGrowsFromTheBody()
+    {
+        var rig = CharacterBuilder.BuildByName("vesper");
+        var root = rig.Rest["tail_0"];
+        float gap = rig.Parts.Single(p => p.Name == "skin_body").Vertices.Min(v => V.Distance(v, root));
+        Assert.True(gap < .05f, $"Tail starts {gap * 100:0.0} cm from the body");
     }
 
     [Fact]

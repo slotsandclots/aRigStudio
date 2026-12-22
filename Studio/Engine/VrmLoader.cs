@@ -391,6 +391,7 @@ public static class VrmLoader
                             var mean = refSkinMean ?? SampleAverageSkin(tex.pixels, tex.w, tex.h);
                             refSkinMean ??= mean;
                             FillMaskedSkinHolesAndRecolor(tex.pixels, mean, targetSkinRgb);
+                            FaceFinish.MatchBody(tex.pixels, targetSkinRgb);
                             FaceFinish.CleanChin(tex.pixels, tex.w, tex.h);
                             surf.Alpha = "OPAQUE";
                             surf.Color = 0xffffff;
@@ -433,6 +434,7 @@ public static class VrmLoader
 
         FaceFinish.SizeIris(rig, Math.Clamp(face.Eyes.IrisSize, .8f, 1.3f));
         FaceFinish.RestMouth(rig, Math.Clamp(face.Smile, -1, 1));
+        FaceFinish.OpenMouth(rig);
 
         // Apply recipe body proportion scaling & smooth anatomical shaping BEFORE hair & garments
         ApplyBodyProportions(rig, boneWorld, boneIndex, body);

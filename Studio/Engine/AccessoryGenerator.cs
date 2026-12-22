@@ -154,7 +154,9 @@ public static class AccessoryGenerator
             float t = (float)i / bSegs;
             float ang = float.Lerp(-MathF.PI * 0.48f, MathF.PI * 0.48f, t);
             V dir = new(MathF.Sin(ang), MathF.Cos(ang), 0f);
-            float rx = m.SkullRx + 0.022f, ry = m.SkullRy + 0.020f;
+            // The ends dive under the hair instead of hanging loose beside it.
+            float tuck = 0.034f * MathF.Pow(Math.Clamp((MathF.Abs(t - 0.5f) - 0.26f) / 0.24f, 0f, 1f), 1.5f);
+            float rx = m.SkullRx + 0.022f - tuck, ry = m.SkullRy + 0.020f - tuck;
             V c = bandCenter + new V(dir.X * rx, dir.Y * ry, 0f);
             outerMb.AddVertex(c + new V(0, 0, 0.008f), dir, new Vector2(t, 0), headB);
             outerMb.AddVertex(c - new V(0, 0, 0.008f), dir, new Vector2(t, 1), headB);
@@ -427,11 +429,11 @@ public static class AccessoryGenerator
         float totalLen = Math.Clamp(spec.Length, 0.55f, 1.15f);
         float baseR = Math.Clamp(spec.Radius, 0.011f, 0.024f);
 
-        // Sinuous S-curve tail launching cleanly BELOW & BEHIND the asymmetrical skirt hem (ZERO fabric piercing!)
-        // Exits well beneath the back-left skirt fold and sweeps gracefully out past the right calf (-X)!
-        V p0 = new(0f, m.HipsY - 0.175f, m.BackSpineZ - m.HipRadiusX - 0.082f);
-        V p1 = new(-0.09f, m.HipsY - 0.43f, m.BackSpineZ - 0.41f);
-        V p2 = new(-0.31f, m.HipsY - 0.48f, m.BackSpineZ - 0.24f);
+        // The tail grows from the base of the spine, out through the back of the skirt near its
+        // waist, then drops behind the hem and curls round past the right calf (-X).
+        V p0 = new(0f, m.HipsY + 0.005f, m.BackSpineZ - 0.085f);
+        V p1 = new(-0.05f, m.HipsY - 0.02f, m.BackSpineZ - 0.62f);
+        V p2 = new(-0.36f, m.HipsY - 0.74f, m.BackSpineZ - 0.34f);
         V p3 = new(-0.40f, m.HipsY - 0.28f, m.BackSpineZ + 0.06f);
 
         // Scale curve span gently toward totalLen
@@ -1256,7 +1258,7 @@ public static class AccessoryGenerator
         var mb = new MeshBuilder();
         const int segs = 48, rings = 6;
         int baseV = mb.Vertices.Count;
-        float eyeY = m.EyeY - 0.002f;
+        float eyeY = m.EyeY - 0.005f; // The lower lid needs more cover than the brow, which the fringe hides.
 
         for (int r = 0; r <= rings; r++)
         {

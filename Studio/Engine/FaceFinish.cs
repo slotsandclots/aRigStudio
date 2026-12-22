@@ -99,6 +99,56 @@ internal static class FaceFinish
     }
 
     /// <summary>
+    /// The base face's plain skin is painted lighter than its body. Bring it down to
+    /// the body's colour, keeping the blush and the soft shadows, which are darker.
+    /// </summary>
+    public static void MatchBody(int[] pixels, int bodyRgb)
+    {
+        var (r, g, b) = RecipeColor.Unpack(bodyRgb);
+        static int Cap(int value, int most) => value <= most ? value : most + (value - most) / 8;
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            int p = pixels[i];
+            pixels[i] = RecipeColor.Pack(Cap(p >> 16 & 255, r), Cap(p >> 8 & 255, g), Cap(p & 255, b), p >>> 24);
+        }
+    }
+
+    /// <summary>The tongue's points, told apart from the teeth by where they sit on the mouth's texture.</summary>
+    public static bool IsTongue(Surface mouth, int vertex) => mouth.Uv[vertex] is { X: > .5f, Y: < .5f };
+    static bool IsLowerTooth(Surface mouth, int vertex) => mouth.Uv[vertex] is { X: < .4f, Y: > .25f and < .5f };
+
+    /// <summary>
+    /// In the base face the tongue fills an open mouth and the ends of the lower teeth
+    /// stand up like a fang. Lower both, and give the small "oo" a rounder opening.
+    /// </summary>
+    public static void OpenMouth(Rig rig)
+    {
+        var mouth = rig.Parts.Find(p => p.Name == "face_mouth");
+        int Shape(string name) => Array.FindIndex(rig.Expressions, e => e.Equals(name, StringComparison.OrdinalIgnoreCase));
+        int u = Shape("MTH_U"), o = Shape("MTH_O");
+        if (mouth == null || u < 0 || o < 0) return;
+        foreach (var part in rig.Parts.Where(p => p.Morphs.Length == rig.Expressions.Length))
+            for (int i = 0; i < part.Vertices.Length; i++)
+                part.Morphs[u][i] += part.Morphs[o][i] * .42f;
+
+        var ids = mouth.Indices.Distinct().ToArray();
+        var tongue = ids.Where(i => IsTongue(mouth, i)).ToArray();
+        var teeth = ids.Where(i => IsLowerTooth(mouth, i)).ToArray();
+        foreach (var (name, amount) in new[] { ("MTH_A", 1f), ("MTH_O", 1f), ("MTH_U", .5f), ("MTH_Surprised", 1f), ("MTH_Joy", 1f), ("MTH_Fun", .4f) })
+        {
+            int shape = Shape(name);
+            if (shape < 0 || tongue.Length == 0) continue;
+            float low = tongue.Min(i => mouth.Vertices[i].Y + mouth.Morphs[shape][i].Y);
+            foreach (int i in tongue)
+                mouth.Morphs[shape][i].Y -= (mouth.Vertices[i].Y + mouth.Morphs[shape][i].Y - low) * .5f * amount;
+            // Shortened toward their own roots: moved down whole they would come through the chin.
+            float root = teeth.Length == 0 ? 0 : teeth.Min(i => mouth.Vertices[i].Y + mouth.Morphs[shape][i].Y);
+            foreach (int i in teeth)
+                mouth.Morphs[shape][i].Y -= (mouth.Vertices[i].Y + mouth.Morphs[shape][i].Y - root) * .6f * amount;
+        }
+    }
+
+    /// <summary>
     /// Bring the resting lips together so no teeth show, then lift the corners.
     /// Expressions still add their own movement on top.
     /// </summary>

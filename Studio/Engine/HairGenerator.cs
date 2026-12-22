@@ -334,7 +334,7 @@ public static class HairGenerator
 
                 float lift = CapLift(spec);
                 V p0 = CrownPoint(m, lift - 0.002f, 0.09f, az);
-                V p1 = CrownPoint(m, lift + 0.011f, 0.78f, az + side * 0.07f);
+                V p1 = CrownPoint(m, lift + (tiedStyle ? 0.017f : 0.011f), 0.78f, az + side * 0.07f); // Clear of the fringe it crosses.
                 V p2 = new(
                     sc.X + MathF.Sin(az) * (m.SkullRx + earClear + 0.004f),
                     m.EyeY - 0.03f,
@@ -359,6 +359,10 @@ public static class HairGenerator
                     pts[k] = PushOutsideSkull(pts[k], m, lift + 0.012f * Smooth(k / 4f));
                     pts[k] = PushOutsideBody(pts[k], m, 0.020f);
                 }
+                // Clearing the shoulder point by point leaves an elbow in the strand. Ease it out.
+                for (int pass = 0; pass < 24; pass++)
+                    for (int k = segs / 2; k < segs; k++)
+                        pts[k] = V.Lerp(pts[k], (pts[k - 1] + pts[k + 1]) / 2, .5f);
 
                 // A sudden change in shoulder clearance can push a single ring
                 // sideways. Smooth the lower curve while retaining body clearance.

@@ -8,7 +8,7 @@ namespace Studio;
 public static class FaceTracking
 {
     // Everything ARKit names, spelled the way VRM clips spell it. EyeLook shapes stay empty,
-    // because the eye bones turn instead, and TongueOut because the base has no tongue to put out.
+    // because the eye bones turn instead.
     public static readonly string[] Names =
     [
         "BrowInnerUp", "BrowDownLeft", "BrowDownRight", "BrowOuterUpLeft", "BrowOuterUpRight",
@@ -79,8 +79,8 @@ public static class FaceTracking
         Add("CheekPuff", (p, i) =>
         {
             V v = p.Vertices[i];
-            return new V(.55f, 0, .8f) * (unit * .32f * Near(v, Cheek(1), unit * 1.2f, unit * 1.2f))
-                + new V(-.55f, 0, .8f) * (unit * .32f * Near(v, Cheek(-1), unit * 1.2f, unit * 1.2f));
+            return new V(.4f, 0, .8f) * (unit * .48f * Near(v, Cheek(1), unit * 1.5f, unit * 1.5f))
+                + new V(-.4f, 0, .8f) * (unit * .48f * Near(v, Cheek(-1), unit * 1.5f, unit * 1.5f));
         });
         Add("JawOpen", Part("MTH_A", 1));
         Add("JawForward", Shift(new(0, 0, unit * .22f), Jaw));
@@ -96,6 +96,23 @@ public static class FaceTracking
         Add("MouthShrugLower", Shift(new(0, unit * .1f, unit * .05f), v => Near(v, centre - new V(0, unit * .35f, 0), unit * 1.1f, unit * .6f)));
         // Sent together with JawOpen: the lips meet again while the chin stays down.
         Add("MouthClose", Part("MTH_A", -1, 0, v => 1 - Fade(unit * .45f, unit * .95f, centre.Y - v.Y)));
+        if (faces.Find(p => p.Name == "face_mouth") is { } inside)
+        {
+            // The mouth parts a little and the front of the tongue slides out over the lower lip.
+            var tongue = inside.Indices.Distinct().Where(i => FaceFinish.IsTongue(inside, i)).ToHashSet();
+            if (tongue.Count > 0)
+            {
+                float back = tongue.Min(i => inside.Vertices[i].Z), front = tongue.Max(i => inside.Vertices[i].Z);
+                var part = Part("MTH_A", .45f);
+                Add("TongueOut", (p, i) =>
+                {
+                    V move = part(p, i);
+                    if (p != inside || !tongue.Contains(i)) return move;
+                    float t = (inside.Vertices[i].Z - back) / (front - back);
+                    return move + new V(0, -.012f * t * t * t, .024f * t);
+                });
+            }
+        }
         foreach (var (side, end) in new[] { (1, "Left"), (-1, "Right") })
         {
             string s = side > 0 ? "_L" : "_R";
