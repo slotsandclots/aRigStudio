@@ -126,13 +126,16 @@ public static class SpringSolver
         var states = BuildStates(chains, allBones);
         if (states.Count == 0) return;
 
-        // Preserve non-zero artist-authored poses (e.g. contrapposto S-curve tail) that weren't written by physics.
+        // A neutral sample can belong to a hand-animated strand. Do not transfer
+        // ownership of the entire track to physics just because it is straight here.
+        var keyed = scene.Tracks().ToHashSet();
         foreach (var st in states)
         {
             string b = st.Joint.Name;
             bool isOwnedByPhysics = scene.PhysicsOwned?.Contains(b) == true;
             V curEuler = scene.Vector("r/" + b + "/");
-            if (!isOwnedByPhysics && curEuler.LengthSquared() > 1e-4f)
+            if (!isOwnedByPhysics && (curEuler.LengthSquared() > 1e-4f ||
+                (st.IsHair && "xyz".Any(axis => keyed.Contains($"r/{b}/{axis}")))))
             {
                 st.PreserveAuthored = true;
                 st.BaseRot = scene.Rotation(b);

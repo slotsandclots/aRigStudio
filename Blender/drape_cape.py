@@ -77,7 +77,11 @@ def make_cape(parent, width, length, cols, rows, end):
         d = length * row / (rows - 1)
         for col in range(cols):
             i = len(points)
-            points.append((width * (col / (cols - 1) - .5), d * .22, -d * .9755))
+            side = 2 * col / (cols - 1) - 1
+            drop = d * (1 - .27 * side * side)
+            spread = 1 + .20 * d / length
+            fold = .012 * (d / length) * math.cos(3 * math.pi * side)
+            points.append((.5 * width * side * spread, drop * .24 + fold, -drop * .97))
             if row and col:
                 faces.append((i - cols - 1, i - cols, i, i - 1))
     cape = mesh_object(parent, "Cape", points, faces)

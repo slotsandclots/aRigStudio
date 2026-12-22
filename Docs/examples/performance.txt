@@ -1,0 +1,20 @@
+recipe vesper
+look anime
+ssaa on
+bg 182035 594254
+face-study
+breathe 70%
+frame 8
+expression surprise 72%
+frame 14
+visemes 0:- 3:E 6:I 8:- 11:O 15:U 18:-
+frame 45
+visemes 0:- 4:A 7:I 10:- 14:E 17:O 20:-
+frame 78
+expression delight 60%
+physics hair-loop soft
+frame 0
+save Vesper-Dialogue.arig
+export Vesper-Dialogue.glb for unity
+frame 24
+render face Vesper-dialogue.png 512 512

@@ -48,7 +48,7 @@ Run the simulation with two file paths after `--`.
 This example holds the cape still for one sample. For motion, supply one entry per frame at 24 fps.
 
 ```json
-{"frames":[[0,1.35,-0.12,0,0,0,1]],"width":0.4,"length":0.62,"cols":9,"rows":13}
+{"frames":[[0,1.35,-0.12,0,0,0,1]],"width":0.3,"length":0.29,"cols":9,"rows":13}
 ```
 
 Each entry gives the world position of the top seam's centre on the back, followed by its

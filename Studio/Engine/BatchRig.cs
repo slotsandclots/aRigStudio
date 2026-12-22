@@ -112,7 +112,7 @@ public sealed partial class Session
         if (cmd == "physics")
         {
             if (w.Length < 2)
-                throw Problem("Try physics settle [steps], physics hair [soft|flow], physics bake [warmup] or physics clear.");
+                throw Problem("Try physics settle [steps], physics hair [soft|flow], physics hair-loop [soft|flow], physics cape, physics bake [warmup] or physics clear.");
             NeedCharacter("physics");
             string sub = w[1].ToLowerInvariant();
             switch (sub)

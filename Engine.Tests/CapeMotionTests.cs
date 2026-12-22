@@ -8,7 +8,7 @@ public class CapeMotionTests
     static string Cloth(int count)
     {
         var frames = Enumerable.Range(0, count).Select(i => Enumerable.Range(0, 117).Select(j =>
-            new[] { (j % 9 - 4) * .05f, -(j / 9) * .05f, -(j / 9) * (.01f + .001f * i) }));
+            new[] { (j % 9 - 4) * .05f, -(j / 9) * .05f, -(j / 9) * (.01f + .001f * (i % 16)) }));
         return JsonSerializer.Serialize(new { frames });
     }
 
@@ -37,8 +37,8 @@ public class CapeMotionTests
             var input = JsonNode.Parse(json)!;
             Assert.Equal(9, (int)input["cols"]!);
             Assert.Equal(13, (int)input["rows"]!);
-            Assert.Equal(.4f, (float)input["width"]!);
-            Assert.Equal(.62f, (float)input["length"]!);
+            Assert.Equal(.30f, (float)input["width"]!);
+            Assert.Equal(.29f, (float)input["length"]!);
             anchors = input["frames"]!.Deserialize<float[][]>()!;
             Assert.Equal(7, anchors.Length);
             Assert.All(anchors, a => Assert.Equal(7, a.Length));
@@ -52,6 +52,7 @@ public class CapeMotionTests
 
         Assert.Equal(1, undo);
         Assert.Equal(3, scene.Playhead);
+        Assert.Single(original.OtherClips!).Known.Add(Assert.Single(scene.Props).Id);
         Assert.Equal(JsonSerializer.Serialize(original.OtherClips), JsonSerializer.Serialize(scene.OtherClips));
         var saved = Scene.Read(scene.Pack());
         var cape = Assert.Single(saved.Props);
@@ -100,6 +101,25 @@ public class CapeMotionTests
         });
         Assert.Equal("chest", Assert.Single(scene.Props).Parent);
         Assert.Equal(241, scene.Keys.Count);
+    }
+
+    [Fact]
+    public void MatchingShouldersCloseTheLoopAndOtherClipsKeepTheRestingFabric()
+    {
+        var scene = new Scene { End = 24 };
+        var rig = scene.BuildRig();
+        scene.Key(0);
+        scene.Key(24);
+        scene.CopyClip("Drape");
+        CapeMotion.Bake(scene, rig, _ => Cloth(25));
+        var cape = Assert.Single(scene.Props);
+        scene.Seek(24);
+        Assert.Equal(cape.Points.ToArray(), cape.EvaluateShapeKeys(scene));
+        scene.Seek(10);
+        Assert.NotEqual(cape.Points[^1], cape.EvaluateShapeKeys(scene)[^1]);
+        scene.UseClip(Assert.Single(scene.OtherClips!).Name);
+        Assert.Equal(cape.Points.ToArray(), cape.EvaluateShapeKeys(scene));
+        Assert.Throws<InvalidOperationException>(() => CapeMotion.Add(scene, rig));
     }
 
     [Fact]

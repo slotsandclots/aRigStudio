@@ -7,7 +7,9 @@ namespace Studio;
 public partial class Editor
 {
     string vowelCues = "0:- 4:A 9:I 14:- 18:O 24:-";
-    (Scene Project, string Clip, string Path, int Start)? recording;
+    (string Clip, string Path, int Start)? recording;
+    bool CanPreviewVoice => recording is { } track && track.Clip == scene.Clip && track.Start < scene.End &&
+        scene.Keys.Values.Any(pose => pose.GetValueOrDefault(LipSync.Speech) > 0);
     SoundPlayer? voicePlayer;
     bool simulatingCape;
 
@@ -25,9 +27,8 @@ public partial class Editor
         var buttons = new UniformGrid { Columns = 2 };
         Inspector.Children.Add(buttons);
         B(buttons, "Import WAV", ImportVoice);
-        B(buttons, "Play with voice", PreviewVoice, false,
-            "Play once with the WAV imported in this session. Press Space to stop.").IsEnabled =
-            recording is { } track && track.Project == scene && track.Clip == scene.Clip && track.Start < scene.End;
+        B(buttons, CanPreviewVoice ? "Play with voice" : "Listen with WAV", PreviewVoice, false,
+            "Play once with the imported file or choose a WAV to hear from this frame. Press Space to stop.").IsEnabled = scene.Keys.Count >= 2;
         Hint("Count frames from here. Use A I U E O and a dash for rest. Begin and end at rest.");
         var input = new TextBox { Text = vowelCues, Margin = new(3), TextWrapping = TextWrapping.Wrap, Padding = new(4) };
         System.Windows.Automation.AutomationProperties.SetName(input, "Timed vowel shapes");
@@ -53,7 +54,7 @@ public partial class Editor
         if (file.ShowDialog(this) != true || !Settle()) return;
         using var wav = File.OpenRead(file.FileName);
         LipSync.Voice(scene, rig, wav, gesturePercent / 100f, Remember);
-        recording = (scene, scene.Clip, file.FileName, scene.Playhead);
+        recording = (scene.Clip, file.FileName, scene.Playhead);
         Refresh();
         Say("Jaw timing added. Choose Play with voice to listen.");
     }
@@ -61,10 +62,22 @@ public partial class Editor
     void PreviewVoice()
     {
         Stop();
-        if (recording is not { } track || track.Project != scene || track.Clip != scene.Clip || !Settle()) return;
-        Go(track.Start);
+        if (!Settle() || scene.Keys.Count < 2) return;
+        string path;
+        if (CanPreviewVoice && recording is { } track)
+        {
+            path = track.Path;
+            Go(track.Start);
+        }
+        else
+        {
+            var picker = new OpenFileDialog { Title = "Play from this frame with a voice track", Filter = "Voice (*.wav)|*.wav" };
+            if (picker.ShowDialog(this) != true) return;
+            path = picker.FileName;
+            if (frame == scene.End) Go(0);
+        }
         // A local stream keeps playback independent of the project and GLB.
-        using var file = File.OpenRead(track.Path);
+        using var file = File.OpenRead(path);
         var player = new SoundPlayer(file);
         try
         {
@@ -107,7 +120,9 @@ public partial class Editor
                 CapeMotion.Add(copy, model);
                 return copy;
             });
-            if (scene != source || playing || scene.Pack() != snapshot)
+            if (!IsLoaded) return;
+            if (scene != source || playing || Mouse.Captured != null || Mouse.LeftButton == MouseButtonState.Pressed ||
+                scene.Pack() != snapshot)
             {
                 Say("The project changed while the cape was being made. Add the cape again when ready.");
                 return;

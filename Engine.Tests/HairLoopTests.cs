@@ -114,6 +114,37 @@ public class HairLoopTests
         Assert.Equal(before, scene.Pack());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ManualMiddleJointProtectsTheWholeStrand(bool keyed)
+    {
+        var scene = Swing();
+        scene.Joints.Add(new("hair_root", "head", new(.02f, -.1f, 0)));
+        scene.Joints.Add(new("hair_posed", "hair_root", new(0, -.1f, 0)));
+        scene.Joints.Add(new("hair_tip", "hair_posed", new(0, -.1f, 0)));
+        scene.Springs!.Add(new() { Name = "hair_manual", Bones = ["hair_root", "hair_posed", "hair_tip"] });
+        // An explicit straight pose and a constant unkeyed bend both belong to the artist.
+        if (keyed) scene.Keys[6][Hand] = 0;
+        else scene.Values[Hand] = 17;
+
+        SpringSolver.BakeLoopHair(scene, new Rig("Empty"));
+
+        Assert.Equal("hair_free", Assert.Single(scene.PhysicsOwned!));
+        Assert.Contains(scene.Keys.Values, key => key[Hair] != 0);
+        var rotations = scene.Tracks().Where(k => k.StartsWith("r/") && !k.StartsWith("r/hair_free/"));
+        if (keyed)
+        {
+            Assert.Equal(Hand, Assert.Single(rotations));
+            Assert.Equal(0f, scene.Keys[6][Hand]);
+        }
+        else
+        {
+            Assert.Empty(rotations);
+            Assert.Equal(17f, scene.Get(Hand));
+        }
+    }
+
     [Fact]
     public void ManualTurnAfterBakeSurvivesAnotherLoopAndUndoRestoresOwnership()
     {
@@ -138,13 +169,27 @@ public class HairLoopTests
         Assert.Equal(baked, editor.Scene.Pack());
     }
 
-    [Fact]
-    public void NeverOverwritesTheOnlyHandAnimatedStrand()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NeverOverwritesTheOnlyHandAnimatedStrand(bool settleAtNeutralFrame)
     {
+        var rig = new Rig("Empty");
         var scene = Swing();
         scene.Keys[6][Hair] = 10;
+        if (settleAtNeutralFrame)
+        {
+            // Settling frame zero must not give physics control of the artist's turn at six.
+            scene.Seek(0);
+            SpringSolver.SolveStatic(scene, rig);
+            scene.Key(0);
+        }
         string before = scene.Pack();
-        Assert.Throws<InvalidOperationException>(() => SpringSolver.BakeLoopHair(scene, new Rig("Empty")));
+        int undo = 0;
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            SpringSolver.BakeLoopHair(scene, rig, beforeApply: () => undo++));
+        Assert.Contains("hand-set", error.Message);
+        Assert.Equal(0, undo);
         Assert.Equal(before, scene.Pack());
     }
 }

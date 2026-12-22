@@ -3,7 +3,8 @@ namespace Studio;
 internal static class CapeMotion
 {
     const int Cols = 9, Rows = 13;
-    const float Width = .4f, Length = .62f;
+    // A shoulder mantle stops above the waistband, clear of skirts and tails.
+    const float Width = .30f, Length = .29f;
 
     internal static void Add(Scene scene, Rig rig, Action? beforeApply = null) =>
         Bake(scene, rig, Simulate, beforeApply);
@@ -50,6 +51,8 @@ internal static class CapeMotion
     internal static void Bake(Scene scene, Rig rig, Func<string, string> simulate, Action? beforeApply = null)
     {
         if (scene.Pending) throw new InvalidOperationException("Save or discard the current pose first.");
+        if (scene.Props.Any(p => p.ShapeKeys?.ContainsKey("Drape 001") == true && p.Points.Count == Cols * Rows))
+            throw new InvalidOperationException("This character already has a simulated cape. Undo or remove it before making another.");
         if (scene.End is < 1 or > 240)
             throw new InvalidOperationException("Choose a clip up to 10 seconds long (end frame 240).");
         string parent = rig.Rest.ContainsKey("upperChest") ? "upperChest" : "chest";
@@ -108,12 +111,16 @@ internal static class CapeMotion
         // Frame zero is the basis. One active delta per later frame gives exact samples and
         // lets the editor and glTF interpolate the cloth between adjacent poses.
         var weights = new string[frames.Length];
+        bool loop = scene.End >= 12 && frames[0].Zip(frames[^1]).All(x => MathF.Abs(x.First - x.Second) < 1e-5f);
+        int blend = Math.Min(12, scene.End / 3);
         for (int i = 0; i < frames.Length; i++)
         {
             var points = result.frames[i];
             if (points == null || points.Length != Cols * Rows) throw Invalid();
             string key = $"Drape {i:D3}";
-            var deltas = i == 0 ? null : cape.AddShapeKey(key);
+            var deltas = i == 0 || (loop && i == scene.End) ? null : cape.AddShapeKey(key);
+            float influence = loop && i > scene.End - blend
+                ? Easing.Share(Easing.Smooth, (scene.End - i) / (float)blend) : 1;
             for (int j = 0; j < points.Length; j++)
             {
                 if (points[j] is not { Length: 3 } xyz) throw Invalid();
@@ -121,17 +128,20 @@ internal static class CapeMotion
                 if (!(local.LengthSquared() < 4)) throw Invalid();
                 V v = offset + V.TransformNormal(local, toParent[i]);
                 if (!(v.LengthSquared() < 1e10f)) throw Invalid();
-                if (deltas == null) cape.Points.Add(v);
-                else deltas[j] = v - cape.Points[j];
+                if (i == 0) cape.Points.Add(v);
+                else if (deltas != null) deltas[j] = (v - cape.Points[j]) * influence;
             }
             weights[i] = Prop.ShapeKeyParam(cape.Id, key);
         }
         cape.Check();
         MotionLayer.Apply(scene, 0, scene.End, (frame, pose) =>
         {
-            if (frame != 0) pose[weights[frame]] = 1;
+            if (frame != 0 && !(loop && frame == scene.End)) pose[weights[frame]] = 1;
         }, beforeApply);
         scene.Props.Add(cape);
-        scene.Colors[cape.Id] = "922847";
+        // Older clips should use the resting fabric, never an arbitrary frame
+        // copied from the active clip when the artist switches away.
+        foreach (var clip in scene.OtherClips ?? []) clip.Known.Add(cape.Id);
+        scene.Colors[cape.Id] = "296475";
     }
 }

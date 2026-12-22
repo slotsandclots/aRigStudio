@@ -2,6 +2,13 @@ aRigStudio   |   Windows preview
 
 Start here
 
+In Animate, select Face study, then Add breathing. Choose Surprise, Concern
+or Delight where you want the expression to start. Allow 36 frames.
+For dialogue, import a 16-bit PCM WAV. Play with voice uses the original
+recording on this computer. Audio stays separate from projects and exports.
+Apply vowel cues lets you refine the mouth by hand. Use Loop hair smoothly
+after timing the motion. Simulate shoulder cape uses installed Blender.
+
 Choose Mira or a detailed character such as Vesper. In Animate, click
 Face study and press Space for a five-second performance in a new clip.
 For your own animation, start with three or more poses and try Smooth

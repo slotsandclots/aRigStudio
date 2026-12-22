@@ -4,6 +4,56 @@ namespace Studio.Tests;
 
 public class LipSyncTests
 {
+    [Theory]
+    [InlineData("Mira")]
+    [InlineData("vesper")]
+    public void SpeechPreservesBrowsAndDoesNotCompoundWhenAppliedTwice(string model)
+    {
+        var scene = model == "Mira" ? new Scene() : new Scene { Model = "Empty", Recipe = model };
+        var rig = scene.BuildRig();
+        scene.Values["f/ALL_Joy"] = .7f;
+        scene.Values["f/MTH_Joy"] = .2f;
+        scene.Values["f/MTH_Up"] = .1f;
+        scene.Key(0);
+        scene.Key(24);
+        rig.Update(scene);
+        for (int i = 0; i < 2; i++)
+        {
+            scene.Seek(0);
+            LipSync.Cues(scene, rig, "0:- 6:A 12:-", 1);
+            scene.Seek(6);
+            var weights = rig.Face(scene);
+            float Weight(string name) => weights[Array.IndexOf(rig.Expressions, name)];
+            Assert.Equal(1, Weight("MTH_A"));
+            Assert.Equal(0, Weight("ALL_Joy"));
+            Assert.Equal(0, Weight("MTH_Joy"));
+            Assert.Equal(.7f, Weight("EYE_Joy"));
+            Assert.Equal(.7f, Weight("BRW_Joy"));
+            Assert.Equal(.1f, Weight("MTH_Up"));
+            Assert.Equal(.7f, scene.Get("f/ALL_Joy"));
+            Assert.Equal(.2f, scene.Get("f/MTH_Joy"));
+        }
+    }
+
+    [Fact]
+    public void DialogueAndTimedDelightGiveTheSameFaceInEitherOrder()
+    {
+        var a = new Scene();
+        var b = new Scene();
+        var rig = a.BuildRig();
+        const string cues = "0:- 5:A 14:O 20:-";
+        Performance.Express(a, rig, "delight", .8f);
+        LipSync.Cues(a, rig, cues, .75f);
+        LipSync.Cues(b, rig, cues, .75f);
+        Performance.Express(b, rig, "delight", .8f);
+        for (int frame = 0; frame <= 36; frame++)
+        {
+            a.Seek(frame);
+            b.Seek(frame);
+            Assert.Equal(rig.Face(a), rig.Face(b));
+        }
+    }
+
     const string Vowels = "AIUEO";
     const string Jaw = "f/MTH_A";
     const string Line = "0:- 4:A 8:I 12:U 16:E 20:O 24:-";

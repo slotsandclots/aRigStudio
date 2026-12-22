@@ -191,6 +191,13 @@ public partial class Editor
         Capture("face-study");
         History(undo, redo);
         Require(scene.ClipCount == 1, "Undo face study");
+        AnimatePerformance(() => Performance.Breathe(scene, rig, .8f, Remember), "Breathing");
+        AnimatePerformance(() => Performance.Express(scene, rig, "surprise", .7f, Remember), "Surprise");
+        AnimatePerformance(() => LipSync.Cues(scene, rig, "0:- 6:A 10:I 14:-", 1, Remember), "Speech");
+        Go(6);
+        Require(scene.Get("f/MTH_A") == 1 && scene.Get("f/BRW_Surprised") > 0 && scene.Get("r/chest/x") < 0, "Combined performance");
+        History(undo, redo);
+        Require(scene.Get("f/MTH_A") == 0 && scene.Get("f/BRW_Surprised") > 0, "Undo speech alone");
         LoadScene(new() { Model = "Mira" }, null); Wave(); Go(24); Switch("Animate"); Capture("wave");
         Scene.Write("checks/Wave.glb", Export.Glb(scene, rig));
         scene.Save("checks/Wave.arig");
