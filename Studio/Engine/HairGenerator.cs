@@ -40,7 +40,7 @@ public static class HairGenerator
         GenerateBangs(mainMb, spec, m, headBone, rng, isWolfBob);
 
         // Face-framing side locks (clearing ears cleanly)
-        GenerateSideLocks(mainMb, spec, m, headBone, chains, rng, isWolfBob, isPonytail || isTwintails);
+        GenerateSideLocks(rig, mainMb, spec, m, headBone, rng, isWolfBob, isPonytail || isTwintails);
 
         // Main back hair / ponytail / voluminous arched twin-tails
         if (isPonytail)
@@ -310,7 +310,7 @@ public static class HairGenerator
         }
     }
 
-    static void GenerateSideLocks(MeshBuilder mb, HairSpec spec, BodyMetrics m, int headBone, List<ChainInfo> chains, Random rng, bool isWolfBob, bool tiedStyle)
+    static void GenerateSideLocks(Rig rig, MeshBuilder mb, HairSpec spec, BodyMetrics m, int headBone, Random rng, bool isWolfBob, bool tiedStyle)
     {
         var s = spec.Sides;
         int total = Math.Max(2, s.Count);
@@ -322,6 +322,7 @@ public static class HairGenerator
 
         for (int side = -1; side <= 1; side += 2)
         {
+            var swing = AddSideChain(rig, spec, m, side, tiedStyle ? 0.99f : 1.30f, len * (isWolfBob ? 0.96f : 0.97f), isWolfBob);
             for (int i = 0; i < perSide; i++)
             {
                 float frac = perSide == 1 ? 0.5f : (float)i / (perSide - 1);
@@ -383,15 +384,51 @@ public static class HairGenerator
                 }
 
                 float u0 = ((i + (side > 0 ? 0 : 2)) % 4) * 0.25f;
-                if (tiedStyle || chains.Count == 0)
-                    AddRibbonLock(mb, pts, ws, ts, tws, u0, u0 + 0.25f, sc, _ => new Skin4(headBone, 1f, 0, 0, 0, 0, 0, 0));
-                else
+                AddRibbonLock(mb, pts, ws, ts, tws, u0, u0 + 0.25f, sc, vf =>
                 {
-                    var chain = ClosestChain(chains, az);
-                    AddRibbonLock(mb, pts, ws, ts, tws, u0, u0 + 0.25f, sc, vf => SmoothSkinToChain(headBone, chain, vf * 0.45f, sideLock: true));
-                }
+                    // Pass from the head through each joint of the strand in turn, by height.
+                    int n = swing.BoneIndices.Length;
+                    float at = Math.Clamp((swing.RootY - pts[(int)MathF.Round(vf * segs)].Y) / MathF.Max(0.02f, swing.RootY - swing.TipY) * n, 0f, n);
+                    int k = Math.Min(n - 1, (int)at);
+                    float w = at - k;
+                    return new Skin4(k == 0 ? headBone : swing.BoneIndices[k - 1], 1f - w, swing.BoneIndices[k], w, 0, 0, 0, 0);
+                });
             }
         }
+    }
+
+    // The strands beside the face hang from their own joints. Fixed to the head
+    // they stick out like wire as soon as it nods.
+    static ChainInfo AddSideChain(Rig rig, HairSpec spec, BodyMetrics m, int side, float azimuth, float length, bool isWolfBob)
+    {
+        const int joints = 3;
+        string name = side > 0 ? "hair_side_L" : "hair_side_R";
+        V sc = m.SkullCenter;
+        float x = MathF.Abs(MathF.Sin(azimuth)), z = MathF.Cos(azimuth);
+        V root = new(sc.X + side * x * (m.SkullRx + 0.028f), m.EyeY - 0.025f, sc.Z + z * (m.SkullRz + 0.016f) + 0.018f);
+        V tip = new(sc.X + side * x * (m.SkullRx + 0.010f), sc.Y - length, sc.Z + z * (m.SkullRz + 0.010f) + (isWolfBob ? 0.030f : 0.046f));
+        var names = new string[joints];
+        var ids = new int[joints];
+        var at = new V[joints];
+        string parent = "head";
+        V from = m.Bone("head");
+        for (int k = 0; k < joints; k++)
+        {
+            names[k] = $"{name}_{k}";
+            ids[k] = rig.Base.Count;
+            at[k] = V.Lerp(root, tip, (float)k / joints);
+            rig.Base.Add(new Joint(names[k], parent, at[k] - from));
+            rig.Rest[names[k]] = at[k];
+            (parent, from) = (names[k], at[k]);
+        }
+        rig.Springs.Add(new SpringChain
+        {
+            Name = name, Bones = names, Radius = 0.012f, MaxAngle = 30f,
+            Stiffness = Math.Clamp(spec.Springs.Stiffness, 0.35f, 0.60f),
+            Drag = Math.Clamp(spec.Springs.Drag, 0.30f, 0.50f),
+            Gravity = Math.Clamp(spec.Springs.Gravity, 0.40f, 0.65f)
+        });
+        return new ChainInfo(name, side * azimuth, ids, at, root.Y, tip.Y);
     }
 
     static List<ChainInfo> BuildPonytailChains(Rig rig, HairSpec spec, BodyMetrics m)
@@ -1030,7 +1067,7 @@ public static class HairGenerator
     }
 
     // Blend the four strongest influences from the head and the spring chain.
-    static Skin4 SmoothSkinToChain(int headBone, ChainInfo chain, float vf, bool sideLock = false)
+    static Skin4 SmoothSkinToChain(int headBone, ChainInfo chain, float vf)
     {
         if (vf <= 0.24f) return new Skin4(headBone, 1f, 0, 0, 0, 0, 0, 0);
         int segs = chain.BoneIndices.Length;
@@ -1040,7 +1077,7 @@ public static class HairGenerator
 
         // The first Gaussian already pulls at the attachment point. Ease into
         // the chain so a moving bone cannot lift a whole row off the crown.
-        float release = sideLock ? Smooth((vf - 0.24f) / 0.21f) : Smooth((vf - 0.33f) / 0.34f);
+        float release = Smooth((vf - 0.33f) / 0.34f);
         Span<(int bone, float w)> raw = stackalloc (int, float)[total];
         const float sigma = 0.85f;
         for (int j = 0; j < total; j++)

@@ -23,11 +23,7 @@
     "skinClearcoat": 0.32
   },
   "face": {
-    "eyeOpening": 0.35,
-    "eyeTilt": 0.1,
-    "lipFullness": 0.35,
-    "noseDepth": 0.2,
-    "chinLength": 0.1,
+    "own": { "eyeOpening": 0.35, "eyeTilt": 0.1, "chinLength": 0.1, "noseDepth": 0.2, "lipFullness": 0.35 },
     "smile": 0.4,
     "eyes": {
       "color": "#68C4F2"

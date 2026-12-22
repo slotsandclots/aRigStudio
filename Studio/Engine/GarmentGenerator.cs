@@ -1287,39 +1287,6 @@ public static class GarmentGenerator
         mb.AddQuad(l0 + 1, l0 + 0, l0 + 4, l0 + 3);
     }
 
-    static void AddArchedPumpSole(MeshBuilder mb, float cx, float halfW, float zHeel, float zToe, float yFloor, float thick, float heelSeatY, int footB, int toesB)
-    {
-        const int segs = 16;
-        int baseV = mb.Vertices.Count;
-        for (int i = 0; i <= segs; i++)
-        {
-            float f = (float)i / segs;
-            float z = float.Lerp(zHeel, zToe, f);
-            // Sleek designer pointed pump silhouette
-            float wProf = f < 0.20f ? 0.58f + 0.14f * (f / 0.20f)
-                : f < 0.55f ? float.Lerp(0.72f, 0.96f, (f - 0.20f) / 0.35f)
-                : MathF.Pow(1f - (f - 0.55f) / 0.45f, 0.72f) * 0.96f;
-            float w = MathF.Max(0.004f, halfW * wProf);
-            // Graceful arched sole rising from forefoot floor contact (f>=0.52) back up to heel seat!
-            float arch = f < 0.52f ? heelSeatY * MathF.Pow(1f - f / 0.52f, 1.45f) : 0f;
-            float yBot = yFloor + arch;
-            float yTop = yBot + thick;
-            float tw = Math.Clamp((f - 0.48f) / 0.44f, 0f, 1f);
-            mb.AddVertex(new V(cx - w, yTop, z), V.UnitY, new Vector2(0, f), footB, 1f - tw, toesB, tw);
-            mb.AddVertex(new V(cx + w, yTop, z), V.UnitY, new Vector2(1, f), footB, 1f - tw, toesB, tw);
-            mb.AddVertex(new V(cx - w, yBot, z), -V.UnitY, new Vector2(0, f), footB, 1f - tw, toesB, tw);
-            mb.AddVertex(new V(cx + w, yBot, z), -V.UnitY, new Vector2(1, f), footB, 1f - tw, toesB, tw);
-        }
-        for (int i = 0; i < segs; i++)
-        {
-            int a = baseV + i * 4, b = a + 4;
-            mb.AddQuad(a, b, b + 1, a + 1);
-            mb.AddQuad(a + 2, a + 3, b + 3, b + 2);
-            mb.AddQuad(a, a + 2, b + 2, b);
-            mb.AddQuad(a + 1, b + 1, b + 3, a + 3);
-        }
-    }
-
     static void AddCurvedStilettoHeel(MeshBuilder upperMb, MeshBuilder tipMb, V topCenter, float yFloor, float rTop, float rBot, int footB)
     {
         // Sculpted designer stiletto tapering gracefully with a slight forward arch curve, ending in a metallic gold tip at y=0

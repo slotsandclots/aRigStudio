@@ -520,7 +520,9 @@ public static class SpringSolver
 
                 // Smooth tangential sphere-collider push-out.
                 // Skip body colliders for internal soft-body bust bones (which sit inside the chest sphere!).
-                if (!st.IsSoftBody)
+                // The strands beside the face start against the head and hang before the chest,
+                // where the push toward the back meant for long hair would fight them.
+                if (!st.IsSoftBody && !chain.Name.StartsWith("hair_side", StringComparison.Ordinal))
                 {
                     float relax = st.IsPonytail ? 0.50f : st.IsHair ? 0.35f : (exactPass ? 1.0f : 0.72f);
                     for (int pass = 0; pass < 2; pass++)

@@ -20,11 +20,7 @@
     "sssColor": "#E5685A"
   },
   "face": {
-    "eyeOpening": 0.1,
-    "eyeTilt": 0.75,
-    "jawWidth": -0.15,
-    "chinLength": 0.15,
-    "cheeks": -0.2,
+    "own": { "eyeOpening": 0.1, "eyeTilt": 0.75, "jawWidth": -0.15, "chinLength": 0.15, "cheeks": -0.2 },
     "smile": 0.2,
     "eyes": {
       "color": "#2CE0C8"

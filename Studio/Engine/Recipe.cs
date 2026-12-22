@@ -122,6 +122,11 @@ public sealed record FaceSpec
     public float LipFullness { get; set; }
     /// <summary>Resting mouth: 0 is level, 1 is a clear smile, below 0 turns the corners down.</summary>
     public float Smile { get; set; } = .45f;
+    /// <summary>
+    /// What makes this character's face theirs. It is built in before the hair and
+    /// clothes are fitted, so the sliders above start from it and reset to it.
+    /// </summary>
+    public FaceSpec? Own { get; set; }
     public FaceSpec NeutralShape() => this with
     {
         EyeTilt = 0, EyeOpening = 0, JawWidth = 0, ChinLength = 0, ChinDepth = 0, ChinRoundness = 0,

@@ -211,8 +211,19 @@ public static partial class Export
 
     static JsonObject VrmSprings(Scene s, Rig rig, Func<string, int> node)
     {
+        // Only the joints of a chain are stopped by the body, and long hair has few of them.
+        // Fill in the back between our own colliders so it cannot swing through.
+        var body = BodyMetrics.Measure(rig);
+        var back = new[] { "hips", "spine", "chest", "upperChest" }.SelectMany(bone =>
+        {
+            float width = bone == "hips" ? body.HipRadiusX : bone == "upperChest" ? body.ChestRadiusX : body.WaistRadiusX;
+            float radius = MathF.Min(.10f, width * .78f);
+            return new[] { -1f, 0, 1 }.Select(side => new SpringCollider { Bone = bone, Offset = new(side * (width - radius), .02f, 0), Radius = radius });
+        });
+        var thighs = new[] { "leftUpperLeg", "rightUpperLeg" }.SelectMany(bone => new[] { .12f, .60f, .85f }.Select(down =>
+            new SpringCollider { Bone = bone, Offset = new(0, -body.ThighLength * down, 0), Radius = MathF.Min(.08f, body.ThighRadius * (1.1f - .3f * down)) }));
         // Offsets are kept in Unity's handedness, which is our own with x mirrored.
-        var colliders = SpringSolver.AllColliders(s, rig).GroupBy(c => c.Bone).Select(c => (Bone: c.Key, Group: J(new
+        var colliders = SpringSolver.AllColliders(s, rig).Concat(back).Concat(thighs).GroupBy(c => c.Bone).Select(c => (Bone: c.Key, Group: J(new
         {
             node = node(c.Key),
             colliders = c.Select(b => new { offset = new { x = -b.Offset.X, y = b.Offset.Y, z = b.Offset.Z }, radius = b.Radius })
@@ -221,13 +232,17 @@ public static partial class Export
         foreach (var chain in SpringSolver.AllChains(s, rig))
         {
             bool soft = chain.Name.Contains("Bust", StringComparison.OrdinalIgnoreCase);
-            bool hair = chain.Name.StartsWith("hair", StringComparison.OrdinalIgnoreCase) || chain.Name.Contains("tail", StringComparison.OrdinalIgnoreCase);
+            bool hair = chain.Name.StartsWith("hair", StringComparison.OrdinalIgnoreCase) || chain.Name.StartsWith("pony", StringComparison.OrdinalIgnoreCase) || chain.Name.Contains("tail", StringComparison.OrdinalIgnoreCase);
+            bool beside = chain.Name.StartsWith("hair_side", StringComparison.Ordinal);
+            // Loose hair hangs from the head whichever way it tips. Bunches keep more of
+            // their styled arch, so they get less weight.
+            bool hangs = hair && (chain.Name.StartsWith("hair", StringComparison.OrdinalIgnoreCase) || chain.Name.StartsWith("pony", StringComparison.OrdinalIgnoreCase));
             groups.Add(J(new
             {
                 comment = chain.Name,
                 // Our stiffness is a share from 0 to 1; VRM's pulls harder as it grows, up to 4.
-                stiffiness = chain.Stiffness * (soft ? 3f : 2f),
-                gravityPower = soft ? 0 : chain.Gravity * .15f,
+                stiffiness = chain.Stiffness * (soft ? 3f : hangs ? .8f : 2f),
+                gravityPower = soft ? 0 : chain.Gravity * (hangs ? 2.2f : .15f),
                 gravityDir = new { x = 0, y = -1, z = 0 },
                 dragForce = Math.Clamp(chain.Drag + .1f, 0, 1),
                 center = -1,
@@ -235,7 +250,7 @@ public static partial class Export
                 // VRM follows a chain from its first bone down.
                 bones = new[] { node(chain.Bones[0]) },
                 // Hair already lies against the head and neck it grows from.
-                colliderGroups = hair ? Enumerable.Range(0, colliders.Count).Where(i => colliders[i].Bone is not ("head" or "neck")).ToArray() : []
+                colliderGroups = hair && !beside ? Enumerable.Range(0, colliders.Count).Where(i => colliders[i].Bone is not ("head" or "neck")).ToArray() : []
             }));
         }
         return new() { ["boneGroups"] = groups, ["colliderGroups"] = new JsonArray([.. colliders.Select(c => (JsonNode)c.Group)]) };
