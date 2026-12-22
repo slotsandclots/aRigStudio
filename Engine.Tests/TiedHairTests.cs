@@ -3,9 +3,9 @@ namespace Studio.Tests;
 public class TiedHairTests
 {
     [Fact]
-    public void LyraHasAnEvenBluntFringeAboveTheEyes()
+    public void BluntFringeIsEvenAndAboveTheEyes()
     {
-        var rig = CharacterBuilder.BuildByName("lyra");
+        var rig = CharacterBuilder.BuildByName("test-straps");
         var m = BodyMetrics.Measure(rig);
         var hair = rig.Parts.Single(p => p.Name == "hair");
 
@@ -19,7 +19,7 @@ public class TiedHairTests
     }
 
     [Theory]
-    [InlineData("nyx")]
+    [InlineData("test-ponytail")]
     [InlineData("lyra")]
     public void TiedStylesKeepCrownCoverageAndEyeClearance(string name)
     {
@@ -31,7 +31,7 @@ public class TiedHairTests
     }
 
     [Theory]
-    [InlineData("nyx", "pony_")]
+    [InlineData("test-ponytail", "pony_")]
     [InlineData("lyra", "twintail_")]
     public void SideLocksSwingApartFromTheTailsAndLongEndsFollowTheirTails(string name, string prefix)
     {

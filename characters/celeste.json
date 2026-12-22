@@ -3,7 +3,7 @@
   "base": "vroid-female",
   "body": {
     "height": 1.68,
-    "head": 0.90,
+    "head": 0.9,
     "legLength": 1.12,
     "legThickness": 0.98,
     "waist": 0.95,
@@ -20,19 +20,24 @@
     "sssColor": "#E86C58"
   },
   "face": {
-    "own": { "eyeOpening": 0.65, "eyeTilt": -0.15, "chinRoundness": 0.35, "cheeks": 0.35 },
+    "own": {
+      "eyeOpening": 0.65,
+      "eyeTilt": -0.15,
+      "chinRoundness": 0.35,
+      "cheeks": 0.35
+    },
     "smile": 0.6,
     "eyes": {
       "color": "#E6A835"
     },
     "browColor": "#6D5C80",
     "eyelineColor": "#362544",
-    "overHairAlpha": 0.60
+    "overHairAlpha": 0.6
   },
   "hair": {
     "style": "long",
     "color": "#D8CCE8",
-    "tip": "#8B7BB8",
+    "tip": "#5E62AE",
     "highlightColor": "#FFF8E4",
     "highlightSecondary": "#E8DCFF",
     "hairRing": 0.72,
@@ -54,7 +59,7 @@
       "length": 0.38,
       "width": 0.034,
       "curl": 0.72,
-      "flare": 0.0,
+      "flare": 0,
       "thick": 0.014
     },
     "back": {
@@ -79,10 +84,10 @@
       "color": "#3E245E",
       "trim": "#F0C869",
       "accent": "#F6F2EE",
-      "specular": 0.90,
-      "roughness": 0.20,
-      "metallic": 0.90,
-      "clearcoat": 0.90,
+      "specular": 0.9,
+      "roughness": 0.2,
+      "metallic": 0.9,
+      "clearcoat": 0.9,
       "clearcoatRoughness": 0.06,
       "anisotropy": 0.72,
       "strapless": true,
@@ -116,22 +121,17 @@
       "heelHeight": 0.068,
       "specular": 0.95,
       "roughness": 0.14,
-      "clearcoat": 0.90,
+      "clearcoat": 0.9,
       "clearcoatRoughness": 0.06,
       "anisotropy": 0.72
     }
   },
   "accessories": [
     {
-      "type": "halo",
-      "color": "#FFE89E",
-      "accentColor": "#92F4FF",
-      "emissive": 1.4,
-      "iridescence": 0.72,
-      "anisotropy": 0.72,
-      "radius": 0.145,
-      "heightOffset": 0.055,
-      "tilt": 16
+      "type": "moonPin",
+      "side": "left",
+      "color": "#F0C869",
+      "radius": 0.05
     },
     {
       "type": "rabbitEars",
@@ -140,7 +140,7 @@
       "sheen": 0.62,
       "sheenColor": "#D8C4F0",
       "length": 0.25,
-      "width": 0.040,
+      "width": 0.04,
       "cockAngle": 24
     },
     {

@@ -558,8 +558,8 @@ public class RigUpgradeTests
     public void ShowcaseRecipesExportLeanSparseGlbAndSettleSmoothlyWithoutHairKinks()
     {
         // Celeste: silky hair settle (no >16 deg single-bone kink) + lean <= 4.5 MB Unreal GLB with 9 deduplicated spring chains.
-        var celesteRig = CharacterBuilder.BuildByName("celeste");
-        var celesteScene = new Scene { Model = "Empty", Recipe = "celeste", Springs = celesteRig.Springs, Colliders = celesteRig.Colliders };
+        var celesteRig = CharacterBuilder.BuildByName("test-halo");
+        var celesteScene = new Scene { Model = "Empty", Recipe = "test-halo", Springs = celesteRig.Springs, Colliders = celesteRig.Colliders };
         Poses.APose(celesteScene, celesteRig);
         SpringSolver.SolveStatic(celesteScene, celesteRig, settleSteps: 24);
 

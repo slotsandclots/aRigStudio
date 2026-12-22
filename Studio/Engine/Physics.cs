@@ -711,10 +711,14 @@ public static class SpringSolver
             // Keep sweeping twin-tails outside shoulders/arms while preserving wide outward arch.
             escapeHint = V.Normalize(dir + new V(outwardSign * 0.85f, -0.15f, -0.35f));
         }
-        else if (preferRearward && tip.Z <= colCenter.Z + 0.02f)
+        else if (preferRearward && tip.Z < colCenter.Z + 0.04f)
         {
             // Gently steer escape backward (-Z) and downward (-Y) so long hair/ponytails glide over shoulders/back cleanly.
-            escapeHint = V.Normalize(dir + new V(0f, -0.25f, -0.85f));
+            // The steering grows with depth. At full strength on first touch, it threw a strand
+            // that only grazed the shoulder sideways, let it fall back and threw it again for ever.
+            float share = Math.Clamp((colCenter.Z + 0.04f - tip.Z) / 0.04f, 0f, 1f)
+                        * Math.Clamp((minDist - MathF.Sqrt(distSq)) / 0.012f, 0f, 1f);
+            escapeHint = V.Normalize(dir + new V(0f, -0.25f, -0.85f) * share);
         }
 
         V perp = escapeHint - cHat * V.Dot(escapeHint, cHat);
