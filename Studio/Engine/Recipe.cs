@@ -106,6 +106,8 @@ public sealed class BodySpec
     public float Calves { get; set; } = 1.0f;
     public float Glutes { get; set; } = 1.0f;
     public float Shoulders { get; set; } = 0.96f;
+    /// <summary>From 0 to 1: hips that flow into the thighs in one curve, and legs with shaped knees, calves and ankles.</summary>
+    public float Curves { get; set; }
     public string Skin { get; set; } = "#FFE4D8";
     public string SkinShadow { get; set; } = "#DBA4A4";
     public string RimColor { get; set; } = "#FFFFFF";
@@ -186,6 +188,8 @@ public sealed record FaceSpec
     public bool SmoothOutline { get; set; }
     /// <summary>From 0 to 1: a painted shadow under the chin.</summary>
     public float ChinShadow { get; set; }
+    /// <summary>From 0 to 1: a drawn line between the lips and a soft tint on the lower lip.</summary>
+    public float LipLine { get; set; }
     /// <summary>From 0 to 1: draws the ears closer to the plain skin colour.</summary>
     public float SoftEars { get; set; }
     public FaceSpec NeutralShape() => this with
@@ -208,6 +212,8 @@ public sealed class EyeSpec
     public float LineWeight { get; set; } = 1f;
     /// <summary>From 0 to 1: more painted depth in the iris, with streaks running out from the pupil.</summary>
     public float Depth { get; set; }
+    /// <summary>From 0 to 1: the shadow the upper lid casts on the eye.</summary>
+    public float LidShadow { get; set; }
     public string Color { get; set; } = "#3AA0C8";
     public string? Highlight { get; set; }
     /// <summary>Colour of the bright pool at the bottom of the iris. Left out, it is a paler eye colour.</summary>

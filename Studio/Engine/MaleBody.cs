@@ -265,7 +265,7 @@ static class MaleBody
         PaintSkin(skin, pixels, p => strength * UnderChin(p, head, s, hipsY, 0f), _ => false, joints[index["neck"]].Y - .06f * s, head.Y + .06f * s, shadow);
     }
 
-    static void PaintSkin(Surface skin, int[] pixels, Func<V, float> dark, Func<int, bool> skip, float bottom, float top, int shadow)
+    internal static void PaintSkin(Surface skin, int[] pixels, Func<V, float> dark, Func<int, bool> skip, float bottom, float top, int shadow)
     {
         int w = skin.W, h = skin.H;
         var amount = new float[w * h];

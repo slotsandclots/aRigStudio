@@ -213,6 +213,84 @@ internal static class FaceFinish
         }
     }
 
+    /// <summary>The upper lid shades the top of the eye, on the white and the iris alike.</summary>
+    public static void ShadeUnderLid(Rig rig, float amount)
+    {
+        if (rig.Parts.Find(p => p.Name == "face_eyeline") is not { } line) return;
+        var points = line.Indices.Distinct().Select(i => line.Vertices[i]).ToArray();
+        foreach (var part in rig.Parts.Where(p => p.Name is "face_eye_white" or "face_eye_iris"))
+        {
+            if (part.Name == "face_eye_white") Unwrap(part);
+            if (part.Pixels is not { } pixels) continue;
+            var before = (int[])pixels.Clone();
+            foreach (bool left in new[] { true, false })
+            {
+                var eye = points.Where(p => p.X > 0 == left).ToArray();
+                if (eye.Length == 0) continue;
+                float low = eye.Min(p => p.Y), high = eye.Max(p => p.Y), tall = high - low;
+                var lid = eye.Where(p => p.Y > low + tall * .45f).ToArray();
+                if (lid.Length == 0) continue;
+                float Lid(float x)
+                {
+                    float sum = 0, all = 0;
+                    foreach (V p in lid) { float d = (p.X - x) / .0025f, k = MathF.Exp(-d * d) + 1e-6f; sum += p.Y * k; all += k; }
+                    return sum / all;
+                }
+                MaleBody.PaintSkin(part, pixels, p => p.X > 0 == left ? amount * .50f * Smooth(tall * .36f, tall * .12f, Lid(p.X) - p.Y) : 0, i => part.Vertices[i].X > 0 != left,
+                    float.NegativeInfinity, float.PositiveInfinity, 0x4A3A66);
+            }
+            // Around the iris the picture is see-through, and has to stay so.
+            for (int i = 0; i < pixels.Length; i++) pixels[i] = RecipeColor.WithAlpha(pixels[i] & 0xffffff, (byte)(before[i] >>> 24));
+        }
+    }
+
+    /// <summary>The whites share a few pixels of plain paint. Give them a picture of their own, seen from the front, so a shadow on them has a clean edge.</summary>
+    static void Unwrap(Surface white)
+    {
+        var used = white.Indices.Distinct().ToArray();
+        if (used.Length == 0 || white.Pixels is not { } old) return;
+        V low = used.Select(i => white.Vertices[i]).Aggregate(V.Min), high = used.Select(i => white.Vertices[i]).Aggregate(V.Max);
+        float wide = high.X - low.X, tall = high.Y - low.Y;
+        if (wide < 1e-5f || tall < 1e-5f) return;
+        const int w = 1024, h = 256;
+        int plain = used.Select(i => old[Math.Clamp((int)(white.Uv[i].Y * white.H), 0, white.H - 1) * white.W + Math.Clamp((int)(white.Uv[i].X * white.W), 0, white.W - 1)])
+            .GroupBy(c => c).MaxBy(g => g.Count())!.Key;
+        white.Uv = (Vector2[])white.Uv.Clone();
+        foreach (int i in used) white.Uv[i] = new((white.Vertices[i].X - low.X) / wide * .98f + .01f, (white.Vertices[i].Y - low.Y) / tall * .96f + .02f);
+        white.Pixels = new int[w * h];
+        Array.Fill(white.Pixels, plain);
+        white.W = w; white.H = h;
+    }
+
+    /// <summary>Draws where the lips meet, and tints the lower lip. Painted on the skin, so it moves with every expression.</summary>
+    public static void DrawLips(Rig rig, float amount, int bodyRgb)
+    {
+        if (rig.Parts.Find(p => p.Name == "face_skin") is not { Pixels: { } pixels } face || rig.Parts.Find(p => p.Name == "face_mouth") is not { } inside) return;
+        var edge = inside.Indices.Distinct().Select(i => inside.Vertices[i]).ToArray();
+        var lips = face.Indices.Distinct().Select(i => face.Vertices[i]).Where(p => edge.Any(q => V.DistanceSquared(p, q) < 2.5e-7f)).Distinct().OrderBy(p => p.X).ToArray();
+        if (lips.Length < 4) return;
+        float half = (lips[^1].X - lips[0].X) / 2, mid = (lips[^1].X + lips[0].X) / 2;
+        float Line(float x)
+        {
+            float sum = 0, all = 0;
+            foreach (V p in lips) { float d = (p.X - x) / (half * .14f), k = MathF.Exp(-d * d) + 1e-6f; sum += p.Y * k; all += k; }
+            return sum / all;
+        }
+        float bottom = lips.Min(p => p.Y) - half, top = lips.Max(p => p.Y) + half * .5f;
+        int deep = RecipeColor.Lerp(RecipeColor.Scale(bodyRgb, .42f), 0x6A2430, .45f), tint = RecipeColor.Lerp(RecipeColor.Scale(bodyRgb, .86f), 0xC8505A, .35f);
+        MaleBody.PaintSkin(face, pixels, p =>
+        {
+            float across = MathF.Abs(p.X - mid) / half, below = (Line(p.X) - p.Y) / half;
+            return p.Z < lips[0].Z - .02f ? 0 : amount * .55f * Smooth(.80f, .35f, across) * Smooth(.02f, .10f, below) * Smooth(.36f, .20f, below);
+        }, _ => false, bottom, top, tint);
+        MaleBody.PaintSkin(face, pixels, p =>
+        {
+            float across = MathF.Abs(p.X - mid) / half, off = MathF.Abs(Line(p.X) - p.Y) / half;
+            float thick = .050f * (1 - .55f * across * across);
+            return p.Z < lips[0].Z - .02f ? 0 : amount * .9f * Smooth(1.02f, .90f, across) * Smooth(thick * 1.6f, thick * .6f, off);
+        }, _ => false, bottom, top, deep);
+    }
+
     /// <summary>
     /// The base face is painted with a white fleck under the lip that reads as a
     /// stray tooth. Fill it from the skin on either side.

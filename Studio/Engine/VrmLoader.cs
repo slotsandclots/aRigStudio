@@ -453,6 +453,8 @@ public static class VrmLoader
 
         else if (face.ChinShadow > 0)
             MaleBody.PaintChinShadow(rig, boneWorld, boneIndex, Math.Clamp(face.ChinShadow, 0, 1), RecipeColor.Scale(RecipeColor.Lerp(targetSkinRgb, skinShadowRgb, .8f), .80f));
+        if (face.Eyes.LidShadow > 0) FaceFinish.ShadeUnderLid(rig, Math.Clamp(face.Eyes.LidShadow, 0, 1));
+        if (face.LipLine > 0) FaceFinish.DrawLips(rig, Math.Clamp(face.LipLine, 0, 1), targetSkinRgb);
         if (face.SoftEars > 0 && rig.Parts.Find(p => p.Name == "face_skin") is { } eared) FaceFinish.SoftenEars(eared, Math.Clamp(face.SoftEars, 0, 1), targetSkinRgb);
 
         // Stamp subtle warm cleavage/underbust shading on curvy skin_body (keeps fair skin r>=165!)
@@ -912,6 +914,7 @@ public static class VrmLoader
         float calvesAmt = Math.Clamp(spec.Calves, 0.80f, 1.20f) - 1f;
         float glutesAmt = Math.Clamp(spec.Glutes, 0.80f, 1.55f) - 1f;
         float legThick = Math.Clamp(spec.LegThickness, 0.85f, 1.20f);
+        float curves = Math.Clamp(spec.Curves, 0f, 1f);
 
         float hipY = boneWorld[bIdx["hips"]].Y;
         float footY = 0f;
@@ -1166,9 +1169,9 @@ public static class VrmLoader
                 // C) Wide Curved Hourglass Hips (silky-smooth asymmetric vertical blend flowing straight into plush upper thighs!)
                 if (sw > 0.01f && Math.Abs(hipsAmt) > 1e-4f)
                 {
-                    float hipCentre = lowY - (spineY - lowY) * 0.42f;
-                    float hipReachUp = Math.Max(0.11f, (spineY - lowY) * 2.35f);
-                    float hipReachDn = Math.Max(0.18f, (lowY - lKnee.Y) * 0.56f);
+                    float hipCentre = lowY - (spineY - lowY) * (0.42f - 0.34f * curves);
+                    float hipReachUp = Math.Max(0.11f, (spineY - lowY) * 2.35f) * (1f + 0.25f * curves);
+                    float hipReachDn = Math.Max(0.18f, (lowY - lKnee.Y) * 0.56f) * (1f + 0.45f * curves);
                     float dy = v.Y - hipCentre;
                     float near = 1f - MathF.Abs(dy) / (dy >= 0f ? hipReachUp : hipReachDn);
                     if (near > 0f)
@@ -1247,9 +1250,40 @@ public static class VrmLoader
                 ShapeCalf(bodyPart, lKnee, lAnkle, bIdx["leftLowerLeg"], calvesAmt);
                 ShapeCalf(bodyPart, rKnee, rAnkle, bIdx["rightLowerLeg"], calvesAmt);
             }
+            if (curves > 0f)
+            {
+                ShapeLeg(bodyPart, lHip, lKnee, lAnkle, lLegSet, curves);
+                ShapeLeg(bodyPart, rHip, rKnee, rAnkle, rLegSet, curves);
+            }
             ShapeArm(bodyPart, boneWorld, bIdx["leftUpperArm"], bIdx["leftLowerArm"], bIdx["leftHand"]);
             ShapeArm(bodyPart, boneWorld, bIdx["rightUpperArm"], bIdx["rightLowerArm"], bIdx["rightHand"]);
             RecomputeWeldedSmoothNormals(bodyPart);
+        }
+    }
+
+    /// <summary>Gives a straight leg its rhythm: a slim knee, a calf that is full high at the back, and a fine ankle.</summary>
+    static void ShapeLeg(Surface skin, V hip, V knee, V ankle, HashSet<int> leg, float amount)
+    {
+        static float Bell(float x) => MathF.Exp(-x * x);
+        float span = knee.Y - ankle.Y, thigh = hip.Y - knee.Y, side = MathF.Sign(knee.X);
+        if (span < 1e-4f || thigh < 1e-4f) return;
+        for (int i = 0; i < skin.Vertices.Length; i++)
+        {
+            V p = skin.Vertices[i];
+            // Down from the knee in shin lengths; above it the thigh, below 0.
+            float t = (knee.Y - p.Y) / span;
+            if (p.X * side <= 0 || t < -.75f || t > 1.02f) continue;
+            float w = WeightInSet(skin, i, leg) * amount * SmoothStep(-.75f, -.45f, t) * SmoothStep(1.02f, .92f, t);
+            if (w <= 0f) continue;
+            V axis = t < 0 ? V.Lerp(knee, hip, Math.Clamp(-t * span / thigh, 0f, 1f)) : V.Lerp(knee, ankle, t);
+            float outX = (p.X - axis.X) * side, outZ = p.Z - axis.Z;
+            float outer = SmoothStep(-.02f, .02f, outX), back = SmoothStep(.015f, -.025f, outZ);
+            float slim = -.085f * Bell((t - .02f) / .17f) - .13f * Bell((t - .84f) / .20f);
+            // The outer calf peaks higher than the inner one, which gives the shin its slant.
+            float calf = float.Lerp(.115f * Bell((t - .37f) / .16f), .10f * Bell((t - .30f) / .16f), outer);
+            float wide = slim + calf, deep = slim * .8f + .10f * Bell((t - .32f) / .17f) * back + .055f * Bell((t + .03f) / .10f) * (1f - back) * Bell(outX / .03f);
+            float x = axis.X + (p.X - axis.X) * (1f + wide * w);
+            skin.Vertices[i] = p with { X = side * MathF.Max(MathF.Min(.005f, p.X * side), x * side), Z = axis.Z + outZ * (1f + deep * w) };
         }
     }
 

@@ -6,7 +6,7 @@ namespace Studio;
 /// </summary>
 internal static class SkinRefine
 {
-    internal static void Apply(Rig rig, float above = float.NegativeInfinity, bool finish = false)
+    internal static void Apply(Rig rig, float above = float.NegativeInfinity, bool finish = false, bool faceOnly = false)
     {
         var parts = rig.Parts.Where(p => p.Name is "skin_body" or "face_skin").ToArray();
         // Copies of a point, on both sides of a texture seam or of the line where the face meets the neck,
@@ -58,14 +58,14 @@ internal static class SkinRefine
 
         for (int k = 0; k < parts.Length; k++) Split(parts[k], numbers[k], Bulge, above, uses, place);
         // Flat anime shading turns every wobble in the surface directions into a ragged shadow edge, so even them out.
-        if (finish) SmoothNormals(rig, parts, Point, () => place.Count);
+        if (finish || faceOnly) SmoothNormals(rig, parts, Point, () => place.Count, faceOnly);
         if (finish) return;
         // The rounder forehead stands out a little further. Keep the brows in front of it in every expression.
         if (rig.Parts.Find(p => p.Name == "face_brow") is { } brow)
             foreach (int i in brow.Indices.Distinct()) brow.Vertices[i] = brow.Original[i] = brow.Vertices[i] + new V(0, 0, .0018f);
     }
 
-    static void SmoothNormals(Rig rig, Surface[] parts, Func<V, int> point, Func<int> known)
+    static void SmoothNormals(Rig rig, Surface[] parts, Func<V, int> point, Func<int> known, bool faceOnly)
     {
         var numbers = parts.Select(p => p.Vertices.Select(point).ToArray()).ToArray();
         int count = known();
@@ -91,6 +91,11 @@ internal static class SkinRefine
             foreach (int i in ids.Distinct()) normal[numbers[k][i]] += parts[k].Normals[i];
         }
         for (int i = 0; i < count; i++) if (normal[i].LengthSquared() > 1e-12f) normal[i] = V.Normalize(normal[i]);
+        if (faceOnly)
+            // The body keeps its own directions, and so does the line where the face meets it.
+            for (int k = 0; k < parts.Length; k++)
+                if (parts[k].Name != "face_skin")
+                    foreach (int i in parts[k].Indices.Distinct()) near[numbers[k][i]] = null!;
         for (int round = 0; round < 40; round++)
         {
             var next = (V[])normal.Clone();
@@ -116,13 +121,24 @@ internal static class SkinRefine
                 mouth = (low + high) / 2; half = (high.X - low.X) / 2;
             }
         }
+        V calm = V.Zero;
+        if (faceOnly && half > 0)
+        {
+            // Around the lips, shade like the skin beside them. Turned straight to the viewer, they would catch the light and stand out as a pale patch.
+            for (int k = 0; k < parts.Length; k++)
+                if (parts[k].Name == "face_skin")
+                    foreach (int i in parts[k].Indices.Distinct())
+                        if (V.Distance(parts[k].Vertices[i], mouth) / half is > 1.2f and < 2f) calm += normal[numbers[k][i]];
+            calm = calm.LengthSquared() > 1e-12f ? V.Normalize(calm with { X = 0 }) : V.UnitZ;
+        }
         for (int k = 0; k < parts.Length; k++)
             foreach (int i in parts[k].Indices.Distinct())
             {
+                if (faceOnly && near[numbers[k][i]] == null) continue;
                 V n = normal[numbers[k][i]], p = parts[k].Vertices[i];
                 // The lips are too small to shade in flat steps: only their drawn lines should show.
                 float close = half <= 0 || parts[k].Name != "face_skin" ? 0 : 1 - Math.Clamp((V.Distance(p, mouth) / half - 1.05f) / 1.5f, 0, 1);
-                if (close > 0) n = V.Normalize(V.Lerp(n, V.Normalize(new V(p.X * .5f, .1f * half, half * 2)), close * .92f));
+                if (close > 0) n = V.Normalize(V.Lerp(n, faceOnly ? V.Normalize(calm + new V(p.X / half * .22f, 0, 0)) : V.Normalize(new V(p.X * .5f, .1f * half, half * 2)), close * .92f));
                 parts[k].Normals[i] = parts[k].OriginalNormals[i] = n;
             }
     }

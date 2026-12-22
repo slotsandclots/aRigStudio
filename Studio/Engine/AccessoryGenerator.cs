@@ -34,7 +34,7 @@ public static class AccessoryGenerator
                     BuildLaceHeadband(rig, spec, m);
                     break;
                 case "pomtail":
-                    BuildPomTail(rig, spec, m);
+                    BuildPomTail(rig, spec, m, recipe);
                     break;
                 case "spadetail":
                     BuildSpadeTail(rig, spec, m);
@@ -394,7 +394,7 @@ public static class AccessoryGenerator
         rig.Parts.Add(cuffMb.ToSurface("acc_ear_cuffs", "Accessories", cuffRgb, brassStyle));
     }
 
-    static void BuildPomTail(Rig rig, AccessorySpec spec, BodyMetrics m)
+    static void BuildPomTail(Rig rig, AccessorySpec spec, BodyMetrics m, CharacterRecipe recipe)
     {
         int hipsB = m.BoneIdx("hips");
         V hipsP = m.Bone("hips");
@@ -402,6 +402,12 @@ public static class AccessoryGenerator
         float r = Math.Clamp(spec.Radius, 0.040f, 0.095f);
 
         V tailRoot = new(0f, m.HipsY - 0.032f, m.BackSpineZ - 0.115f);
+        // On a shaped body, sit on the clothes where they really are.
+        if (recipe.Body.Curves > 0)
+        {
+            var behind = rig.Parts.Where(p => p.Name == "skin_body").SelectMany(p => p.Vertices).Where(p => MathF.Abs(p.X) < .03f && MathF.Abs(p.Y - tailRoot.Y) < .02f).ToArray();
+            if (behind.Length > 0) tailRoot.Z = behind.Min(p => p.Z) - .004f;
+        }
         V tailCenter = tailRoot + new V(0f, 0.008f, -r * 0.72f);
 
         // Append spring bone for bouncy fluffy pom-pom tail
