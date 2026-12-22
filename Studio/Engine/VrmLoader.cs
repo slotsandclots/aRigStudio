@@ -395,6 +395,7 @@ public static class VrmLoader
                             FaceFinish.MatchBody(tex.pixels, targetSkinRgb);
                             if (MaleBody.Wanted(body)) FaceFinish.EvenSkin(tex.pixels, tex.w, tex.h, targetSkinRgb);
                             FaceFinish.CleanChin(tex.pixels, tex.w, tex.h);
+                            if (MaleBody.Wanted(body)) FaceFinish.DrawMale(surf, tex.pixels, tex.w, tex.h, targetSkinRgb, MaleBody.Drawn(targetSkinRgb));
                             surf.Alpha = "OPAQUE";
                             surf.Color = 0xffffff;
                             surf.Tint = 0xffffff;
@@ -414,6 +415,7 @@ public static class VrmLoader
                         else if (shortName == "face_brow")
                         {
                             RecolorSolidAlphaTexture(tex.pixels, browRgb);
+                            if (MaleBody.Wanted(body)) FaceFinish.JoinBrows(tex.pixels, tex.w, tex.h);
                             surf.Color = 0xffffff;
                             surf.Tint = 0xffffff;
                         }
@@ -445,7 +447,7 @@ public static class VrmLoader
         if (male)
         {
             MaleBody.Shape(rig, boneWorld, boneIndex, body);
-            MaleBody.Paint(rig, boneWorld, boneIndex, body, RecipeColor.Scale(RecipeColor.Lerp(targetSkinRgb, skinShadowRgb, .8f), .80f));
+            MaleBody.Paint(rig, boneWorld, boneIndex, body, MaleBody.Drawn(targetSkinRgb));
             RecomputeWeldedSmoothNormals(rig.Parts.Single(p => p.Name == "skin_body"));
         }
 

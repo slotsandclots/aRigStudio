@@ -6,7 +6,7 @@ namespace Studio;
 /// </summary>
 internal static class SkinRefine
 {
-    internal static void Apply(Rig rig, float above = float.NegativeInfinity)
+    internal static void Apply(Rig rig, float above = float.NegativeInfinity, bool finish = false)
     {
         var parts = rig.Parts.Where(p => p.Name is "skin_body" or "face_skin").ToArray();
         // Copies of a point, on both sides of a texture seam or of the line where the face meets the neck,
@@ -56,15 +56,76 @@ internal static class SkinRefine
             return length > most ? push * (most / length) : push;
         }
 
-        for (int k = 0; k < parts.Length; k++) Split(parts[k], numbers[k], Bulge, above, uses);
+        for (int k = 0; k < parts.Length; k++) Split(parts[k], numbers[k], Bulge, above, uses, place);
+        // Flat anime shading turns every wobble in the surface directions into a ragged shadow edge, so even them out.
+        if (finish) SmoothNormals(rig, parts, Point, () => place.Count);
+        if (finish) return;
         // The rounder forehead stands out a little further. Keep the brows in front of it in every expression.
         if (rig.Parts.Find(p => p.Name == "face_brow") is { } brow)
             foreach (int i in brow.Indices.Distinct()) brow.Vertices[i] = brow.Original[i] = brow.Vertices[i] + new V(0, 0, .0018f);
     }
 
+    static void SmoothNormals(Rig rig, Surface[] parts, Func<V, int> point, Func<int> known)
+    {
+        var numbers = parts.Select(p => p.Vertices.Select(point).ToArray()).ToArray();
+        int count = known();
+        var normal = new V[count];
+        var hand = new bool[count];
+        var near = new HashSet<int>[count];
+        float wrist = MathF.Abs(rig.Rest["leftHand"].X) - .01f;
+        for (int k = 0; k < parts.Length; k++)
+        {
+            var ids = parts[k].Indices;
+            for (int t = 0; t < ids.Length; t++)
+            {
+                int a = numbers[k][ids[t]], b = numbers[k][ids[t % 3 == 2 ? t - 2 : t + 1]];
+                if (a == b) continue;
+                (near[a] ??= []).Add(b); (near[b] ??= []).Add(a);
+                // Fingers are thin: smoothed as much as the rest, they would shade like mittens.
+                if (MathF.Abs(parts[k].Vertices[ids[t]].X) > wrist) hand[a] = true;
+            }
+            foreach (int i in ids.Distinct()) normal[numbers[k][i]] += parts[k].Normals[i];
+        }
+        for (int i = 0; i < count; i++) if (normal[i].LengthSquared() > 1e-12f) normal[i] = V.Normalize(normal[i]);
+        for (int round = 0; round < 14; round++)
+        {
+            var next = (V[])normal.Clone();
+            for (int i = 0; i < count; i++)
+            {
+                if (near[i] == null || hand[i] && round >= 2) continue;
+                V sum = V.Zero;
+                foreach (int n in near[i]) sum += normal[n];
+                sum = normal[i] + sum / near[i].Count * 1.5f;
+                if (sum.LengthSquared() > 1e-12f) next[i] = V.Normalize(sum);
+            }
+            normal = next;
+        }
+        V mouth = V.Zero; float half = 0;
+        if (rig.Parts.Find(p => p.Name == "face_mouth") is { } inside && parts.FirstOrDefault(p => p.Name == "face_skin") is { } face)
+        {
+            // The face meets the inside of the mouth along the lips.
+            var edge = inside.Indices.Distinct().Select(i => inside.Vertices[i]).ToArray();
+            var lips = face.Indices.Distinct().Select(i => face.Vertices[i]).Where(p => edge.Any(q => V.DistanceSquared(p, q) < 2.5e-7f)).ToHashSet();
+            if (lips.Count > 0)
+            {
+                V low = lips.Aggregate(V.Min), high = lips.Aggregate(V.Max);
+                mouth = (low + high) / 2; half = (high.X - low.X) / 2;
+            }
+        }
+        for (int k = 0; k < parts.Length; k++)
+            foreach (int i in parts[k].Indices.Distinct())
+            {
+                V n = normal[numbers[k][i]], p = parts[k].Vertices[i];
+                // The lips are too small to shade in flat steps: only their drawn lines should show.
+                float close = half <= 0 || parts[k].Name != "face_skin" ? 0 : 1 - Math.Clamp((V.Distance(p, mouth) / half - 1.15f) / .6f, 0, 1);
+                if (close > 0) n = V.Normalize(V.Lerp(n, V.Normalize(new V(p.X * .5f, .1f * half, half * 2)), close * .92f));
+                parts[k].Normals[i] = parts[k].OriginalNormals[i] = n;
+            }
+    }
+
     static bool Upper(Surface s, int t, float above) => s.Vertices[s.Indices[t]].Y > above || s.Vertices[s.Indices[t + 1]].Y > above || s.Vertices[s.Indices[t + 2]].Y > above;
 
-    static void Split(Surface s, int[] number, Func<int, int, V> bulge, float above, Dictionary<(int, int), int> divided)
+    static void Split(Surface s, int[] number, Func<int, int, V> bulge, float above, Dictionary<(int, int), int> divided, List<V> place)
     {
         // Parts share a pool of points and use a few of them. Keep only what this part needs.
         var source = new List<(int A, int B)>();
@@ -119,7 +180,7 @@ internal static class SkinRefine
             float sum = best.Sum(w => w.Value);
             for (int w = 0; w < best.Length; w++) { bones[i * 4 + w] = best[w].Key; weights[i * 4 + w] = best[w].Value / sum; }
         }
-        s.Vertices = source.Select(e => e.A == e.B ? s.Vertices[e.A] : (s.Vertices[e.A] + s.Vertices[e.B]) / 2 + bulge(number[e.A], number[e.B])).ToArray();
+        s.Vertices = source.Select(e => e.A == e.B ? place[number[e.A]] : (place[number[e.A]] + place[number[e.B]]) / 2 + bulge(number[e.A], number[e.B])).ToArray();
         s.Normals = Each(s.Normals, Unit);
         s.Uv = Each(s.Uv, (a, b) => (a + b) / 2);
         s.Morphs = [.. s.Morphs.Select(m => Each(m, (a, b) => (a + b) / 2))];

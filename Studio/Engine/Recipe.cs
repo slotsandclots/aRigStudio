@@ -140,6 +140,8 @@ public sealed record HeadSpec
     public float BrowRidge { get; set; }
     /// <summary>From 0 to 1: a straighter bridge, a lower and blunter nose tip, a stronger brow and a deeper chin, seen from the side.</summary>
     public float Profile { get; set; }
+    /// <summary>From 0 to 1: a corner in the jaw under the ear, seen from the side.</summary>
+    public float JawAngle { get; set; }
 }
 
 public sealed record FaceSpec

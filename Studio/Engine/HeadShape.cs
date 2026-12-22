@@ -12,7 +12,7 @@ internal static class HeadShape
         static float Amount(float value) => float.IsFinite(value) ? Math.Clamp(value, -1, 1) : 0;
         float apart = Amount(head.EyeSpacing), raised = Amount(head.EyeHeight), wide = Amount(head.SkullWidth), tall = Amount(head.SkullHeight);
         float cheeks = Amount(head.Cheekbones), cheekUp = Amount(head.CheekboneHeight), corner = Amount(head.JawCorner), chin = Amount(head.ChinWidth), ears = Amount(head.EarSize);
-        float profile = MathF.Max(0, Amount(head.Profile));
+        float profile = MathF.Max(0, Amount(head.Profile)), angle = MathF.Max(0, Amount(head.JawAngle));
         var skin = rig.Parts.Find(p => p.Name == "face_skin");
         var mouth = rig.Parts.Find(p => p.Name == "face_mouth");
         if (skin == null || mouth == null || !rig.Rest.TryGetValue("leftEye", out var left) || !rig.Rest.TryGetValue("rightEye", out var right)) return;
@@ -22,6 +22,18 @@ internal static class HeadShape
         if (lips.Length < 4 || unit <= 0) return;
         // Units of the distance from the eyes to the chin: 0 at the eyes, -1 at the chin, and 0 at the front of the lips.
         V origin = new((left.X + right.X) / 2, eyeY, lips.Max(p => p.Z));
+
+        // How far the middle of the face stands out at each height, to draw a straight ridge from between the eyes to the nose tip.
+        var middle = points.Select(p => (p - origin) / unit).Where(p => MathF.Abs(p.X) < .02f && p.Z > -.45f && p.Y is > -.95f and < .5f).OrderBy(p => p.Y).ToArray();
+        float Ridge(float y)
+        {
+            int k = Array.FindIndex(middle, p => p.Y >= y);
+            if (k <= 0) return middle.Length == 0 ? 0 : middle[k < 0 ? ^1 : 0].Z;
+            V a = middle[k - 1], b = middle[k];
+            return b.Y - a.Y < 1e-5f ? b.Z : float.Lerp(a.Z, b.Z, (y - a.Y) / (b.Y - a.Y));
+        }
+        V tipOf = middle.Where(p => p.Y is > -.60f and < -.25f).DefaultIfEmpty().MaxBy(p => p.Z);
+        float root = Ridge(.02f);
 
         V Offset(V p)
         {
@@ -43,9 +55,28 @@ internal static class HeadShape
             {
                 float line = Bell(x / .17f) * front, nose = line * Bell((y + .37f) / .17f);
                 move += profile * new V(p.X * .30f * nose, -.050f * nose,
-                    .085f * line * Bell((y + .17f) / .37f) - .062f * nose + .035f * Bell(x / .60f) * Bell((y - .26f) / .24f) * front + .060f * Bell(x / .45f) * Ramp(-.74f, -.92f, y) * free);
+                    .030f * line * Bell((y + .17f) / .37f) - .040f * nose + .055f * Bell(x / .60f) * Bell((y - .26f) / .24f) * front + .105f * Bell(x / .50f) * Ramp(-.66f, -.90f, y) * free);
+                // The mouth sits a little lower on a grown face, and moves as one piece.
+                move.Y -= .050f * profile * Bell((y + .62f) / .32f) * (1 - Ramp(.34f, .70f, x)) * front;
+                // One straight wedge from between the eyes to the tip.
+                if (tipOf.Y < 0 && y < .02f && y > tipOf.Y)
+                {
+                    float along = (.02f - y) / (.02f - tipOf.Y), line2 = float.Lerp(root + .03f, tipOf.Z - .02f, along);
+                    move.Z += .75f * profile * MathF.Max(0, line2 - Ridge(y)) * Bell(x / .20f) * front;
+                }
+            }
+            if (angle > 0)
+            {
+                // The seam between the face and the neck runs in a straight slope from the chin to the ear. Bend it down
+                // under the ear, so the jaw drops first and then turns to the chin. Both sides of the seam move alike.
+                float bend = Ramp(.18f, .46f, x) * Bell((y + .52f) / .46f) * Bell((p.Z + .82f) / .46f);
+                move += angle * new V(0, -.15f * bend, .02f * bend);
+                // Fill the crease under the back of the skull.
+                move.Z -= angle * .11f * Bell((y + .62f) / .55f) * Ramp(-1.15f, -1.45f, p.Z);
             }
             float ear = Ramp(.77f, .90f, x) * Bell((y + .08f) / .48f) * Ramp(-.55f, -.75f, p.Z);
+            // A man's ears lie closer to the head.
+            move.X -= side * .45f * profile * ear * MathF.Max(0, x - .80f);
             return move + .28f * ears * ear * (p - new V(side * .77f, -.12f, p.Z));
         }
 
@@ -72,7 +103,7 @@ internal static class HeadShape
             foreach (int i in Enumerable.Range(0, part.Vertices.Length))
             {
                 V rest = (part.Vertices[i] - origin) / unit;
-                if (!face && rest.Y < -.45f) continue;
+                if (!face && rest.Y < (angle > 0 ? -1.2f : -.45f)) continue;
                 V offset = Offset(rest);
                 foreach (var target in part.Morphs)
                     if (target[i] != V.Zero) target[i] += unit * (Offset(rest + target[i] / unit) - offset);

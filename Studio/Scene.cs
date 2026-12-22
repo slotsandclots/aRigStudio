@@ -153,7 +153,7 @@ public sealed partial class Scene
         degrees = Math.Clamp(degrees, LowestArm, HighestArm);
         // Wide shoulders need the collarbone to rise further, or the arm folds against a flat shelf.
         bool man = Design is { } design && MaleBody.Wanted(design.Body);
-        float shared = shoulder == null ? 0 : man ? Math.Clamp((degrees - 20) / 2, 0, 34) : Math.Clamp((degrees - 30) / 3, 0, 20);
+        float shared = shoulder == null ? 0 : man ? Math.Clamp((degrees - 15) * .6f, 0, 46) : Math.Clamp((degrees - 30) / 3, 0, 20);
         int sign = left ? 1 : -1;
         foreach (string? joint in new[] { shoulder, arm })
             if (joint != null) foreach (char axis in "xyz") Values.Remove($"r/{joint}/{axis}");

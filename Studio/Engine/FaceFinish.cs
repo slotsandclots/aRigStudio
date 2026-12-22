@@ -45,6 +45,100 @@ internal static class FaceFinish
         }
     }
 
+    /// <summary>
+    /// Redraws the small marks for a man's face: a soft shadow under the nose instead of a tick, one clean tapered
+    /// mouth line, a fine line along the outer part of the lower lids, and simple shadow shapes in the ears.
+    /// Places are fractions of the base face's own texture sheet.
+    /// </summary>
+    public static void DrawMale(Surface face, int[] pixels, int w, int h, int bodyRgb, int shadow)
+    {
+        int skin = bodyRgb & 0xffffff, ink = RecipeColor.Lerp(shadow, 0x4A2622, .72f);
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                float u = (x + .5f) / w, v = (y + .5f) / h, across = MathF.Abs(u - .5f);
+                int i = y * w + x, c = pixels[i] & 0xffffff;
+                bool changed = false;
+                // The old tick, the old mouth line and the pink strokes above the eyes.
+                if (across < .020f && v is > .648f and < .684f || across < .075f && v is > .735f and < .782f || across is > .070f and < .135f && v is > .468f and < .4985f)
+                { c = skin; changed = true; }
+                float nose = MathF.Sqrt(across * across / (.0125f * .0125f) + (v - .673f) * (v - .673f) / (.0050f * .0050f));
+                float under = MathF.Sqrt(across * across / (.022f * .022f) + (v - .7775f) * (v - .7775f) / (.0042f * .0042f));
+                float mark = MathF.Max(.62f * (1 - Smooth(.55f, 1.15f, nose)), .34f * (1 - Smooth(.4f, 1.2f, under)));
+                if (mark > .01f) { c = RecipeColor.Lerp(c, shadow, mark); changed = true; }
+                float reach = across / .050f, thick = .0030f * MathF.Sqrt(MathF.Max(0, 1 - reach * reach)) + .0004f;
+                float line = reach >= 1 ? 0 : 1 - Smooth(thick * .7f, thick * 1.35f, MathF.Abs(v - .7565f));
+                if (line > .01f) { c = RecipeColor.Lerp(c, ink, .92f * line); changed = true; }
+                // The ears have a corner of the sheet each.
+                if (v < .155f && across > .262f || v > .88f && across > .29f)
+                {
+                    var (r, g, b) = RecipeColor.Unpack(skin); var (r2, g2, b2) = RecipeColor.Unpack(c);
+                    float off = MathF.Max(MathF.Abs(r - r2), MathF.Max(MathF.Abs(g - g2), MathF.Abs(b - b2)));
+                    c = RecipeColor.Lerp(skin, shadow, .62f * Smooth(6, 34, off)); changed = true;
+                }
+                if (changed) pixels[i] = RecipeColor.WithAlpha(c, 255);
+            }
+
+        // The lower lid: the free edge of the eye opening, below its middle and away from the nose.
+        var uses = new Dictionary<(Vector2, Vector2), int>();
+        static (Vector2, Vector2) Key(Vector2 a, Vector2 b) => (a.X, a.Y).CompareTo((b.X, b.Y)) < 0 ? (a, b) : (b, a);
+        for (int t = 0; t + 2 < face.Indices.Length; t += 3)
+            for (int k = 0; k < 3; k++)
+            {
+                var edge = Key(face.Uv[face.Indices[t + k]], face.Uv[face.Indices[t + (k + 1) % 3]]);
+                uses[edge] = uses.GetValueOrDefault(edge) + 1;
+            }
+        foreach (var ((a, b), n) in uses)
+        {
+            if (n != 1) continue;
+            float Out(Vector2 p) => (MathF.Abs(p.X - .5f) - .085f) / .125f;   // 0 at the inner corner, 1 at the outer one
+            if (a.Y is < .548f or > .62f || b.Y is < .548f or > .62f || Out(a) is < 0 or > 1.05f || Out(b) is < 0 or > 1.05f) continue;
+            int steps = Math.Max(2, (int)(Vector2.Distance(a, b) * w * 2));
+            for (int s = 0; s <= steps; s++)
+            {
+                Vector2 p = Vector2.Lerp(a, b, (float)s / steps);
+                float strength = .80f * Smooth(.30f, .72f, Out(p)), size = 1.3f + 1.6f * Smooth(.35f, .95f, Out(p));
+                if (strength <= .01f) continue;
+                for (int y = (int)(p.Y * h - 4); y <= p.Y * h + 4; y++)
+                    for (int x = (int)(p.X * w - 4); x <= p.X * w + 4; x++)
+                    {
+                        if (x < 0 || y < 0 || x >= w || y >= h) continue;
+                        float near = strength * (1 - Smooth(size * .6f, size * 1.4f, MathF.Sqrt((x + .5f - p.X * w) * (x + .5f - p.X * w) + (y + .5f - p.Y * h) * (y + .5f - p.Y * h))));
+                        int now = pixels[y * w + x] & 0xffffff;
+                        // Steps overlap: only ever darken towards the line, never past it.
+                        int want = RecipeColor.Lerp(skin, ink, near);
+                        if ((want >> 8 & 255) < (now >> 8 & 255)) pixels[y * w + x] = RecipeColor.WithAlpha(want, 255);
+                    }
+            }
+        }
+    }
+
+    /// <summary>Closes the splits at the inner end of each brow, so it is one clean shape.</summary>
+    public static void JoinBrows(int[] pixels, int w, int h)
+    {
+        int reach = Math.Max(2, w * 20 / 1024);
+        byte[] Pass(byte[] from, bool grow)
+        {
+            var next = new byte[from.Length];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    byte best = from[y * w + x];
+                    for (int d = -reach; d <= reach; d++)
+                        for (int e = -1; e <= 1; e++)
+                        {
+                            byte at = from[Math.Clamp(y + e * Math.Abs(d) / 2, 0, h - 1) * w + Math.Clamp(x + d, 0, w - 1)];
+                            best = grow ? Math.Max(best, at) : Math.Min(best, at);
+                        }
+                    next[y * w + x] = best;
+                }
+            return next;
+        }
+        var alpha = pixels.Select(p => (byte)(p >>> 24)).ToArray();
+        var closed = Pass(Pass(alpha, true), false);
+        for (int i = 0; i < pixels.Length; i++) pixels[i] = RecipeColor.WithAlpha(pixels[i] & 0xffffff, Math.Max(alpha[i], closed[i]));
+    }
+
     public static void SoftenEars(Surface face, float amount, int bodyRgb)
     {
         if (face.Pixels is not { } pixels) return;

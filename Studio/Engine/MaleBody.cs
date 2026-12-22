@@ -8,6 +8,13 @@ static class MaleBody
 {
     public static bool Wanted(BodySpec spec) => "male".Equals(spec.Form?.Trim(), StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>The warm colour of shadows drawn onto the skin.</summary>
+    public static int Drawn(int skin)
+    {
+        var (r, g, b) = RecipeColor.Unpack(skin);
+        return RecipeColor.Pack((int)(r * .84f), (int)(g * .61f), (int)(b * .58f), 0) & 0xffffff;
+    }
+
     // How far the shared sliders reach on a male body. The panel and shape-body offer the same.
     public const float WaistLow = .78f, WaistHigh = 1.06f, HipsLow = .90f, HipsHigh = 1.25f, ThighsLow = .80f, ThighsHigh = 1.25f, ShouldersLow = .82f, ShouldersHigh = 1.15f;
 
@@ -31,13 +38,14 @@ static class MaleBody
         (0.94f, new(.133f, .143f, .165f), new(.078f, .086f, .104f), new(.084f, .090f, .106f)),
         (1.00f, new(.131f, .141f, .161f), new(.082f, .089f, .108f), new(.084f, .090f, .106f)),
         (1.07f, new(.124f, .135f, .157f), new(.086f, .093f, .113f), new(.074f, .080f, .098f)),
-        (1.15f, new(.113f, .123f, .150f), new(.086f, .093f, .115f), new(.053f, .059f, .080f)),
-        (1.22f, new(.119f, .134f, .168f), new(.087f, .097f, .121f), new(.044f, .052f, .078f)),
-        (1.30f, new(.135f, .156f, .202f), new(.092f, .104f, .127f), new(.055f, .066f, .096f)),
-        (1.38f, new(.147f, .176f, .226f), new(.092f, .106f, .131f), new(.067f, .080f, .113f)),
-        (1.44f, new(.148f, .175f, .226f), new(.080f, .094f, .120f), new(.069f, .081f, .106f)),
+        (1.15f, new(.115f, .125f, .159f), new(.086f, .093f, .115f), new(.053f, .059f, .080f)),
+        (1.22f, new(.122f, .136f, .177f), new(.087f, .097f, .121f), new(.044f, .052f, .078f)),
+        (1.30f, new(.140f, .157f, .203f), new(.092f, .102f, .119f), new(.055f, .066f, .096f)),
+        (1.38f, new(.153f, .176f, .226f), new(.092f, .104f, .122f), new(.067f, .080f, .113f)),
+        (1.44f, new(.154f, .175f, .226f), new(.080f, .094f, .120f), new(.069f, .081f, .106f)),
         (1.50f, new(.140f, .165f, .210f), new(.060f, .070f, .090f), new(.062f, .072f, .088f)),
     ];
+    const float KneeDrop = .058f;
     const float HipsAt = 1.066f, NeckAt = 1.506f, Axis = .018f;
 
     public static void Shape(Rig rig, V[] joints, Dictionary<string, int> index, BodySpec spec)
@@ -59,6 +67,15 @@ static class MaleBody
                 for (int i = 0; i < part.Vertices.Length; i++)
                     for (int k = i * 4; k < i * 4 + 4; k++)
                         part.Vertices[i] += shift[part.Bones[k]] * part.Weights[k];
+
+        // The base has a girl's high knees. Slide the middle of the leg down between the hip and the ankle.
+        float kneeY = joints[index["leftLowerLeg"]].Y, hipY = joints[index["leftUpperLeg"]].Y, ankleY = joints[index["leftFoot"]].Y;
+        float Lower(float y) => KneeDrop * s * (y > kneeY ? Smooth(hipY, kneeY, y) : Smooth(ankleY, kneeY, y));
+        foreach (var part in rig.Parts)
+            if (part.MaterialGroup != "Face")
+                for (int i = 0; i < part.Vertices.Length; i++)
+                    if (part.Vertices[i].Y < hipY) part.Vertices[i].Y -= Lower(part.Vertices[i].Y);
+        joints[index["leftLowerLeg"]].Y -= KneeDrop * s; joints[index["rightLowerLeg"]].Y -= KneeDrop * s;
 
         var weld = new Weld(skin);
         // Let go of the old chest first: the points there are bunched up and folded under.
@@ -124,6 +141,18 @@ static class MaleBody
             return p.Z < .03f * s ? 0f : .5f * Smooth(1.29f, 1.33f, y) * Smooth(1.43f, 1.39f, y) * Smooth(.03f, .05f, x) * Smooth(shoulderX / s + .01f, shoulderX / s - .03f, x);
         }, 5);
         weld.Smooth(skin, p => Level(p.Y) is > .95f and < 1.50f && MathF.Abs(p.X) < shoulderX ? .25f : 0f, 2);
+        // The side of the ribs runs into the back muscle in one line.
+        weld.Smooth(skin, p => .4f * Smooth(1.29f, 1.33f, Level(p.Y)) * Smooth(1.42f, 1.39f, Level(p.Y)) * Smooth(.08f, .12f, MathF.Abs(p.X) / s) * (MathF.Abs(p.X) < shoulderX ? 1f : 0f), 5);
+        // Round the corner of the back behind the arm.
+        weld.Smooth(skin, p => .5f * Smooth(1.36f, 1.40f, Level(p.Y)) * Smooth(1.52f, 1.48f, Level(p.Y)) * Smooth(0f, -.03f, p.Z / s) * Smooth(.06f, .10f, MathF.Abs(p.X) / s) * Smooth(shoulderX / s + .05f, shoulderX / s, MathF.Abs(p.X) / s), 12);
+        // The knobs on the base's wrists and ankles.
+        float wristX = MathF.Abs(joints[index["leftHand"]].X) / s;
+        weld.Smooth(skin, p => Level(p.Y) < 1.3f ? 0f : .35f * Smooth(wristX - .10f, wristX - .03f, MathF.Abs(p.X) / s) * Smooth(wristX + .05f, wristX + .02f, MathF.Abs(p.X) / s), 5);
+        // Broad hands stretch the knuckles until a corner folds over.
+        weld.Smooth(skin, p => Level(p.Y) < 1.3f ? 0f : .3f * Bell((MathF.Abs(p.X) / s - wristX - .1f) / .045f), 3);
+        float footY = joints[index["leftFoot"]].Y;
+        weld.Smooth(skin, p => .5f * Smooth(footY - .045f * s, footY - .015f * s, p.Y) * Smooth(footY + .09f * s, footY + .05f * s, p.Y), 7);
+        weld.Smooth(skin, p => .4f * Bell((p.Y - joints[index["leftLowerLeg"]].Y) / (.09f * s)), 6);
         LiftShoulders(skin, joints, index, s);
     }
 
@@ -190,11 +219,10 @@ static class MaleBody
                 Line(under, under > 0f ? .004f : .014f, (.20f + .32f * muscle) * Smooth(.010f, .045f, x) * Smooth(.128f, .075f, x));
                 Line(x, .005f, (.05f + .26f * muscle) * Smooth(1.325f, 1.345f, y) * Smooth(1.45f, 1.40f, y));
                 float cut = muscle * muscle * 1.15f;
-                Line(x, .0045f, (.06f + .24f * cut) * Smooth(1.085f, 1.13f, y) * Smooth(1.32f, 1.29f, y));
+                Line(x, .0045f, (.06f + .20f * cut) * MathF.Max(Bell((y - 1.275f) / .030f), .8f * Bell((y - 1.165f) / .034f)));
                 float side = .050f + .016f * Smooth(1.10f, 1.27f, y);
-                Line(x - side, .008f, .24f * cut * Smooth(1.09f, 1.15f, y) * Smooth(1.325f, 1.28f, y));
-                // Each step sags in the middle and fades towards both ends.
-                foreach (var (row, depth) in new[] { (1.160f, .7f), (1.214f, 1f), (1.268f, 1f) })
+                // One full crease and a hint of the next. A row of equal dashes looks drawn on with a pen.
+                foreach (var (row, depth) in new[] { (1.214f, .45f), (1.268f, 1f) })
                     Line(y - row - 9f * (x - .028f) * (x - .028f), .0060f, .21f * cut * depth * Smooth(.002f, .022f, x) * Smooth(side + .002f, side - .030f, x));
                 // The groin lines that run from the hip bones down under the shorts.
                 Line((x - .050f - (y - 1.03f) * .62f) * .85f, .006f, (.06f + .26f * muscle) * Smooth(1.03f, 1.07f, y) * Smooth(1.145f, 1.115f, y));
@@ -269,7 +297,7 @@ static class MaleBody
             float sign = side == "left" ? 1f : -1f;
             V Old(string name) => joints[index[side + name]];
             V arm = Old("UpperArm"), elbow = Old("LowerArm"), hand = Old("Hand");
-            float outTo = new Trio(.169f, .184f, .228f).At(build) * shoulders * s;
+            float outTo = new Trio(.175f, .185f, .228f).At(build) * shoulders * s;
             const float longer = 1.05f;
             V newArm = arm with { X = sign * outTo };
             V newElbow = newArm + (elbow - arm) * longer, newHand = newElbow + (hand - elbow) * longer;
@@ -340,8 +368,10 @@ static class MaleBody
     static void ShapeArms(Surface skin, V[] joints, Dictionary<string, int> index, float s, float build, float muscle)
     {
         float bulge = .75f + .5f * muscle;
-        float upper = new Trio(1.10f, 1.45f, 2.00f).At(build), elbowSize = new Trio(1.06f, 1.26f, 1.62f).At(build);
-        float fore = new Trio(1.08f, 1.36f, 1.88f).At(build), wrist = new Trio(1.08f, 1.24f, 1.66f).At(build), hand = new Trio(1.06f, 1.16f, 1.42f).At(build);
+        float upper = new Trio(1.24f, 1.48f, 1.98f).At(build), elbowSize = new Trio(1.19f, 1.38f, 1.78f).At(build);
+        float fore = new Trio(1.08f, 1.31f, 1.74f).At(build), wrist = new Trio(1.14f, 1.30f, 1.80f).At(build), hand = new Trio(1.08f, 1.18f, 1.40f).At(build);
+        // Bigger hands get wider and deeper more than longer, or they turn into paddles.
+        float reach = new Trio(1.02f, 1.06f, 1.13f).At(build);
         foreach (string side in new[] { "left", "right" })
         {
             float sign = side == "left" ? 1f : -1f;
@@ -375,21 +405,21 @@ static class MaleBody
                 {
                     axis = c with { X = p.X };
                     size = float.Lerp(wrist, hand, Smooth(0f, .05f, (x - sign * c.X) / s));
-                    p.X = c.X + (p.X - c.X) * float.Lerp(1f, hand, w);
+                    p.X = c.X + (p.X - c.X) * float.Lerp(1f, reach, w);
                 }
                 p.Y = axis.Y + (p.Y - axis.Y) * (1f + (size - 1f) * w);
                 p.Z = axis.Z + (p.Z - axis.Z) * (1f + (size - 1f) * w);
                 skin.Vertices[i] = p;
             }
             foreach (var (name, i) in index)
-                if (name.StartsWith(side) && Fingers.Any(name.Contains)) joints[i] = c + (joints[i] - c) * hand;
+                if (name.StartsWith(side) && Fingers.Any(name.Contains)) joints[i] = c + (joints[i] - c) * new V(reach, hand, hand);
         }
     }
 
     static void ShapeLegs(Surface skin, V[] joints, Dictionary<string, int> index, float s, float build, float muscle, float thighs, float calves)
     {
-        float top = new Trio(1.06f, 1.23f, 1.50f).At(build) * thighs, middle = new Trio(.99f, 1.15f, 1.42f).At(build) * thighs, knee = new Trio(1.05f, 1.13f, 1.32f).At(build);
-        float calf = new Trio(1.03f, 1.20f, 1.50f).At(build) * calves, ankle = new Trio(1.08f, 1.16f, 1.34f).At(build), foot = new Trio(1.05f, 1.10f, 1.20f).At(build);
+        float top = new Trio(1.06f, 1.23f, 1.50f).At(build) * thighs, middle = new Trio(.99f, 1.15f, 1.42f).At(build) * thighs, knee = new Trio(1.08f, 1.21f, 1.58f).At(build);
+        float calf = new Trio(1.05f, 1.16f, 1.38f).At(build) * calves, ankle = new Trio(1.08f, 1.16f, 1.34f).At(build), foot = new Trio(1.05f, 1.10f, 1.20f).At(build);
         foreach (string side in new[] { "left", "right" })
         {
             float sign = side == "left" ? 1f : -1f;
@@ -429,7 +459,7 @@ static class MaleBody
     {
         V low = joints[index["neck"]], high = joints[index["head"]];
         // The face is a part of its own that starts at the jaw line. Ease off before it, or the join opens.
-        float size = new Trio(1.27f, 1.56f, 2.00f).At(build), top = new Trio(1.10f, 1.28f, 1.44f).At(build);
+        float size = new Trio(1.40f, 1.66f, 2.04f).At(build), top = new Trio(1.22f, 1.38f, 1.50f).At(build);
         if (rig.Parts.Find(p => p.Name == "skin_body") is { } part)
         {
             for (int i = 0; i < part.Vertices.Length; i++)
@@ -489,15 +519,20 @@ static class MaleBody
         public Weld(Surface skin)
         {
             var known = new Dictionary<(int, int, int), int>();
+            var place = new List<V>();
             group = new int[skin.Vertices.Length];
             for (int i = 0; i < group.Length; i++)
             {
                 V p = skin.Vertices[i];
                 var key = ((int)MathF.Round(p.X * 20000f), (int)MathF.Round(p.Y * 20000f), (int)MathF.Round(p.Z * 20000f));
-                if (!known.TryGetValue(key, out int g)) known[key] = g = known.Count;
+                // Two copies can fall on either side of a rounding step. Taken as separate points, a patch smooths alone and shrinks into a hole.
+                int g = -1;
+                for (int x = -1; x <= 1 && g < 0; x++) for (int y = -1; y <= 1 && g < 0; y++) for (int z = -1; z <= 1 && g < 0; z++)
+                    if (known.TryGetValue((key.Item1 + x, key.Item2 + y, key.Item3 + z), out int found) && V.DistanceSquared(place[found], p) < 1.6e-9f) g = found;
+                if (g < 0) { known[key] = g = place.Count; place.Add(p); }
                 group[i] = g;
             }
-            count = known.Count;
+            count = place.Count;
             var sets = new HashSet<int>[count];
             for (int i = 0; i < count; i++) sets[i] = [];
             for (int t = 0; t + 2 < skin.Indices.Length; t += 3)

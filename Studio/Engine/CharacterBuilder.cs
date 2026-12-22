@@ -12,7 +12,12 @@ public static class CharacterBuilder
             EyeShape.Apply(rig, own);
             BrowShape.Apply(rig, own, recipe.Face.Head?.BrowRidge ?? 0);
         }
-        if (MaleBody.Wanted(recipe.Body)) SkinRefine.Apply(rig);
+        if (MaleBody.Wanted(recipe.Body))
+        {
+            SkinRefine.Apply(rig);
+            // A bald head shows every straight edge, so it gets a second round.
+            SkinRefine.Apply(rig, rig.Rest["neck"].Y - .01f, finish: true);
+        }
         var metrics = BodyMetrics.Measure(rig);
 
         // Append damped soft-body bust bones (leftBust/rightBust) BEFORE garments so lifted bodysuits/corsets

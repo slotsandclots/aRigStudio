@@ -87,13 +87,16 @@ public class MaleBodyTests
         var recipe = CharacterRecipe.Load(CharacterRecipe.FindPath("base-male-" + build));
         var rig = CharacterBuilder.Build(recipe);
         var plain = VrmLoader.LoadBase(recipe.Body, recipe.Face);
-        // Splitting every edge in two doubles the free ones, and a crack would add more.
-        Assert.InRange(Free(rig), 1, Free(plain) * 2);
+        // The head is split twice, so each free edge becomes four. A crack would add more.
+        Assert.InRange(Free(rig), 1, Free(plain) * 4);
+        Assert.InRange(ArmHoles(rig), 0, 0);
         var skin = rig.Parts.Single(p => p.Name == "skin_body");
         for (int i = 0; i < skin.Vertices.Length; i++)
             Assert.Equal(1f, skin.Weights.Skip(i * 4).Take(4).Sum(), .001f);
 
-        static int Free(Rig rig)
+        static int ArmHoles(Rig rig) => Count(rig, (a, b) => MathF.Min(MathF.Abs(a.X), MathF.Abs(b.X)) > .25f);
+        static int Free(Rig rig) => Count(rig, (a, b) => MathF.Min(a.Y, b.Y) >= rig.Rest["neck"].Y);
+        static int Count(Rig rig, Func<V, V, bool> wanted)
         {
             var known = new List<V>();
             var cells = new Dictionary<(int, int, int), List<int>>();
@@ -114,12 +117,31 @@ public class MaleBodyTests
                     {
                         int a = Near(part.Vertices[part.Indices[t + k]]), b = Near(part.Vertices[part.Indices[t + (k + 1) % 3]]);
                         var edge = (Math.Min(a, b), Math.Max(a, b));
-                        // The skin under the shorts is cut away on purpose, so look from the neck up.
-                        if (a == b || known[a].Y < rig.Rest["neck"].Y) continue;
+                        // The skin under the shorts is cut away on purpose, so look at the head and the arms.
+                        if (a == b || !wanted(known[a], known[b])) continue;
                         uses[edge] = uses.GetValueOrDefault(edge) + 1;
                     }
             return uses.Values.Count(n => n == 1);
         }
+    }
+
+
+    [Theory]
+    [InlineData("slim")]
+    [InlineData("average")]
+    [InlineData("broad")]
+    public void No_patch_of_skin_is_folded_over(string build)
+    {
+        // A patch that faces inwards is not drawn, and leaves a hole.
+        var skin = Skin(Base(build));
+        var folded = new List<string>();
+        for (int t = 0; t + 2 < skin.Indices.Length; t += 3)
+        {
+            int a = skin.Indices[t], b = skin.Indices[t + 1], c = skin.Indices[t + 2];
+            V face = V.Cross(skin.Vertices[b] - skin.Vertices[a], skin.Vertices[c] - skin.Vertices[a]), around = skin.Normals[a] + skin.Normals[b] + skin.Normals[c];
+            if (face.Length() > 2e-6f && V.Dot(V.Normalize(face), V.Normalize(around)) < -.3f) folded.Add(((skin.Vertices[a] + skin.Vertices[b] + skin.Vertices[c]) / 3).ToString("0.000"));
+        }
+        Assert.True(folded.Count == 0, "Actual: " + folded.Count + " " + string.Join(" ", folded.Take(12)));
     }
 
 }
