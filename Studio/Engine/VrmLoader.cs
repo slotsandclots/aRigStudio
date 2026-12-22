@@ -447,7 +447,7 @@ public static class VrmLoader
         if (male)
         {
             MaleBody.Shape(rig, boneWorld, boneIndex, body);
-            MaleBody.Paint(rig, boneWorld, boneIndex, body, MaleBody.Drawn(targetSkinRgb));
+            MaleBody.Paint(rig, boneWorld, boneIndex, body, MaleBody.Drawn(targetSkinRgb), !face.MaleHead);
             RecomputeWeldedSmoothNormals(rig.Parts.Single(p => p.Name == "skin_body"));
         }
 

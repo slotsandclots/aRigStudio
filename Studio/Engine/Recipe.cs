@@ -190,6 +190,8 @@ public sealed record FaceSpec
     public float ChinShadow { get; set; }
     /// <summary>From 0 to 1: a drawn line between the lips and a soft tint on the lower lip.</summary>
     public float LipLine { get; set; }
+    /// <summary>Male bodies only: use the new head, modelled for men, in place of the reshaped shared one. Its expressions are still to be made.</summary>
+    public bool MaleHead { get; set; }
     /// <summary>From 0 to 1: draws the ears closer to the plain skin colour.</summary>
     public float SoftEars { get; set; }
     public FaceSpec NeutralShape() => this with

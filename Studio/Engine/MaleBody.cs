@@ -202,7 +202,7 @@ static class MaleBody
     /// Soft painted lines where the muscles meet. Shading in flat steps hides relief this shallow,
     /// so an anime body needs them drawn, the way a figure painter would.
     /// </summary>
-    public static void Paint(Rig rig, V[] joints, Dictionary<string, int> index, BodySpec spec, int shadow)
+    public static void Paint(Rig rig, V[] joints, Dictionary<string, int> index, BodySpec spec, int shadow, bool chinShadow = true)
     {
         if (rig.Parts.Find(p => p.Name == "skin_body") is not { Pixels: { } pixels } skin) return;
         float build = Math.Clamp(spec.Build, 0f, 1f), muscle = Math.Clamp(spec.Muscle, 0f, 1f);
@@ -213,7 +213,7 @@ static class MaleBody
         V head = joints[index["head"]];
         float Dark(V p)
         {
-            float chin = UnderChin(p, head, s, hipsY, build);
+            float chin = chinShadow ? UnderChin(p, head, s, hipsY, build) : 0f;
             if (chin > 0f) return chin;
             float x = MathF.Abs(p.X) / s / wide, y = HipsAt + (p.Y - hipsY) / s, z = p.Z / s, dark = 0f;
             void Line(float distance, float width, float strength) => dark = MathF.Max(dark, strength * Bell(distance / width));
