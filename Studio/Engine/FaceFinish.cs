@@ -125,6 +125,8 @@ internal static class FaceFinish
             int p = pixels[i];
             float off = MathF.Max(MathF.Abs((p >> 16 & 255) - r), MathF.Max(MathF.Abs((p >> 8 & 255) - g), .8f * MathF.Abs((p & 255) - b)));
             float even = .92f * Math.Clamp((46f - off) / 20f, 0f, 1f);
+            // Ears and lips keep some of their warmth, at half its strength.
+            if (even < .5f && (p >> 16 & 255) > 200 && (p >> 8 & 255) > 135 && off < 120f) even = .5f;
             if (even > 0f) pixels[i] = RecipeColor.WithAlpha(RecipeColor.Lerp(p & 0xffffff, bodyRgb & 0xffffff, even), (byte)(p >>> 24));
         }
     }

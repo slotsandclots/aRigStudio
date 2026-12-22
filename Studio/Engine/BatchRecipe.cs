@@ -71,8 +71,8 @@ public sealed partial class Session
                 {
                     case "build": updated.Body.Build = Within(key, raw, 0f, 1f); break;
                     case "muscle": updated.Body.Muscle = Within(key, raw, 0f, 1f); break;
-                    case "shoulders": updated.Body.Shoulders = Within(key, raw, .82f, 1.15f); break;
-                    case "waist": updated.Body.Waist = Within(key, raw, .75f, 1.15f); break;
+                    case "shoulders": updated.Body.Shoulders = Within(key, raw, MaleBody.ShouldersLow, MaleBody.ShouldersHigh); break;
+                    case "waist": updated.Body.Waist = Within(key, raw, MaleBody.WaistLow, MaleBody.WaistHigh); break;
                     default: throw Problem("Use build, muscle, shoulders or waist. Try shape-body build 0.7 muscle 0.5.");
                 }
             Rig = LegShape.Refit(Scene, Rig, updated, Remember);

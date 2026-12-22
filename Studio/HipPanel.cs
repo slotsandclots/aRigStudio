@@ -36,21 +36,21 @@ public partial class Editor
             return slider;
         }
         var body = design.Body;
-        var waist = Shape("Waist", body.Waist * scene.Get("waist", 1), .68f, 1.25f);
-        var width = Shape("Hip width", body.Hips * scene.Get("hips", 1), .80f, 1.55f);
+        var waist = Shape("Waist", body.Waist * scene.Get("waist", 1), male ? MaleBody.WaistLow : .68f, male ? MaleBody.WaistHigh : 1.25f);
+        var width = Shape("Hip width", body.Hips * scene.Get("hips", 1), male ? MaleBody.HipsLow : .80f, male ? MaleBody.HipsHigh : 1.55f);
         // A male body has its own back and takes a build instead of a seat depth.
         var seat = male ? null : Shape("Seat depth", body.Glutes, .80f, 1.55f);
         var build = male ? Shape("Build, slim to broad", body.Build, 0, 1) : null;
         var muscle = male ? Shape("Muscle", body.Muscle, 0, 1) : null;
-        var shoulders = male ? Shape("Shoulders", body.Shoulders, .82f, 1.15f) : null;
-        var thighs = Shape("Upper thighs", body.Thighs * scene.Get("s/leftUpperLeg/x", 1), .80f, 1.50f);
+        var shoulders = male ? Shape("Shoulders", body.Shoulders, MaleBody.ShouldersLow, MaleBody.ShouldersHigh) : null;
+        var thighs = Shape("Upper thighs", body.Thighs * scene.Get("s/leftUpperLeg/x", 1), .80f, male ? MaleBody.ThighsHigh : 1.50f);
         var length = Shape("Leg length", body.LegLength, .85f, 1.28f);
         var calves = Shape("Calves", body.Calves, .80f, 1.20f);
-        Section(Inspector, male ? "Builds" : "Hip and thigh presets");
+        Section(Inspector, male ? "Build only (height and face stay)" : "Hip and thigh presets");
         var presets = Row();
         if (male)
         {
-            void Man(double b, double m) => (build!.Value, muscle!.Value) = (b, m);
+            void Man(double b, double m) => (build!.Value, muscle!.Value, shoulders!.Value, waist.Value) = (b, m, .96, .90);
             B(presets, "Slim", () => Man(0, .2));
             B(presets, "Average", () => Man(.42, .45));
             B(presets, "Broad", () => Man(1, .9));

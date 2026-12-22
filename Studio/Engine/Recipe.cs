@@ -29,6 +29,9 @@ public sealed class CharacterRecipe
             ?? throw new InvalidDataException($"Could not parse character recipe \"{path}\".");
         if (string.IsNullOrWhiteSpace(recipe.Name))
             recipe.Name = Path.GetFileNameWithoutExtension(path);
+        recipe.Body.Form = string.IsNullOrWhiteSpace(recipe.Body.Form) ? "female" : recipe.Body.Form.Trim().ToLowerInvariant();
+        if (recipe.Body.Form is not ("female" or "male"))
+            throw new InvalidDataException($"The body form \"{recipe.Body.Form}\" is not known. Use \"female\" or \"male\".");
         if (recipe.Height is > 0.5f and < 2.6f && Math.Abs(recipe.Body.Height - 1.66f) < 1e-4f)
             recipe.Body.Height = recipe.Height.Value;
         return recipe;

@@ -10,25 +10,27 @@
   },
   "face": {
     "own": {
-      "faceLength": 0.9,
-      "jawWidth": 0.35,
+      "faceLength": 0.95,
+      "jawWidth": 0.9,
       "chinLength": 0.5,
-      "eyeOpening": -0.75,
-      "eyeSize": -0.5,
+      "eyeOpening": -0.92,
+      "eyeSize": -0.65,
       "eyeTilt": 0.35,
       "cheeks": -0.6,
       "noseDepth": 0.3,
       "noseBridge": 0.7,
       "mouthWidth": 0.35,
-      "browThickness": 0.7,
+      "browThickness": 0.95,
       "browTilt": 0.3,
       "browArch": -0.8,
-      "browHeight": -0.5
+      "browHeight": -0.8,
+      "chinRoundness": 0.6,
+      "lowerLid": 0.4
     },
     "smile": 0.05,
     "eyes": {
       "lashes": false,
-      "irisSize": 0.86,
+      "irisSize": 0.8,
       "color": "#7A6A4A"
     },
     "browColor": "#3A302C",
