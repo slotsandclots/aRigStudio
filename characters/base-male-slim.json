@@ -11,30 +11,44 @@
   "face": {
     "own": {
       "faceLength": 1,
-      "jawWidth": 0.95,
-      "chinLength": 0.7,
-      "eyeOpening": -1,
-      "eyeSize": -0.75,
-      "eyeTilt": 0.35,
-      "cheeks": -0.6,
-      "noseDepth": 0.3,
-      "noseBridge": 0.7,
-      "mouthWidth": 0.35,
-      "browThickness": 0.8,
-      "browTilt": 0.3,
-      "browArch": -0.8,
-      "browHeight": -0.7,
-      "chinRoundness": 0.65,
-      "lowerLid": 0.45
+      "jawWidth": 0.3,
+      "chinLength": 0.8,
+      "chinDepth": 0.25,
+      "chinRoundness": 0.3,
+      "eyeOpening": -0.9,
+      "eyeSize": -0.7,
+      "eyeTilt": 0.45,
+      "lowerLid": 0.05,
+      "cheeks": -0.7,
+      "noseDepth": 0.1,
+      "noseBridge": 0.5,
+      "noseHeight": 0.1,
+      "lipFullness": -0.2,
+      "mouthWidth": 0.2,
+      "browThickness": 0.55,
+      "browTilt": 0.5,
+      "browArch": -1,
+      "browHeight": -1
     },
     "smile": 0.05,
     "eyes": {
       "lashes": false,
-      "irisSize": 0.78,
-      "color": "#7A6A4A"
+      "irisSize": 0.82,
+      "color": "#7A6A4A",
+      "lineWeight": 0.6
     },
     "browColor": "#3A302C",
-    "eyelineColor": "#2A2220"
+    "eyelineColor": "#2A2220",
+    "head": {
+      "eyeSpacing": -0.15,
+      "skullWidth": -0.35,
+      "cheekbones": 0,
+      "cheekboneHeight": 0.4,
+      "jawCorner": -0.2,
+      "chinWidth": 0.1,
+      "earSize": -0.7,
+      "browRidge": -0.45
+    }
   },
   "hair": {
     "style": "none"

@@ -124,6 +124,43 @@ static class MaleBody
             return p.Z < .03f * s ? 0f : .5f * Smooth(1.29f, 1.33f, y) * Smooth(1.43f, 1.39f, y) * Smooth(.03f, .05f, x) * Smooth(shoulderX / s + .01f, shoulderX / s - .03f, x);
         }, 5);
         weld.Smooth(skin, p => Level(p.Y) is > .95f and < 1.50f && MathF.Abs(p.X) < shoulderX ? .25f : 0f, 2);
+        LiftShoulders(skin, joints, index, s);
+    }
+
+    /// <summary>
+    /// Hands the top of the shoulder from the arm to the collarbone. When an arm goes up, the slope
+    /// then rises with it. Tied to the arm instead, it is pushed down into a square shelf.
+    /// </summary>
+    static void LiftShoulders(Surface skin, V[] joints, Dictionary<string, int> index, float s)
+    {
+        foreach (string side in new[] { "left", "right" })
+        {
+            float sign = side == "left" ? 1f : -1f;
+            int upper = index[side + "UpperArm"], collar = index[side + "Shoulder"];
+            float tip = MathF.Abs(joints[upper].X) / s, level = joints[upper].Y;
+            for (int i = 0; i < skin.Vertices.Length; i++)
+            {
+                V p = skin.Vertices[i];
+                float x = sign * p.X / s, over = (p.Y - level) / s;
+                // Not above the foot of the neck: the skull is up there too.
+                float top = Smooth(-.030f, .020f, over) * Smooth(.095f, .060f, over);
+                if (top <= 0f || x < .03f || x > tip + .08f) continue;
+                float arm = Weight(skin, i, b => b == upper), hung = Weight(skin, i, b => b == collar), rest = 1f - arm - hung;
+                float newArm = float.Lerp(arm, MathF.Min(arm, Smooth(tip - .070f, tip + .085f, x)), top);
+                float newHung = float.Lerp(hung, MathF.Max(hung, .9f * (1f - newArm) * Smooth(.040f, .125f, x)), top);
+                float newRest = MathF.Max(0f, 1f - newArm - newHung), scale = rest > 1e-5f ? newRest / rest : 0f;
+                var share = new Dictionary<int, float> { [upper] = newArm, [collar] = newHung };
+                for (int k = i * 4; k < i * 4 + 4; k++)
+                    if (skin.Bones[k] != upper && skin.Bones[k] != collar) share[skin.Bones[k]] = share.GetValueOrDefault(skin.Bones[k]) + skin.Weights[k] * scale;
+                var best = share.Where(w => w.Value > 0f).OrderByDescending(w => w.Value).ThenBy(w => w.Key).Take(4).ToArray();
+                float sum = best.Sum(w => w.Value);
+                for (int k = 0; k < 4; k++)
+                {
+                    skin.Bones[i * 4 + k] = k < best.Length ? (ushort)best[k].Key : (ushort)0;
+                    skin.Weights[i * 4 + k] = k < best.Length ? best[k].Value / sum : 0f;
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -395,7 +432,7 @@ static class MaleBody
     /// </summary>
     static void WidenJaw(Rig rig, V head, float s, float build)
     {
-        float wider = new Trio(.02f, .05f, .15f).At(build);
+        float wider = new Trio(.02f, .04f, .07f).At(build);
         foreach (var part in rig.Parts)
         {
             if (part.Name is not ("skin_body" or "face_skin")) continue;

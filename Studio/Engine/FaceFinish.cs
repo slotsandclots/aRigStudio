@@ -27,6 +27,24 @@ internal static class FaceFinish
     }
 
     /// <summary>A layered anime iris: dark lid shadow, clear colour, a bright pool at the bottom.</summary>
+    /// <summary>Draws the lid line finer. It thins towards the edge of the lid, so it stays on the lashes' root.</summary>
+    public static void ThinLidLine(int[] pixels, int w, int h, float weight)
+    {
+        const float edge = .46f;
+        var old = (int[])pixels.Clone();
+        for (int y = 0; y < h; y++)
+        {
+            float from = Math.Clamp((edge + ((y + .5f) / h - edge) / weight) * h - .5f, 0, h - 1);
+            int low = (int)from, high = Math.Min(h - 1, low + 1);
+            for (int x = 0; x < w; x++)
+            {
+                int a = old[low * w + x], b = old[high * w + x];
+                float alpha = float.Lerp(a >>> 24, b >>> 24, from - low);
+                pixels[y * w + x] = RecipeColor.WithAlpha((a >>> 24 >= b >>> 24 ? a : b) & 0xffffff, (byte)alpha);
+            }
+        }
+    }
+
     public static void PaintIris(int[] pixels, int w, int h, int rgb, int? glow)
     {
         int deep = RecipeColor.Lerp(RecipeColor.Scale(rgb, .30f), 0x241A3C, .35f);

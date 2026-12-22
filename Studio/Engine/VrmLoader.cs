@@ -423,6 +423,7 @@ public static class VrmLoader
                             surf.Color = 0xffffff;
                             surf.Tint = 0xffffff;
                         }
+                        if (shortName == "face_eyeline" && face.Eyes.LineWeight < 1f) FaceFinish.ThinLidLine(tex.pixels, tex.w, tex.h, Math.Clamp(face.Eyes.LineWeight, .3f, 1f));
                         surf.Pixels = tex.pixels;
                         surf.W = tex.w;
                         surf.H = tex.h;

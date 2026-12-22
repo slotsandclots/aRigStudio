@@ -151,7 +151,9 @@ public sealed partial class Scene
     public float RaiseArm(bool left, float degrees, string arm, string? shoulder)
     {
         degrees = Math.Clamp(degrees, LowestArm, HighestArm);
-        float shared = shoulder == null ? 0 : Math.Clamp((degrees - 30) / 3, 0, 20);
+        // Wide shoulders need the collarbone to rise further, or the arm folds against a flat shelf.
+        bool man = Design is { } design && MaleBody.Wanted(design.Body);
+        float shared = shoulder == null ? 0 : man ? Math.Clamp((degrees - 20) / 2, 0, 34) : Math.Clamp((degrees - 30) / 3, 0, 20);
         int sign = left ? 1 : -1;
         foreach (string? joint in new[] { shoulder, arm })
             if (joint != null) foreach (char axis in "xyz") Values.Remove($"r/{joint}/{axis}");

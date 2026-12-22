@@ -3,11 +3,12 @@ namespace Studio;
 /// <summary>Redraw the eyebrows: their slant, arch, weight and height. They keep resting on the forehead.</summary>
 internal static class BrowShape
 {
-    internal static void Apply(Rig rig, FaceSpec face)
+    internal static void Apply(Rig rig, FaceSpec face, float ridge = 0)
     {
         static float Amount(float value) => float.IsFinite(value) ? Math.Clamp(value, -1, 1) : 0;
         float tilt = Amount(face.BrowTilt), arch = Amount(face.BrowArch), weight = Amount(face.BrowThickness), height = Amount(face.BrowHeight);
-        if (tilt == 0 && arch == 0 && weight == 0 && height == 0) return;
+        ridge = Amount(ridge);
+        if (tilt == 0 && arch == 0 && weight == 0 && height == 0 && ridge == 0) return;
         var brow = rig.Parts.Find(p => p.Name == "face_brow");
         var skin = rig.Parts.Find(p => p.Name == "face_skin");
         if (brow == null || skin == null || !rig.Rest.TryGetValue("leftEye", out var eye) || !rig.Rest.TryGetValue("rightEye", out var other)) return;
@@ -35,7 +36,7 @@ internal static class BrowShape
                 V to = p with
                 {
                     Y = centre + (p.Y - centre) * (1 + .75f * weight)
-                        + length * (.20f * tilt * (t - .4f) + .15f * arch * (4 * t * (1 - t) - .6f) + .16f * height)
+                        + length * (.20f * tilt * (t - .4f) + .15f * arch * (4 * t * (1 - t) - .6f) + .16f * height + .22f * ridge)
                 };
                 if (Front(p) is { } was && Front(to) is { } now) to.Z += now - was;
                 brow.Vertices[i] = brow.Original[i] = to;

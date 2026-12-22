@@ -1,0 +1,105 @@
+namespace Studio;
+
+/// <summary>
+/// Doubles the detail of the skin and rounds it, so outlines are curves and not a chain of straight edges.
+/// Every edge gets a new middle point, pushed out along the curve its two ends describe (a PN triangle).
+/// </summary>
+internal static class SkinRefine
+{
+    internal static void Apply(Rig rig)
+    {
+        var parts = rig.Parts.Where(p => p.Name is "skin_body" or "face_skin").ToArray();
+        // Copies of a point, on both sides of a texture seam or of the line where the face meets the neck,
+        // share one number and one direction. Their edges then get the same middle, and nothing opens.
+        var known = new Dictionary<(int, int, int), int>();
+        var place = new List<V>();
+        int Point(V p)
+        {
+            var key = ((int)MathF.Round(p.X * 20000f), (int)MathF.Round(p.Y * 20000f), (int)MathF.Round(p.Z * 20000f));
+            if (!known.TryGetValue(key, out int g)) { known[key] = g = place.Count; place.Add(p); }
+            return g;
+        }
+        var numbers = parts.Select(p => p.Vertices.Select(Point).ToArray()).ToArray();
+        var facing = new V[place.Count];
+        var uses = new Dictionary<(int, int), int>();
+        for (int k = 0; k < parts.Length; k++)
+        {
+            var ids = parts[k].Indices;
+            for (int t = 0; t + 2 < ids.Length; t += 3)
+            {
+                int a = numbers[k][ids[t]], b = numbers[k][ids[t + 1]], c = numbers[k][ids[t + 2]];
+                V n = V.Cross(place[b] - place[a], place[c] - place[a]);
+                facing[a] += n; facing[b] += n; facing[c] += n;
+                foreach (var (from, to) in new[] { (a, b), (b, c), (c, a) })
+                {
+                    var edge = (Math.Min(from, to), Math.Max(from, to));
+                    uses[edge] = uses.GetValueOrDefault(edge) + 1;
+                }
+            }
+        }
+        for (int i = 0; i < facing.Length; i++) facing[i] = facing[i].LengthSquared() > 1e-18f ? V.Normalize(facing[i]) : V.Zero;
+
+        V Bulge(int a, int b)
+        {
+            // A free edge borders the eyes or the mouth, which keep their straight edges.
+            if (uses[(Math.Min(a, b), Math.Max(a, b))] != 2) return V.Zero;
+            // Sharp folds, such as lids and between fingers, stay folds.
+            float round = Math.Clamp((V.Dot(facing[a], facing[b]) - .1f) / .4f, 0f, 1f);
+            V along = place[b] - place[a];
+            V push = -(V.Dot(along, facing[a]) * facing[a] - V.Dot(along, facing[b]) * facing[b]) / 8f * round;
+            float most = .13f * along.Length(), length = push.Length();
+            return length > most ? push * (most / length) : push;
+        }
+
+        for (int k = 0; k < parts.Length; k++) Split(parts[k], numbers[k], Bulge);
+    }
+
+    static void Split(Surface s, int[] number, Func<int, int, V> bulge)
+    {
+        // Parts share a pool of points and use a few of them. Keep only what this part needs.
+        var source = new List<(int A, int B)>();
+        var made = new Dictionary<(int, int), int>();
+        int Take(int a, int b)
+        {
+            var key = (Math.Min(a, b), Math.Max(a, b));
+            if (!made.TryGetValue(key, out int at)) { made[key] = at = source.Count; source.Add(key); }
+            return at;
+        }
+        var indices = new List<int>(s.Indices.Length * 4);
+        for (int t = 0; t + 2 < s.Indices.Length; t += 3)
+        {
+            int a = s.Indices[t], b = s.Indices[t + 1], c = s.Indices[t + 2];
+            int pa = Take(a, a), pb = Take(b, b), pc = Take(c, c), ab = Take(a, b), bc = Take(b, c), ca = Take(c, a);
+            indices.AddRange([pa, ab, ca, ab, pb, bc, ca, bc, pc, ab, bc, ca]);
+        }
+
+        int count = source.Count;
+        T[] Each<T>(T[] from, Func<T, T, T> middle) => from.Length == 0 ? from : source.Select(e => e.A == e.B ? from[e.A] : middle(from[e.A], from[e.B])).ToArray();
+        static V Unit(V a, V b) => (a + b).LengthSquared() > 1e-12f ? V.Normalize(a + b) : a;
+        var bones = new ushort[count * 4];
+        var weights = new float[count * 4];
+        for (int i = 0; i < count; i++)
+        {
+            var (a, b) = source[i];
+            var share = new Dictionary<ushort, float>();
+            foreach (int from in new[] { a, b })
+                for (int w = from * 4; w < from * 4 + 4; w++)
+                    if (s.Weights[w] > 0) share[s.Bones[w]] = share.GetValueOrDefault(s.Bones[w]) + s.Weights[w];
+            if (a == b) { Array.Copy(s.Bones, a * 4, bones, i * 4, 4); Array.Copy(s.Weights, a * 4, weights, i * 4, 4); continue; }
+            var best = share.OrderByDescending(w => w.Value).ThenBy(w => w.Key).Take(4).ToArray();
+            float sum = best.Sum(w => w.Value);
+            for (int w = 0; w < best.Length; w++) { bones[i * 4 + w] = best[w].Key; weights[i * 4 + w] = best[w].Value / sum; }
+        }
+        s.Vertices = source.Select(e => e.A == e.B ? s.Vertices[e.A] : (s.Vertices[e.A] + s.Vertices[e.B]) / 2 + bulge(number[e.A], number[e.B])).ToArray();
+        s.Normals = Each(s.Normals, Unit);
+        s.Uv = Each(s.Uv, (a, b) => (a + b) / 2);
+        s.Morphs = [.. s.Morphs.Select(m => Each(m, (a, b) => (a + b) / 2))];
+        s.Original = (V[])s.Vertices.Clone();
+        s.OriginalNormals = (V[])s.Normals.Clone();
+        s.World = new V[count];
+        s.Directions = new V[count];
+        s.Bones = bones;
+        s.Weights = weights;
+        s.Indices = [.. indices];
+    }
+}

@@ -118,6 +118,28 @@ public sealed class BodySpec
     public string? ArmDecalColor { get; set; }
 }
 
+/// <summary>The build of the head, each from -1 to 1. Two characters with the same head look related, whatever their features.</summary>
+public sealed record HeadSpec
+{
+    /// <summary>Above 0 sets the eyes further apart.</summary>
+    public float EyeSpacing { get; set; }
+    /// <summary>Above 0 sets the eyes and brows higher on the head.</summary>
+    public float EyeHeight { get; set; }
+    public float SkullWidth { get; set; }
+    public float SkullHeight { get; set; }
+    /// <summary>Width of the cheekbones.</summary>
+    public float Cheekbones { get; set; }
+    /// <summary>Where the cheekbones are widest: above 0 is nearer the eyes.</summary>
+    public float CheekboneHeight { get; set; }
+    /// <summary>Above 0 gives the jaw a visible corner, below 0 a long taper.</summary>
+    public float JawCorner { get; set; }
+    /// <summary>Width of the tip of the chin.</summary>
+    public float ChinWidth { get; set; }
+    public float EarSize { get; set; }
+    /// <summary>Below 0 sets the brows down close over the eyes, further than the brow height slider goes.</summary>
+    public float BrowRidge { get; set; }
+}
+
 public sealed record FaceSpec
 {
     public float EyeTilt { get; set; }
@@ -154,6 +176,8 @@ public sealed record FaceSpec
     /// clothes are fitted, so the sliders above start from it and reset to it.
     /// </summary>
     public FaceSpec? Own { get; set; }
+    /// <summary>The head under the features. Left out, it is the head every character starts from.</summary>
+    public HeadSpec? Head { get; set; }
     public FaceSpec NeutralShape() => this with
     {
         EyeTilt = 0, EyeOpening = 0, EyeSize = 0, LidArch = 0, LowerLid = 0, EyeLength = 0, NoseBridge = 0, FaceLength = 0, JawWidth = 0, ChinLength = 0, ChinDepth = 0, ChinRoundness = 0,
@@ -170,6 +194,8 @@ public sealed class EyeSpec
 {
     /// <summary>Off, only the lid line is drawn, without the separate long lashes.</summary>
     public bool Lashes { get; set; } = true;
+    /// <summary>Thickness of the drawn lid line, from .3 to 1. At 1 it is the line as painted.</summary>
+    public float LineWeight { get; set; } = 1f;
     public string Color { get; set; } = "#3AA0C8";
     public string? Highlight { get; set; }
     /// <summary>Colour of the bright pool at the bottom of the iris. Left out, it is a paler eye colour.</summary>

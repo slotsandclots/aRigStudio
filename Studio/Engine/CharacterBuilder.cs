@@ -5,12 +5,14 @@ public static class CharacterBuilder
     public static Rig Build(CharacterRecipe recipe, string? vrmPath = null)
     {
         var rig = VrmLoader.LoadBase(recipe.Body, recipe.Face, vrmPath);
+        HeadShape.Apply(rig, recipe.Face.Head);
         if (recipe.Face.Own is { } own)
         {
             FaceSculpt.Apply(rig, own);
             EyeShape.Apply(rig, own);
-            BrowShape.Apply(rig, own);
+            BrowShape.Apply(rig, own, recipe.Face.Head?.BrowRidge ?? 0);
         }
+        if (MaleBody.Wanted(recipe.Body)) SkinRefine.Apply(rig);
         var metrics = BodyMetrics.Measure(rig);
 
         // Append damped soft-body bust bones (leftBust/rightBust) BEFORE garments so lifted bodysuits/corsets
