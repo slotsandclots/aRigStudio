@@ -110,6 +110,8 @@ static class MaleBody
             float y = Level(p.Y), x = MathF.Abs(p.X) / s, edge = shoulderX / s;
             return .5f * Smooth(1.45f, 1.48f, y) * Smooth(1.57f, 1.54f, y) * MathF.Max(Smooth(.020f, .045f, x), Smooth(0f, -.02f, p.Z / s)) * Smooth(edge + .05f, edge, x);
         }, 10);
+        // The hollow of the throat folds up when the neck is thickened.
+        weld.Smooth(skin, p => p.Z < 0f ? 0f : .5f * Smooth(1.44f, 1.47f, Level(p.Y)) * Smooth(1.545f, 1.525f, Level(p.Y)) * Smooth(.055f, .035f, MathF.Abs(p.X) / s), 12);
         // Take the corners off elbows, forearms and knees after they were thickened.
         weld.Smooth(skin, p => MathF.Abs(p.X) > shoulderX && MathF.Abs(p.X) < MathF.Abs(joints[index["leftHand"]].X) - .03f * s && Level(p.Y) > 1.3f || p.Y < joints[index["leftUpperLeg"]].Y && p.Y > joints[index["leftFoot"]].Y + .04f * s ? .35f : 0f, 3);
         // The points of the old chest are still bunched where it peaked.
@@ -137,8 +139,10 @@ static class MaleBody
         float Dark(V p)
         {
             // The shadow the chin throws on the neck. It separates the jaw from the neck in flat light.
-            float drop = (Jaw(p, head, s) - p.Y) / s, reach = .056f - .010f * build;
-            float chin = .62f * Smooth(reach, reach * .62f, drop) * Smooth(-.034f, .002f, (p.Z - head.Z) / s) * Smooth(1.495f, 1.52f, HipsAt + (p.Y - hipsY) / s);
+            float drop = (Jaw(p, head, s) - p.Y) / s, reach = .056f - .006f * build, aside = p.X / s / .052f;
+            // It hangs lowest in the middle, like the chin that throws it.
+            reach *= 1f - .45f * MathF.Min(1f, aside * aside);
+            float chin = .58f * Smooth(reach, reach * .55f, drop) * Smooth(-.034f, .002f, (p.Z - head.Z) / s) * Smooth(1.475f, 1.525f, HipsAt + (p.Y - hipsY) / s);
             if (chin > 0f) return chin;
             float x = MathF.Abs(p.X) / s / wide, y = HipsAt + (p.Y - hipsY) / s, z = p.Z / s, dark = 0f;
             void Line(float distance, float width, float strength) => dark = MathF.Max(dark, strength * Bell(distance / width));
