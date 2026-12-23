@@ -184,6 +184,7 @@ public static class MaterialMerge
             var first = materials[members[0]]!;
             string alpha = first["alphaMode"]?.ToString() ?? "OPAQUE";
             var tiles = members.Select(id => Paint(materials[id]!, id, textures.GetValueOrDefault(id), Used(id))).ToList();
+            if (alpha != "OPAQUE") foreach (var t in tiles) t.Pixels = Png.Bleed(t.Pixels, t.W, t.H);
             if (Pack(tiles) is not var (width, height)) continue;
             long textured = tiles.Where(t => !t.Plain).Sum(t => (long)t.SourceW * t.SourceH);
             if ((long)width * height > Math.Max(textured * MostGrowth, 512 * 512)) continue;

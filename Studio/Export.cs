@@ -1042,6 +1042,8 @@ public static partial class Export
 
     static (int[] Pixels, int W, int H) PrepareTilePixels(int[] src, int w, int h, int tint, byte opacityByte, bool forceOpaque, int maxDim)
     {
+        // Before anything is shrunk, so the edges keep their colour.
+        if (!forceOpaque) src = Png.Bleed(src, w, h);
         int dstW = w, dstH = h;
         if (Math.Max(w, h) > maxDim)
         {

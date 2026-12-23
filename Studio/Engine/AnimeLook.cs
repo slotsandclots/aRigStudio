@@ -18,11 +18,10 @@ public sealed class AnimeLook
     readonly List<string> names = [];
 
     // The row for a part, added the first time it is asked for. Parts that look alike share one.
-    public int Row(Surface part) => Row(part.Name, AnimeShader.Prepare(part));
+    public int Row(Surface part) => Row(part.Name, Encode(part));
 
-    int Row(string name, in AnimeShader.PreparedMaterial mat)
+    int Row(string name, byte[] row)
     {
-        byte[] row = Encode(mat);
         int at = rows.FindIndex(r => r.AsSpan().SequenceEqual(row));
         if (at >= 0) return at;
         rows.Add(row); names.Add(name);
@@ -30,6 +29,15 @@ public sealed class AnimeLook
     }
 
     // Ten RGBA values, read back by ARigDecode in GameKits/Shared/aRigAnime.hlsl.
+    public static byte[] Encode(Surface part)
+    {
+        var row = Encode(AnimeShader.Prepare(part));
+        // The editor draws the threads of nets and lace crisper than their picture (Picture.cs).
+        if (part.Alpha != "OPAQUE" && (part.Name.Contains("fishnet", StringComparison.OrdinalIgnoreCase) || part.Name.Contains("lace", StringComparison.OrdinalIgnoreCase)))
+            row[9 * 4 + 2] = 255;
+        return row;
+    }
+
     public static byte[] Encode(in AnimeShader.PreparedMaterial m)
     {
         var row = new byte[Columns * 4];
@@ -108,7 +116,7 @@ public sealed class AnimeLook
     }
 
     int RowOf(string name, Rig rig) =>
-        rig.Parts.Find(p => p.Name == name) is { } part ? Row(part) : Row(name, AnimeShader.PrepareProp(name));
+        rig.Parts.Find(p => p.Name == name) is { } part ? Row(part) : Row(name, Encode(AnimeShader.PrepareProp(name)));
 
     // Objects the user added have no rows on their mesh; the row on their material serves them.
     public void MarkAll(JsonNode g, Rig rig)

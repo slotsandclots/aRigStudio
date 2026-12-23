@@ -21,7 +21,7 @@ struct ARigStyle
     float3 sheenColor; float iridescence;
     float3 sssColor; float sss;
     float anisotropy, isSkin, isHair, receiveShadow;
-    float overHairAlpha, outline;
+    float overHairAlpha, outline, net;
 };
 
 struct ARigLight
@@ -53,7 +53,7 @@ ARigStyle ARigDecode(float4 t0, float4 t1, float4 t2, float4 t3, float4 t4, floa
     s.sheenColor = t6.xyz; s.iridescence = t6.w;
     s.sssColor = t7.xyz; s.sss = t7.w;
     s.anisotropy = t8.x; s.isSkin = t8.y; s.isHair = t8.z; s.receiveShadow = t8.w;
-    s.overHairAlpha = t9.x; s.outline = t9.y;
+    s.overHairAlpha = t9.x; s.outline = t9.y; s.net = t9.z;
     return s;
 }
 
@@ -350,8 +350,20 @@ float3 ARigShade(float3 albedo, float3 n, float3 view, float2 uv, ARigStyle mat,
     return saturate(color);
 }
 
+// How opaque a see-through surface is. alpha comes from its picture; color is the finished
+// display colour. The editor blends display colours, while engines blend light, which makes dark
+// threads and lashes look thinner than they should: blendsLight evens that out.
+float ARigOpacity(float alpha, float3 color, ARigStyle mat, bool blendsLight)
+{
+    alpha = saturate(alpha);
+    if (mat.net > 0.5) alpha = ARigStep(0.10, 0.72, alpha);
+    if (blendsLight) alpha = lerp(1.0 - ARigPow(1.0 - alpha, 2.2), alpha, ARigLum(color));
+    return alpha;
+}
+
 // The ink an outline is drawn with, as a display colour: warm on skin, tinted by the surface
 // elsewhere. ink is the outline colour chosen in the editor.
+// Pale hair takes the soft line the editor puts between its strands, so gaps in it never look black.
 float3 ARigInk(float3 albedo, float3 ink, ARigStyle mat)
 {
     float lum = ARigLum(albedo);
@@ -360,5 +372,7 @@ float3 ARigInk(float3 albedo, float3 ink, ARigStyle mat)
         float3 fair = lerp(float3(0.2902, 0.1686, 0.1725), ink, 0.22), bronze = lerp(float3(0.1569, 0.0824, 0.0706), ink, 0.25);
         return lerp(lerp(fair, bronze, 1.0 - ARigStep(0.42, 0.74, lum)), albedo * 0.30, 0.14);
     }
-    return lerp(ink, albedo * 0.20, 0.10);
+    float3 dark = lerp(ink, albedo * 0.20, 0.10);
+    if (mat.isHair < 0.5) return dark;
+    return lerp(dark, lerp(float3(0.3686, 0.4471, 0.5490), albedo * 0.46, 0.42), ARigStep(0.56, 0.78, lum));
 }

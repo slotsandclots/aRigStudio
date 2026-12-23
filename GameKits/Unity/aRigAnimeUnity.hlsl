@@ -78,13 +78,13 @@ float4 ARigSurface(float2 uv)
     return float4(ARigToDisplay(c.rgb), c.a);
 }
 
-float4 ARigFinish(float3 display, float alpha)
+float4 ARigFinish(float3 display, float alpha, ARigStyle mat)
 {
     display *= _Brightness.rgb;
     #ifdef UNITY_COLORSPACE_GAMMA
-    return float4(display, alpha);
+    return float4(display, _Opaque > 0.5 ? alpha : ARigOpacity(alpha, display, mat, false));
     #else
-    return float4(ARigToLinear(display), alpha);
+    return float4(ARigToLinear(display), _Opaque > 0.5 ? alpha : ARigOpacity(alpha, display, mat, true));
     #endif
 }
 
@@ -117,7 +117,7 @@ float4 ARigFrag(ARigPoint i, bool front : SV_IsFrontFace) : SV_Target
 {
     ARigStyle mat; float3 n;
     float4 c = ARigLit(i, front, mat, n);
-    return ARigFinish(c.rgb, c.a);
+    return ARigFinish(c.rgb, c.a, mat);
 }
 
 // Brows and lashes, drawn once more and fainter where hair covers them.
@@ -126,14 +126,14 @@ float4 ARigThroughHairFrag(ARigPoint i, bool front : SV_IsFrontFace) : SV_Target
     ARigStyle mat; float3 n;
     float4 c = ARigLit(i, front, mat, n);
     clip(min(mat.overHairAlpha - 0.01, n.z - 0.05));
-    return ARigFinish(c.rgb, c.a * mat.overHairAlpha);
+    return ARigFinish(c.rgb, c.a * mat.overHairAlpha, mat);
 }
 
 float4 ARigInkFrag(ARigPoint i) : SV_Target
 {
     ARigStyle mat = ARigRow(i.row);
     clip(min(_InkOn, mat.outline) - 0.5);
-    return ARigFinish(ARigInk(ARigSurface(i.uv).rgb, _InkColor.rgb, mat), 1.0);
+    return ARigFinish(ARigInk(ARigSurface(i.uv).rgb, _InkColor.rgb, mat), 1.0, mat);
 }
 
 float4 ARigDepthFrag(ARigPoint i) : SV_Target

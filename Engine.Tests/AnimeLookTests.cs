@@ -52,7 +52,7 @@ public class AnimeLookTests
             Assert.InRange((int)g["materials"]![(int)part["material"]!]!["extras"]!["animeLook"]!["row"]!, 0, rows.Length - 1);
         }
         // Each part of the character is in there, whatever it was merged with.
-        var wanted = rig.Parts.Where(p => p.Vertices.Length > 0 && p.Indices.Length >= 3).Select(p => Convert.ToHexString(AnimeLook.Encode(AnimeShader.Prepare(p)))).ToHashSet();
+        var wanted = rig.Parts.Where(p => p.Vertices.Length > 0 && p.Indices.Length >= 3).Select(p => Convert.ToHexString(AnimeLook.Encode(p))).ToHashSet();
         Assert.Equal(wanted.Order(), used.Order());
     }
 
@@ -103,6 +103,20 @@ public class AnimeLookTests
             Assert.Equal("mine", File.ReadAllText(shader + ".bak"));
         }
         finally { Directory.Delete(folder, true); }
+    }
+
+    // White hiding in clear pixels came out as a pale fringe round lashes in game engines.
+    [Fact]
+    public void ClearPixelsTakeTheColourBesideThem()
+    {
+        int clear = 0xffffff, ink = unchecked((int)0xff201018);
+        var picture = Enumerable.Repeat(clear, 40 * 40).ToArray();
+        picture[20 * 40 + 20] = ink;
+        var done = Png.Bleed(picture, 40, 40);
+        Assert.Equal(ink, done[20 * 40 + 20]);
+        Assert.All(done.Where((_, i) => i != 20 * 40 + 20), p => Assert.Equal(ink & 0xffffff, p));
+        Assert.Equal(clear, picture[0]);
+        Assert.Same(picture, Png.Bleed(picture = [ink, ink], 2, 1));
     }
 
     // The shader in GameKits is a copy of AnimeShader.ShadePixel in another language, which this

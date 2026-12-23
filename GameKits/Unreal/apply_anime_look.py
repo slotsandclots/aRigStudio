@@ -280,8 +280,10 @@ return normalize(NormalInWorld) * min(PerPixel * OutlineWidth, OutlineMaxCm);
 # 0.5 is the material's clip value, so this cuts exactly at the glTF material's own cutoff.
 CUT_INPUTS = ["Alpha", "BaseAlpha", "AlphaCutoff"]
 CUT_CODE = "return Alpha * BaseAlpha - AlphaCutoff + 0.5;"
-FADE_INPUTS = ["Alpha", "BaseAlpha"]
-FADE_CODE = "return saturate(Alpha * BaseAlpha);"
+FADE_INPUTS = ROW_INPUTS + ["BaseColor", "BaseTint", "Alpha", "BaseAlpha"]
+FADE_CODE = ROW_CODE + """
+return ARig.ARigOpacity(Alpha * BaseAlpha, ARig.ARigToDisplay(BaseColor.xyz * BaseTint.xyz), Style, true);
+"""
 
 
 def wrap_shader(text):

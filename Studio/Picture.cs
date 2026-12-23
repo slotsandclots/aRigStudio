@@ -1544,6 +1544,39 @@ public static class Png
         for (int k = 0; k < 8; k++) c = (c & 1) != 0 ? 0xedb88320 ^ (c >> 1) : c >> 1;
         return c;
     }).ToArray();
+    // Fully clear pixels still have a colour, often white. Nobody sees it here, but game engines
+    // blend each pixel with its neighbours, which puts a pale fringe round lashes and nets. This
+    // returns a copy where clear pixels take the colour of the visible ones beside them.
+    public static int[] Bleed(int[] argb, int w, int h)
+    {
+        const int Reach = 16;
+        long r = 0, g = 0, b = 0, seen = 0;
+        foreach (int p in argb) if (p >>> 24 != 0) { r += p >> 16 & 255; g += p >> 8 & 255; b += p & 255; seen++; }
+        if (seen == 0 || seen == argb.Length) return argb;
+        var result = (int[])argb.Clone();
+        var known = new bool[argb.Length];
+        var edge = new List<int>();
+        for (int i = 0; i < argb.Length; i++) if (argb[i] >>> 24 != 0) { known[i] = true; edge.Add(i); }
+        for (int ring = 0; ring < Reach && edge.Count > 0; ring++)
+        {
+            var next = new Dictionary<int, (int R, int G, int B, int Count)>();
+            foreach (int i in edge)
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        int x = i % w + dx, y = i / w + dy, at = y * w + x;
+                        if (x < 0 || y < 0 || x >= w || y >= h || known[at]) continue;
+                        var sum = next.GetValueOrDefault(at);
+                        next[at] = (sum.R + (result[i] >> 16 & 255), sum.G + (result[i] >> 8 & 255), sum.B + (result[i] & 255), sum.Count + 1);
+                    }
+            edge = [.. next.Keys];
+            foreach (var (at, c) in next) { result[at] = c.R / c.Count << 16 | c.G / c.Count << 8 | c.B / c.Count; known[at] = true; }
+        }
+        // Further away, the average colour: only a very small, distant copy of the picture reaches it.
+        int rest = (int)(r / seen) << 16 | (int)(g / seen) << 8 | (int)(b / seen);
+        for (int i = 0; i < argb.Length; i++) if (!known[i]) result[i] = rest;
+        return result;
+    }
     static uint Big(ReadOnlySpan<byte> b) => (uint)(b[0] << 24 | b[1] << 16 | b[2] << 8 | b[3]);
     // Pixels come back as one number each: opacity, red, green, blue from the top byte down.
     // Handles what the built-in characters use: 8 bits a channel, with or without opacity.
