@@ -379,7 +379,7 @@ static class PaintDesk
         {
             if (l.Pixels(paint.W, paint.H) is not { } old) continue;
             var next = new int[w * h];
-            map.Bake(next, new Surface { Uv = state.Part.Uv, Indices = state.Part.Indices, Pixels = old, W = paint.W, H = paint.H, Alpha = "BLEND" });
+            map.BakePaint(next, new Surface { Uv = state.Part.Uv, Indices = state.Part.Indices, Pixels = old, W = paint.W, H = paint.H, Alpha = "BLEND" });
             l.Set(next, w, h);
         }
         paint.W = w; paint.H = h; paint.Unwrap = packed;

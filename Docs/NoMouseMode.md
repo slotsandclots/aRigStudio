@@ -305,6 +305,42 @@ The result is a collection of editable meshes. `undo` removes the whole addition
 
 `render overview island.png 1200 800` frames a whole scene from above at an angle. See [the example](examples/island.txt).
 
+### Paint layers
+
+Paint on the character's own surfaces: skin, face, hair and clothes. Each surface has a stack of layers over the picture it was made with. That picture is never changed, and `layer clear` brings it back. Every export contains the paint. Surfaces without a usable flat picture get one by themselves the first time you paint on them.
+
+| Instruction | What it does |
+| --- | --- |
+| `layer surfaces` | Lists what can be painted. `layer where face_skin` says where a surface is, in metres. |
+| `layer add face_skin Blush` | Adds an empty layer on top. |
+| `layer dab face_skin Blush #F08A98 front 0.045 1.42 size 0.04 brush soft opacity 0.6 mirror on` | Presses the brush down once at each place given. |
+| `layer stroke face_skin Mark #A02030 front 0.03 1.44 0.05 1.42 0.04 1.40 size 0.004 taper on` | Draws one smooth line through the places. `taper on` makes both ends thin. |
+| `layer fill hair Tint #3355AA opacity 0.5` | Colours the whole surface. Add a place to fill just the flat piece there. |
+| `layer gradient hair Tips from clear to #66CCFF top 1.5 bottom 1.2` | Fades between two colours by height. The first one is at the top. |
+| `layer pattern top Print dots #FFFFFF size 0.03` | Repeats `stripes`, `bars`, `checks` or `dots` around the surface. |
+| `layer decal skin_body Tattoo rose.png front 0.4 1.35 size 0.08 turn 15` | Lays a PNG on the surface like a sticker, bending round the body. |
+| `layer pick face_skin front 0.03 1.45` | Says which colour is there. |
+
+A place is where you look from and two numbers in metres: `front`, `back`, `left`, `right`, `above` or `below`. From the front these are how far to the character's left, and the height. `at x y z` is a point in space, and `flat 0.5 0.25` a spot on the flat picture, from 0 to 1. A joint's name works in place of the numbers, as in `at leftLowerArm`. The pose counts: paint lands where the character is now. Brushes are `brush`, `soft`, `eraser`, `smudge` and `blur`. The last three work on the paint of the layer you name. `size` is the width in metres, and `hardness` and `opacity` go from 0 to 1.
+
+| Instruction | What it does |
+| --- | --- |
+| `layer list` | Lists the layers from the bottom up. Layers go by name or by number; use the number when a name has spaces. |
+| `layer hide face_skin Blush` | Hides a layer. `show` brings it back. |
+| `layer opacity face_skin Blush 0.5` | Sets how strongly a layer shows. |
+| `layer blend face_skin Blush multiply` | `normal`, `multiply`, `screen`, `overlay` or `add`. |
+| `layer lock face_skin Blush on` | Painting then only recolours what is already on the layer. |
+| `layer clip face_skin Shade on` | Shows the layer only where the one below has paint. On the bottom layer: only where the surface is not see-through. |
+| `layer up`, `down`, `duplicate`, `merge`, `delete`, `rename` | Each takes a surface and a layer, as in `layer merge face_skin Blush`, which joins it with the layer below. `rename` takes the new name at the end. |
+| `layer clear face_skin` | Removes every layer on the surface. |
+| `layer export face_skin all face.png` | Saves the flat picture. In place of `all`: a layer, `base` for the bare surface, or `guide` for the flat layout as lines to paint over in another program. |
+| `layer import face_skin Makeup makeup.png` | Puts a picture of the whole flat layout on a layer. PNG files with 8 bits per colour work here; the editor window reads other kinds too. |
+| `layer save face_skin my.paint`, `layer load face_skin my.paint` | Takes a surface's layers to another character with the same surface. |
+| `layer detail outfit_bodysuit 2048` | Sets how many pixels the longer side has: 256, 512, 1024 or 2048. |
+| `layer unwrap hair off` | Goes back to the layout the surface was made with, where parts that share pixels repeat the paint. `on` gives every place its own pixels. |
+
+Changing the shape of a character after painting, such as its hair length in a design, can rebuild a surface. If its layers no longer fit they are kept but not shown, and `layer list` says so. See [the example](examples/painted-layers.txt).
+
 ### Save and look
 
 | Instruction | What it does |

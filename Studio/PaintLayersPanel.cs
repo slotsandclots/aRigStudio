@@ -577,7 +577,7 @@ public partial class Editor
         var (paint, blush) = PaintNow();
         require(PaintEdit(() => paintLayerId = PaintDesk.Add(scene, rig, paintSurface, "Mark").Id), "Add a layer");
         paintTool = "brush"; paintColor = 0x203080; paintWidth = .006f; paintMirror = false; paintOpacity = 1;
-        require(PaintDown(Screen(.4f, .75f), 1), "Paint a mark"); PaintMove(Screen(.5f, .8f), 1); PaintMove(Screen(.6f, .75f), 1); PaintUp();
+        require(PaintDown(Screen(.4f, .2f), 1), "Paint a mark"); PaintMove(Screen(.5f, .24f), 1); PaintMove(Screen(.6f, .2f), 1); PaintUp();
         (paint, blush) = PaintNow();
         require(paint!.Layers.Count == 2 && blush!.Version != 0, "The mark is on its own layer");
         PaintEdit(() => blush!.Blend = "multiply"); PaintEdit(() => PaintNow().Layer!.Opacity = .5f);
@@ -585,6 +585,14 @@ public partial class Editor
         capture("paint-layers");
         History(undo, redo); History(undo, redo); History(undo, redo);
         require(PaintNow().Layer is { Blend: "normal", Opacity: 1 }, "Undo layer changes");
+
+        // Clicking the hair in front of the forehead paints the hair, unless the face is held.
+        require(PaintDown(Screen(.5f, .75f), 1) && paintSurface == "hair", "Paint what is clicked"); PaintUp();
+        History(undo, redo);
+        require(scene.PaintOn("hair") == null, "Undo the hair stroke");
+        paintSurface = "skin_face"; paintLayerId = ""; paintStay = true;
+        require(PaintDown(Screen(.5f, .75f), 1) && paintSurface == "skin_face" && scene.PaintOn("hair") == null, "Paint the held surface through the hair"); PaintUp();
+        paintStay = false; Inspect();
 
         // The flat view paints the same layer.
         OpenPaintFlat();
@@ -609,7 +617,6 @@ public partial class Editor
         View.Zoom = 1; View.Center = new(0, .87f, 0); capture("paint-clothes");
         string saved = scene.Pack();
         scene.Save("checks/Painted.arig");
-        var image = View.Pick(new Point(chest.X, chest.Y));
         LoadScene(Scene.Read(File.ReadAllText("checks/Painted.arig")), null);
         require(scene.Pack() == saved && creatorPanel == null && rig.PaintOf("bottom") != null, "Reopen a painted character");
         byte[] painted = Export.Glb(scene, rig);

@@ -114,7 +114,10 @@ sealed class PaintMap
     }
 
     // Copies the surface's own picture into the new layout.
-    public void Bake(int[] to, Surface made) => Parallel.For(0, Count, t =>
+    public void Bake(int[] to, Surface made) => Parallel.For(0, Count, t => Bake(t, to, made, false));
+    // Copies paint into a layout where places may share pixels. The strongest paint wins, or bare places would wipe it out.
+    public void BakePaint(int[] to, Surface made) { for (int t = 0; t < Count; t++) Bake(t, to, made, true); }
+    void Bake(int t, int[] to, Surface made, bool strongest)
     {
         // Doubled points keep their picture through the triangle's old corners.
         Vector2 a = made.Uv[made.Indices[t * 3]], b = made.Uv[made.Indices[t * 3 + 1]], c = made.Uv[made.Indices[t * 3 + 2]];
@@ -122,9 +125,10 @@ sealed class PaintMap
         Pixels(t, Pad, (i, wa, wb, wc) =>
         {
             var uv = a * wa + b * wb + c * wc;
-            to[i] = clear ? AnimeShader.SampleBilinearAlphaAware(made, uv) : AnimeShader.SampleBilinear(made, uv);
+            int got = clear ? AnimeShader.SampleBilinearAlphaAware(made, uv) : AnimeShader.SampleBilinear(made, uv);
+            if (!strongest || got >>> 24 > to[i] >>> 24) to[i] = got;
         });
-    });
+    }
 
     // The posed triangles: which way they face, their middle and how far they reach from it.
     public readonly V[] N;
