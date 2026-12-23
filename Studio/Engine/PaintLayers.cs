@@ -98,6 +98,7 @@ public sealed class SurfacePaint
         catch (JsonException) { throw new InvalidDataException("This is not an aRigStudio paint file."); }
         if (file?.Kind != PaintFile.Name || file.Paint == null) throw new InvalidDataException("This is not an aRigStudio paint file.");
         if (file.Version != 1) throw new InvalidDataException("This paint file was made by a newer aRigStudio.");
+        if ((long)Math.Max(0, file.Paint.W) * Math.Max(0, file.Paint.H) * (file.Paint.Layers?.Count(l => l?.Holds == true) ?? 0) > Scene.MostPixels) throw new InvalidDataException("This paint file has more layers than fit in memory.");
         file.Paint.Check();
         return file.Paint;
     }
@@ -534,8 +535,12 @@ public sealed partial class Rig
     internal void MatchPaint(Scene s)
     {
         ApplyPaintLayers(s);
-        foreach (var part in painted.Keys)
-            if (s.TintFor(part.Name) is { } tint) { (s.MixedTints ??= [])[part.Name] = tint; s.Colors.Remove(part.Name); }
+        // All are read before any goes: drawn hair can take its tint from the made hair.
+        var tints = Parts.Select(p => p.Name).Distinct().Select(name => (Name: name, Tint: s.TintFor(name))).Where(t => t.Tint != null).ToArray();
+        var mixed = painted.Keys.Select(p => p.Name).ToHashSet();
+        foreach (var (name, tint) in tints)
+            if (mixed.Contains(name)) { (s.MixedTints ??= [])[name] = tint!; s.Colors.Remove(name); }
+            else s.Colors[name] = tint!;
     }
 
     // A built-in character is exported from the file it came in, which holds its own pictures and

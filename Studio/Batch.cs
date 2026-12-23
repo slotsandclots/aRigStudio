@@ -812,6 +812,7 @@ public sealed partial class Session
         string hex = value.TrimStart('#').ToUpperInvariant();
         if (hex.Length != 6 || !hex.All(Uri.IsHexDigit)) throw Problem("Write a colour as six digits, such as #63DFC8, or the word original.");
         Scene.Colors[id] = hex;
+        if (id == "hair") Scene.Colors.Remove(DrawnHairBuilder.Mark);
         Rig.Update(Scene); Say($"{surface} is tinted #{hex}.");
     }
     void Face(string[] w)

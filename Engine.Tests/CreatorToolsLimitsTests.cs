@@ -196,4 +196,58 @@ public class CreatorToolsLimitsTests
         }
         Assert.Equal(Paint(), Paint());
     }
+
+    [Fact]
+    public void RecolouringPaintedHairStaysWithinTheLimit()
+    {
+        var s = Start("recipe celeste", "draw-hair start twintails", "layer add hair_drawn L1", "layer detail hair_drawn 2048", "layer fill hair_drawn L1 #FF0000");
+        var paint = s.Scene.PaintOn("hair_drawn")!;
+        for (int i = 0; i < 29; i++) { var more = paint.Layers[0].Copy(); more.Name = "More" + i; paint.Layers.Add(more); }
+        var groups = s.Scene.Design!.DrawnHair!.Groups.Select(g => g.Id).ToArray(); int refused = 0;
+        for (int i = 0; i < groups.Length; i++)
+        {
+            string before = s.Scene.Pack();
+            try { s.Run($"draw-hair set {i + 1} color #1122{i:X2}"); } catch (InvalidOperationException) { refused++; Assert.Equal(before, s.Scene.Pack()); }
+            Assert.True(s.Scene.PaintPixels() <= Scene.MostPixels);
+        }
+        Assert.True(refused > 0);
+        Scene.Read(s.Scene.Pack());
+    }
+
+    [Fact]
+    public void EveryGroupThatLeavesASurfaceTakesItsPaint()
+    {
+        var s = Start("recipe celeste", "draw-hair start long", "layer add hair_drawn L", "layer fill hair_drawn L #FF0000");
+        s.Rig = HairEdit.Change(s.Scene, s.Rig, h => { int i = 0; foreach (var g in h.Groups) g.Color = $"#10203{i++}"; });
+        Assert.Equal(s.Scene.Design!.DrawnHair!.Groups.Count, s.Scene.Painted!.Count);
+        Assert.Null(s.Scene.PaintOn("hair_drawn")); Assert.Empty(s.Rig.PaintProblems);
+    }
+
+    [Theory]
+    [InlineData(false, false)] [InlineData(true, false)] [InlineData(false, true)] [InlineData(true, true)]
+    public void ExportsKeepTheHairTintWhicheverHairIsPainted(bool made, bool drawn)
+    {
+        var s = Start("recipe celeste", "draw-hair start short", "color hair #336699");
+        if (made) s.Run("layer add hair P");
+        if (drawn) s.Run("layer add hair_drawn P");
+        var copy = Scene.Read(s.Scene.Pack()); var rig = copy.BuildRig(); rig.Update(copy); rig.MatchPaint(copy); rig.Update(copy);
+        foreach (string name in new[] { "hair", "hair_drawn" })
+        {
+            bool painted = name == "hair" ? made : drawn;
+            Assert.Equal(painted ? null : "336699", copy.TintFor(name));
+            var on = rig.Parts.First(p => p.Name == name); var seen = s.Rig.Parts.First(p => p.Name == name);
+            Assert.Equal(seen.Pixels, on.Pixels); Assert.Equal(seen.Tint, on.Tint);
+            var material = Mesh.GltfJson(Export.Glb(s.Scene, s.Rig))["materials"]!.AsArray().First(m => m!["name"]!.ToString() == name)!;
+            var factor = material["pbrMetallicRoughness"]!["baseColorFactor"];
+            Assert.Equal(painted, factor == null || factor[0]!.GetValue<float>() > .99f);
+        }
+    }
+
+    [Fact]
+    public void MergingIntoAClippedLayerIsRefused()
+    {
+        var s = Start("recipe celeste", "layer add face_skin A", "layer add face_skin B", "layer add face_skin C", "layer clip face_skin B on");
+        Assert.Contains("clipped", Assert.Throws<InvalidOperationException>(() => s.Run("layer merge face_skin C")).Message);
+        s.Run("layer clip face_skin C on"); s.Run("layer merge face_skin C");
+    }
 }

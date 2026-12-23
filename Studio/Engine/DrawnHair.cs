@@ -433,10 +433,10 @@ public static class DrawnHairBuilder
     // Groups of one colour share a surface, so a character does not gain a material for every group.
     static string Named(int color, int end, int main, int tip) => color == main && end == tip ? Mark : FormattableString.Invariant($"{Mark}_{color:X6}_{end:X6}");
     // The surface each group is on.
-    internal static Dictionary<int, string> Surfaces(CharacterRecipe recipe)
+    internal static Dictionary<int, string> Surfaces(CharacterRecipe recipe, DrawnHair? drawn)
     {
         var (main, tip) = MainColours(recipe.Hair ?? new HairSpec());
-        return (recipe.DrawnHair?.Groups ?? []).ToDictionary(g => g.Id, g => { var (color, end) = Colours(g, main, tip); return Named(color, end, main, tip); });
+        return (drawn?.Groups ?? []).ToDictionary(g => g.Id, g => { var (color, end) = Colours(g, main, tip); return Named(color, end, main, tip); });
     }
 
     static void Build(Rig rig, CharacterRecipe recipe, BodyMetrics m, Dictionary<string, Surface> old)

@@ -27,7 +27,7 @@ public static class HairEdit
         next?.Check();
         if (next is { Empty: true }) next = null;
         var now = scene.Design!.DrawnHair;
-        var bones = Places(rig); var surfaces = DrawnHairBuilder.Surfaces(scene.Design);
+        var bones = Places(rig); var carry = CarryPaint(scene, next);
         bool full = (now?.HideFringe ?? false) != (next?.HideFringe ?? false) || (now?.HideSides ?? false) != (next?.HideSides ?? false) || (now?.HideBack ?? false) != (next?.HideBack ?? false);
         if (full)
         {
@@ -44,7 +44,7 @@ public static class HairEdit
             scene.Design.DrawnHair = next;
             DrawnHairBuilder.Rebuild(rig, scene.Design);
         }
-        Tidy(scene, rig, bones); CarryPaint(scene, surfaces);
+        Tidy(scene, rig, bones); carry?.Invoke();
         rig.Update(scene);
         return rig;
     }
@@ -84,16 +84,34 @@ public static class HairEdit
     }
 
     // A group in another colour is on another surface. What was painted on the old one comes along.
-    static void CarryPaint(Scene scene, Dictionary<int, string> before)
+    // Looks at the limits first and returns the step to take once the project has been remembered.
+    static Action? CarryPaint(Scene scene, DrawnHair? next)
     {
-        if (scene.Painted == null) return;
-        var now = DrawnHairBuilder.Surfaces(scene.Design!);
-        foreach (var (group, surface) in now)
+        if (scene.Painted == null) return null;
+        var before = DrawnHairBuilder.Surfaces(scene.Design!, scene.Design!.DrawnHair); var now = DrawnHairBuilder.Surfaces(scene.Design, next);
+        var renamed = new List<(SurfacePaint, string)>(); var copied = new List<(SurfacePaint Paint, string To)>();
+        var taken = scene.Painted.Select(p => p.Surface).ToHashSet();
+        foreach (var paint in scene.Painted)
         {
-            if (!before.TryGetValue(group, out var was) || was == surface || scene.PaintOn(was) is not { } paint || scene.PaintOn(surface) != null) continue;
-            if (!now.ContainsValue(was)) paint.Surface = surface;
-            else if (scene.Painted.Count < SurfacePaint.Most) { var copy = paint.Copy(); copy.Surface = surface; scene.Painted.Add(copy); }
+            bool stays = now.ContainsValue(paint.Surface);
+            foreach (string to in now.Where(g => before.GetValueOrDefault(g.Key) == paint.Surface).Select(g => g.Value).Distinct())
+            {
+                if (to == paint.Surface || !taken.Add(to)) continue;
+                if (stays) copied.Add((paint, to)); else { renamed.Add((paint, to)); stays = true; }
+            }
         }
+        if (copied.Count > 0)
+        {
+            long size = scene.PaintSize() + copied.Sum(c => c.Paint.Layers.Sum(l => (long)(l.Png?.Length ?? 0)));
+            long pixels = scene.PaintPixels() + copied.Sum(c => (long)c.Paint.W * c.Paint.H * c.Paint.Layers.Count(l => l.Holds));
+            if (size > Scene.MostPaint || pixels > Scene.MostPixels || scene.Painted.Count + copied.Count > SurfacePaint.Most)
+                throw new InvalidOperationException("Hair of another colour gets its own copy of the paint, and this project has no room for that. Merge or delete some painted layers on the hair first, or lower its detail.");
+        }
+        return renamed.Count + copied.Count == 0 ? null : () =>
+        {
+            foreach (var (paint, to) in copied) { var copy = paint.Copy(); copy.Surface = to; scene.Painted.Add(copy); }
+            foreach (var (paint, to) in renamed) paint.Surface = to;
+        };
     }
 
     // After the character was built again in another shape, which can change how many joints the hair has.

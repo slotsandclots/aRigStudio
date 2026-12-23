@@ -151,6 +151,7 @@ static class PaintDesk
     {
         var below = Below(paint, layer);
         if (!layer.Visible || !below.Visible) throw Problem("Show both layers before merging them.");
+        if (below.Clip && !layer.Clip) throw Problem($"\"{below.Name}\" is clipped, so merging would hide the parts of \"{layer.Name}\" outside it. Turn off its clipping first, or clip \"{layer.Name}\" too.");
         int over = paint.Layers.IndexOf(layer) + 1;
         if (!layer.Clip && over < paint.Layers.Count && paint.Layers[over] is { Clip: true } held)
             throw Problem($"\"{held.Name}\" is clipped to \"{layer.Name}\", so merging would show more of it. Merge \"{held.Name}\" down first, or turn off its clipping.");

@@ -443,7 +443,7 @@ public partial class Editor
         Choose(entries.Select(k => k.label), entries.First(k => k.id == material).label, v => { material = entries.First(k => k.label == v).id; Refresh(); });
         if (scene.Props.Find(p => p.Id == material) is { } held && scene.WhyLocked(held) is { } why) { Hint(why + " Unlock it in the scene list to change its colour."); return; }
         var part = rig.Parts.Find(p => p.Name == material);
-        string hex = scene.Colors.GetValueOrDefault(material, (part?.Color ?? 0x94B8EB).ToString("X6"));
+        string hex = scene.TintFor(material) ?? (part?.Color ?? 0x94B8EB).ToString("X6");
         Inspector.Children.Add(new Border { Height = 58, Background = Ink(hex), CornerRadius = new(6), Margin = new(2, 6, 2, 10) });
         void Set(string v)
         {
@@ -458,7 +458,7 @@ public partial class Editor
         {
             var btn = B(row, "", () => Set(c), false, "#" + c); btn.Background = Ink(c); btn.Width = 36; btn.Height = 32;
         }
-        B(Inspector, "Restore original", () => Change(() => scene.Colors.Remove(material)));
+        B(Inspector, "Restore original", () => Change(() => { if (!scene.Colors.Remove(material) && material == DrawnHairBuilder.Mark) scene.Colors.Remove("hair"); }));
         Hint("Textured surfaces keep their original pattern. White removes the tint.");
 
         if (scene.Props.FirstOrDefault(p => p.Id == material) is { } paintProp)
