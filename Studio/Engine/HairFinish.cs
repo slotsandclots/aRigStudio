@@ -32,8 +32,6 @@ internal static class HairFinish
         public bool Flip;
         // How far the light turns across the lock.
         public float Round = .42f;
-        // How far the underside reaches in, where a lock stands off the head.
-        public Func<float, float> Deep = _ => 0;
     }
 
     sealed class Builder(Rig rig, HairSpec spec, BodyMetrics m, bool band)
@@ -64,12 +62,12 @@ internal static class HairFinish
                 (m.ChinY, open * .845f, sc.Z - .034f, back0 - .056f),
                 (m.NeckY, open * .915f, sc.Z - .042f, back0 - .070f),
                 (m.ArmY, open * .985f, sc.Z - .056f, spine - .205f),
-                (m.UpperChestY, open * 1.120f, spine - .100f, spine - .218f),
-                (m.WaistY, open * 1.200f, spine - .124f, spine - .230f),
-                (m.HipsY, open * 1.130f, spine - .134f, spine - .236f),
-                (m.HipsY - .110f, open * 1.000f, spine - .140f, spine - .234f),
-                (m.HipsY - .215f, open * .880f, spine - .144f, spine - .230f),
-                (MathF.Min(tipY, m.HipsY - .30f), open * .640f, spine - .160f, spine - .206f)
+                (m.UpperChestY, open * 1.080f, spine - .112f, spine - .220f),
+                (m.WaistY, open * 1.110f, spine - .158f, spine - .238f),
+                (m.HipsY, open * 1.020f, spine - .200f, spine - .252f),
+                (m.HipsY - .110f, open * .890f, spine - .206f, spine - .252f),
+                (m.HipsY - .215f, open * .780f, spine - .200f, spine - .244f),
+                (MathF.Min(tipY, m.HipsY - .30f), open * .580f, spine - .190f, spine - .220f)
             ];
             BuildBackChains();
             Cap();
@@ -140,6 +138,8 @@ internal static class HairFinish
             V onHead = Unit(new V((p.X - sc.X) / Sq(m.SkullRx), (p.Y - sc.Y) / Sq(m.SkullRy), (p.Z - sc.Z) / Sq(m.SkullRz)), -V.UnitZ);
             var (w, e, r) = SheetAt(p.Y);
             V hanging = Unit(new V(p.X / Sq(w), 0, MathF.Min(p.Z - e, -.012f) / Sq(e - r)), -V.UnitZ);
+            // Lower down the curtain is nearly flat, so its outer locks face back and leave a tail behind the hips in view.
+            hanging = Unit(new V(hanging.X * float.Lerp(1, .5f, Smooth((m.UpperChestY - p.Y) / .16f)), 0, MathF.Min(hanging.Z, -.12f) - .3f * Smooth((m.UpperChestY - p.Y) / .16f)), -V.UnitZ);
             return Unit(V.Lerp(hanging, onHead, Smooth((p.Y - sc.Y + .07f) / .10f)), -V.UnitZ);
         }
 
@@ -172,7 +172,7 @@ internal static class HairFinish
             V Hung(float across, float y)
             {
                 V p = OnSheet(across, y, .010f), arm = OnSheet(across, m.ArmY, .010f);
-                return V.Lerp(p, new V(arm.X * 1.03f, y, p.Z), .72f);
+                return V.Lerp(p, new V(arm.X * 1.03f, y, float.Lerp(arm.Z, p.Z, .5f)), .72f);
             }
             int count = 7, joints = 8;
             back = new Chain[count];
@@ -351,7 +351,7 @@ internal static class HairFinish
             // A few strays, mostly at the outside where they break the outline.
             foreach (var (a, end) in new[] { (-.86f, .94f), (-.50f, .97f), (.38f, .90f), (.84f, .98f) })
             {
-                var path = Sway(Emerge(BackPath(a, lift + .006f, .026f, sc.Y - length * end, .5f), .010f, .24f, .5f), .034f * bk.Curl * 2, 1.0f, a * 2, a * .03f);
+                var path = Sway(Emerge(BackPath(a, lift + .006f, .018f, sc.Y - length * end, .5f), .010f, .24f, .5f), .034f * bk.Curl * 2, 1.0f, a * 2, a * .03f);
                 Add(new Lock
                 {
                     Path = path, Out = BackOut, Skin = BackSkin, TexV = Tex, Column = Thin, Front = 3, Steps = 40,
@@ -371,8 +371,7 @@ internal static class HairFinish
                 int n = Math.Clamp((int)(t * 160), 1, 159);
                 V p = V.Lerp(pts[n], pts[n + 1], t * 160 - n), tangent = Unit(pts[n + 1] - pts[n - 1], -V.UnitY);
                 V o = on.Out(p), fwd = Unit(o - tangent * V.Dot(o, tangent), V.UnitZ);
-                V right = V.Normalize(V.Cross(fwd, tangent));
-                if (right.X * MathF.Cos(MathF.Asin(Math.Clamp(p.X / .2f, -1, 1))) < 0) right = -right;
+                V right = V.Normalize(V.Cross(tangent, fwd));
                 float half = on.Width(t) / 2, x = float.Lerp(from, to, Smooth(s));
                 float rise = on.Thick(t) / 2 * MathF.Pow(MathF.Max(0, 1 - x * x), .75f) - MathF.Min(half * half * on.Bend(t) * .5f, half * .7f) * x * x;
                 // It starts inside the clump and comes to the surface.
@@ -405,8 +404,8 @@ internal static class HairFinish
             for (int side = -1; side <= 1; side += 2)
             {
                 string tag = side > 0 ? "L" : "R";
-                // Azimuth beside the head and at the root, length, width, swing, height, texture. The second one crosses
-                // over the end of a headband; the last two are the shaded hair beneath.
+                // Azimuth beside the head and at the root, length, width, swing, height, texture, chain. Two locks fall
+                // in front of the ear, each with a thinner one beside it. The fourth lies on the edge of the back hair.
                 (float Az, float Root, float Long, float Wide, float Swing, float Up, int Column, int Chain)[] locks =
                 [
                     (1.08f, 1.06f, .90f, .84f, -.010f, .0060f, Medium, 0),
@@ -418,7 +417,7 @@ internal static class HairFinish
                 Chain[] chains = new Chain[2];
                 for (int c = 0; c < 2; c++)
                 {
-                    var guide = SidePath(side, locks[c].Az, locks[c].Az, length * 1.12f, locks[c].Swing, locks[c].Up, 0);
+                    var guide = SidePath(side, locks[c].Az, locks[c].Az, length * 1.12f, locks[c].Swing, locks[c].Up);
                     float top = m.EyeY - .02f, low = sc.Y - length * 1.05f;
                     const int joints = 6;
                     var at = Enumerable.Range(0, joints).Select(k => AtHeight(guide, float.Lerp(top, low, k / (float)joints))).ToArray();
@@ -427,7 +426,7 @@ internal static class HairFinish
                 for (int i = 0; i < locks.Length; i++)
                 {
                     var k = locks[i];
-                    var path = SidePath(side, k.Az, k.Root, length * k.Long * (side > 0 ? 1 : .96f), k.Swing, k.Up, 0);
+                    var path = SidePath(side, k.Az, k.Root, length * k.Long * (side > 0 ? 1 : .96f), k.Swing, k.Up);
                     // This one lies on the outer clump of the back and ends there.
                     if (i == 3) path = OnBack(path, side, sc.Y - length * k.Long);
                     if (i == 2) path = Emerge(path, .016f, .16f, .40f);
@@ -439,7 +438,6 @@ internal static class HairFinish
                         Path = path, Out = rear ? BackOut : SideOut, Skin = rear ? BackSkin : p => ChainSkin(chain, p), Column = k.Column, Front = 7, Steps = 44, Flip = side > 0, Round = .6f,
                         TexV = (t, p) => p.Y > sc.Y - .02f ? SkullShare * Math.Clamp(Theta(p) / 1.75f, 0, 1)
                             : SkullShare + (1 - SkullShare) * Math.Clamp((sc.Y - .02f - p.Y) / (length * k.Long), 0, 1),
-                        Deep = t => i == 1 && band ? .008f * Smooth(t / .06f) * (1 - Smooth((t - .16f) / .14f)) : 0,
                         Width = t => w * Smooth((i == 2 ? t - .16f : t + .02f) / .28f) * (1 + .10f * MathF.Sin(t * MathF.PI)) * Taper(t, rear ? .30f : .44f, 1.25f),
                         Thick = t => MathF.Min(thick, w * .5f) * Smooth((t + .05f) / .35f) * Taper(t, .5f, 1.5f),
                         Bend = t => float.Lerp(9, 5, t), Twist = t => side * .18f * t
@@ -464,7 +462,7 @@ internal static class HairFinish
             return Unit(V.Lerp(hanging, onHead, Smooth((p.Y - sc.Y + .07f) / .10f)), V.UnitX);
         }
 
-        V[] SidePath(int side, float az, float root, float length, float swing, float up, float overBand)
+        V[] SidePath(int side, float az, float root, float length, float swing, float up)
         {
             var c = new List<V>();
             // Over the head and down in front of the ear.
@@ -473,13 +471,7 @@ internal static class HairFinish
                 float t = i / 9f, phi = float.Lerp(.10f, 1.48f, t), a = side * float.Lerp(root, az, Smooth(t * 1.25f));
                 V dir = new(MathF.Sin(phi) * MathF.Sin(a), MathF.Cos(phi), MathF.Sin(phi) * MathF.Cos(a));
                 float raise = lift + (up + .006f * t) * Smooth(t / .3f);
-                if (overBand > 0 && band)
-                {
-                    // Clear of the band where the band is still outside, and down on the head again below its end.
-                    float on = Smooth((t - .28f) / .16f) * (1 - Smooth((t - .50f) / .22f));
-                    c.Add(V.Lerp(SkullAt(dir, raise), sc + new V(dir.X * (m.SkullRx + overBand), dir.Y * (m.SkullRy + overBand + .0085f), dir.Z * (m.SkullRz + overBand)), on));
-                }
-                else c.Add(SkullAt(dir, raise));
+                c.Add(SkullAt(dir, raise));
             }
             float bottom = sc.Y - length, x = MathF.Sin(az) * (m.SkullRx + lift + up), z = MathF.Cos(az) * (m.SkullRz + lift + up) + sc.Z;
             float curl = spec.Sides.Curl, full = Smooth((length / spec.Sides.Length - .5f) / .4f), front = float.Lerp(z + .012f, MathF.Max(z, .058f + .25f * z), full);
@@ -619,7 +611,7 @@ internal static class HairFinish
                 for (int j = 0; j < 3; j++)
                 {
                     float x = 1 - j;
-                    V pos = Place(x, j == 1 ? -high * .55f - k.Deep(t) : 0);
+                    V pos = Place(x, j == 1 ? -high * .55f : 0);
                     Put(pos, i == n ? tangent : tangent * .3f - fwd + right * (x * .7f), At(Dark, .5f + x * .5f, v), k.Skin(pos));
                 }
             }

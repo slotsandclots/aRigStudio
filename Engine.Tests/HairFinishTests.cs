@@ -65,4 +65,22 @@ public class HairFinishTests
             }
         }
     }
+
+    [Fact]
+    public void FinishedHairKeepsTheSameHairstyle()
+    {
+        var first = Hair(CharacterBuilder.Build(Recipe(0)));
+        var rig = CharacterBuilder.Build(Recipe(1));
+        var finished = Hair(rig);
+        var m = BodyMetrics.Measure(rig);
+        // The outline from the front and back, side locks included.
+        float Wide(Surface s, float y) => s.Vertices.Where(v => MathF.Abs(v.Y - y) < .04f).Max(v => MathF.Abs(v.X));
+        foreach (float y in new[] { m.NeckY, m.UpperChestY, m.WaistY, m.HipsY })
+            Assert.InRange(Wide(finished, y) / Wide(first, y), .90f, 1.12f);
+        Assert.InRange(finished.Vertices.Min(v => v.Y) - first.Vertices.Min(v => v.Y), -.05f, .05f);
+        // The fringe ends at the brows and leaves the eyes free.
+        float Fringe(Surface s) => s.Vertices.Where(v => MathF.Abs(v.X) < .035f && v.Z > m.SkullCenter.Z + m.SkullRz * .6f).Min(v => v.Y);
+        Assert.InRange(Fringe(finished) - Fringe(first), -.008f, .008f);
+        Assert.True(Fringe(finished) > m.EyeY);
+    }
 }
