@@ -305,6 +305,39 @@ The result is a collection of editable meshes. `undo` removes the whole addition
 
 `render overview island.png 1200 800` frames a whole scene from above at an angle. See [the example](examples/island.txt).
 
+### Draw hair
+
+These work on a recipe character, such as `recipe celeste`. Hair is kept in groups. A group is either made from settings (`procedural`) or drawn strand by strand (`group` and `strand`). See [the example](examples/draw-hair.txt). In the editor the same tool is under Character, Draw hair.
+
+| Instruction | What it does |
+| --- | --- |
+| `draw-hair start bob` | Replaces the made hairstyle with one you can change piece by piece: `bob`, `long`, `twintails` or `short`. Add `keep` to leave the made hair on. |
+| `draw-hair procedural Fringe count 11 spread 110 length 19 width 4` | Adds a group that fills itself with strands. |
+| `draw-hair group Bangs mirror on color #C04060` | Adds an empty group to draw strands in. `mirror on` shows every strand on both sides. |
+| `draw-hair strand Bangs -20,0.9 -25,0.5 -28,0.1,1` | Draws one strand from root to tip. A point is degrees around the head (0 is the front, 90 the character's left, 180 the back) and height (1 is the crown, 0 the widest line of the head, below 0 hangs down). A third number moves the point that many centimetres off the guide, and a fourth sets its share of the width. |
+| `draw-hair set Fringe width 5 tip 0.2 section ridge` | Changes any number of settings of a group. `draw-hair set Bangs strand 2 curl 1.5` changes the shape of one strand. |
+| `draw-hair move Bangs 1 3 1,0,0.5` | Moves point 3 of strand 1 by centimetres left, up and forward. The points next to it come along. |
+| `draw-hair widths Bangs 1 0.6,1.5,1` | Sets the width along one strand from root to tip, as shares of the group's width. |
+| `draw-hair dot Fringe 2 1 1.5` | Pushes the guide out by 1.5 cm in row 2, column 1. Rows go from the crown down, columns around from the front to the character's left. |
+| `draw-hair smooth Bangs`, `flip`, `duplicate`, `delete` | Work on a group, or on one strand with `strand 2` at the end. |
+| `draw-hair rename Bangs Side-bangs`, `show`, `hide` | Look after the groups. |
+| `draw-hair convert Fringe` | Turns a group made from settings into separate strands that can be moved one by one. |
+| `draw-hair hide-generated back` | Leaves out part of the made hairstyle: `fringe`, `sides`, `back` or `all`. `show-generated` brings it back. |
+| `draw-hair scalp on` | Colours the scalp under the hair on a character with no made hairstyle. |
+| `draw-hair settle` | Lets the hair hang for the current pose. |
+| `draw-hair save all my-hair.hair.json`, `draw-hair load my-hair.hair.json` | Saves one group or all of them, and adds them to any other recipe character, fitted to that head. Add `replace` to `load` to take the drawn hair that is there off first. |
+| `draw-hair list`, `draw-hair clear` | Lists the groups with their size, or takes all drawn hair off and brings the made hairstyle back. |
+
+Lengths are in centimetres, angles in degrees and everything else is a share, mostly from 0 to 1.
+
+- Shape: `width`, `thickness`, `section` (`soft`, `round`, `ridge` or `flat`), `root` and `tip` (width at the ends), `widest` (where it is widest), `twist`, `curl`, `wave`, `turns`.
+- Colour: `color` and `tip-color`. `own` goes back to the character's hair colour.
+- Guide, the surface strands lie on: `guide-height`, `guide-front`, `guide-back`, `guide-side`, `guide-lift`, `guide-drop`, `guide-flare`.
+- Bounce: `joints` (0 to 8, 0 is stiff), `stiffness`, `drag`, `gravity`, `held` (the part at the root that stays still, or `auto`), `together` (the group swings as one).
+- Groups made from settings: `count`, `layers`, `center`, `spread`, `hairline`, `length`, `vary`, `level`, `flow`, `part`, `parting`, `clump`, `clump-size`, `arch`, `random`, `seed`.
+
+Drawn hair swings with `physics hair flow` and in VRM files. It is pushed clear of the body and clothes in the rest pose. In other poses long hair can still go through an arm or a skirt.
+
 ### Save and look
 
 | Instruction | What it does |

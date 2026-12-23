@@ -83,11 +83,18 @@ public partial class Editor
         };
         slider.PreviewMouseLeftButtonUp += (_, _) => holding = false;
         slider.LostMouseCapture += (_, _) => holding = false;
-        slider.ValueChanged += (_, _) =>
+        slider.ValueChanged += (_, e) =>
         {
-            if (!holding || !remembered) { Remember(); bones = HairEdit.Names(rig); }
+            // Dragging changes the project in place, so a limit across all groups is looked at first.
+            set((float)e.NewValue);
+            try { scene.Design!.DrawnHair!.Check(); }
+            catch (InvalidDataException x) { set((float)e.OldValue); Say(x.Message); return; }
+            if (!holding || !remembered)
+            {
+                set((float)e.OldValue); Remember(); set((float)e.NewValue);
+                bones = HairEdit.Names(rig);
+            }
             remembered = true;
-            set((float)slider.Value);
             label.Text = show((float)slider.Value);
             HairEdit.Finish(scene, rig, bones!);
             Draw();
@@ -507,6 +514,7 @@ public partial class Editor
         require(viewTool is HairTool && Heading.Text == "Draw hair", "Draw hair panel");
         string untouched = scene.Pack();
         AddHairGroup(false);
+        ChangeHair(h => h.HideFringe = h.HideSides = h.HideBack = true);
         FrameHair(0, 0); capture("hair-drawing-empty");
         var tool = (HairTool)viewTool!;
         Point On(float azimuth, float along)

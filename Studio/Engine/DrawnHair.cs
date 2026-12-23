@@ -292,7 +292,8 @@ public sealed class HairStrand
     [JsonIgnore] public int Count => Points.Length / 3;
     public V Get(int i) => new(Points[i * 3], Points[i * 3 + 1], Points[i * 3 + 2]);
     // A ten-thousandth of a head is a hundredth of a millimetre, and keeps projects small.
-    public void Put(int i, V p) { for (int k = 0; k < 3; k++) Points[i * 3 + k] = MathF.Round(p[k], 4); }
+    public void Put(int i, V p) { for (int k = 0; k < 3; k++) Points[i * 3 + k] = MathF.Round(Math.Clamp(p[k], -Farthest, Farthest), 4); }
+    const float Farthest = 60;
     public float WidthAt(int i) => Widths == null ? 1 : Widths[i];
     public HairStrand Copy() => new() { Points = [.. Points], Widths = Widths == null ? null : [.. Widths], Shape = Shape?.Copy() };
     public HairStrand Flipped()
@@ -305,7 +306,7 @@ public sealed class HairStrand
     public void Check()
     {
         if (Points == null || Points.Length % 3 != 0 || Count is < 2 or > DrawnHair.MostPoints) throw DrawnHair.Bad($"A strand has 2 to {DrawnHair.MostPoints} points.");
-        if (Points.Any(p => !(MathF.Abs(p) <= 60))) throw DrawnHair.Bad("A strand point is too far from the head.");
+        if (Points.Any(p => !(MathF.Abs(p) <= Farthest))) throw DrawnHair.Bad("A strand point is too far from the head.");
         if (Widths != null && (Widths.Length != Count || Widths.Any(w => !(w is >= 0 and <= 8)))) throw DrawnHair.Bad("Invalid strand widths.");
         Shape?.Check();
     }

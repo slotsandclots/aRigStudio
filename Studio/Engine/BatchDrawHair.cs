@@ -162,6 +162,32 @@ public sealed partial class Session
                 Say($"Moved point {args[2]} of strand {args[1]}.");
                 break;
             }
+            case "dot":
+                Need(4, 4, "draw-hair dot Fringe 2 1 1.5   (group, row 1-5 from the crown down, column 1-8 around from the front to the character's left, centimetres out)");
+                Edit(hair =>
+                {
+                    var g = Of(hair, args[0]);
+                    int row = Whole(args[1], "Row", 1, HairGuide.Rows), column = Whole(args[2], "Column", 1, HairGuide.Columns);
+                    float outward = Within("The distance", args[3], -7, 20) / 100;
+                    (g.Guide.Dots ??= new float[HairGuide.Rows * HairGuide.Columns])[(row - 1) * HairGuide.Columns + column - 1] = MathF.Round(outward / HairEdit.Body(Rig).SkullRx, 3);
+                });
+                Say("Moved a dot of the hair guide.");
+                break;
+            case "widths":
+                Need(3, 3, "draw-hair widths Fringe 2 0.8,1.4,1   (group, strand, shares of the width spread from root to tip)");
+                Edit(hair =>
+                {
+                    var strand = Strand(Of(hair, args[0]), args[1]);
+                    float[] at = [.. args[2].Split(',').Select(x => Within("A width share", x, .08f, 6))];
+                    strand.Widths = [.. Enumerable.Range(0, strand.Count).Select(i =>
+                    {
+                        float t = (float)i / (strand.Count - 1) * (at.Length - 1);
+                        int k = Math.Min((int)t, Math.Max(0, at.Length - 2));
+                        return at.Length == 1 ? at[0] : MathF.Round(float.Lerp(at[k], at[k + 1], t - k), 3);
+                    })];
+                });
+                Say("Changed the width along a strand.");
+                break;
             case "hidegenerated":
             case "showgenerated":
             {
@@ -233,7 +259,7 @@ public sealed partial class Session
                 Say($"Drawn hair: {Rig.Parts.Where(p => DrawnHairBuilder.Owns(p.Name)).Sum(p => p.Indices.Length / 3)} triangles, {Rig.Springs.Count(DrawnHairBuilder.OwnsChain)} swinging chains.");
                 break;
             default:
-                throw Problem($"draw-hair does not know \"{w[1]}\". Use start, group, procedural, strand, set, move, smooth, flip, duplicate, delete, rename, show, hide, convert, hide-generated, show-generated, scalp, settle, save, load, clear or list.");
+                throw Problem($"draw-hair does not know \"{w[1]}\". Use start, group, procedural, strand, set, move, widths, dot, smooth, flip, duplicate, delete, rename, show, hide, convert, hide-generated, show-generated, scalp, settle, save, load, clear or list.");
         }
     }
 
