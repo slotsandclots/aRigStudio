@@ -1,0 +1,42 @@
+# Three expressions of your own on Celeste: a smirk, a pout, and a squint with one raised brow.
+recipe celeste
+turn head 0 -12 4
+
+expression new Smirk
+expression mix Smirk MTH_Fun 1 left
+expression mix Smirk EYE_Joy 0.3 left
+expression mix Smirk BRW_Surprised 0.8 left
+expression push Smirk leftMouthCorner 0.002 0.004 -0.001 0.014
+
+expression new Pout
+expression mix Pout MTH_U 0.5
+expression mix Pout BRW_Sorrow 0.7
+expression push Pout mouth 0 0.001 0.006 0.02 together
+expression inflate Pout leftCheek 0.04 100% mirror
+
+expression new Squint
+expression mix Squint EYE_Close 0.6 left
+expression mix Squint BRW_Angry 0.7 left
+expression mix Squint BRW_Surprised 1 right
+
+# The smirk shows when a VTuber program asks for happy.
+expression vrm Smirk happy
+expression list
+expression save Celeste-Faces.expressions
+
+# They are face shapes like any other, so they can be shown and animated.
+key 0
+key 24
+face Smirk 1
+picture face Celeste-Smirk.png
+key 48
+face Smirk 0
+face Pout 1
+picture face Celeste-Pout.png
+key 72
+face Pout 0
+face Squint 1
+picture face Celeste-Squint.png
+save Celeste-Faces.arig
+export Celeste-Faces.glb
+export Celeste-Faces.vrm

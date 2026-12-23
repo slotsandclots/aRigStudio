@@ -194,6 +194,30 @@ Chest, waist and hips reshape the body and the clothes on it together. `reset ha
 
 `list` shows every face shape a character has. Mira has the most. Wren has none yet.
 
+### Your own expressions
+
+Mix the built-in face shapes into something new, sculpt it further, and use it like any other face shape: `face Smirk 1`, keys, clips and exports all work. Left and right are the character's own. Mira and every recipe character can have them. In the editor the same tool is **Expressions…** under Character. [own-expressions.txt](examples/own-expressions.txt) is a complete example.
+
+| Instruction | What it does |
+| --- | --- |
+| `expression new Smirk` | Starts a blank expression. `expression new Smirk from MTH_Joy` starts from a built-in shape or another of yours, and `from current` starts from the face as it is set now. |
+| `expression mix Smirk MTH_Fun 0.8 left` | Sets how much of a built-in shape is in it, from -1 (the opposite) to 1. End with `left` or `right` for one side only. 0 takes it out. |
+| `expression shapes` | Lists the built-in shapes that do something on this face. The new male head has none, so sculpt there. |
+| `expression push Smirk leftMouthCorner 0.002 0.005 0 0.02` | Pulls a part of the face: where, then how far along x, y and z, then the brush radius, in metres. Instead of a named part you can give a spot as three numbers. |
+| `expression smooth Smirk leftCheek 0.03 80%` | Evens out the movement there. The radius comes first, then an optional strength. `inflate` and `deflate` puff out or draw in, and `erase` takes sculpting away again. |
+| `expression spots Smirk` | Lists the named parts of the face and where they are while that expression shows. |
+| `expression push MTH_A chin 0 -0.004 0 0.03` | Corrects a built-in shape on this character. Speech and expressions that use the shape follow. |
+| `expression reset Smirk` | Removes its sculpting and keeps the mix. `expression reset MTH_A` removes your correction. |
+| `expression copy Smirk Grin` | Makes a copy. `expression mirror Smirk SmirkRight` makes one with left and right swapped. |
+| `expression rename Smirk Sly` | Renames it, in the keys of every clip too. `expression delete Sly` removes it and its keys. |
+| `expression vrm Smirk happy` | Avatar files (VRM) always hold it under its own name. This also shows it when a program asks for `happy`, `angry`, `sad`, `relaxed`, `surprised`, `neutral`, `blink`, `blink left`, `blink right` or a mouth sound such as `mouth aa`. `none` undoes that. |
+| `expression save faces.expressions` | Saves all of them, with your corrections, to a small file. `expression load faces.expressions` adds them to another character. Mixes always come over. Sculpting does only when the face mesh is the same, and the log says so when it is not. |
+| `expression list` | Lists yours and anything that could not be used. |
+
+Words you can add at the end of `push`, `smooth`, `inflate`, `deflate` and `erase`: `mirror` does the same on the other side, `together` lets the brush reach both lips at once (without it each lip moves alone), and `only brows`, `only lashes`, `only eyes` or `only mouth` moves those parts and leaves the skin.
+
+`expression surprise`, `expression concern` and `expression delight` are something else: they add a short piece of acting to the animation.
+
 ### Pose
 
 | Instruction | What it does |
