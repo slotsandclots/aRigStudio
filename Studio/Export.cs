@@ -946,7 +946,7 @@ public static partial class Export
                 int tw, th;
                 if (p.Pixels != null && p.W > 0 && p.H > 0)
                 {
-                    (tilePixels, tw, th) = PrepareTilePixels(p.Pixels, p.W, p.H, tint, opacityByte, p.Alpha == "OPAQUE", MaxTileDim);
+                    (tilePixels, tw, th) = PrepareTilePixels(p.Pixels, p.W, p.H, tint, opacityByte, p.Alpha == "OPAQUE", Math.Max(MaxTileDim, style.TextureSize));
                 }
                 else
                 {

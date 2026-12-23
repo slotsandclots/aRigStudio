@@ -82,8 +82,8 @@ public class VrmTests
     [Fact]
     public void AvatarShadeIsDarkerAndHairShineSitsInABand()
     {
-        var rig = CharacterBuilder.BuildByName("celeste");
-        var scene = new Scene { Model = "Empty", Recipe = "celeste" };
+        var rig = CharacterBuilder.BuildByName("nyx");
+        var scene = new Scene { Model = "Empty", Recipe = "nyx" };
         var paint = new AvatarPaint(null);
         var skin = rig.Parts.Single(p => p.Name == "skin_body");
         int tone = unchecked((int)0x80ffe5d9), lit = paint.Lit(skin, [tone])[0], shade = paint.Shaded(skin, [tone])[0];
