@@ -27,6 +27,8 @@ public class ProfileIntegrityTests
     [Theory]
     [InlineData("celeste")]
     [InlineData("base-male-average")]
+    [InlineData("base-male-broad")]
+    [InlineData("base-male-slim")]
     public void ProfileEditsKeepTheOriginalSeamClosedInEveryExpression(string recipe)
     {
         var editor = Load(recipe);

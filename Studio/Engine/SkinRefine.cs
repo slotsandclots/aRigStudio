@@ -13,8 +13,20 @@ internal static class SkinRefine
         // share one number and one direction. Their edges then get the same middle, and nothing opens.
         var known = new Dictionary<(int, int, int), int>();
         var place = new List<V>();
+        // The upper and lower lips can be closer than our seam tolerance
+        // at rest, yet move in opposite directions during speech.
+        var lining = rig.Parts.Find(p => p.Name == "face_mouth");
+        var rim = lining?.Indices.Select(i => lining.Vertices[i]).ToHashSet();
+        var exact = new Dictionary<V, int>();
         int Point(V p)
         {
+            if (rim?.Contains(p) == true)
+            {
+                if (exact.TryGetValue(p, out int id)) return id;
+                exact[p] = place.Count;
+                place.Add(p);
+                return place.Count - 1;
+            }
             var key = ((int)MathF.Round(p.X * 20000f), (int)MathF.Round(p.Y * 20000f), (int)MathF.Round(p.Z * 20000f));
             // Two copies can fall on either side of a rounding step, so look in the steps around it too.
             for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++)

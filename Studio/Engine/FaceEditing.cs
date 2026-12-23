@@ -2,6 +2,22 @@ namespace Studio;
 
 public sealed partial class Rig
 {
+    internal (int Skin, int Mouth)[] LipPairs = [];
+
+    internal void JoinMouthLining()
+    {
+        if (LipPairs.Length == 0) return;
+        var skin = Parts.Single(p => p.Name == "face_skin");
+        var mouth = Parts.Single(p => p.Name == "face_mouth");
+        foreach (var (i, j) in LipPairs)
+        {
+            mouth.Original[j] = mouth.Vertices[j] = skin.Vertices[i];
+            for (int m = 0; m < mouth.Morphs.Length; m++)
+                mouth.Morphs[m][j] = skin.Morphs[m][i];
+        }
+        LipPairs = [];
+    }
+
     // Keep only the face surfaces. Replaying from unstyled originals
     // avoids accumulated drift and rebuilding every garment on each drag.
     sealed class FaceSource(Surface part)
