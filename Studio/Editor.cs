@@ -134,7 +134,7 @@ public partial class Editor : Window
         if (from.Count == 0) return;
         Stop();
         var prev = Scene.Read(from.Peek());
-        var restored = prev.SameCharacter(scene) ? rig : prev.BuildRig(Path.GetDirectoryName(file));
+        var restored = prev.SameCharacter(scene) ? rig : HairEdit.Refit(rig, scene, prev) ?? prev.BuildRig(Path.GetDirectoryName(file));
         to.Push(scene.Pack()); from.Pop();
         rig = restored;
         // A copied pose holds positions measured from what each object was attached to.

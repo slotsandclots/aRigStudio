@@ -31,6 +31,7 @@ public sealed class Viewport : FrameworkElement
     public string Bone = "";
     public int Vertex = -1;
     public V SurfaceAt(Point p) => canvas.SurfaceAt((int)p.X, (int)p.Y);
+    public (V From, V Along) Ray(Point p) => canvas.Ray((float)p.X, (float)p.Y);
     public bool Visible(V world, float tolerance) => canvas.Visible(world, tolerance);
     public V Project(V world) => canvas.Project(world);
     public V Unproject(float x, float y) => canvas.Unproject(x, y);

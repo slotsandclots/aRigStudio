@@ -495,7 +495,7 @@ public sealed partial class Session
                 string back = "";
                 for (int i = 0; i < steps; i++) back = undo.Pop();
                 var earlier = Scene.Read(back);
-                if (earlier.SameCharacter(Scene)) { Scene = earlier; Rig.Update(Scene); } else Load(earlier);
+                if (earlier.SameCharacter(Scene) || HairEdit.Refit(Rig, Scene, earlier) != null) { Scene = earlier; Rig.Update(Scene); } else Load(earlier);
                 Say(steps == 1 ? "Undid the last change." : $"Undid the last {steps} changes.");
                 break;
             case "save":

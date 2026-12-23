@@ -37,6 +37,8 @@ public static class CharacterBuilder
         AccessoryGenerator.Generate(rig, recipe, metrics);
         // Hair, clothes and accessories are measured on the skin as it is, so they stay exactly the same.
         if (recipe.Face.SmoothOutline && !MaleBody.Wanted(recipe.Body)) SkinRefine.Apply(rig, rig.Rest["neck"].Y - .01f, faceOnly: true);
+        // Last, so an edit can take the drawn hair off the end of the rig and put new hair on.
+        DrawnHairBuilder.Add(rig, recipe, metrics);
 
         PopulateColliders(rig, metrics);
         rig.Procedural = true;

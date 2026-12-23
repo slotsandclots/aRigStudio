@@ -248,7 +248,8 @@ public sealed partial class Rig
             if (group == "bottom" && !Scene.HasSkirt(Model)) continue;
             if (Parts.Find(p => p.Name == group) is not { } main) continue;
             var top = main.Original.Max(v => v.Y); var bottom = main.Original.Min(v => v.Y);
-            foreach (var part in Parts.Where(p => p.Name.StartsWith(group))) { part.Shape(s, top, bottom); shaped.Add(part); }
+            // Drawn hair has its own lengths, and has to stay where it was drawn.
+            foreach (var part in Parts.Where(p => p.Name.StartsWith(group) && !DrawnHairBuilder.Owns(p.Name))) { part.Shape(s, top, bottom); shaped.Add(part); }
         }
         // Chest, waist and hips reshape the body and everything worn on it together, so
         // clothes keep covering the skin. 1 leaves the character as made.
