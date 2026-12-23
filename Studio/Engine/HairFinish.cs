@@ -738,8 +738,8 @@ internal static class HairFinish
             for (int y = 0; y < Size; y++)
             {
                 float v = y / (Size - 1f);
-                float fade = Smooth((v - (fringe ? .50f : .38f)) / (fringe ? .62f : .60f));
-                int row = RecipeColor.Lerp(main, tip, fade * (fringe ? .72f : 1));
+                float fade = Smooth((v - (fringe ? .36f : .38f)) / (fringe ? .52f : .60f));
+                int row = RecipeColor.Lerp(main, tip, fade * (fringe ? .92f : 1));
                 // Darker where the hair leaves the scalp.
                 float root = 1 - Smooth(v / (fringe ? .30f : .12f));
                 row = RecipeColor.Lerp(row, deep, root * .45f);

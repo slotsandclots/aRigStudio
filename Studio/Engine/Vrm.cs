@@ -67,11 +67,25 @@ public static partial class Export
         rig.Update(s);
         var portrait = Png.Write(Sheet.Picture(s, rig, "face", 512, 512), 512, 512);
         rig.Update(original);
-        g["images"]!.AsArray().Add(J(new { name = "Thumbnail", bufferView = g["bufferViews"]!.AsArray().Count, mimeType = "image/png" }));
-        g["bufferViews"]!.AsArray().Add(J(new { buffer = 0, byteOffset = bin.Length, byteLength = portrait.Length }));
-        bin.Write(portrait);
-        while ((bin.Length & 3) != 0) bin.WriteByte(0);
-        g["textures"]!.AsArray().Add(J(new { sampler = 0, source = g["images"]!.AsArray().Count - 1 }));
+        int Picture(string name, byte[] png)
+        {
+            g["images"]!.AsArray().Add(J(new { name, bufferView = g["bufferViews"]!.AsArray().Count, mimeType = "image/png" }));
+            g["bufferViews"]!.AsArray().Add(J(new { buffer = 0, byteOffset = bin.Length, byteLength = png.Length }));
+            bin.Write(png);
+            while ((bin.Length & 3) != 0) bin.WriteByte(0);
+            g["textures"]!.AsArray().Add(J(new { sampler = 0, source = g["images"]!.AsArray().Count - 1 }));
+            return g["textures"]!.AsArray().Count - 1;
+        }
+        float[] Values(JsonNode part, string kind, int each)
+        {
+            var a = g["accessors"]![Rig.Index(part["attributes"]![kind])]!; var view = g["bufferViews"]![Rig.Index(a["bufferView"])]!;
+            int start = (view["byteOffset"]?.GetValue<int>() ?? 0) + (a["byteOffset"]?.GetValue<int>() ?? 0);
+            return MemoryMarshal.Cast<byte, float>(data.AsSpan(start, Rig.Index(a["count"]) * each * 4)).ToArray();
+        }
+        int? thin = null;
+        if (meshes[face]!["primitives"]!.AsArray().FirstOrDefault(p => g["materials"]![Rig.Index(p!["material"])]!["name"]!.ToString() is "Skin" or "Face_Skin") is { } bare &&
+            FemaleHead.OutlineMask(rig, Values(bare, "POSITION", 3), Values(bare, "TEXCOORD_0", 2)) is { } mask) thin = Picture("Outline_Width", mask);
+        int cover = Picture("Thumbnail", portrait);
 
         g["asset"]!.AsObject().Remove("extras");
         g.AsObject().Remove("extras");
@@ -86,7 +100,7 @@ public static partial class Export
                 ["meta"] = J(new
                 {
                     title = info.Title, version = info.Version, author = info.Author, contactInformation = info.Contact, reference = "",
-                    texture = g["textures"]!.AsArray().Count - 1,
+                    texture = cover,
                     allowedUserName = "ExplicitlyLicensedPerson", violentUssageName = "Disallow", sexualUssageName = "Disallow", commercialUssageName = "Allow",
                     otherPermissionUrl = "", licenseName = "Redistribution_Prohibited", otherLicenseUrl = ""
                 }),
@@ -94,7 +108,7 @@ public static partial class Export
                 ["firstPerson"] = VrmLook(meshes.Count, Node("head")),
                 ["blendShapeMaster"] = new JsonObject { ["blendShapeGroups"] = VrmClips(names, face) },
                 ["secondaryAnimation"] = VrmSprings(s, rig, Node),
-                ["materialProperties"] = VrmMaterials(g, rig)
+                ["materialProperties"] = VrmMaterials(g, rig, thin)
             }
         };
         return PackGlb(g, bin);
@@ -261,7 +275,7 @@ public static partial class Export
 
     // MToon, VRM's anime shading: a lit colour, a shadow colour with a soft step between them,
     // a light edge and a thin outline. The plain glTF material stays underneath for other viewers.
-    static JsonArray VrmMaterials(JsonNode g, Rig rig)
+    static JsonArray VrmMaterials(JsonNode g, Rig rig, int? thin)
     {
         // Hair is lined in a dark shade of its own colour. A black line round pale hair looks cut
         // out, and shows as a black hole wherever the inside of the hair can be seen.
@@ -314,6 +328,7 @@ public static partial class Export
                 ["keywordMap"] = keywords,
                 ["tagMap"] = new JsonObject { ["RenderType"] = mode == 0 ? "Opaque" : mode == 1 ? "TransparentCutout" : "Transparent" }
             });
+            if (skin && thin is { } width) list[^1]!["textureProperties"]!["_OutlineWidthTexture"] = width;
             m.AsObject().Remove("extras");
             m["extensions"] = new JsonObject { ["KHR_materials_unlit"] = new JsonObject() };
         }
