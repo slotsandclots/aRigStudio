@@ -120,11 +120,11 @@ public class MaleHeadAndHandsTests
             var recipe = CharacterRecipe.Load(CharacterRecipe.FindPath(name)); change?.Invoke(recipe);
             return Scene.Read(new Scene { Design = recipe, Recipe = name }.Pack()).Format;
         }
-        Assert.True(Saved("celeste") < Scene.FinishFormat);
+        Assert.True(Saved("aria") < Scene.FinishFormat);
         Assert.Equal(Scene.FinishFormat, Saved("base-male-slim"));
-        Assert.Equal(Scene.FinishFormat, Saved("celeste", r => r.Body.Curves = .5f));
-        Assert.Equal(Scene.FinishFormat, Saved("celeste", r => r.Face.Eyes.LidShadow = .5f));
-        Assert.Equal(Scene.FinishFormat, Saved("celeste", r => r.Face = r.Face with { BrowTilt = .5f }));
+        Assert.Equal(Scene.FinishFormat, Saved("aria", r => r.Body.Curves = .5f));
+        Assert.Equal(Scene.FinishFormat, Saved("aria", r => r.Face.Eyes.LidShadow = .5f));
+        Assert.Equal(Scene.FinishFormat, Saved("aria", r => r.Face = r.Face with { BrowTilt = .5f }));
     }
 
     [Fact]
