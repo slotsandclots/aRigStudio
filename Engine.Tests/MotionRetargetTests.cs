@@ -259,7 +259,7 @@ public class MotionRetargetTests
         var file = new MotionFile { Joints = walk.Joints, Rest = walk.Rest, SureRest = true, Takes = [walk.Takes[0] with { Name = "Rig|Walk" }, walk.Takes[0] with { Name = "Rig|Run", Seconds = 1 }] };
         var s = Start("Wren");
         Assert.Contains("Rig|Run", Assert.Throws<InvalidOperationException>(() => MotionRetarget.Import(s.Scene, s.Rig, file, new())).Message);
-        MotionRetarget.Import(s.Scene, s.Rig, file, new() { Take = "all" });
+        MotionRetarget.Import(s.Scene, s.Rig, file, new() { All = true });
         Assert.Equal(["Walk", "Run"], s.Scene.ClipNames());
         MotionRetarget.Import(s.Scene, s.Rig, file, new() { Take = "run" });
         Assert.Equal("Run 2", s.Scene.Clip); Assert.Equal(24, s.Scene.End);
@@ -278,10 +278,12 @@ public class MotionRetargetTests
     [InlineData("LeftShoulder", "LeftElbow", "LeftHip", "LeftKnee", "LeftAnkle", "LeftToe", "LeftIndex1")]
     [InlineData("L_Shoulder", "L_Elbow", "L_Hip", "L_Knee", "L_Ankle", "L_Foot", "L_Index1")]
     [InlineData("ValveBiped.Bip01_L_UpperArm", "ValveBiped.Bip01_L_Forearm", "ValveBiped.Bip01_L_Thigh", "ValveBiped.Bip01_L_Calf", "ValveBiped.Bip01_L_Foot", "ValveBiped.Bip01_L_Toe0", "ValveBiped.Bip01_L_Finger1")]
+    [InlineData("l_shoulder_jnt", "l_elbow_jnt", "l_hip_jnt", "l_knee_jnt", "l_ankle_jnt", "l_ball_jnt", "l_index_01_jnt")]
+    [InlineData("arm_stretch.l", "forearm_stretch.l", "thigh_stretch.l", "leg_stretch.l", "foot.l", "toes_01.l", "index1.l")]
     [InlineData("CC_Base_L_Upperarm", "CC_Base_L_Forearm", "CC_Base_L_Thigh", "CC_Base_L_Calf", "CC_Base_L_Foot", "CC_Base_L_ToeBase", "CC_Base_L_Index1")]
     public void CommonJointNamesAreRecognised(params string[] left)
     {
-        string Right(string n) => n.Replace("Left", "Right").Replace("_L_", "_R_").Replace("L_", n.StartsWith("L_") ? "R_" : "L_").Replace(" L ", " R ").Replace(".L", ".R")
+        string Right(string n) => n.Replace("Left", "Right").Replace("_L_", "_R_").Replace("L_", n.StartsWith("L_") ? "R_" : "L_").Replace(" L ", " R ").Replace(".L", ".R").Replace(".l", ".r")
             is var r && r != n ? r : n.EndsWith("_l") ? n[..^1] + "r" : "r" + n[1..];
         string[] ours = ["UpperArm", "LowerArm", "UpperLeg", "LowerLeg", "Foot", "Toes", "IndexProximal"];
         var found = MotionNames.Match(Named([.. left.Prepend("Hips"), .. left.Select(Right), "ik_foot_l", "upperarm_twist_01_l"]));
@@ -289,6 +291,187 @@ public class MotionRetargetTests
         {
             Assert.Equal(1 + i, found["left" + ours[i]]);
             Assert.Equal(1 + left.Length + i, found["right" + ours[i]]);
+        }
+    }
+
+    [Fact]
+    public void ABoneCalledHipJointIsNotTheThigh()
+    {
+        // The Carnegie Mellon library has a short bone from the hips to each thigh.
+        var at = MotionNames.Match(Named("Hips", "LHipJoint", "LeftUpLeg", "LeftLeg", "LeftFoot", "RHipJoint", "RightUpLeg", "RightLeg", "RightFoot"));
+        Assert.Equal((2, 6), (at["leftUpperLeg"], at["rightUpperLeg"]));
+    }
+
+    [Fact]
+    public void BipedCountsItsFingersFromTheThumb()
+    {
+        string[] legs = ["Bip01 Pelvis", "Bip01 L Thigh", "Bip01 L Calf", "Bip01 L Foot", "Bip01 R Thigh", "Bip01 R Calf", "Bip01 R Foot"];
+        var at = MotionNames.Match(Named([.. legs, "Bip01 L Finger0", "Bip01 L Finger01", "Bip01 L Finger02", "Bip01 L Finger1", "Bip01 L Finger11", "Bip01 L Finger4", "Bip01 L Finger42"]));
+        Assert.Equal([7, 8, 9, 10, 11, 12, 13], new[] { "ThumbProximal", "ThumbIntermediate", "ThumbDistal", "IndexProximal", "IndexIntermediate", "LittleProximal", "LittleDistal" }.Select(f => at["left" + f]));
+    }
+
+    [Fact]
+    public void ASkeletonWithoutAHeadStillBendsItsBack()
+    {
+        var walk = MotionFile.Open(Walk);
+        var plain = Start("Mira"); var headless = Start("Mira");
+        Assert.Empty(Import(plain, walk).Notes);
+        var file = new MotionFile { Joints = [.. walk.Joints.Select(j => (j.Name.StartsWith("Head") ? "Thing" : j.Name, j.Parent))], Rest = walk.Rest, SureRest = true, Takes = walk.Takes };
+        Assert.Contains(Import(headless, file).Notes, n => n.Contains("the head"));
+        foreach (int f in new[] { 6, 18, 30 })
+        {
+            Seek(plain, f); Seek(headless, f);
+            Assert.InRange(Degrees(Way(plain, "hips", "neck"), Way(headless, "hips", "neck")), 0, 1);
+            Assert.True(MathF.Abs(Quaternion.Dot(Quaternion.CreateFromRotationMatrix(plain.Rig.World["upperChest"]), Quaternion.CreateFromRotationMatrix(headless.Rig.World["upperChest"]))) > .9999f);
+        }
+    }
+
+    [Fact]
+    public void AnimationsWithOneNameCanBeToldApart()
+    {
+        var walk = MotionFile.Open(Walk);
+        var file = new MotionFile { Joints = walk.Joints, Rest = walk.Rest, SureRest = true, Takes = [walk.Takes[0] with { Name = "all" }, walk.Takes[0] with { Name = "Go" }, walk.Takes[0] with { Name = "Go", Seconds = 1 }] };
+        file.Check();
+        Assert.Equal(["all", "Go", "Go (2)"], file.Takes.Select(t => t.Name));
+        var s = Start("Wren");
+        Assert.Equal(24, Import(s, file, new() { Take = "Go (2)" }).Frames);
+        Assert.Equal("all", Import(s, file, new() { Take = "all" }).Clip);
+        Assert.Equal(2, s.Scene.ClipCount);
+    }
+
+    [Fact]
+    public void APoseMadeByHandIsNotLost()
+    {
+        var s = Start("Mira");
+        s.Run("turn leftUpperArm 0 0 -50");
+        float posed = s.Scene.Values["r/leftUpperArm/z"];
+        Import(s, MotionFile.Open(Walk));
+        Assert.Equal(2, s.Scene.ClipCount);
+        s.Scene.UseClip(s.Scene.ClipNames().First());
+        Assert.Equal(posed, s.Scene.Get("r/leftUpperArm/z"));
+    }
+
+    // A skeleton that stands still in its neutral pose, apart from what the test moves.
+    static MotionFile Standing(float seconds, Func<float, string, (Quaternion Turn, V Move)?> change)
+    {
+        var walk = MotionFile.Open(Walk);
+        return new()
+        {
+            Joints = walk.Joints, Rest = walk.Rest, SureRest = true, Takes = [new("Test", seconds, t =>
+            {
+                var pose = new Placed[walk.Joints.Length];
+                for (int i = 0; i < pose.Length; i++)
+                {
+                    int up = walk.Joints[i].Parent;
+                    var c = change(t, walk.Joints[i].Name) ?? (Quaternion.Identity, default);
+                    var from = up < 0 ? new Placed(Quaternion.Identity, default) : pose[up];
+                    V local = walk.Rest[i].Place - (up < 0 ? default : walk.Rest[up].Place);
+                    pose[i] = new(Quaternion.Normalize(from.Turn * c.Turn), from.Place + V.Transform(local + c.Move, from.Turn));
+                }
+                return pose;
+            })]
+        };
+    }
+    static Quaternion Around(V axis, float degrees) => Quaternion.CreateFromAxisAngle(axis, degrees * MathF.PI / 180);
+
+    [Theory, InlineData("Mira"), InlineData("base-male-broad")]
+    public void ATremblingFootStaysDownAndNothingJumps(string who)
+    {
+        // Standing with bent knees while the tracking of one leg shakes by half a degree, as real recordings do.
+        var chance = new Random(3);
+        var shake = Enumerable.Range(0, 80).Select(_ => (chance.NextSingle() - .5f) * (chance.Next(9) == 0 ? 2.5f : .6f)).ToArray();
+        var file = Standing(3, (t, joint) => joint switch
+        {
+            "Hips" => (Quaternion.Identity, new(0, 91 * MathF.Cos(20 * MathF.PI / 180) - 91, 0)),
+            "LeftHip" => (Around(V.UnitX, -20 + shake[(int)(t * 24 + .5f)]), default), "RightHip" => (Around(V.UnitX, -20), default),
+            "LeftKnee" or "RightKnee" => (Around(V.UnitX, 40), default), "LeftAnkle" or "RightAnkle" => (Around(V.UnitX, -20), default), _ => null
+        });
+        var s = Start(who);
+        Import(s, file);
+        var feet = new List<V>(); var knees = new List<float>();
+        for (int f = 0; f <= s.Scene.End; f++)
+        {
+            Seek(s, f);
+            feet.Add(s.Rig.World["leftFoot"].Translation);
+            knees.Add(Degrees(Way(s, "leftUpperLeg", "leftLowerLeg"), Way(s, "leftLowerLeg", "leftFoot")));
+        }
+        for (int f = 1; f < feet.Count; f++)
+        {
+            Assert.InRange(V.Distance(feet[f], feet[f - 1]), 0, .002f);
+            Assert.InRange(Math.Abs(knees[f] - knees[f - 1]), 0, 2);
+        }
+        // The knees stay as bent as they were.
+        Assert.InRange(knees.Min(), 33, 45);
+        Assert.InRange(feet[0].Y - s.Rig.Rest["leftFoot"].Y, -.01f, .01f);
+    }
+
+    [Fact]
+    public void AFootThatIsLiftedLeavesTheGroundGently()
+    {
+        var file = Standing(2, (t, joint) =>
+        {
+            float lift = MathF.Max(0, MathF.Sin((t - .5f) * MathF.PI)) * (t > .5f ? 1 : 0) * 50;
+            return joint switch { "LeftHip" => (Around(V.UnitX, -lift), default), "LeftKnee" => (Around(V.UnitX, 2 * lift), default), "LeftAnkle" => (Around(V.UnitX, -lift), default), _ => null };
+        });
+        Session held = Start("Mira"), loose = Start("Mira");
+        Import(held, file); Import(loose, file, new() { LooseFeet = true });
+        V before = default, other = default;
+        for (int f = 0; f <= 48; f++)
+        {
+            Seek(held, f); Seek(loose, f);
+            V now = held.Rig.World["leftFoot"].Translation;
+            // High in the step nothing holds the foot any more.
+            if (f is > 22 and < 26) Assert.InRange(V.Distance(now, loose.Rig.World["leftFoot"].Translation), 0, .03f);
+            if (f > 0) Assert.InRange(V.Distance(now, before), 0, .06f);
+            V stands = held.Rig.World["rightFoot"].Translation;
+            if (f == 0) other = stands;
+            Assert.InRange(V.Distance(stands, other), 0, .005f); // The other foot never leaves its place.
+            before = now;
+        }
+    }
+
+    [Theory, InlineData("Mira"), InlineData("base-male-broad")]
+    public void SomeoneLyingDownRestsOnTheGround(string who)
+    {
+        // Flat on the back, with the hips 12 cm up as they were on the person recorded.
+        var file = Standing(1, (_, joint) => joint == "Hips" ? (Around(V.UnitX, -90), new(0, -91 + 12, 0)) : null);
+        var s = Start(who);
+        Import(s, file);
+        foreach (int f in new[] { 0, 10, 24 })
+        {
+            Seek(s, f);
+            float low = s.Rig.Parts.Where(p => !p.Name.StartsWith("hair", StringComparison.OrdinalIgnoreCase) && !p.Name.StartsWith("bottom", StringComparison.OrdinalIgnoreCase)).SelectMany(p => p.World).Min(v => v.Y);
+            Assert.InRange(low, -.06f, .02f); // hair and loose clothes may sink in a little
+            Assert.InRange(s.Rig.World["hips"].Translation.Y, .03f, .3f);
+        }
+    }
+
+    [Fact]
+    public void ThePalmFacesTheWayTheOriginalsDoes()
+    {
+        // The walk's skeleton has no fingers, so give it hands: arms straight out, palms facing forward.
+        var walk = MotionFile.Open(Walk);
+        var joints = walk.Joints.ToList(); var rest = walk.Rest.ToList();
+        foreach (string side in new[] { "Left", "Right" })
+        {
+            int wrist = joints.FindIndex(j => j.Name == side + "Wrist"), elbow = joints[wrist].Parent;
+            V along = V.Normalize(rest[wrist].Place - rest[elbow].Place);
+            foreach (var (finger, across) in new[] { ("Index", 3f), ("Middle", 1f), ("Pinky", -3f) })
+            {
+                joints.Add((side + "Hand" + finger + "1", wrist));
+                // Index finger on top of the little one: the palm looks forward or back, not down.
+                rest.Add(new(Quaternion.Identity, rest[wrist].Place + along * 9 + V.Normalize(V.UnitY - along * along.Y) * across));
+            }
+        }
+        var file = new MotionFile { Joints = [.. joints], Rest = [.. rest], SureRest = true, Takes = [new("Still", 1, _ => [.. rest])] };
+        var s = Start("Mira");
+        Import(s, file);
+        Seek(s, 0);
+        foreach (string side in new[] { "left", "right" })
+        {
+            V ours = s.Rig.World[side + "IndexProximal"].Translation - s.Rig.World[side + "LittleProximal"].Translation;
+            V theirs = rest[joints.FindIndex(j => j.Name.Equals(side + "HandIndex1", StringComparison.OrdinalIgnoreCase))].Place - rest[joints.FindIndex(j => j.Name.Equals(side + "HandPinky1", StringComparison.OrdinalIgnoreCase))].Place;
+            Assert.InRange(Degrees(ours, theirs), 0, 12);
         }
     }
 

@@ -47,29 +47,16 @@ public sealed partial class Session
             options = word switch
             {
                 "as" => options with { Name = Text() },
-                "take" => options with { Take = Text() },
+                "take" => Text() is var take && Same(take, "all") ? options with { All = true } : options with { Take = take },
                 "from" => options with { From = Number(Text()) },
                 "to" => options with { To = Number(Text()) },
                 "inplace" => options with { InPlace = true },
                 "facefront" => options with { FaceFront = true },
                 "loosefeet" => options with { LooseFeet = true },
-                "joints" => options with { Joints = JointNames(Text()) },
+                "joints" => options with { Joints = MotionNames.Spelled(PathOf(Text())) },
                 _ => throw Problem($"Unknown setting \"{w[i - 1]}\". " + MotionUsage)
             };
         }
         return options;
-    }
-    // One line for each joint: our name, an equals sign and the name in the animation.
-    Dictionary<string, string> JointNames(string file)
-    {
-        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string line in File.ReadLines(PathOf(file)))
-        {
-            if (line.Trim() == "" || line.TrimStart().StartsWith('#')) continue;
-            int at = line.IndexOf('=');
-            if (at < 1 || at == line.Length - 1) throw Problem($"In {file}, write each joint like this: leftUpperLeg = thigh_L");
-            names[line[..at].Trim()] = line[(at + 1)..].Trim();
-        }
-        return names;
     }
 }

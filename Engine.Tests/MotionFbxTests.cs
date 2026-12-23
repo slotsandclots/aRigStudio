@@ -58,6 +58,7 @@ public class MotionFbxTests
                     case float[] a: Array('f', a.Length, Raw(a)); break;
                     case long[] a: Array('l', a.Length, Raw(a)); break;
                     case int[] a: Array('i', a.Length, Raw(a)); break;
+                    case (char kind, int count, byte[] bytes): Array(kind, count, bytes); break;
                 }
             long to = stream.Position;
             if (item.Items.Count > 0) { foreach (var child in item.Items) Write(child); End(); }
@@ -444,6 +445,42 @@ public class MotionFbxTests
         file.Curve(file.Take("T").Layer, 9999, "Lcl Translation", "d|X", new double[20], new float[20]);
         file.Objects.Items[^2].Items[0] = new Item("KeyTime", new long[41_000_000]);
         Assert.Contains("too long", Refused(Binary(file.Root, 7400, true)));
+    }
+
+    [Theory, InlineData('b', 1), InlineData('i', 7), InlineData('d', 15)]
+    public void AnArrayOneByteShortIsRefused(char kind, int bytes)
+    {
+        var file = Walk();
+        file.Curve(file.Take("T").Layer, (long)file.Objects.Items[0].Values[0], "Lcl Translation", "d|X", [0, 1], [0, 1]);
+        var curve = file.Objects.Items.Last(i => i.Name == "AnimationCurve");
+        curve.Items[1] = new Item("KeyValueFloat", (kind, 2, new byte[bytes]));
+        Assert.Contains("damaged", Refused(Binary(file.Root)));
+    }
+
+    [Fact]
+    public void WithoutASkinTheStandingPoseWithoutTurnsIsTheOtherGuess()
+    {
+        var file = new File();
+        long hips = file.Joint("Hips", 0, new(0, 10, 0), File.P("Lcl Rotation", 0d, 0d, 90d), File.P("PreRotation", 90d, 0d, 0d));
+        file.Joint("Spine", hips, new(0, 1, 0));
+        file.Curve(file.Take("T").Layer, hips, "Lcl Translation", "d|X", [0, 1], [0, 1]);
+        var motion = Read(file);
+        Assert.False(motion.SureRest);
+        // The joint's own turn (Z) comes before the one built into it (X).
+        Near(new V(-1, 10, 0), motion.Rest[1].Place);
+        Near(new V(0, 10, 1), Assert.Single(motion.OtherRests)[1].Place);
+    }
+
+    [Fact]
+    public void NewerFilesCountTimeInTheirOwnTicks()
+    {
+        var file = Walk();
+        var header = file.Root.Items[0];
+        header.Items[0] = new Item("FBXHeaderVersion", 1004);
+        header.With(new Item("OtherFlags").With(new Item("TCDefinition", 0)));
+        Assert.Equal(2 * 46186158000f / 141120000, Read(file).Takes[0].Seconds, 1f);
+        header.Items[^1] = new Item("OtherFlags").With(new Item("TCDefinition", 127));
+        Assert.Equal(2, Read(file).Takes[0].Seconds, 1e-3f);
     }
 
     [Fact]

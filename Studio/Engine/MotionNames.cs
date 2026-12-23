@@ -23,21 +23,25 @@ internal static partial class MotionNames
     // Labels programs put in front of or around the name.
     static readonly HashSet<string> Labels = ["mixamorig", "bip", "biped", "bone", "bones", "j", "c", "def", "org", "jnt", "joint", "cc", "base", "valve", "character", "armature", "rig", "sec", "skeleton", "b", "bn", "sk", "skel", "drv"];
 
+    // Labels that come after it: l_knee_jnt in Maya, thigh_stretch.l and spine_01.x in Auto-Rig Pro.
+    static readonly HashSet<string> Endings = ["jnt", "joint", "jt", "bone", "bn", "stretch", "x", "bind", "skin", "def"];
+
     // The side ("left", "right" or "") and the rest of the name in one lower-case word, or null
     // for a joint that is only a helper.
-    internal static (string Side, string Word, int Number)? Read(string name)
+    internal static (string Side, string Word, string Digits, bool Trimmed)? Read(string name)
     {
         name = name[(name.LastIndexOfAny([':', '|']) + 1)..];
         var words = Words().Matches(name).Select(m => m.Value).ToList();
         string side = "", word = "";
-        int number = -1;
+        string number = "";
+        bool trimmed = false;
         for (int i = 0; i < words.Count; i++)
         {
             string w = words[i].ToLowerInvariant();
             if (char.IsDigit(w[0]))
             {
                 // "Bip01" is a label; the first number after the real name counts the joints along a chain.
-                if (word != "" && number < 0) number = w.Length < 4 ? int.Parse(w) : 0;
+                if (word != "" && number == "") number = w;
                 continue;
             }
             if (side == "" && w is "l" or "left") { side = "left"; continue; }
@@ -49,10 +53,11 @@ internal static partial class MotionNames
             { side = w[0] == 'l' ? "left" : "right"; w = w[1..]; }
             if (Helpers.Contains(w)) return null;
             if (word == "" && Labels.Contains(w)) continue;
+            if (word != "" && Endings.Contains(w)) { trimmed = true; continue; }
             word += w;
         }
         // LHipJoint, RThumb: the capital runs into the next word.
-        return word == "" ? null : (side, word, number);
+        return word == "" ? null : (side, word, number, trimmed);
     }
     // One of our limb names for a word, before the names that mean different things in different
     // programs are settled by what else the skeleton has.
@@ -74,13 +79,14 @@ internal static partial class MotionNames
         "toe" or "toes" or "toebase" or "ball" or "toebasebone" => "Toes",
         _ => null
     };
-    static string? Finger(string word, int number)
+    static string? Finger(string word, string digits)
     {
+        int number = digits.Length is > 0 and < 4 ? int.Parse(digits) : -1;
         if (word.StartsWith("hand", StringComparison.Ordinal)) word = word[4..];
-        // Biped numbers its fingers: Finger0 is the thumb, Finger01 its next joint.
-        if (word == "finger" && number >= 0)
+        // Biped numbers its fingers: Finger0 is the thumb, Finger01 its next joint, Finger1 the index.
+        if (word == "finger" && digits.Length is 1 or 2)
         {
-            int finger = number < 10 ? number : number / 10, part = number < 10 ? 0 : number % 10;
+            int finger = digits[0] - '0', part = digits.Length == 1 ? 0 : digits[1] - '0';
             return finger < 5 && part < 3 ? Fingers[finger * 3 + part] : null;
         }
         foreach (var (start, ours) in new[] { ("thumb", "Thumb"), ("index", "Index"), ("findex", "Index"), ("fingerindex", "Index"), ("middle", "Middle"), ("fmiddle", "Middle"), ("mid", "Middle"), ("ring", "Ring"), ("fring", "Ring"), ("little", "Little"), ("pinky", "Little"), ("pinkie", "Little"), ("fpinky", "Little") })
@@ -110,10 +116,12 @@ internal static partial class MotionNames
             bool Has(params string[] words) => read.Any(r => r is { } x && x.Side != "" && words.Contains(x.Word));
             bool collar = Has("collar", "clavicle", "clavical", "collarbone"), arm = Has("arm", "upperarm", "uparm", "armupper", "shldrbend", "shldr"),
                 thigh = Has("upleg", "upperleg", "thigh", "thighbend", "legupper", "hip"), ankle = Has("ankle"), wrist = Has("wrist");
-            for (int i = 0; i < joints.Length; i++)
+            // A name that fits as it is goes before one that only fits without its ending: motion
+            // capture has an LHipJoint above the real LeftUpLeg.
+            foreach (int i in Enumerable.Range(0, joints.Length).OrderBy(i => read[i]?.Trimmed == true))
             {
                 if (read[i] is not { } r) continue;
-                string? limb = Finger(r.Word, r.Number) ?? Word(r.Word) switch
+                string? limb = Finger(r.Word, r.Digits) ?? Word(r.Word) switch
                 {
                     // LeftShoulder is the collarbone when there is also an arm, and the upper arm when there is not.
                     "shoulder?" => collar || !arm ? "UpperArm" : "Shoulder",
@@ -156,6 +164,19 @@ internal static partial class MotionNames
         }
         return found;
     }
+    // Reads a joint names file. One line for each joint: our name, an equals sign and the name in the animation.
+    public static Dictionary<string, string> Spelled(string path)
+    {
+        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string line in File.ReadLines(path))
+        {
+            if (line.Trim() == "" || line.TrimStart().StartsWith('#')) continue;
+            int at = line.IndexOf('=');
+            if (at < 1 || at == line.Length - 1) throw new InvalidOperationException($"In {Path.GetFileName(path)}, write each joint like this: leftUpperLeg = thigh_L");
+            names[line[..at].Trim()] = line[(at + 1)..].Trim();
+        }
+        return names;
+    }
     // The joints over this one, nearest first.
     static List<int> Above((string Name, int Parent)[] joints, int i)
     {
@@ -166,8 +187,16 @@ internal static partial class MotionNames
     // The outside joints of the back and of the neck, from the bottom up.
     public static (int[] Spine, int[] Neck) Chain(MotionFile file, Dictionary<string, int> found)
     {
-        if (!found.TryGetValue("head", out int head)) return ([], []);
-        var up = Above(file.Joints, head);
+        // Without a known head, whatever the arms share still shows where the back is.
+        List<int> up;
+        if (found.TryGetValue("head", out int head)) up = Above(file.Joints, head);
+        else
+        {
+            if (!found.TryGetValue("leftUpperArm", out int one) || !found.TryGetValue("rightUpperArm", out int other)) return ([], []);
+            up = [.. Above(file.Joints, one).Intersect(Above(file.Joints, other))];
+            int nape = Array.FindLastIndex(file.Joints, j => Read(j.Name) is { Side: "" } r && r.Word.StartsWith("neck", StringComparison.Ordinal));
+            if (nape >= 0) up = [nape, .. Above(file.Joints, nape)];
+        }
         int hips = up.IndexOf(found["hips"]);
         // Some skeletons keep the back beside the hips instead of on them.
         if (hips < 0) hips = up.FindIndex(Above(file.Joints, found["hips"]).Contains);

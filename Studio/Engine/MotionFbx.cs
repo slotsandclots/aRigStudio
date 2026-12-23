@@ -478,12 +478,16 @@ internal static class MotionFbx
         double[] Numbers(Part? part)
         {
             if (part == null) return [];
-            if (part.Values is not [Packed p, ..]) return [.. part.Values.Select((_, i) => part.Number(i) ?? throw Damaged())];
+            if (part.Values is not [Packed p, ..])
+            {
+                if ((numbers += part.Values.Count) > MostNumbers) throw new InvalidDataException("The animation in this FBX file is too long.");
+                return [.. part.Values.Select((_, i) => part.Number(i) ?? throw Damaged())];
+            }
             if ((numbers += p.Count) > MostNumbers) throw new InvalidDataException("The animation in this FBX file is too long.");
             var raw = data.AsSpan(p.Start, p.Length);
             // Checked before any memory is set aside: text takes two letters a number, and packing saves at most a thousandfold.
             int size = p.Kind switch { 'd' or 'l' => 8, 'f' or 'i' => 4, 't' => 2, _ => 1 };
-            if ((long)p.Count * size > (p.Zipped ? p.Length * 1100L : p.Length + 1L)) throw Damaged();
+            if ((long)p.Count * size > (p.Zipped ? p.Length * 1100L : p.Length + (p.Kind == 't' ? 1L : 0))) throw Damaged();
             var result = new double[p.Count];
             if (p.Kind == 't')
             {
@@ -576,6 +580,7 @@ internal static class MotionFbx
             void Bind(long id, Part? matrix)
             {
                 if (!Is(id, "Model") || bound.ContainsKey(id)) return;
+                if (matrix?.Values is [Packed { Count: not 16 }, ..]) return;
                 var m = Numbers(matrix);
                 if (m.Length != 16) return;
                 if (!m.All(v => Math.Abs(v) < 1e15)) throw Nonsense();

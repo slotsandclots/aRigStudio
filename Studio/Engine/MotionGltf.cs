@@ -21,6 +21,8 @@ internal static class MotionGltf
                 int start = (Curves ? key * 3 + part : key) * Size;
                 return new(Values[start], Values[start + 1], Values[start + 2], Size == 4 ? Values[start + 3] : 0);
             }
+            // Adding times up rounds them, and a stepped value must not change a whole frame late for that.
+            if (Steps) t += 1e-4f;
             int next = Array.BinarySearch(Times, t);
             if (next >= 0) return Read(next);
             next = ~next;
@@ -146,6 +148,7 @@ internal static class MotionGltf
         var waiting = new Stack<int>(Enumerable.Range(0, nodes.Count).Where(i => used[i] && parent[i] < 0).Reverse());
         while (waiting.TryPop(out int i)) { order.Add(i); foreach (int c in children[i].Reverse()) waiting.Push(c); }
         if (order.Count != used.Count(u => u)) throw new InvalidDataException("The skeleton in this file is damaged: a joint is its own parent.");
+        if (order.Count > 4096) throw new InvalidDataException("This file has too many joints.");
         var index = order.Select((node, i) => (node, i)).ToDictionary(x => x.node, x => x.i);
         int[] above = [.. order.Select(n => parent[n] < 0 ? -1 : index[parent[n]])];
 
@@ -160,7 +163,7 @@ internal static class MotionGltf
             if (node["matrix"] != null)
             {
                 var m = Get("matrix", new float[16]);
-                if (!M.Decompose(new(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15]), out var s, out var q, out var t)) throw new FormatException();
+                if (!M.Decompose(Matrix(m, 0), out var s, out var q, out var t)) throw new FormatException();
                 return new Local(t, q, s);
             }
             float[] move = Get("translation", [0, 0, 0]), turn = Get("rotation", [0, 0, 0, 1]), scale = Get("scale", [1, 1, 1]);
@@ -175,16 +178,19 @@ internal static class MotionGltf
                 var l = local(i);
                 full[i] = M.CreateScale(l.Scale) * M.CreateFromQuaternion(l.Turn) * M.CreateTranslation(l.Move);
                 if (above[i] >= 0) full[i] *= full[above[i]];
-                pose[i] = new(above[i] < 0 ? l.Turn : Quaternion.Normalize(pose[above[i]].Turn * l.Turn), full[i].Translation);
+                // A joint shrunk to nothing points nowhere, so its scale is left out then.
+                pose[i] = new(Straight(full[i]) ?? (above[i] < 0 ? l.Turn : Quaternion.Normalize(pose[above[i]].Turn * l.Turn)), full[i].Translation);
             }
             return pose;
         }
 
         var takes = new List<MotionTake>();
+        var checkedTimes = new HashSet<float[]>(); // the same one is often used by every joint
         foreach (var a in animations)
         {
             var samplers = a!["samplers"]!.AsArray();
-            var tracks = new Track?[order.Count, 3];
+            var tracks = new Dictionary<(int Joint, int Kind), Track>();
+            if (takes.Count == 1000) throw new InvalidDataException("This file has too many animations.");
             float first = float.MaxValue, last = float.MinValue;
             foreach (var c in a["channels"]!.AsArray())
             {
@@ -196,8 +202,8 @@ internal static class MotionGltf
                     Steps = way == "STEP", Curves = way == "CUBICSPLINE", Size = kind == 1 ? 4 : 3 };
                 if (track.Times.Length == 0) continue;
                 if (track.Values.Length != track.Times.Length * track.Size * (track.Curves ? 3 : 1)) throw new FormatException();
-                for (int i = 1; i < track.Times.Length; i++) if (!(track.Times[i] > track.Times[i - 1])) throw new FormatException();
-                tracks[index[target.GetValue<int>()], kind] = track;
+                if (checkedTimes.Add(track.Times)) for (int i = 1; i < track.Times.Length; i++) if (!(track.Times[i] > track.Times[i - 1])) throw new FormatException();
+                tracks[(index[target.GetValue<int>()], kind)] = track;
                 first = Math.Min(first, track.Times[0]); last = Math.Max(last, track.Times[^1]);
             }
             if (last < first) continue; // Nothing here moves a joint.
@@ -206,8 +212,8 @@ internal static class MotionGltf
             takes.Add(new(a["name"]?.ToString() ?? (animations.Count == 1 ? "Motion" : "Motion " + (takes.Count + 1)), last - first, seconds => World(i =>
             {
                 float t = start + seconds;
-                V Three(int kind, V usual) => tracks[i, kind]?.At(t, false) is { } v ? new(v.X, v.Y, v.Z) : usual;
-                return new(Three(0, still[i].Move), tracks[i, 1]?.At(t, true) is { } q ? Unit(q) : still[i].Turn, Three(2, still[i].Scale));
+                V Three(int kind, V usual) => tracks.GetValueOrDefault((i, kind))?.At(t, false) is { } v ? new(v.X, v.Y, v.Z) : usual;
+                return new(Three(0, still[i].Move), tracks.GetValueOrDefault((i, 1))?.At(t, true) is { } q ? Unit(q) : still[i].Turn, Three(2, still[i].Scale));
             })));
         }
         if (takes.Count == 0) throw new InvalidDataException("There is no animation of a skeleton in this file.");
@@ -223,28 +229,66 @@ internal static class MotionGltf
         // place, because a skin does not say how the whole model is turned.
         if (human == null && skins.Count > 0)
         {
-            var bound = new Dictionary<int, M>();
+            // A skin counts places from its own origin, so only two joints of the same skin compare.
+            Dictionary<int, M> hung = [], tops = [];
             foreach (var skin in skins)
             {
                 if (skin!["inverseBindMatrices"] is not { } matrices) continue;
                 float[] m = Floats(matrices.GetValue<int>());
                 var joints = skin["joints"]!.AsArray();
+                var bound = new Dictionary<int, M>();
                 for (int j = 0; j < joints.Count && j * 16 + 15 < m.Length; j++)
-                {
-                    int k = j * 16;
-                    var inverse = new M(m[k], m[k + 1], m[k + 2], m[k + 3], m[k + 4], m[k + 5], m[k + 6], m[k + 7], m[k + 8], m[k + 9], m[k + 10], m[k + 11], m[k + 12], m[k + 13], m[k + 14], m[k + 15]);
-                    if (M.Invert(inverse, out var bind)) bound.TryAdd(index[joints[j]!.GetValue<int>()], bind);
-                }
+                    if (M.Invert(Matrix(m, j * 16), out var bind)) bound.TryAdd(index[joints[j]!.GetValue<int>()], bind);
+                foreach (var (i, bind) in bound)
+                    if (above[i] >= 0 && bound.TryGetValue(above[i], out var up) && M.Invert(up, out var back)) hung.TryAdd(i, bind * back);
+                    else tops.TryAdd(i, bind);
             }
+            bool sure = hung.Count > 0;
             var own = World(i =>
             {
-                if (above[i] < 0 || !bound.TryGetValue(i, out var bind) || !bound.TryGetValue(above[i], out var up) || !M.Invert(up, out var back) ||
-                    !M.Decompose(bind * back, out var s, out var q, out var t)) return still[i];
-                return new Local(t, Quaternion.Normalize(q), s);
+                if (hung.TryGetValue(i, out var from)) return M.Decompose(from, out var s, out var q, out var t) ? new Local(t, Quaternion.Normalize(q), s) : still[i];
+                if (!tops.TryGetValue(i, out var bind) || Straight(bind) is not { } stood) return still[i];
+                // The skin's own axes may differ from the file's by quarter turns. Anything beyond
+                // that is the top joint leaning or turning in the moment the file was saved.
+                var apart = Quaternion.Normalize(file.Rest[i].Turn * Quaternion.Inverse(stood));
+                if (Quarter(apart) is not { } axes) { sure = false; return still[i]; }
+                float lean = MathF.Acos(Math.Min(1, Math.Abs(Quaternion.Dot(apart, axes)))) * 360 / MathF.PI;
+                if (lean < 1) return still[i];
+                if (lean > 35) sure = false;
+                var over = above[i] < 0 ? Quaternion.Identity : file.Rest[above[i]].Turn;
+                return still[i] with { Turn = Quaternion.Normalize(Quaternion.Inverse(over) * axes * stood) };
             });
-            (file.Rest, file.OtherRests, file.SureRest) = (own, [file.Rest], bound.Count > 0);
+            (file.Rest, file.OtherRests, file.SureRest) = (own, [file.Rest], sure);
         }
         return file;
+    }
+    static M Matrix(float[] m, int k) => new(m[k], m[k + 1], m[k + 2], m[k + 3], m[k + 4], m[k + 5], m[k + 6], m[k + 7],
+        m[k + 8], m[k + 9], m[k + 10], m[k + 11], m[k + 12], m[k + 13], m[k + 14], m[k + 15]);
+    // The turn inside a matrix that may also scale, mirror or lean. Turning the matrix turns the
+    // answer by exactly as much, so motion measured against the rest pose is always right.
+    static Quaternion? Straight(in M m)
+    {
+        V along = new(m.M11, m.M12, m.M13), side = new(m.M21, m.M22, m.M23);
+        float x = along.Length(), was = side.Length();
+        if (!(x > 1e-12f && was > 1e-12f)) return null;
+        along /= x; side /= was; side -= along * V.Dot(along, side);
+        float y = side.Length();
+        if (!(y > 1e-4f)) return null;
+        side /= y;
+        V last = V.Cross(along, side);
+        return Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(new(along.X, along.Y, along.Z, 0, side.X, side.Y, side.Z, 0, last.X, last.Y, last.Z, 0, 0, 0, 0, 1)));
+    }
+    // The closest turn that only swaps axes, if there is a clear one.
+    static Quaternion? Quarter(Quaternion q)
+    {
+        static V Axis(V v)
+        {
+            V size = V.Abs(v);
+            return size.X >= size.Y && size.X >= size.Z ? new(MathF.Sign(v.X), 0, 0) : size.Y >= size.Z ? new(0, MathF.Sign(v.Y), 0) : new(0, 0, MathF.Sign(v.Z));
+        }
+        V x = Axis(V.Transform(V.UnitX, q)), y = Axis(V.Transform(V.UnitY, q)), z = V.Cross(x, y);
+        if (V.Dot(x, y) != 0 || V.Dot(z, V.Transform(V.UnitZ, q)) <= 0) return null;
+        return Quaternion.CreateFromRotationMatrix(new(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, 0, 0, 0, 1));
     }
 
     // Our joint name to a node, from a VRMA file, a VRM 1 avatar or an older VRM avatar.

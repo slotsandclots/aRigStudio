@@ -274,9 +274,9 @@ Any of these can follow `motion import`:
 | `loose-feet` | Leaves the feet where the legs put them. Otherwise each foot is held still while it stands on the ground. |
 | `joints names.txt` | Says which joint is which, for a skeleton that is not recognised. |
 
-Limbs point where the original's point, and the distance travelled is scaled to the character's legs. Fingers follow when both skeletons have them. Hair and cape movement is separate: run `physics hair` or `physics cape` after bringing the animation in. Face movement in the file is not used.
+Limbs point where the original's point, and the distance travelled is scaled to the character's legs. Fingers follow when both skeletons have them. Someone lying or sitting on the ground is moved so that their own body rests on it. A joint that was not found, such as a missing head, is named in the log. Hair and cape movement is separate: run `physics hair` or `physics cape` after bringing the animation in. Face movement in the file is not used.
 
-The common naming styles are recognised: Mixamo, Unreal, Unity, Rigify, 3ds Max Biped, VRoid, Daz, Source and most motion capture. For anything else the message lists the joints it found, and a text file can match them, one on each line with our name first:
+The common naming styles are recognised: Mixamo, Unreal, Unity, Rigify, 3ds Max Biped, Maya, Auto-Rig Pro, VRoid, Daz, Source and most motion capture. For anything else the message lists the joints it found, and a text file can match them, one on each line with our name first:
 
 ```text
 leftUpperLeg = thigh_L

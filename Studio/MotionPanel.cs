@@ -1,12 +1,15 @@
+using System.Globalization;
 namespace Studio;
 
 // Bringing in animations made in other programs, from the Animate panel.
 public partial class Editor
 {
-    // The file chosen last, while the person decides which of its animations they want.
+    // The file chosen last, while the person decides what they want from it.
     (MotionFile File, string Path)? outside;
-    string outsideTake = "";
-    bool motionInPlace, motionFaceFront, motionLooseFeet;
+    string outsideTake = "", motionFrom = "", motionTo = "";
+    // Which of its joints is which, when the names are not recognised.
+    (Dictionary<string, string> Names, string File)? motionJoints;
+    bool motionInPlace, motionFaceFront, motionLooseFeet, motionPart;
 
     void MotionPanel()
     {
@@ -17,14 +20,23 @@ public partial class Editor
         Toggle("On the spot", motionInPlace, "Take out the distance covered, so your game moves the character", () => motionInPlace = !motionInPlace);
         Toggle("Face forward", motionFaceFront, "Turn the whole movement so it starts facing the front", () => motionFaceFront = !motionFaceFront);
         Toggle("Hold feet", !motionLooseFeet, "Keep each foot still while it is on the ground", () => motionLooseFeet = !motionLooseFeet);
+        Toggle("Only a part", motionPart, "Open the file first, then say from which second to which", () => motionPart = !motionPart);
         if (outside is { } chosen)
         {
-            Hint($"{Path.GetFileName(chosen.Path)} holds {chosen.File.Takes.Count} animations.");
-            Choose(chosen.File.Takes.Select(t => t.Name).Distinct(), outsideTake, v => outsideTake = v);
+            var takes = chosen.File.Takes;
+            string About(MotionTake t) => string.Create(CultureInfo.InvariantCulture, $"{t.Seconds:0.##} seconds");
+            Hint(takes.Count == 1 ? $"{Path.GetFileName(chosen.Path)} is {About(takes[0])} long." :
+                $"{Path.GetFileName(chosen.Path)} holds {takes.Count} animations. This one is {About(takes.First(t => t.Name == outsideTake))} long.");
+            if (takes.Count > 1) Choose(takes.Select(t => t.Name), outsideTake, v => { outsideTake = v; Inspect(); });
+            var part = Row();
+            Seconds(part, "From second", motionFrom, v => motionFrom = v);
+            Seconds(part, "to", motionTo, v => motionTo = v);
             var row = Row();
-            B(row, "Bring in", () => BringIn(chosen.File, outsideTake), true);
-            B(row, "Bring in all", () => BringIn(chosen.File, "all"));
-            B(row, "Cancel", () => { outside = null; Inspect(); });
+            B(row, "Bring in", () => BringIn(false), true);
+            if (takes.Count > 1) B(row, "Bring in all", () => BringIn(true));
+            B(row, motionJoints is { } named ? "Joint names: " + Path.GetFileName(named.File) : "Joint names file", ChooseJoints, motionJoints != null,
+                "For a skeleton whose names are not recognised: a text file with lines such as leftUpperLeg = thigh_L");
+            B(row, "Cancel", () => { ForgetMotion(); Inspect(); });
         }
         else B(Inspector, "Import animation", ImportMotion, false, "FBX, GLB, glTF, VRMA or BVH");
         Hint("Mixamo, motion-capture and VTuber animations are fitted to this character's proportions and added as a new clip. Choose the settings above first. For FBX, include the character (With Skin). Check the licence before you sell work that uses someone else's animation.");
@@ -41,27 +53,57 @@ public partial class Editor
         Mouse.OverrideCursor = Cursors.Wait;
         try { opened = MotionFile.Open(path); }
         finally { Mouse.OverrideCursor = null; }
-        if (opened.Takes.Count == 1) { BringIn(opened, opened.Takes[0].Name, path); return; }
+        ForgetMotion();
         outside = (opened, path); outsideTake = opened.Takes[0].Name;
+        if (opened.Takes.Count == 1 && !motionPart)
+        {
+            // If it cannot come in as it is, the panel stays open to say which part or which joints.
+            try { BringIn(false); return; }
+            catch { Inspect(); throw; }
+        }
         Inspect();
-        Say("Choose which animation to bring in.");
+        Say(opened.Takes.Count == 1 ? "Choose which part to bring in." : "Choose which animation to bring in.");
     }
-    void BringIn(MotionFile from, string take, string? path = null)
+    void ForgetMotion() { outside = null; motionJoints = null; motionFrom = motionTo = ""; }
+    void ChooseJoints()
     {
+        var d = new OpenFileDialog { Title = "Choose the joint names file", Filter = "Text files (*.txt)|*.txt" };
+        if (d.ShowDialog(this) != true) return;
+        motionJoints = (MotionNames.Spelled(d.FileName), d.FileName);
+        Inspect();
+    }
+    static void Seconds(Panel host, string label, string value, Action<string> set)
+    {
+        Text(host, label);
+        var box = new TextBox { Text = value, Width = 60 };
+        System.Windows.Automation.AutomationProperties.SetName(box, label);
+        box.TextChanged += (_, _) => set(box.Text.Trim());
+        host.Children.Add(box);
+    }
+    void BringIn(bool all)
+    {
+        if (outside is not { } chosen) return;
         Stop();
         if (!Settle()) return;
-        var options = new MotionOptions { InPlace = motionInPlace, FaceFront = motionFaceFront, LooseFeet = motionLooseFeet, Take = take };
-        // Many programs call every animation the same thing, so the file's name says more.
-        if (path != null)
+        float? Second(string text) => text == "" ? null :
+            float.TryParse(text.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out float v) && v >= 0 ? v
+                : throw new InvalidOperationException($"\"{text}\" is not a number of seconds.");
+        var options = new MotionOptions
         {
-            string name = Path.GetFileNameWithoutExtension(path);
+            InPlace = motionInPlace, FaceFront = motionFaceFront, LooseFeet = motionLooseFeet, All = all, Take = all ? null : outsideTake,
+            From = Second(motionFrom) ?? 0, To = Second(motionTo), Joints = motionJoints?.Names
+        };
+        // Many programs call every animation the same thing, so the file's name says more.
+        if (chosen.File.Takes.Count == 1)
+        {
+            string name = Path.GetFileNameWithoutExtension(chosen.Path);
             options = options with { Take = null, Name = scene.FreeClipName(name.Length > 50 ? name[..50] : name) };
         }
         List<MotionReport> made;
         Mouse.OverrideCursor = Cursors.Wait;
-        try { made = MotionRetarget.Import(scene, rig, from, options, Remember); }
+        try { made = MotionRetarget.Import(scene, rig, chosen.File, options, Remember); }
         finally { Mouse.OverrideCursor = null; }
-        outside = null;
+        ForgetMotion();
         Refresh();
         Say((made.Count == 1 ? $"Added \"{made[0].Clip}\". Press Space to play it." : $"Added {made.Count} clips. Pick one from the list to play it.") +
             string.Concat(made.SelectMany(m => m.Notes).Distinct().Select(n => " " + n)));

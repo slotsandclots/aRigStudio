@@ -36,12 +36,20 @@ public sealed class MotionFile
             throw new InvalidOperationException("Animations can come from FBX, GLB, glTF, VRMA and BVH files.");
         if (!File.Exists(path)) throw new InvalidOperationException("Cannot find " + Path.GetFileName(path) + ".");
         if (new FileInfo(path).Length > LargestFile) throw new InvalidOperationException("This file is too big to be read as an animation.");
-        var file = kind switch
+        MotionFile file;
+        try
         {
-            ".bvh" => MotionBvh.Read(File.ReadAllText(path)),
-            ".fbx" => MotionFbx.Read(File.ReadAllBytes(path)),
-            _ => MotionGltf.Read(File.ReadAllBytes(path), Path.GetDirectoryName(Path.GetFullPath(path)))
-        };
+            file = kind switch
+            {
+                ".bvh" => MotionBvh.Read(File.ReadAllText(path)),
+                ".fbx" => MotionFbx.Read(File.ReadAllBytes(path)),
+                _ => MotionGltf.Read(File.ReadAllBytes(path), Path.GetDirectoryName(Path.GetFullPath(path)))
+            };
+        }
+        catch (Exception e) when (e is UnauthorizedAccessException or IOException and not EndOfStreamException)
+        {
+            throw new InvalidOperationException(Path.GetFileName(path) + " cannot be opened. If another program is using it, close it there first.", e);
+        }
         file.Check();
         return file;
     }
@@ -52,6 +60,14 @@ public sealed class MotionFile
         if (Rest.Length != Joints.Length || OtherRests.Any(r => r.Length != Joints.Length) || Joints.Where((j, i) => j.Parent < -1 || j.Parent >= i).Any())
             throw new InvalidDataException("The skeleton in this file is damaged.");
         if (Takes.Count == 0) throw new InvalidDataException("There is no animation in this file, only a skeleton.");
+        // Two animations can share a name, and then there has to be a way to ask for the second.
+        var names = new HashSet<string>();
+        for (int i = 0; i < Takes.Count; i++)
+        {
+            string name = Takes[i].Name;
+            for (int n = 2; !names.Add(name); n++) name = $"{Takes[i].Name} ({n})";
+            if (name != Takes[i].Name) Takes[i] = Takes[i] with { Name = name };
+        }
         if (Takes.Any(t => !(t.Seconds >= 0 && t.Seconds <= LongestTake))) throw new InvalidDataException("An animation in this file has an impossible length.");
     }
 }

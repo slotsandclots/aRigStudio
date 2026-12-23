@@ -7,6 +7,7 @@ namespace Studio;
 internal static class MotionBvh
 {
     const int MostChannels = 20_000;
+    const int LongestName = 200;
     const long MostNumbers = 40_000_000;
 
     sealed class Part
@@ -23,11 +24,20 @@ internal static class MotionBvh
     {
         int at = 0;
         InvalidDataException Bad(string what) => new("This BVH file is damaged: " + what + ".");
+        static bool Blank(char c) => char.IsWhiteSpace(c) || c is ',' or '\uFEFF';
+        // Some files have remarks on lines of their own.
+        void Skip()
+        {
+            for (bool fresh = at == 0 || text[at - 1] is '\n' or '\r'; at < text.Length; at++)
+                if (text[at] is '\n' or '\r') fresh = true;
+                else if (fresh && text[at] is '#' or ';') while (at + 1 < text.Length && text[at + 1] is not ('\n' or '\r')) at++;
+                else if (!Blank(text[at])) return;
+        }
         ReadOnlySpan<char> Word()
         {
-            while (at < text.Length && (char.IsWhiteSpace(text[at]) || text[at] == '\uFEFF')) at++;
+            Skip();
             int start = at;
-            while (at < text.Length && !char.IsWhiteSpace(text[at])) at++;
+            while (at < text.Length && !Blank(text[at])) at++;
             return text.AsSpan(start, at - start);
         }
         // Names can hold spaces, so a name is the rest of its line.
@@ -35,7 +45,7 @@ internal static class MotionBvh
         {
             int start = at;
             while (at < text.Length && text[at] is not ('\n' or '\r' or '{')) at++;
-            return text[start..at].Trim();
+            return text[start..Math.Min(at, start + LongestName)].Trim();
         }
         float Number()
         {
@@ -45,6 +55,14 @@ internal static class MotionBvh
             return v;
         }
         bool Is(ReadOnlySpan<char> word, string wanted) => word.Equals(wanted, StringComparison.OrdinalIgnoreCase);
+        // Written as "Frames: 61", "Frames : 61" or "Frames:61", depending on the program.
+        void Label(string wanted)
+        {
+            Skip();
+            if (string.Compare(text, at, wanted, 0, wanted.Length, StringComparison.OrdinalIgnoreCase) != 0) throw Bad($"\"{wanted}\" is missing");
+            at += wanted.Length; Skip();
+            if (at < text.Length && text[at] == ':') at++;
+        }
         void Expect(string wanted) { if (!Is(Word(), wanted)) throw Bad($"\"{wanted}\" is missing"); }
 
         Expect("HIERARCHY");
@@ -55,13 +73,13 @@ internal static class MotionBvh
         {
             var word = Word();
             if (word.Length == 0) throw Bad("there are no frames");
-            if (Is(word, "MOTION")) break;
+            if (Is(word.TrimEnd(':'), "MOTION")) break;
             if (Is(word, "}")) { if (!open.TryPop(out _)) throw Bad("the skeleton is not closed properly"); continue; }
             bool end = Is(word, "End");
             if (!end && !Is(word, "ROOT") && !Is(word, "JOINT")) throw Bad("the skeleton has an unknown part");
             string name = Line();
             int parent = open.TryPeek(out int above) ? above : -1;
-            if (end) name = parent < 0 ? "End" : parts[parent].Name + " End";
+            if (end) name = parent < 0 ? "End" : parts[parent].Name is var up && up.EndsWith(" End") ? up : up + " End";
             var part = new Part { Name = name, Parent = parent, First = channels };
             Expect("{"); Expect("OFFSET");
             part.Offset = new(Number(), Number(), Number());
@@ -84,11 +102,11 @@ internal static class MotionBvh
         }
         if (open.Count > 0) throw Bad("the skeleton is not closed properly");
         if (channels is 0 or > MostChannels) throw Bad("it has an impossible number of channels");
-        Expect("Frames:");
+        Label("Frames");
         float said = Number();
         if (said < 1) throw new InvalidDataException("There is no animation in this file, only a skeleton.");
         if (said != (int)said || (long)said * channels > MostNumbers) throw new InvalidDataException("This BVH file is too long to read. Cut it into shorter clips first.");
-        Expect("Frame"); Expect("Time:");
+        Label("Frame"); Label("Time");
         float step = Number();
         if (!(step > 0 && step <= 10)) throw Bad("its speed is impossible");
 

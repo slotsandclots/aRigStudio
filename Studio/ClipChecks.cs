@@ -63,9 +63,17 @@ public partial class Editor
         OpenMotion("checks/Walk.bvh");
         require(scene.Clip == "Walk" && scene.ClipCount == 2 && scene.Keys.Count == 49, "Import animation");
         Go(6); capture("imported-animation");
-        require(Math.Abs(scene.Get("t/hips/z")) < .2f, "Walk on the spot");
+        Go(48); require(Math.Abs(scene.Get("t/hips/z")) < .1f, "Walk on the spot");
         History(undo, redo);
         require(scene.Pack() == wave, "Undo import");
+        Press("Only a part");
+        OpenMotion("checks/Walk.bvh");
+        require(scene.Pack() == wave && outside != null, "Wait for a part");
+        capture("choose-a-part"); motionFrom = "0.5"; motionTo = "1.5";
+        Press("Bring in");
+        require(scene.Clip == "Walk" && scene.Keys.Count == 25 && outside == null, "Import a part");
+        History(undo, redo);
+        Press("Only a part");
         Press("On the spot");
     }
 }

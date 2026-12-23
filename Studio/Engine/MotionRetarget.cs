@@ -3,6 +3,8 @@ namespace Studio;
 public sealed record MotionOptions
 {
     public string? Take, Name;
+    // Every animation in the file, each as its own clip.
+    public bool All;
     // Part of the animation, in seconds.
     public float From;
     public float? To;
@@ -56,7 +58,9 @@ public static class MotionRetarget
         return reports;
     }
     // A project that has not been animated yet uses its empty clip instead of leaving it behind.
-    static bool Fresh(Scene scene) => scene.ClipCount == 1 && scene.Keys.Count == 0;
+    // One that has been posed by hand keeps that pose in its own clip.
+    static bool Fresh(Scene scene) => scene.ClipCount == 1 && scene.Keys.Count == 0 && !scene.Values.Any(v => v.Value != 0 && v.Key[0] is 'r' or 't' &&
+        v.Key.Split('/') is [_, var joint, _] && MotionNames.Ours.Contains(joint) && !(v.Key is "r/leftUpperArm/z" or "r/rightUpperArm/z" && Math.Abs(v.Value) == 65));
     static string Free(Scene scene, string clip, bool fresh) => fresh ? clip : scene.FreeClipName(clip);
     static string Tidy(string name)
     {
@@ -66,10 +70,10 @@ public static class MotionRetarget
     }
     static List<MotionTake> Pick(MotionFile file, MotionOptions options)
     {
+        if (options.All) return file.Takes;
         if (options.Take == null)
             return file.Takes.Count == 1 ? file.Takes
                 : throw new InvalidOperationException($"This file has {file.Takes.Count} animations. Choose one with take, or use take all: {string.Join(", ", file.Takes.Select(t => t.Name).Take(80))}.");
-        if (Session.Same(options.Take, "all")) return file.Takes;
         var match = file.Takes.Find(t => t.Name == options.Take) ?? file.Takes.Find(t => Session.Same(t.Name, options.Take) || Session.Same(Tidy(t.Name), options.Take));
         return match == null ? throw new InvalidOperationException($"There is no animation called \"{options.Take}\" in this file. It has: {string.Join(", ", file.Takes.Select(t => t.Name).Take(80))}.") : [match];
     }
@@ -140,8 +144,11 @@ public static class MotionRetarget
         public (SortedDictionary<int, Dictionary<string, float>>, List<string>) Run()
         {
             theirs = MotionNames.Match(file, options.Joints);
+            string[] lost = [.. new[] { ("the head", "head"), ("the arms", "leftUpperArm"), ("the hands", "leftHand") }.Where(x => !theirs.ContainsKey(x.Item2)).Select(x => x.Item1)];
+            if (lost.Length > 0) notes.Add($"No joint was recognised for {string.Join(" or ", lost)}, so {(lost.Length > 1 || lost[0] != "the head" ? "they follow" : "it follows")} the rest of the body. A joint names file can say which they are.");
+            if (MotionNames.Chain(file, theirs).Spine.Length == 0) notes.Add("No joints were recognised for the back, so it stays straight.");
             float from = options.From, to = options.To ?? take.Seconds;
-            if (!(from >= 0) || from > 0 && from >= take.Seconds) throw new InvalidOperationException($"This animation is {take.Seconds:0.##} seconds long. Start before its end.");
+            if (!(from >= 0) || from > 0 && from >= take.Seconds) throw new InvalidOperationException(FormattableString.Invariant($"This animation is {take.Seconds:0.##} seconds long. Start before its end."));
             to = Math.Min(to, take.Seconds);
             if (to < from) throw new InvalidOperationException("The end has to come after the start.");
             // A length that is a hair over a whole frame, from rounding in the file, is not another frame.
@@ -217,7 +224,7 @@ public static class MotionRetarget
                     ?? throw new InvalidOperationException("The legs in this animation have no length, so it cannot be fitted to a character.");
                 notes.Add("The file does not say how its skeleton stands at ease, so the straightest moment of the movement was used. Check the back and feet.");
             }
-            if (known.Count > 0 && !file.SureRest) notes.Add("The file has no skin, so its neutral pose is a best guess. If the pose looks bent, export it again with the character included.");
+            if (known.Count > 0 && !file.SureRest) notes.Add("The file does not clearly say how its skeleton stands at rest, so that is a best guess. If the pose looks bent, export it again with the character included.");
             V up = Up(rest);
             V side = Side(rest); side -= up * V.Dot(side, up);
             side = Snap(side, 20); side = V.Normalize(side - up * V.Dot(side, up));
@@ -331,12 +338,13 @@ public static class MotionRetarget
                 V m = Middle(poses[f]);
                 hips[f] = Flat(m - start) * scale + new V(0, Height(m.Y), 0) - Turned(middle, turns[f]["hips"]);
             }
+            var front = Quaternion.Identity;
             if (options.FaceFront)
             {
                 V facing = Flat(Turned(V.UnitZ, turns[0]["hips"]));
                 if (facing.LengthSquared() > 1e-4f)
                 {
-                    var front = Quaternion.CreateFromAxisAngle(V.UnitY, -MathF.Atan2(facing.X, facing.Z));
+                    front = Quaternion.CreateFromAxisAngle(V.UnitY, -MathF.Atan2(facing.X, facing.Z));
                     for (int f = 0; f < count; f++)
                     {
                         hips[f] = Turned(hips[f], front);
@@ -346,7 +354,8 @@ public static class MotionRetarget
             }
             if (options.LooseFeet) { }
             else if (PlantedPose.ScaledLegs(scene)) notes.Add("The feet were not held to the ground, because this character's thigh size is changed. " + PlantedPose.ScaleHint);
-            else HoldFeet(poses, turns, hips, theirLeg, y => Math.Max(ourAnkle * .8f, Height(y)), floor + ankle);
+            else HoldFeet(poses, turns, hips, theirLeg, y => Math.Max(ourAnkle * .8f, Height(y)), floor + ankle, front);
+            RestOnGround(poses, turns, hips, theirLeg, floor);
             if (options.InPlace)
             {
                 // Only the steady travel goes, so the body still sways and surges as it steps.
@@ -380,78 +389,144 @@ public static class MotionRetarget
             float toe = Sides.Min(s => Has(s + "Toes") ? Place(rest, s + "Toes").Y : float.MaxValue);
             float ankle = toe < low && low - toe < .3f * leg ? low - toe + .02f * leg : .1f * leg;
             // Others build it around the hips and only the movement shows the ground: take the
-            // height the feet keep coming back to, unless that already agrees with zero.
+            // height the feet keep coming back to.
             var heights = poses.Select(p => Sides.Min(s => Place(p, s + "Foot").Y)).Order().ToArray();
             float usual = heights[heights.Length / 20];
-            return (Math.Abs(usual - ankle) < .08f * leg ? 0 : usual - ankle, ankle);
+            return (usual - ankle, ankle);
         }
 
         // ---- Feet ---------------------------------------------------------------------------
 
-        void HoldFeet(Placed[][] poses, Dictionary<string, Quaternion>[] turns, V[] hips, float theirLeg, Func<float, float> height, float standing)
+        // One end of a foot, the ankle or the ball, over the whole clip.
+        sealed class End
+        {
+            public required V[] Path;     // where the original has it
+            public required float Stands; // how high it is there when the foot is on the ground
+            public float[] Rests = [];    // 0 in the air to 1 on the ground, easing in and out
+            public (int From, int To)[] Runs = [];
+        }
+        // Frames an end is on the ground: low, and hardly moving. Speed is the faster of the steps
+        // before and after, because a jittering point ends up where it was and looks still otherwise.
+        End Follow(Placed[][] poses, string joint, float usual, float leg)
+        {
+            const int Easing = 6;
+            int count = poses.Length;
+            var path = poses.Select(p => Place(p, joint)).ToArray();
+            // Not every file has the ground exactly where the skeleton suggests, so believe the feet.
+            float low = path.Select(p => p.Y).Order().ElementAt(count / 20), stands = Math.Abs(low - usual) < .12f * leg ? low : usual;
+            var down = new bool[count];
+            for (int f = 0; f < count; f++)
+            {
+                float before = f > 0 ? V.Distance(path[f], path[f - 1]) : 0, after = f + 1 < count ? V.Distance(path[f + 1], path[f]) : before;
+                down[f] = path[f].Y < stands + .06f * leg && Math.Max(f > 0 ? before : after, after) * Fps < .22f * leg;
+            }
+            // A short tremble in the middle of standing does not lift the foot and put it back.
+            bool Stays(int a, int b, int near) => Enumerable.Range(a, b - a + 1).All(k => V.Distance(path[k], path[near]) < .07f * leg && path[k].Y < stands + .06f * leg);
+            int last = -1;
+            for (int f = 0; f < count; f++)
+            {
+                if (!down[f]) continue;
+                if (f - last is > 1 and <= 9 && Stays(last + 1, f, f)) Array.Fill(down, true, last + 1, f - last);
+                last = f;
+            }
+            if (last >= 0 && count - last <= 9 && Stays(last, count - 1, last)) Array.Fill(down, true, last, count - last);
+            var runs = new List<(int, int)>();
+            for (int f = 0; f < count; f++)
+            {
+                if (!down[f]) continue;
+                int start = f;
+                while (f + 1 < count && down[f + 1]) f++;
+                if (f - start >= 2 || count < 4) runs.Add((start, f));
+            }
+            var rests = new float[count];
+            foreach (var (from, to) in runs)
+                for (int f = Math.Max(0, from - Easing); f <= Math.Min(count - 1, to + Easing); f++)
+                {
+                    float near = 1 - Math.Max(0, Math.Max(from - f, f - to)) / (Easing + 1f);
+                    rests[f] = Math.Max(rests[f], near * near * (3 - 2 * near));
+                }
+            return new() { Path = path, Stands = stands, Rests = rests, Runs = [.. runs] };
+        }
+
+        void HoldFeet(Placed[][] poses, Dictionary<string, Quaternion>[] turns, V[] hips, float theirLeg, Func<float, float> height, float standing, Quaternion front)
         {
             int count = poses.Length;
-            const int Letting = 6; // frames over which a lifted foot returns to its own path
+            float scale = ourLegs / theirLeg;
             var goals = new Dictionary<string, V[]>();
             foreach (string s in Sides)
             {
                 string upper = s + "UpperLeg", lower = s + "LowerLeg", foot = s + "Foot", toes = s + "Toes";
-                V ball = ours.ContainsKey(toes) ? ours[toes] - ours[foot] : new(0, -.7f * ours[foot].Y, .12f * ourScale);
-                bool toe = Has(toes);
-                float toeRest = toe ? Place(rest, toes).Y - Place(rest, foot).Y : 0;
-                var goal = goals[s] = new V[count];
-                V slip = default, held = default;
-                string holding = "";
-                int since = Letting;
-                V let = default;
+                V ball = ours.ContainsKey(toes) ? ours[toes] - ours[foot] : new(0, -.7f * ours[foot].Y, .15f * ourLegs);
+                var heel = Follow(poses, foot, standing, theirLeg);
+                var tip = Has(toes) ? Follow(poses, toes, standing + Place(rest, toes).Y - Place(rest, foot).Y, theirLeg) : null;
+                var ankles = new V[count];
                 for (int f = 0; f < count; f++)
                 {
                     var t = turns[f];
-                    V ankle = hips[f] + Turned(ours[upper] - ours["hips"], t["hips"]) + Turned(ours[lower] - ours[upper], t[upper]) + Turned(ours[foot] - ours[lower], t[lower]);
-                    ankle.Y = height(Place(poses[f], foot).Y);
-                    V tip = ankle + Turned(ball, t[foot]);
-                    // Which end of the foot is resting: it is low, and hardly moving in the original.
-                    bool Still(string joint, float usual)
-                    {
-                        if (Place(poses[f], joint).Y > usual + .07f * theirLeg) return false;
-                        int a = Math.Max(0, f - 1), b = Math.Min(count - 1, f + 1);
-                        return V.Distance(Place(poses[a], joint), Place(poses[b], joint)) / Math.Max(1, b - a) * Fps < .18f * theirLeg;
-                    }
-                    string rests = toe && Still(toes, standing + toeRest) ? "toe" : Still(foot, standing) ? "heel" : "";
-                    float fade = since >= Letting ? 0 : 1 - since / (float)Letting;
-                    V drift = let * (fade * fade * (3 - 2 * fade));
-                    if (rests != "" && holding != "")
-                    {
-                        V spot = rests == "toe" ? tip : ankle;
-                        // Rolling from heel to toe moves the held point along the foot.
-                        if (rests != holding) held = Flat(spot + slip);
-                        slip = held - Flat(spot);
-                        // A foot that slides slowly on purpose is not standing still.
-                        if (slip.Length() > .1f * ourLegs) { let = slip; since = 0; rests = ""; }
-                    }
-                    else if (rests != "")
-                    {
-                        slip = drift;
-                        held = Flat((rests == "toe" ? tip : ankle) + slip);
-                    }
-                    else if (holding != "") { let = slip; since = 1; fade = 1 - 1f / Letting; slip = let * (fade * fade * (3 - 2 * fade)); }
-                    else slip = drift;
-                    if (rests == "") since++;
-                    holding = rests;
-                    goal[f] = ankle + slip;
+                    ankles[f] = hips[f] + Turned(ours[upper] - ours["hips"], t["hips"]) + Turned(ours[lower] - ours[upper], t[upper]) + Turned(ours[foot] - ours[lower], t[lower]);
+                    ankles[f].Y = height(Place(poses[f], foot).Y);
+                    // With both ends down the foot is flat, even if the original's skeleton says it tips a little.
+                    if (tip == null || Math.Min(heel.Rests[f], tip.Rests[f]) is not (> 0 and var flat)) continue;
+                    V along = Turned(ball, t[foot]);
+                    float forward = MathF.Sqrt(Math.Max(1e-8f, ball.LengthSquared() - ball.Y * ball.Y)), across = Flat(along).Length();
+                    if (across < .3f * forward) continue;
+                    var level = Quaternion.Slerp(Quaternion.Identity, Swing(along, Flat(along) * (forward / across) + new V(0, ball.Y, 0)), flat);
+                    t[foot] = Quaternion.Normalize(level * t[foot]);
+                    if (t.TryGetValue(toes, out var bent)) t[toes] = Quaternion.Normalize(level * bent);
                 }
+                var move = new V[count];
+                var share = new float[count];
+                void Hold(End? end, V arm, float stands)
+                {
+                    if (end == null) return;
+                    // How far this end has to be moved in each frame to be where it belongs.
+                    V[] at = [.. ankles.Select((a, f) => a + Turned(arm, turns[f][foot]))];
+                    var asked = new V[count];
+                    var weight = new float[count];
+                    for (int r = 0; r < end.Runs.Length; r++)
+                    {
+                        var (from, to) = end.Runs[r];
+                        var frames = Enumerable.Range(from, to - from + 1).ToArray();
+                        V[] theirs = [.. frames.Select(f => Turned(Flat(end.Path[f]), front) * scale)];
+                        V middle = theirs.Aggregate(V.Add) / theirs.Length;
+                        // A foot that creeps on purpose keeps creeping; one that only trembles stands still.
+                        bool still = theirs.All(p => V.Distance(p, middle) < .025f * ourLegs);
+                        V spot = frames.Select((f, i) => Flat(at[f]) - (still ? default : theirs[i])).Aggregate(V.Add) / frames.Length;
+                        V Wanted(int f) => (still ? spot : spot + theirs[f - from]) + new V(0, stands, 0);
+                        for (int f = Math.Max(0, from - 7); f <= Math.Min(count - 1, to + 7); f++)
+                        {
+                            float near = Math.Clamp(1 - Math.Max(0, Math.Max(from - f, f - to)) / 7f, 0, 1);
+                            near = near * near * (3 - 2 * near);
+                            if (near <= weight[f]) continue;
+                            weight[f] = near;
+                            // Away from the ground the correction itself fades, so the foot is never pulled back.
+                            int edge = Math.Clamp(f, from, to);
+                            asked[f] = Wanted(edge) - at[edge];
+                        }
+                    }
+                    for (int f = 0; f < count; f++) { move[f] += asked[f] * weight[f]; share[f] += weight[f]; }
+                }
+                Hold(heel, default, ours[foot].Y);
+                Hold(tip, ball, ours[foot].Y + ball.Y);
+                var goal = goals[s] = new V[count];
+                for (int f = 0; f < count; f++) goal[f] = ankles[f] + move[f] / Math.Max(1, share[f]);
             }
-            // Where a leg cannot reach, the hips come down a little, and do so smoothly.
+
+            // How far the leg stretched before the feet were held. The hips come down so
+            // that it hardly stretches more, and it never snaps straight.
+            float Before(string s, int f) => (Turned(ours[s + "LowerLeg"] - ours[s + "UpperLeg"], turns[f][s + "UpperLeg"]) + Turned(ours[s + "Foot"] - ours[s + "LowerLeg"], turns[f][s + "LowerLeg"])).Length();
+            V Hip(string s, int f) => hips[f] + Turned(ours[s + "UpperLeg"] - ours["hips"], turns[f]["hips"]);
             var drop = new float[count];
             for (int f = 0; f < count; f++)
                 foreach (string s in Sides)
                 {
-                    float reach = Reach(s) * .9997f;
-                    V away = hips[f] + Turned(ours[s + "UpperLeg"] - ours["hips"], turns[f]["hips"]) - goals[s][f];
+                    float reach = Math.Max(Before(s, f), Math.Min(Before(s, f) + .012f * Reach(s), Reach(s) * .985f));
+                    V away = Hip(s, f) - goals[s][f];
                     float flat = Flat(away).Length();
                     if (away.Length() > reach && flat < reach && away.Y > 0)
-                        drop[f] = Math.Max(drop[f], Math.Min(away.Y - MathF.Sqrt(reach * reach - flat * flat), .12f * ourLegs));
+                        drop[f] = Math.Max(drop[f], Math.Min(away.Y - MathF.Sqrt(reach * reach - flat * flat), .08f * ourLegs));
                 }
+            // The hips come down smoothly, starting before the leg runs out.
             for (int f = 0; f < count; f++)
             {
                 float most = 0, sum = 0;
@@ -462,13 +537,18 @@ public static class MotionRetarget
                     float w = 5 - Math.Abs(k);
                     most += near * w; sum += w;
                 }
-                hips[f].Y -= Math.Max(0, most / sum);
+                hips[f].Y -= most / sum;
             }
             for (int f = 0; f < count; f++)
-                foreach (string s in Sides) Bend(s, turns[f], hips[f], goals[s][f]);
+                foreach (string s in Sides)
+                {
+                    V hip = Hip(s, f), line = goals[s][f] - hip;
+                    float full = Reach(s) * .9999f, easy = Math.Min(full, Math.Max(Before(s, f), .96f * full)), d = line.Length();
+                    if (d > easy) line *= (full - easy < 1e-5f ? full : easy + (full - easy) * (1 - MathF.Exp((easy - d) / (full - easy)))) / d;
+                    Bend(s, turns[f], hips[f], hip + line);
+                }
         }
         float ourLegs => Reach("left");
-        float ourScale => ourLegs / .85f;
         float Reach(string s) => (ours[s + "LowerLeg"] - ours[s + "UpperLeg"]).Length() + (ours[s + "Foot"] - ours[s + "LowerLeg"]).Length();
 
         // Turns the thigh and shin so the ankle lands on its goal, with the knee bending the way it did.
@@ -495,6 +575,68 @@ public static class MotionRetarget
             V newKnee = axis * along + V.Normalize(bend) * MathF.Sqrt(Math.Max(0, a * a - along * along));
             t[upper] = Quaternion.Normalize(Swing(knee, newKnee) * t[upper]);
             t[lower] = Quaternion.Normalize(Swing(Turned(foot, t[lower]), axis * d - newKnee) * t[lower]);
+        }
+
+        // Someone lying or sitting on the ground rests on their body, not their feet, and bodies are
+        // not as thick as each other. There the character is moved so its own skin meets the ground.
+        void RestOnGround(Placed[][] poses, Dictionary<string, Quaternion>[] turns, V[] hips, float theirLeg, float floor)
+        {
+            int count = poses.Length;
+            var low = new float[count];
+            for (int f = 0; f < count; f++)
+            {
+                float high = (Place(poses[f], "hips").Y - floor) / theirLeg;
+                float near = Math.Clamp((.6f - high) / .25f, 0, 1);
+                // Crouching with the back upright still rests on the feet.
+                float upright = Turned(V.UnitY, Moved(poses[f], theirs["hips"])).Y;
+                float lying = Math.Max(Math.Clamp((.7f - upright) / .3f, 0, 1), Math.Clamp((.3f - high) / .1f, 0, 1));
+                low[f] = near * lying;
+            }
+            if (low.All(w => w == 0)) return;
+            var keys = Record(turns, hips);
+            var stand = new Scene
+            {
+                Model = scene.Model, Recipe = scene.Recipe, Design = scene.Design, Props = scene.Props, Joints = scene.Joints
+            };
+            // Hair, tails and skirts give way, so only skin that follows the body counts.
+            var firm = rig.Bones.Select(b => MotionNames.Ours.Contains(b.Name)).ToArray();
+            var lift = new float[count];
+            try
+            {
+                float Lowest(int f)
+                {
+                    stand.Values = scene.Values.Where(v => !Scene.Animated(v.Key) && !v.Key.StartsWith("s/root/")).Concat(keys[f]).ToDictionary();
+                    foreach (char axis in "xyz") { stand.Values.Remove("r/root/" + axis); stand.Values.Remove("t/root/" + axis); }
+                    rig.Update(stand);
+                    float least = float.MaxValue;
+                    foreach (var part in rig.Parts)
+                    {
+                        if (part.Name.StartsWith("hair", StringComparison.OrdinalIgnoreCase) || part.Name.StartsWith("bottom", StringComparison.OrdinalIgnoreCase)) continue;
+                        for (int i = 0; i < part.World.Length; i++)
+                        {
+                            if (part.World[i].Y >= least) continue;
+                            float held = 0;
+                            for (int k = i * 4; k < i * 4 + 4; k++) if (firm[part.Bones[k]]) held += part.Weights[k];
+                            if (held > .9f) least = part.World[i].Y;
+                        }
+                    }
+                    foreach (var p in scene.Props.Where(p => p.Skin != null))
+                        if (rig.Posed.TryGetValue(p.Id, out var points)) least = Math.Min(least, points.Min(v => v.Y));
+                    return least == float.MaxValue ? 0 : least;
+                }
+                // Drawing the whole character is slow, so every fourth frame is measured.
+                const int step = 4;
+                var known = new Dictionary<int, float>();
+                float At(int f) => known.TryGetValue(f, out float v) ? v : known[f] = Lowest(f);
+                for (int f = 0; f < count; f++)
+                {
+                    if (low[f] == 0) continue;
+                    int a = f / step * step, b = Math.Min(a + step, count - 1);
+                    lift[f] = -float.Lerp(At(a), At(b), b > a ? (f - a) / (float)(b - a) : 0) * low[f];
+                }
+            }
+            finally { rig.Update(scene); }
+            for (int f = 0; f < count; f++) hips[f].Y += lift[f];
         }
 
         // ---- Into keys ----------------------------------------------------------------------
