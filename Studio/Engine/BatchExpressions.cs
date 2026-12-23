@@ -58,7 +58,7 @@ public sealed partial class Session
                 const string usage = "expression push Smirk leftMouthCorner 0.003 0.006 0 0.02   (a part of the face or x y z, then the move, then the radius, all in metres; end with mirror, together, or only brows)";
                 var (e, fix) = Sculpted(w, usage); int i = 3;
                 Rig.Update(Scene); var brush = new FaceBrush(Rig, e, fix);
-                V at = Spot(brush, w, ref i, usage);
+                V at = FaceSpot(brush, w, ref i, usage);
                 if (w.Length < i + 4) throw Problem("Write it like this: " + usage);
                 V by = new(Number(w[i]), Number(w[i + 1]), Number(w[i + 2]));
                 if (by.Length() > .1f) throw Problem("Push up to 0.1 metres at a time. A face is about 0.2 metres tall.");
@@ -73,7 +73,7 @@ public sealed partial class Session
                 string usage = $"expression {verb} Smirk leftMouthCorner 0.02   (a part of the face or x y z, then the radius in metres; then a strength such as 80% and mirror, together, or only brows)";
                 var (e, fix) = Sculpted(w, usage); int i = 3;
                 Rig.Update(Scene); var brush = new FaceBrush(Rig, e, fix);
-                V at = Spot(brush, w, ref i, usage);
+                V at = FaceSpot(brush, w, ref i, usage);
                 var o = Touch(w, i, usage, verb == "erase" ? 1 : .5f);
                 var kind = verb switch { "smooth" => FaceBrushKind.Smooth, "inflate" => FaceBrushKind.Inflate, "deflate" => FaceBrushKind.Deflate, _ => FaceBrushKind.Erase };
                 var trial = e.Copy(e.Name); new FaceBrush(Rig, trial, fix).Dab(at, kind, o);
@@ -187,7 +187,7 @@ public sealed partial class Session
     }
     void Keep(OwnExpression e, bool fix) { if (fix && Scene.ShapeFixes?.Contains(e) != true) (Scene.ShapeFixes ??= []).Add(e); }
     void Tidy(OwnExpression e, bool fix) { if (fix && e.Sculpt == null) { Scene.ShapeFixes?.Remove(e); if (Scene.ShapeFixes?.Count == 0) Scene.ShapeFixes = null; } }
-    V Spot(FaceBrush brush, string[] w, ref int i, string usage)
+    V FaceSpot(FaceBrush brush, string[] w, ref int i, string usage)
     {
         if (w.Length <= i) throw Problem("Write it like this: " + usage);
         if (char.IsLetter(w[i][0]))
