@@ -4,7 +4,7 @@ public class HairFinishTests
 {
     static CharacterRecipe Recipe(int finish)
     {
-        var recipe = CharacterRecipe.Load(CharacterRecipe.FindPath("celeste-next"));
+        var recipe = CharacterRecipe.Load(CharacterRecipe.FindPath("celeste"));
         recipe.Hair.Finish = finish;
         return recipe;
     }
@@ -13,13 +13,11 @@ public class HairFinishTests
     [Fact]
     public void WithoutTheSettingHairIsTheFirstBuild()
     {
-        // Celeste is the same design without the setting.
-        var expected = CharacterBuilder.BuildByName("celeste");
+        // The first build has the chains its recipe asks for, and none of the finished hair's.
         var rig = CharacterBuilder.Build(Recipe(0));
-        Assert.Equal(Hair(expected).Indices, Hair(rig).Indices);
-        Assert.Equal(Hair(expected).Uv, Hair(rig).Uv);
-        Assert.Equal(Hair(expected).Pixels, Hair(rig).Pixels);
-        Assert.Equal(expected.Springs.Select(s => s.Name), rig.Springs.Select(s => s.Name));
+        Assert.False(HairFinish.Worn(rig));
+        Assert.True(HairFinish.Worn(CharacterBuilder.BuildByName("celeste")));
+        Assert.NotEqual(Hair(CharacterBuilder.BuildByName("celeste")).Indices.Length, Hair(rig).Indices.Length);
         Assert.Empty(HairFinish.Colliders(rig, BodyMetrics.Measure(rig)));
         Assert.False(HairFinish.Wanted(new HairSpec { Style = "ponytail", Finish = 1 }));
         Assert.False(HairFinish.Wanted(new HairSpec()));
@@ -69,7 +67,7 @@ public class HairFinishTests
     [Fact]
     public void FinishedHairKeepsTheSameHairstyle()
     {
-        var first = Hair(CharacterBuilder.BuildByName("celeste"));
+        var first = Hair(CharacterBuilder.Build(Recipe(0)));
         var rig = CharacterBuilder.Build(Recipe(1));
         var finished = Hair(rig);
         var m = BodyMetrics.Measure(rig);

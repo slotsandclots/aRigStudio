@@ -18,7 +18,7 @@ public class PortableDesignTests
             var first = editor.Rig.Parts.SelectMany(p => p.Vertices).ToArray();
             string firstProject = editor.Scene.Pack();
             Assert.DoesNotContain(folder.FullName, firstProject);
-            Assert.Equal(3, Scene.Read(firstProject).Format);
+            Assert.Equal(Scene.FinishFormat, Scene.Read(firstProject).Format);
             File.Copy(CharacterRecipe.FindPath("vesper"), path, true);
             editor.Run("recipe design.json");
             Assert.Equal("vesper", editor.Scene.Design!.Name);

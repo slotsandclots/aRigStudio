@@ -4,7 +4,7 @@ public class FemaleHeadTests
 {
     static CharacterRecipe Recipe(bool on)
     {
-        var recipe = CharacterRecipe.Load(CharacterRecipe.FindPath("celeste-next"));
+        var recipe = CharacterRecipe.Load(CharacterRecipe.FindPath("celeste"));
         recipe.Face.FemaleHead = on; recipe.Face.TidyFolds = false;
         return recipe;
     }
@@ -14,7 +14,8 @@ public class FemaleHeadTests
     public void WithoutTheSettingTheFaceIsUntouched()
     {
         Assert.False(new FaceSpec().FemaleHead);
-        // Celeste is the same design without the setting.
+        // Celeste keeps her own face.
+        Assert.False(CharacterRecipe.Load(CharacterRecipe.FindPath("celeste")).Face.FemaleHead);
         var expected = Part(CharacterBuilder.BuildByName("celeste"), "face_skin");
         var rig = CharacterBuilder.Build(Recipe(false));
         Assert.Equal(expected.Vertices, Part(rig, "face_skin").Vertices);

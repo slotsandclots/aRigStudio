@@ -228,6 +228,9 @@ internal static class HairFinish
             float at = Math.Clamp(s + .5f, 0, n);
             int k = Math.Min(n - 1, (int)at);
             float w = at - k;
+            // Hair on the crown lies on the head and never swings.
+            float crown = m.SkullCenter.Y + .5f * m.SkullRy;
+            if (k == 0) w *= 1 - Smooth((y - crown + .035f) / .034f);
             return (k == 0 ? head : chain.Bones[k - 1], 1 - w, chain.Bones[k], w);
         }
 
@@ -240,6 +243,8 @@ internal static class HairFinish
             int i = Math.Min(back.Length - 2, (int)at);
             float f = at - i;
             var a = AlongChain(back[i], p.Y); var b = AlongChain(back[i + 1], p.Y);
+            // Both chains start at the head, which should count once.
+            if (a.A == b.A) return new(a.A, a.Wa * (1 - f) + b.Wa * f, a.B, a.Wb * (1 - f), b.B, b.Wb * f);
             return new(a.A, a.Wa * (1 - f), a.B, a.Wb * (1 - f), b.A, b.Wa * f, b.B, b.Wb * f);
         }
 
@@ -420,9 +425,10 @@ internal static class HairFinish
                     var guide = SidePath(side, c, locks[c].Az, locks[c].Az, length * 1.12f, locks[c].Up);
                     float top = m.EyeY - .02f, low = sc.Y - length * 1.05f;
                     const int joints = 6;
+                    int used = c == 0 ? 5 : 6; // the front strand is shorter, and a sixth joint would move nothing
                     // The bones hang nearly straight down, so gravity leaves the strand the outward line it was drawn with.
                     V first = AtHeight(guide, top);
-                    var at = Enumerable.Range(0, joints).Select(k => { V p = AtHeight(guide, float.Lerp(top, low, k / (float)joints)); return V.Lerp(p, new V(first.X, p.Y, first.Z), .7f); }).ToArray();
+                    var at = Enumerable.Range(0, used).Select(k => { V p = AtHeight(guide, float.Lerp(top, low, k / (float)joints)); return V.Lerp(p, new V(first.X, p.Y, first.Z), .7f); }).ToArray();
                     chains[c] = AddChain($"hair_side_{tag}{(c == 0 ? "" : "2")}", at, .012f, 24, .35f, .60f);
                 }
                 for (int i = 0; i < locks.Length; i++)
