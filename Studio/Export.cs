@@ -259,7 +259,7 @@ public static partial class Export
         if (animations.Count > 0) g["animations"] = animations;
     }
 
-    static byte[] BuildProceduralOrGroupedGlb(Scene original, Rig rig, ExportProfile profile, bool groupMaterials)
+    static byte[] BuildProceduralOrGroupedGlb(Scene original, Rig rig, ExportProfile profile, bool groupMaterials, AvatarPaint? avatar = null)
     {
         var s = Scene.Read(original.Pack());
         s.PrepareExport();
@@ -400,7 +400,7 @@ public static partial class Export
         if (activeParts.Count > 0)
         {
             if (groupMaterials)
-                BuildGroupedPrimitives(s, rig, activeParts, morphCount, materials, accessors, bodyPrimitives, facePrimitives, bufDel, AddPngTexture, usedExtensions, animeLook);
+                BuildGroupedPrimitives(s, rig, activeParts, morphCount, materials, accessors, bodyPrimitives, facePrimitives, bufDel, AddPngTexture, usedExtensions, animeLook, avatar);
             else
                 BuildIndividualPrimitives(s, rig, activeParts, morphCount, materials, accessors, bodyPrimitives, facePrimitives, bufDel, AddPngTexture, usedExtensions);
         }
@@ -738,7 +738,8 @@ public static partial class Export
         BufferDelegate buf,
         Func<int[], int, int, bool, int> addPngTexture,
         HashSet<string> usedExtensions,
-        AnimeLook? animeLook)
+        AnimeLook? animeLook,
+        AvatarPaint? avatar)
     {
         // Bucket surfaces by (MaterialGroup, FinishBucket) so incompatible finishes NEVER cross-contaminate:
         // Glow (emissive > 0.25) is strictly isolated (e.g. halo / eye highlights never leak onto skin or ears),
@@ -784,7 +785,7 @@ public static partial class Export
         foreach (var (groupName, groupParts) in buckets)
         {
             // Pack all surfaces in this group into a single clean texture atlas and 1 material.
-            var (atlasPixels, atlasW, atlasH, remappedUvs, hasAlpha) = PackGroupAtlas(s, groupParts);
+            var (atlasPixels, atlasW, atlasH, remappedUvs, hasAlpha) = PackGroupAtlas(s, groupParts, avatar == null ? null : avatar.Lit);
             int texIdx = addPngTexture(atlasPixels, atlasW, atlasH, true);
 
             // Derive aggregate PBR + tactile finish properties for the group material.
@@ -867,6 +868,15 @@ public static partial class Export
                 Opacity = allBlend ? groupParts.Min(p => p.Style?.Opacity ?? 1f) : 1f
             };
             ApplyTactileMaterialExtensions(matObj, groupStyle, usedExtensions);
+            if (avatar != null)
+            {
+                // Same parts, same places on the sheet, in the colours of their shaded side.
+                var shaded = PackGroupAtlas(s, groupParts, avatar.Shaded);
+                var extras = (matObj["extras"] ??= new JsonObject());
+                extras["shadeTexture"] = addPngTexture(shaded.Pixels, shaded.W, shaded.H, true);
+                if (!allBlend && !groupName.EndsWith("_Glow", StringComparison.Ordinal) && (groupName == "Face_Skin" || !groupName.StartsWith("Face", StringComparison.Ordinal)))
+                    extras["shineTexture"] = addPngTexture(avatar.Shine(groupParts.MaxBy(p => p.Vertices.Length)!, s), AvatarPaint.ShineSize, AvatarPaint.ShineSize, true);
+            }
             if (animeLook != null) AnimeLook.Mark(matObj, animeLook.Row(groupParts[0]));
 
             int matIdx = materials.Count;
@@ -902,7 +912,7 @@ public static partial class Export
         public int X, Y;
     }
 
-    static (int[] Pixels, int W, int H, Vector2[][] RemappedUvs, bool HasAlpha) PackGroupAtlas(Scene s, List<Surface> groupParts)
+    static (int[] Pixels, int W, int H, Vector2[][] RemappedUvs, bool HasAlpha) PackGroupAtlas(Scene s, List<Surface> groupParts, Func<Surface, int[], int[]>? repaint = null)
     {
         const int MaxTileDim = 512;
         const int Gutter = 2;
@@ -910,7 +920,7 @@ public static partial class Export
         // Deduplicate source tiles across surfaces in the group.
         var tiles = new List<AtlasTile>();
         var partTileIndex = new int[groupParts.Count];
-        var texCache = new Dictionary<(int[]? Pixels, int Tint, byte Alpha), int>();
+        var texCache = new Dictionary<(int[]? Pixels, int Tint, byte Alpha, string Look), int>();
 
         for (int i = 0; i < groupParts.Count; i++)
         {
@@ -921,7 +931,8 @@ public static partial class Export
                 ? (byte)Math.Clamp((int)MathF.Round(style.Opacity * 255f), 0, 255)
                 : (byte)255;
 
-            var key = (p.Pixels, tint, opacityByte);
+            // Repainted parts share a tile only if the shading gives them the same colours.
+            var key = (p.Pixels, tint, opacityByte, repaint == null ? "" : Convert.ToHexString(AnimeLook.Encode(p)));
             if (!texCache.TryGetValue(key, out int tIdx))
             {
                 int[] tilePixels;
@@ -936,6 +947,7 @@ public static partial class Export
                     tilePixels = new int[tw * th];
                     Array.Fill(tilePixels, (opacityByte << 24) | (tint & 0xffffff));
                 }
+                if (repaint != null) tilePixels = repaint(p, tilePixels);
                 tIdx = tiles.Count;
                 tiles.Add(new AtlasTile { Pixels = tilePixels, W = tw, H = th });
                 texCache[key] = tIdx;

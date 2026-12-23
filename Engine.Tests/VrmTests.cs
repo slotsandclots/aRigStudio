@@ -56,6 +56,57 @@ public class VrmTests
         Assert.Contains(g["nodes"]!.AsArray(), n => n!["name"]?.ToString().StartsWith("hair_side_L") == true);
     }
 
+    // The avatar's colours are painted by the editor's own shader (AvatarPaint.cs).
+    [Theory]
+    [InlineData("celeste")]
+    [InlineData("nyx")]
+    public void AvatarKeepsTheEditorsShading(string name)
+    {
+        var g = Open(name);
+        int textures = g["textures"]!.AsArray().Count;
+        var made = g["extensions"]!["VRM"]!["materialProperties"]!.AsArray();
+        Assert.Equal(g["materials"]!.AsArray().Count, made.Count);
+        foreach (var m in made)
+        {
+            var pictures = m!["textureProperties"]!;
+            Assert.All(pictures.AsObject(), p => Assert.InRange((int)p.Value!, 0, textures - 1));
+            Assert.NotEqual((int)pictures["_MainTex"]!, (int)pictures["_ShadeTexture"]!);
+            Assert.InRange((float)m["floatProperties"]!["_ShadeToony"]!, 0, 1);
+        }
+        // The band of light on hair is a reflection picture.
+        Assert.NotNull(made.Single(m => m!["name"]!.ToString() == "Hair")!["textureProperties"]!["_SphereAdd"]);
+        Assert.Null(made.Single(m => m!["name"]!.ToString() == "Face")!["textureProperties"]!["_SphereAdd"]);
+        Assert.All(g["materials"]!.AsArray(), m => Assert.Null(m!["extras"]));
+    }
+
+    [Fact]
+    public void AvatarShadeIsDarkerAndHairShineSitsInABand()
+    {
+        var rig = CharacterBuilder.BuildByName("celeste");
+        var scene = new Scene { Model = "Empty", Recipe = "celeste" };
+        var paint = new AvatarPaint(null);
+        var skin = rig.Parts.Single(p => p.Name == "skin_body");
+        int tone = unchecked((int)0x80ffe5d9), lit = paint.Lit(skin, [tone])[0], shade = paint.Shaded(skin, [tone])[0];
+        Assert.Equal(0x80, lit >>> 24);
+        for (int s = 0; s < 24; s += 8) Assert.True((lit >> s & 255) > (shade >> s & 255) + 10);
+
+        int size = AvatarPaint.ShineSize;
+        var ball = paint.Shine(rig.Parts.Single(p => p.Name == "hair"), scene);
+        int Row(int y) => Enumerable.Range(size / 3, size / 3).Sum(x => ball[y * size + x] >> 8 & 255);
+        int band = Enumerable.Range(0, size).MaxBy(Row);
+        Assert.InRange(band, size / 4, size * 2 / 5); // Above the middle: normals leaning up by about a third.
+        Assert.True(Row(band) > Row(size * 3 / 4) + size);
+
+        // The step from shade to light sits where the editor has it, in both looks.
+        foreach (var look in new[] { RenderLook.Anime, RenderLook.Soft })
+        {
+            var (shift, toony) = new AvatarPaint(new() { Look = look }).Step(skin: false, hair: false);
+            Assert.InRange(toony, 0, 1);
+            float end = shift + (1 - toony) * (1 - shift);
+            Assert.Equal(look == RenderLook.Soft ? .56f : .045f, end, 3);
+        }
+    }
+
     [Fact]
     public void FaceResetReturnsToTheCharactersOwnFace()
     {

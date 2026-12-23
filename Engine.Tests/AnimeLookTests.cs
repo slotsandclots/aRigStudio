@@ -116,7 +116,8 @@ public class AnimeLookTests
         Assert.Equal(ink, done[20 * 40 + 20]);
         Assert.All(done.Where((_, i) => i != 20 * 40 + 20), p => Assert.Equal(ink & 0xffffff, p));
         Assert.Equal(clear, picture[0]);
-        Assert.Same(picture, Png.Bleed(picture = [ink, ink], 2, 1));
+        int[] full = [ink, ink];
+        Assert.Same(full, Png.Bleed(full, 2, 1));
     }
 
     // The shader in GameKits is a copy of AnimeShader.ShadePixel in another language, which this

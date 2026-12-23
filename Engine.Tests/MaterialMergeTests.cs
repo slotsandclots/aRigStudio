@@ -126,8 +126,13 @@ public class MaterialMergeTests
         foreach (var c in after)
         {
             // Pixels are copied, not resized, so only rounding separates the two: 2 steps out of 255.
-            bool Close((V at, float r, float g, float b, float a) o) =>
-                Math.Abs(o.r - c.r) < 2 && Math.Abs(o.g - c.g) < 2 && Math.Abs(o.b - c.b) < 2 && Math.Abs(o.a - c.a) < 2;
+            // Merging also recolours fully clear pixels on purpose (Png.Bleed), which can shift the
+            // hidden colour at a faint edge, so a difference counts by how much of it shows.
+            bool Close((V at, float r, float g, float b, float a) o)
+            {
+                float shows = Math.Max(o.a, c.a) / 255;
+                return Math.Abs(o.a - c.a) < 2 && shows * Math.Max(Math.Abs(o.r - c.r), Math.Max(Math.Abs(o.g - c.g), Math.Abs(o.b - c.b))) < 2;
+            }
             Assert.True(known.Contains(c.at), "A point moved or appeared");
             if (!known[c.at].Any(Close)) { off++; examples.Add($"{c.at} now {c.r:F2},{c.g:F2},{c.b:F2},{c.a:F2} was {string.Join("|", known[c.at].Select(o => $"{o.r:F2},{o.g:F2},{o.b:F2},{o.a:F2}"))}"); }
         }
