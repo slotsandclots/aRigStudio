@@ -172,6 +172,7 @@ public static partial class Export
             Moves(i, "translation", Position);
             Moves(i, "rotation", Rotation);
         }
+        AddOwnTargets(g, rig, moves => Buffer(moves, "VEC3", 5126, 0, XYZ(moves.Aggregate(V.Min)), XYZ(moves.Aggregate(V.Max))));
         if (rig.Expressions.Length > 0)
         {
             var (morphMesh, morphNode) = FindMorphTargetMeshAndNode(g, rig.Base.Count);

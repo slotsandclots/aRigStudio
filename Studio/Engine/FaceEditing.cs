@@ -40,6 +40,7 @@ public sealed partial class Rig
     internal void ShapeDesignFace(FaceSpec face)
     {
         if (!Procedural) throw new InvalidOperationException("Select a recipe character first.");
+        ForgetOwnExpressions();
         neutralFace ??= Parts.Where(p => p.MaterialGroup == "Face" && p.Name is not ("face_eye_iris" or "face_eye_highlight"))
             .Select(p => new FaceSource(p)).ToArray();
         foreach (var source in neutralFace) source.Restore();
