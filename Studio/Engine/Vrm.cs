@@ -237,13 +237,14 @@ public static partial class Export
             // Loose hair hangs from the head whichever way it tips. Bunches keep more of
             // their styled arch, so they get less weight.
             bool hangs = hair && (chain.Name.StartsWith("hair", StringComparison.OrdinalIgnoreCase) || chain.Name.StartsWith("pony", StringComparison.OrdinalIgnoreCase));
+            var hold = HairFinish.Hold(rig, chain.Name);
             groups.Add(J(new
             {
                 comment = chain.Name,
                 // Our stiffness is a share from 0 to 1; VRM's pulls harder as it grows, up to 4.
                 // Wings are light enough to show every movement of the body.
-                stiffiness = chain.Stiffness * (soft ? 3f : hangs ? .8f : chain.Name.StartsWith("wing_") ? .9f : 2f),
-                gravityPower = soft ? 0 : chain.Gravity * (hangs ? 2.2f : .15f),
+                stiffiness = hold?.Stiff ?? chain.Stiffness * (soft ? 3f : hangs ? .8f : chain.Name.StartsWith("wing_") ? .9f : 2f),
+                gravityPower = hold?.Weight ?? (soft ? 0 : chain.Gravity * (hangs ? 2.2f : .15f)),
                 gravityDir = new { x = 0, y = -1, z = 0 },
                 dragForce = Math.Clamp(chain.Drag + .1f, 0, 1),
                 center = -1,
