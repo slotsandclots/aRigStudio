@@ -645,6 +645,9 @@ internal static class HairFinish
             // Their middles lie deep in the chest, so a lock that swings in is always sent forward.
             yield return new() { Bone = bone, Offset = new(-side * .022f, .052f, -.094f), Radius = .076f };
             yield return new() { Bone = bone, Offset = new V(side * m.ShoulderX, m.ArmY + .004f, m.Bone("leftUpperArm").Z) - at, Radius = .040f };
+            // The slope from the neck to the shoulder, and the front of the shoulder, for when the head tips to one side.
+            yield return new() { Bone = bone, Offset = new V(side * m.ShoulderX * .62f, m.ArmY + .010f, m.Bone("leftUpperArm").Z + .004f) - at, Radius = .050f };
+            yield return new() { Bone = bone, Offset = new V(side * m.ShoulderX * .74f, m.ArmY - .035f, m.Bone("leftUpperArm").Z + .010f) - at, Radius = .058f };
             yield return new() { Bone = bone, Offset = new V(side * .035f, m.UpperChestY + .070f, -.006f) - at, Radius = .062f };
         }
     }

@@ -105,7 +105,7 @@ public static partial class Export
                     otherPermissionUrl = "", licenseName = "Redistribution_Prohibited", otherLicenseUrl = ""
                 }),
                 ["humanoid"] = VrmHumanoid(rig, Node),
-                ["firstPerson"] = VrmLook(meshes.Count, Node("head")),
+                ["firstPerson"] = VrmLook(meshes.Count, Node("head"), rig.Parts.Any(p => p.Name == "face_skin" && p.Style?.QuietFolds == true)),
                 ["blendShapeMaster"] = new JsonObject { ["blendShapeGroups"] = VrmClips(names, face) },
                 ["secondaryAnimation"] = VrmSprings(s, rig, Node),
                 ["materialProperties"] = VrmMaterials(g, rig, thin)
@@ -179,7 +179,7 @@ public static partial class Export
     static bool VrmBone(string name) =>
         ExportProfiles.Unity.Bones.ContainsKey(name) && name != "root";
 
-    static JsonObject VrmLook(int meshCount, int head)
+    static JsonObject VrmLook(int meshCount, int head, bool drawnFace)
     {
         static JsonNode Map(float degrees) => J(new { curve = new[] { 0, 0, 0, 1, 1, 1, 1, 0 }, xRange = 90, yRange = degrees });
         return new()
@@ -189,7 +189,8 @@ public static partial class Export
             ["meshAnnotations"] = J(Enumerable.Range(0, meshCount).Select(i => new { mesh = i, firstPersonFlag = "Auto" })),
             ["lookAtTypeName"] = "Bone",
             // The turns the CC0 base was made with: further than this the iris leaves the eye.
-            ["lookAtHorizontalInner"] = Map(8), ["lookAtHorizontalOuter"] = Map(12), ["lookAtVerticalDown"] = Map(10), ["lookAtVerticalUp"] = Map(10)
+            // The new face has a larger iris, which the lids would cut sooner.
+            ["lookAtHorizontalInner"] = Map(drawnFace ? 5.5f : 8), ["lookAtHorizontalOuter"] = Map(drawnFace ? 10 : 12), ["lookAtVerticalDown"] = Map(drawnFace ? 6 : 10), ["lookAtVerticalUp"] = Map(drawnFace ? 8 : 10)
         };
     }
 
