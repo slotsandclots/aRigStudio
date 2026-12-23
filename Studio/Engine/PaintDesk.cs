@@ -59,7 +59,8 @@ static class PaintDesk
         var look = PaintUnwrap.Look(made);
         var paint = new SurfacePaint { Surface = surface };
         bool plain = made.Pixels == null;
-        if (look.Poor || look.Repeats || plain && look.Shared > .03f)
+        // Drawn strands share one picture on purpose: paint on it shows on every strand and stays when strands change.
+        if (look.Poor || !DrawnHairBuilder.Owns(surface) && (look.Repeats || plain && look.Shared > .03f))
         {
             int size = plain ? PaintUnwrap.SizeFor(made) : Math.Max(1024, PaintUnwrap.SizeFor(made));
             if (PaintUnwrap.Build(made, size) is { } layout) { paint.Unwrap = layout.Pack(); paint.W = paint.H = size; return paint; }

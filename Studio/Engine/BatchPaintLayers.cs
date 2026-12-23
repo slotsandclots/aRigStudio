@@ -430,7 +430,7 @@ public sealed partial class Session
         {
             var paint = Scene.PaintOn(part.Name); var made = Rig.AsMade(part); var look = PaintUnwrap.Look(made);
             Say($"{part.Name}: " + (paint != null ? $"{Several(paint.Layers.Count, "layer")}, {paint.W} x {paint.H} pixels" : made.Pixels != null ? $"own picture, {made.W} x {made.H} pixels" : "plain colour") +
-                (paint?.Unwrap != null ? ", laid out so nothing repeats" : look.Missing ? ", gets a flat layout when painted" : look.Repeats ? paint == null ? ", parts share pixels, so it gets a new flat layout when painted" : ", parts share pixels, so paint repeats" : "") + ".");
+                (paint?.Unwrap != null ? ", laid out so nothing repeats" : look.Missing ? ", gets a flat layout when painted" : look.Repeats ? paint == null && !DrawnHairBuilder.Owns(part.Name) ? ", parts share pixels, so it gets a new flat layout when painted" : ", parts share pixels, so paint repeats" : "") + ".");
         }
     }
     void ListLayers(string? surface)

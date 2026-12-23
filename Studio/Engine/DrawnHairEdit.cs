@@ -27,7 +27,7 @@ public static class HairEdit
         next?.Check();
         if (next is { Empty: true }) next = null;
         var now = scene.Design!.DrawnHair;
-        var bones = Names(rig);
+        var bones = Places(rig);
         bool full = (now?.HideFringe ?? false) != (next?.HideFringe ?? false) || (now?.HideSides ?? false) != (next?.HideSides ?? false) || (now?.HideBack ?? false) != (next?.HideBack ?? false);
         if (full)
         {
@@ -56,9 +56,10 @@ public static class HairEdit
         DrawnHairBuilder.Rebuild(rig, scene.Design!);
         rig.UpdateDrawnHair(scene);
     }
-    internal static HashSet<string> Names(Rig rig) => rig.Base.Select(b => b.Name).ToHashSet();
+    // Every bone with its place at rest.
+    internal static Dictionary<string, V> Places(Rig rig) => rig.Base.ToDictionary(b => b.Name, b => rig.Rest[b.Name]);
     // Before is the bones there were when the drag began.
-    internal static void Finish(Scene scene, Rig rig, HashSet<string> before)
+    internal static void Finish(Scene scene, Rig rig, Dictionary<string, V> before)
     {
         DrawnHairBuilder.Rebuild(rig, scene.Design!);
         Tidy(scene, rig, before);
@@ -83,21 +84,68 @@ public static class HairEdit
     }
 
     // The project names chains and bones of its own accord. Those have to match the ones there are.
-    static void Tidy(Scene scene, Rig rig, HashSet<string> before)
+    static void Tidy(Scene scene, Rig rig, Dictionary<string, V> before)
     {
-        var bones = Names(rig);
+        var bones = Places(rig);
         if (scene.Springs != null)
         {
             var known = rig.Springs.Select(c => c.Name).ToHashSet();
             var own = scene.Joints.Select(j => j.Name).ToHashSet();
-            scene.Springs = [.. rig.Springs, .. scene.Springs.Where(c => !known.Contains(c.Name) && !DrawnHairBuilder.OwnsChain(c) && c.Bones.All(b => bones.Contains(b) || own.Contains(b)))];
+            scene.Springs = [.. rig.Springs, .. scene.Springs.Where(c => !known.Contains(c.Name) && !DrawnHairBuilder.OwnsChain(c) && c.Bones.All(b => bones.ContainsKey(b) || own.Contains(b)))];
         }
-        var gone = before.Where(b => !bones.Contains(b)).ToHashSet();
+        var gone = before.Keys.Where(b => !bones.ContainsKey(b)).ToHashSet();
         if (gone.Count == 0) return;
         bool Lost(string key) => key.Length > 2 && key[1] == '/' && key.IndexOf('/', 2) is > 2 and var end && gone.Contains(key[2..end]);
         foreach (var pose in scene.AllPoses())
             foreach (string key in pose.Keys.Where(Lost).ToArray()) pose.Remove(key);
         if (scene.PhysicsOwned is { } owned && owned.RemoveWhere(gone.Contains) > 0 && owned.Count == 0) scene.PhysicsOwned = null;
+        Rehang(scene, bones, before, gone);
+    }
+
+    // Objects, joints and bound meshes that followed a strand which is gone hold on to the head instead,
+    // where they were with the character at rest. Left as they are, the project could not be opened again.
+    static void Rehang(Scene scene, Dictionary<string, V> bones, Dictionary<string, V> before, HashSet<string> gone)
+    {
+        V head = bones["head"];
+        for (int i = 0; i < scene.Joints.Count; i++)
+            if (gone.Contains(scene.Joints[i].Parent))
+                scene.Joints[i] = scene.Joints[i] with { Parent = "head", Offset = scene.Joints[i].Offset + before[scene.Joints[i].Parent] - head };
+        foreach (var p in scene.Props)
+        {
+            if (gone.Contains(p.Parent))
+            {
+                V shift = before[p.Parent] - head;
+                p.Parent = "head";
+                foreach (var pose in scene.AllPoses())
+                    for (int i = 0; i < 3; i++)
+                    {
+                        string key = $"t/{p.Id}/{"xyz"[i]}";
+                        // A pose without the key takes the place set outside the keys.
+                        if (pose == scene.Values || pose.ContainsKey(key)) pose[key] = pose.GetValueOrDefault(key) + shift[i];
+                    }
+            }
+            if (p.Skin is not { } skin || !skin.Names.Any(gone.Contains)) continue;
+            int at = Array.IndexOf(skin.Names, "head");
+            if (at < 0)
+            {
+                at = skin.Names.Length;
+                skin.Names = [.. skin.Names, "head"];
+                skin.Inverse = [.. skin.Inverse, M.CreateTranslation(-head)];
+            }
+            var lost = skin.Names.Select(gone.Contains).ToArray();
+            for (int i = 0; i < skin.Weights.Count; i++)
+            {
+                if (!skin.Weights[i].Shares().Any(s => s.Weight > 0 && lost[s.Joint])) continue;
+                var mix = new Dictionary<int, float>();
+                foreach (var (joint, share) in skin.Weights[i].ToMix())
+                {
+                    int to = lost[joint] ? at : joint;
+                    mix[to] = mix.GetValueOrDefault(to) + share;
+                }
+                skin.Weights[i] = Influence.From(mix);
+            }
+            foreach (string name in skin.Names.Where(gone.Contains).ToArray()) skin.Forget(name);
+        }
     }
 
     // Straightens the swing of one group in the current pose, so that hair is drawn and dragged where it is seen.

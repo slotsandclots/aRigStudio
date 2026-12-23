@@ -396,6 +396,8 @@ A place is where you look from and two numbers in metres: `front`, `back`, `left
 | `layer detail outfit_bodysuit 2048` | Sets how many pixels the longer side has: 256, 512, 1024 or 2048. |
 | `layer unwrap hair off` | Goes back to the layout the surface was made with, where parts that share pixels repeat the paint. `on` gives every place its own pixels. |
 
+Drawn hair (`hair_drawn`) is painted like the texture of one strand: the paint shows on every strand of that colour and stays when you change them. `layer unwrap hair_drawn on` lets you paint one place at a time instead, but then those layers fit only the strands as they are.
+
 Changing the shape of a character after painting, such as its hair length in a design, can rebuild a surface. If its layers no longer fit they are kept but not shown, and `layer list` says so. See [the example](examples/painted-layers.txt).
 
 ### Save and look

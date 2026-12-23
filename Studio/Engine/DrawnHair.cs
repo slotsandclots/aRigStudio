@@ -370,6 +370,7 @@ public static class DrawnHairBuilder
         if (rig.HairBody is not { } m) throw new InvalidOperationException("Start with a recipe character before drawing hair.");
         recipe.DrawnHair?.Check();
         var old = rig.Parts.Where(p => Owns(p.Name)).ToDictionary(p => p.Name);
+        foreach (var part in old.Values) rig.BeforeReshape(part);
         rig.Parts.RemoveAll(p => Owns(p.Name));
         rig.Springs.RemoveAll(OwnsChain);
         foreach (var b in rig.Base.Where(b => Owns(b.Name))) { rig.Rest.Remove(b.Name); rig.World.Remove(b.Name); }
@@ -391,6 +392,7 @@ public static class DrawnHairBuilder
             s.Original = [.. s.Vertices]; s.OriginalNormals = [.. s.Normals];
             s.Torso = new float[s.Vertices.Length]; s.Seat = new float[s.Vertices.Length];
             s.Styled = false;
+            rig.AfterReshape(s);
         }
     }
 

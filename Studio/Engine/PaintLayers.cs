@@ -446,6 +446,22 @@ public sealed partial class Rig
         }
     }
 
+    // For whoever replaces the points of a surface and keeps the surface. Paint on the layout it was made with
+    // stays on. A layout of its own belongs to the old points, so that paint comes off until the next update.
+    internal void BeforeReshape(Surface part)
+    {
+        if (painted.TryGetValue(part, out var state) && state.Layout != null) { Unpaint(state); painted.Remove(part); }
+    }
+    internal void AfterReshape(Surface part)
+    {
+        if (!painted.TryGetValue(part, out var state)) return;
+        var made = state.Made;
+        made.Uv = part.Uv; made.Indices = part.Indices; made.Vertices = part.Vertices; made.Normals = part.Normals;
+        made.Original = part.Original; made.OriginalNormals = part.OriginalNormals; made.World = part.World; made.Directions = part.Directions;
+        made.Bones = part.Bones; made.Weights = part.Weights; made.Torso = part.Torso; made.Seat = part.Seat;
+        state.ForgetMap();
+    }
+
     static void Unpaint(PaintState state)
     {
         if (state.Layout != null) Reshape(state, null);

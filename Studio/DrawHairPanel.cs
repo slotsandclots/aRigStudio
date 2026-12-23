@@ -75,7 +75,7 @@ public partial class Editor
         var slider = new Slider { Minimum = low, Maximum = high, Value = value, IsMoveToPointEnabled = true, Margin = new(2, 0, 2, 2) };
         Inspector.Children.Add(dock); Inspector.Children.Add(slider);
         bool holding = false, remembered = false;
-        HashSet<string>? bones = null;
+        Dictionary<string, V>? bones = null;
         slider.PreviewMouseLeftButtonDown += (_, e) =>
         {
             if (e.ClickCount == 2) { slider.Value = reset; e.Handled = true; return; }
@@ -92,7 +92,7 @@ public partial class Editor
             if (!holding || !remembered)
             {
                 set((float)e.OldValue); Remember(); set((float)e.NewValue);
-                bones = HairEdit.Names(rig);
+                bones = HairEdit.Places(rig);
             }
             remembered = true;
             label.Text = show((float)slider.Value);
@@ -332,7 +332,7 @@ public partial class Editor
         int point = -1, dot = -1;
         bool brushing, changed;
         Vector2 start, last;
-        HashSet<string> bones = [];
+        Dictionary<string, V> bones = [];
 
         static Vector2 Flat(Point p) => new((float)p.X, (float)p.Y);
         static float Pressure(MouseEventArgs e, IInputElement view) => e.StylusDevice?.GetStylusPoints(view) is { Count: > 0 } points ? points[^1].PressureFactor : .5f;
@@ -387,7 +387,7 @@ public partial class Editor
         {
             if (changed) return;
             changed = true;
-            bones = HairEdit.Names(editor.rig);
+            bones = HairEdit.Places(editor.rig);
             editor.Remember();
             // A swing left from posing would bend the strand away from the pen.
             if (HairEdit.Rest(editor.scene, group.Id)) editor.rig.Update(editor.scene);

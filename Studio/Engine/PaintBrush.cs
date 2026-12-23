@@ -27,11 +27,12 @@ sealed class PaintMap
         for (int t = 0; t < Count; t++) Pixels(t, 0, (i, _, _, _) => { if (Owner[i] == 0) Owner[i] = t + 1; });
         var ring = new List<int>();
         for (int i = 0; i < Owner.Length; i++) if (Owner[i] > 0 && (Open(i, 1) || Open(i, -1) || Open(i, w) || Open(i, -w))) ring.Add(i);
+        int[] steps = [1, -1, w, -w];
         for (int round = 0; round < Pad && ring.Count > 0; round++)
         {
             var next = new List<int>();
             foreach (int i in ring)
-                foreach (int step in stackalloc[] { 1, -1, w, -w })
+                foreach (int step in steps)
                     if (Open(i, step)) { int t = Math.Abs(Owner[i]); Owner[i + step] = -t; edge[t - 1] = true; next.Add(i + step); }
             ring = next;
         }
