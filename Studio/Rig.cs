@@ -301,7 +301,7 @@ public sealed partial class Rig
         Style(s);
         foreach (var part in Parts)
         {
-            part.Tint = s.Colors.TryGetValue(part.Name, out var col) ? Convert.ToInt32(col, 16) : part.Color;
+            part.Tint = !IsPainted(part) && s.Colors.TryGetValue(part.Name, out var col) ? Convert.ToInt32(col, 16) : part.Color;
             part.Pose(matrices, face);
         }
     }
