@@ -25,12 +25,17 @@ FOR EACH CHARACTER
    Unreal suggests.
 2. In the Content Browser, click the character's Skeletal Mesh once, so that
    it is selected. It is the one with the pink line under its picture.
+   If there are more of them, or you gave the character objects that came in
+   as Static Meshes (light blue line), hold Ctrl and click those too. Unreal
+   5.8 and newer often splits a character like that. To get one mesh instead,
+   choose "Combine All That Use Same Skeleton" for Combine Skeletal Meshes in
+   the import window.
 3. Choose Tools > Execute Python Script (in some versions it is in the File
    menu) and pick apply_anime_look.py from this folder.
 4. Wait. The first time, Unreal has to prepare the new materials, which can
    take a few minutes. A message tells you when the script is done.
 
-Everything the script makes goes in one new folder next to the mesh, named
+Everything the script makes goes in a new folder next to each mesh, named
 after it, such as Mira_AnimeLook. On the mesh it changes only which materials
 it uses. No other character or material is touched.
 
@@ -55,7 +60,9 @@ This changes the rest of your level too. If you would rather keep Unreal's
 film look, skip this and raise Brightness a little (see below).
 
 Unreal also brightens dark scenes and darkens bright ones by itself. The
-script already keeps your character steady while that happens.
+script already keeps your character steady while that happens. If the
+background slowly turns too dark or too bright in close-ups, search for
+"Metering Mode" in the Post Process Volume and set it to Manual.
 
 
 SETTINGS YOU CAN CHANGE
@@ -93,7 +100,7 @@ apply_anime_look.py again.
 
 TAKING IT OFF AGAIN
 -------------------
-1. Select the character's Skeletal Mesh in the Content Browser.
+1. Select the same meshes in the Content Browser.
 2. Run remove_anime_look.py the same way. The character gets back the
    materials it had before.
 3. Delete the character's "_AnimeLook" folder if you do not need it any more.

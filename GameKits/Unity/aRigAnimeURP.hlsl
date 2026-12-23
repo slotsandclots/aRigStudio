@@ -7,6 +7,8 @@
 #define ARIG_NORMAL_TO_WORLD(n) TransformObjectToWorldNormal(n)
 #define ARIG_TO_CLIP(p) TransformWorldToHClip(p)
 #define ARIG_LIGHT_TO_DISPLAY(c) ARigToDisplay(c)
+#define ARIG_FOG(z) ComputeFogFactor(z)
+#define ARIG_MIX_FOG(color, fog) MixFog(color, fog)
 
 void ARigMainLight(float3 world, out float3 direction, out float3 color, out float shadow)
 {

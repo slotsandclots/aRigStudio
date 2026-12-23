@@ -1,6 +1,7 @@
 // Compares the game shader with the editor. See README.md.
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -54,4 +55,7 @@ samples.forEach((s, i) => {
   if (off > 1.5 && wrong++ < 5) console.log('Different:', JSON.stringify(s), 'shader gave', pixels.slice(i * 4, i * 4 + 3).map(v => (v * 255).toFixed(1)).join(' '))
 })
 console.log(`${samples.length} samples, ${wrong} more than 1.5 of 255 apart, largest difference ${worst.toFixed(2)} of 255`)
+// The test suite cannot run the shader, so it checks that this is the version that passed here.
+const text = readFileSync(join(root, 'GameKits/Shared/aRigAnime.hlsl'), 'utf8').replaceAll('\r', '')
+if (!wrong) writeFileSync(join(root, 'Engine.Tests/Fixtures/anime-look-checked.txt'), createHash('sha256').update(text).digest('hex') + '\n')
 process.exit(wrong ? 1 : 0)

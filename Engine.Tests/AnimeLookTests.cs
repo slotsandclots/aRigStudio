@@ -101,6 +101,10 @@ public class AnimeLookTests
             AnimeLook.WriteKit(Path.Combine(folder, "a.glb"), profile, rig);
             Assert.Contains("ARigShade", File.ReadAllText(shader));
             Assert.Equal("mine", File.ReadAllText(shader + ".bak"));
+            File.WriteAllText(shader, "mine again");
+            AnimeLook.WriteKit(Path.Combine(folder, "a.glb"), profile, rig);
+            Assert.Equal("mine", File.ReadAllText(shader + ".bak"));
+            Assert.Equal("mine again", File.ReadAllText(shader + ".bak2"));
         }
         finally { Directory.Delete(folder, true); }
     }
@@ -139,6 +143,46 @@ public class AnimeLookTests
             for (int shift = 0; shift < 24; shift += 8) if (Math.Abs((want >> shift & 255) - (got >> shift & 255)) > 1) { wrong++; break; }
         }
         Assert.True(wrong == 0, wrong + " of " + kept.Count + " samples changed. See the note above this test.");
+    }
+
+    [Fact]
+    public void TheGameShaderIsTheOneThatWasChecked()
+    {
+        string text = System.Text.Encoding.UTF8.GetString(AnimeLook.KitFiles(ExportProfiles.Unity).Single(f => f.Name == "aRigAnime.hlsl").Bytes).Replace("\r", "");
+        string now = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
+        string kept = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "anime-look-checked.txt")).Trim();
+        Assert.True(now.Equals(kept, StringComparison.OrdinalIgnoreCase), "aRigAnime.hlsl changed since it was last compared with the editor. Run scripts/look-parity/check.mjs.");
+    }
+
+    // Two copies of the kit's script in one Unity project stop the whole project from compiling.
+    [Fact]
+    public void AUnityProjectKeepsOneKit()
+    {
+        string project = Path.Combine(Path.GetTempPath(), "arig-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var rig = new Rig("Mira");
+            string a = Path.Combine(project, "Assets", "A"), b = Path.Combine(project, "Assets", "B");
+            foreach (string d in new[] { a, b, Path.Combine(project, "ProjectSettings") }) Directory.CreateDirectory(d);
+            string first = AnimeLook.WriteKit(Path.Combine(a, "a.glb"), ExportProfiles.Unity, rig)!;
+            Assert.Equal(first, AnimeLook.WriteKit(Path.Combine(b, "b.glb"), ExportProfiles.Unity, rig));
+            Assert.Single(Directory.GetFiles(project, "aRigAnimeSetup.cs", SearchOption.AllDirectories));
+        }
+        finally { Directory.Delete(project, true); }
+    }
+
+    // The character is saved before the kit, so trouble with the kit is told, not thrown.
+    [Fact]
+    public void TroubleWithTheKitDoesNotFailTheExport()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "arig-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, AnimeLook.KitFolder(ExportProfiles.Unreal)), "in the way");
+            Assert.Contains("could not be written", AnimeLook.WriteKitAndTell(Path.Combine(folder, "a.glb"), ExportProfiles.Unreal, new Rig("Mira")));
+        }
+        finally { Directory.Delete(folder, true); }
     }
 
     static V Three(JsonNode n) => new((float)n[0]!, (float)n[1]!, (float)n[2]!);

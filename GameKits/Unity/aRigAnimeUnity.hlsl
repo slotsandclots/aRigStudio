@@ -30,6 +30,7 @@ struct ARigPoint
     nointerpolation float row : TEXCOORD1;
     float3 normal : TEXCOORD2;
     float3 world : TEXCOORD3;
+    float fog : TEXCOORD4;
     UNITY_VERTEX_OUTPUT_STEREO
 };
 
@@ -50,6 +51,18 @@ ARigPoint ARigVert(ARigVertex v)
     o.position = ARIG_TO_CLIP(o.world);
     o.uv = v.uv;
     o.row = _HasRows > 0.5 ? v.row.x : _Row;
+    o.fog = ARIG_FOG(o.position.z);
+    return o;
+}
+
+// Brows show through hair that is at most this far in front of them, in metres, as in the editor.
+static const float ARigHairReach = 0.095;
+
+ARigPoint ARigThroughHairVert(ARigVertex v)
+{
+    ARigPoint o = ARigVert(v);
+    float3 back = unity_OrthoParams.w > 0.5 ? float3(UNITY_MATRIX_V._m20, UNITY_MATRIX_V._m21, UNITY_MATRIX_V._m22) : normalize(_WorldSpaceCameraPos - o.world);
+    o.position = ARIG_TO_CLIP(o.world + back * ARigHairReach);
     return o;
 }
 
@@ -78,13 +91,13 @@ float4 ARigSurface(float2 uv)
     return float4(ARigToDisplay(c.rgb), c.a);
 }
 
-float4 ARigFinish(float3 display, float alpha, ARigStyle mat)
+float4 ARigFinish(float3 display, float alpha, ARigStyle mat, float fog)
 {
     display *= _Brightness.rgb;
     #ifdef UNITY_COLORSPACE_GAMMA
-    return float4(display, _Opaque > 0.5 ? alpha : ARigOpacity(alpha, display, mat, false));
+    return float4(ARIG_MIX_FOG(display, fog), _Opaque > 0.5 ? alpha : ARigOpacity(alpha, display, mat, false));
     #else
-    return float4(ARigToLinear(display), _Opaque > 0.5 ? alpha : ARigOpacity(alpha, display, mat, true));
+    return float4(ARIG_MIX_FOG(ARigToLinear(display), fog), _Opaque > 0.5 ? alpha : ARigOpacity(alpha, display, mat, true));
     #endif
 }
 
@@ -92,6 +105,7 @@ float3 ARigToView(float3 world) { return normalize(mul((float3x3)UNITY_MATRIX_V,
 
 float4 ARigLit(ARigPoint i, bool front, out ARigStyle mat, out float3 n)
 {
+    UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
     float4 surface = ARigSurface(i.uv);
     mat = ARigRow(i.row);
     n = ARigToView(front ? i.normal : -i.normal);
@@ -117,7 +131,7 @@ float4 ARigFrag(ARigPoint i, bool front : SV_IsFrontFace) : SV_Target
 {
     ARigStyle mat; float3 n;
     float4 c = ARigLit(i, front, mat, n);
-    return ARigFinish(c.rgb, c.a, mat);
+    return ARigFinish(c.rgb, c.a, mat, i.fog);
 }
 
 // Brows and lashes, drawn once more and fainter where hair covers them.
@@ -126,14 +140,14 @@ float4 ARigThroughHairFrag(ARigPoint i, bool front : SV_IsFrontFace) : SV_Target
     ARigStyle mat; float3 n;
     float4 c = ARigLit(i, front, mat, n);
     clip(min(mat.overHairAlpha - 0.01, n.z - 0.05));
-    return ARigFinish(c.rgb, c.a * mat.overHairAlpha, mat);
+    return ARigFinish(c.rgb, c.a * mat.overHairAlpha, mat, i.fog);
 }
 
 float4 ARigInkFrag(ARigPoint i) : SV_Target
 {
     ARigStyle mat = ARigRow(i.row);
-    clip(min(_InkOn, mat.outline) - 0.5);
-    return ARigFinish(ARigInk(ARigSurface(i.uv).rgb, _InkColor.rgb, mat), 1.0, mat);
+    clip(min(min(_InkOn, mat.outline), _Opaque) - 0.5);
+    return ARigFinish(ARigInk(ARigSurface(i.uv).rgb, _InkColor.rgb, mat), 1.0, mat, i.fog);
 }
 
 float4 ARigDepthFrag(ARigPoint i) : SV_Target

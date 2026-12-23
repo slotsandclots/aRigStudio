@@ -8,7 +8,7 @@ Shader "aRigStudio/Anime"
         [Header(Light)]
         [Toggle] _FollowSceneLight ("Light from the scene's sun", Float) = 1
         _SceneLightColor ("Take on the sun's colour", Range(0, 1)) = 0
-        _ReceiveShadows ("Shadows of other things fall on the character", Range(0, 1)) = 0
+        _ReceiveShadows ("Shadows from the scene, its own included", Range(0, 1)) = 0
         _Brightness ("Brightness", Vector) = (1, 1, 1, 1)
         _ShadowDepth ("How light the shaded side is", Range(0.4, 0.9)) = 0.76
         _RimStrength ("Bright edge", Range(0, 2)) = 1
@@ -64,6 +64,7 @@ Shader "aRigStudio/Anime"
             #pragma target 3.5
             #pragma vertex ARigVert
             #pragma fragment ARigFrag
+            #pragma multi_compile_fog
             #pragma multi_compile_instancing
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #include "aRigAnimeURP.hlsl"
@@ -79,6 +80,7 @@ Shader "aRigStudio/Anime"
             #pragma target 3.5
             #pragma vertex ARigInkVert
             #pragma fragment ARigInkFrag
+            #pragma multi_compile_fog
             #pragma multi_compile_instancing
             #include "aRigAnimeURP.hlsl"
             ENDHLSL
@@ -90,12 +92,14 @@ Shader "aRigStudio/Anime"
             Cull [_Cull]
             Blend SrcAlpha OneMinusSrcAlpha, One OneMinusSrcAlpha
             ZWrite Off
-            ZTest Greater
+            // Drawn a little nearer to the camera than it is, so only hair close in front lets it through.
+            ZTest LEqual
             Stencil { Ref 8 ReadMask 8 Comp Equal }
             HLSLPROGRAM
             #pragma target 3.5
-            #pragma vertex ARigVert
+            #pragma vertex ARigThroughHairVert
             #pragma fragment ARigThroughHairFrag
+            #pragma multi_compile_fog
             #pragma multi_compile_instancing
             #include "aRigAnimeURP.hlsl"
             ENDHLSL
@@ -149,7 +153,7 @@ Shader "aRigStudio/Anime"
         Pass
         {
             Name "DepthNormals"
-            Tags { "LightMode" = "DepthNormals" }
+            Tags { "LightMode" = "DepthNormalsOnly" }
             Cull [_Cull]
             HLSLPROGRAM
             #pragma target 3.5
@@ -178,6 +182,7 @@ Shader "aRigStudio/Anime"
             #pragma target 3.5
             #pragma vertex ARigVert
             #pragma fragment ARigFrag
+            #pragma multi_compile_fog
             #pragma multi_compile_instancing
             #include "aRigAnimeBuiltIn.hlsl"
             ENDHLSL
@@ -192,6 +197,7 @@ Shader "aRigStudio/Anime"
             #pragma target 3.5
             #pragma vertex ARigInkVert
             #pragma fragment ARigInkFrag
+            #pragma multi_compile_fog
             #pragma multi_compile_instancing
             #include "aRigAnimeBuiltIn.hlsl"
             ENDHLSL
@@ -199,16 +205,18 @@ Shader "aRigStudio/Anime"
         Pass
         {
             Name "ThroughHair"
-            Tags { "LightMode" = "Always" }
+            Tags { "LightMode" = "ForwardBase" }
             Cull [_Cull]
             Blend SrcAlpha OneMinusSrcAlpha, One OneMinusSrcAlpha
             ZWrite Off
-            ZTest Greater
+            // Drawn a little nearer to the camera than it is, so only hair close in front lets it through.
+            ZTest LEqual
             Stencil { Ref 8 ReadMask 8 Comp Equal }
             HLSLPROGRAM
             #pragma target 3.5
-            #pragma vertex ARigVert
+            #pragma vertex ARigThroughHairVert
             #pragma fragment ARigThroughHairFrag
+            #pragma multi_compile_fog
             #pragma multi_compile_instancing
             #include "aRigAnimeBuiltIn.hlsl"
             ENDHLSL

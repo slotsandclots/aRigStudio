@@ -134,7 +134,8 @@ public sealed class AnimeLook
     public static string? WriteKit(string exported, ExportProfile profile, Rig rig)
     {
         if (!profile.MergeMaterials || rig.Parts.Count == 0) return null;
-        string folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(exported))!, KitFolder(profile));
+        string beside = Path.GetDirectoryName(Path.GetFullPath(exported))!;
+        string folder = (profile == ExportProfiles.Unity ? UnityKitNear(beside) : null) ?? Path.Combine(beside, KitFolder(profile));
         foreach (var (name, bytes) in KitFiles(profile))
         {
             string path = Path.Combine(folder, name.Replace('/', Path.DirectorySeparatorChar));
@@ -142,12 +143,40 @@ public sealed class AnimeLook
             if (File.Exists(path))
             {
                 if (File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes)) continue;
-                // An older kit, or one someone changed: put the current one in, and keep theirs.
-                File.Move(path, path + ".bak", overwrite: true);
+                // An older kit, or one someone changed: put the current one in, and keep every one of theirs.
+                string kept = path + ".bak";
+                for (int n = 2; File.Exists(kept); n++) kept = path + ".bak" + n;
+                File.Move(path, kept);
             }
             File.WriteAllBytes(path, bytes);
         }
         return folder;
+    }
+
+    // Writes the kit and says so in a sentence, or says why it could not. By then the character is
+    // already saved, so a kit file that is locked or read-only must not look like a failed export.
+    public static string WriteKitAndTell(string exported, ExportProfile profile, Rig rig)
+    {
+        try
+        {
+            return WriteKit(exported, profile, rig) is not { } kit ? ""
+                : " The folder \"" + Path.GetRelativePath(Path.GetDirectoryName(Path.GetFullPath(exported))!, kit) + "\" beside it brings the anime shading into the engine.";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return " The character is saved, but the anime shading kit beside it could not be written: " + e.Message;
+        }
+    }
+
+    // A Unity project can hold only one copy of the kit's script. If this export lands in a project
+    // that has one, that copy is brought up to date instead of adding a second.
+    static string? UnityKitNear(string folder)
+    {
+        for (var at = new DirectoryInfo(folder); at?.Parent != null; at = at.Parent)
+            if (at.Name.Equals("Assets", StringComparison.OrdinalIgnoreCase) && Directory.Exists(Path.Combine(at.Parent.FullName, "ProjectSettings")))
+                return Directory.EnumerateFiles(at.FullName, "aRigAnimeSetup.cs", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })
+                    .Order(StringComparer.Ordinal).Select(f => Path.GetDirectoryName(Path.GetDirectoryName(f))).FirstOrDefault();
+        return null;
     }
 
     public static IEnumerable<(string Name, byte[] Bytes)> KitFiles(ExportProfile profile)

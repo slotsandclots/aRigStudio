@@ -782,7 +782,16 @@ public static partial class Export
             list.Add(part);
         }
 
-        foreach (var (groupName, groupParts) in buckets)
+        // Avatars carry shine as a picture per material, so parts that shine differently part ways.
+        static bool Shines(string group) => !group.EndsWith("_Glow", StringComparison.Ordinal) && (group == "Face_Skin" || !group.StartsWith("Face", StringComparison.Ordinal));
+        // They stay as they would be together otherwise: some parts are only seen from behind, and
+        // are visible because a neighbour made the material two-sided.
+        var groups = buckets.Select(b => (Name: b.Key, Parts: b.Value, TwoSided: b.Value.Any(p => p.TwoSided)));
+        if (avatar != null)
+            groups = groups.SelectMany(g => !Shines(g.Name) || g.Name is "Skin" or "Face_Skin" || g.Parts.All(p => p.Alpha == "BLEND") ? [g]
+                : avatar.SplitByShine(g.Parts, s).Select((parts, i) => (i == 0 ? g.Name : g.Name + "_" + (i + 1), parts, g.TwoSided)));
+
+        foreach (var (groupName, groupParts, twoSided) in groups)
         {
             // Pack all surfaces in this group into a single clean texture atlas and 1 material.
             var (atlasPixels, atlasW, atlasH, remappedUvs, hasAlpha) = PackGroupAtlas(s, groupParts, avatar == null ? null : avatar.Lit);
@@ -796,7 +805,6 @@ public static partial class Export
             // A recipe iris can specify a cutoff above 0.5. Keep the existing defaults for other groups.
             bool recipeFace = rig.Procedural && groupName == "Face";
             float cutoff = recipeFace ? 1f : 0.5f;
-            bool twoSided = false;
             bool allBlend = true;
             bool anyMask = false;
             int emissiveRgb = 0xffffff;
@@ -818,7 +826,6 @@ public static partial class Export
                 if (st.Anisotropy > anisotropy) anisotropy = st.Anisotropy;
                 if (st.HairRing > hairRing) hairRing = st.HairRing;
                 if (shadowTint == 0 && st.ShadowTint != 0) shadowTint = st.ShadowTint;
-                if (p.TwoSided) twoSided = true;
                 if (p.Alpha != "BLEND") allBlend = false;
                 if (p.Alpha == "MASK") { anyMask = true; cutoff = MathF.Min(cutoff, p.Cutoff); }
             }
@@ -874,7 +881,7 @@ public static partial class Export
                 var shaded = PackGroupAtlas(s, groupParts, avatar.Shaded);
                 var extras = (matObj["extras"] ??= new JsonObject());
                 extras["shadeTexture"] = addPngTexture(shaded.Pixels, shaded.W, shaded.H, true);
-                if (!allBlend && !groupName.EndsWith("_Glow", StringComparison.Ordinal) && (groupName == "Face_Skin" || !groupName.StartsWith("Face", StringComparison.Ordinal)))
+                if (!allBlend && Shines(groupName))
                     extras["shineTexture"] = addPngTexture(avatar.Shine(groupParts.MaxBy(p => p.Vertices.Length)!, s), AvatarPaint.ShineSize, AvatarPaint.ShineSize, true);
             }
             if (animeLook != null) AnimeLook.Mark(matObj, animeLook.Row(groupParts[0]));

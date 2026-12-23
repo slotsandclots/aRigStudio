@@ -40,8 +40,9 @@ materials in it, and change them together in the Inspector:
   Take on the sun's colour        0 keeps the editor's colours. 1 makes the
                                   character darken at night and turn warm at
                                   sunset.
-  Shadows of other things ...     0 is the clean anime look. Universal Render
-                                  Pipeline only.
+  Shadows from the scene ...      0 is the clean anime look. 1 lets shadows
+                                  fall on the character, its own included.
+                                  Universal Render Pipeline only.
   Soft painted look               Off is the two-tone anime look.
   Outline, Width                  The ink line around the character.
 
@@ -54,6 +55,15 @@ GET THE COLOURS RIGHT
 ---------------------
 Tonemapping and Color Adjustments in a Volume change the whole picture,
 including the character. Set Tonemapping to None to see the editor's colours.
+
+
+IF SOMETHING IS MISSING (UNIVERSAL RENDER PIPELINE)
+---------------------------------------------------
+Open your project's Universal Renderer asset and look at these two settings:
+
+- No outline: set Depth Priming Mode to Disabled.
+- Brows do not show through the hair: set Rendering Path to Forward or
+  Forward+. With Deferred they stay hidden.
 
 
 TAKING IT OFF AGAIN

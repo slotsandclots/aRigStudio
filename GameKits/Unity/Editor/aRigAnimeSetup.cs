@@ -166,7 +166,7 @@ namespace aRigStudio.UnityKit
             bool blend = data.alphaMode == "BLEND", cutout = data.alphaMode == "MASK";
             m.SetFloat("_UseCutoff", cutout ? 1 : 0);
             m.SetFloat("_Opaque", blend ? 0 : 1);
-            m.SetFloat("_Cutoff", data.alphaCutoff);
+            m.SetFloat("_Cutoff", data.alphaCutoff > 0 ? data.alphaCutoff : .5f);
             m.SetFloat("_Cull", (float)(data.doubleSided ? CullMode.Off : CullMode.Back));
             m.SetFloat("_SrcBlend", (float)(blend ? BlendMode.SrcAlpha : BlendMode.One));
             m.SetFloat("_DstBlend", (float)(blend ? BlendMode.OneMinusSrcAlpha : BlendMode.Zero));
@@ -178,7 +178,7 @@ namespace aRigStudio.UnityKit
             // See-through parts have no outline and cast no shadow.
             m.SetShaderPassEnabled("ShadowCaster", !blend);
             m.SetShaderPassEnabled("DepthOnly", !blend);
-            m.SetShaderPassEnabled("DepthNormals", !blend);
+            m.SetShaderPassEnabled("DepthNormalsOnly", !blend);
         }
 
         static void Settings(Material m, Look look)
@@ -204,7 +204,7 @@ namespace aRigStudio.UnityKit
         [Serializable] sealed class AssetExtras { public Look animeLook; }
         [Serializable] sealed class MeshData { public PartData[] primitives; }
         [Serializable] sealed class PartData { public int material = -1; public Attributes attributes; }
-        [Serializable] sealed class Attributes { public int TEXCOORD_1 = -1; }
+        [Serializable] sealed class Attributes { public int TEXCOORD_1; }
         [Serializable] sealed class MaterialData
         {
             public string name, alphaMode = "OPAQUE";
@@ -269,7 +269,8 @@ namespace aRigStudio.UnityKit
             {
                 int index = Array.IndexOf(Materials, material);
                 var parts = meshes.SelectMany(m => m.primitives).Where(p => p.material == index).ToArray();
-                return parts.Length > 0 && parts.All(p => p.attributes.TEXCOORD_1 >= 0);
+                // Number 0 is always another list, so 0 means the mesh has no rows.
+                return parts.Length > 0 && parts.All(p => p.attributes.TEXCOORD_1 > 0);
             }
         }
     }

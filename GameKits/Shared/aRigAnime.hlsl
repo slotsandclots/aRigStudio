@@ -2,7 +2,7 @@
 //
 // This is AnimeShader.ShadePixel (Studio/Engine/AnimeShader.cs) line for line, so a character is
 // coloured the same in a game as in the editor. If you change one, change the other: the test
-// AnimeLookTests.TheGameShaderStillMatchesTheEditor fails until both agree
+// AnimeLookTests fails when either changes and they were not compared again
 // (scripts/look-parity/README.md says how to check and update it).
 //
 // Everything here works on display (sRGB) colours, as the editor does, and in view space:

@@ -107,6 +107,51 @@ public class VrmTests
         }
     }
 
+    // Adds the pictures up the way MToon does and compares that with the editor, for every shiny
+    // part and with the reflection its material really uses.
+    [Theory]
+    [InlineData("celeste"), InlineData("nyx"), InlineData("lyra"), InlineData("vesper")]
+    public void LeatherAndMetalShineLikeInTheEditor(string name)
+    {
+        var rig = CharacterBuilder.BuildByName(name);
+        var scene = new Scene { Model = "Empty", Recipe = name };
+        rig.Update(scene);
+        var paint = new AvatarPaint(null);
+        var light = AnimeShader.GetLight(LightPreset.Studio);
+        var rs = new RenderSettings { BounceStrength = 0, EnvironmentIntensity = 0, HairSheen = 0, Sss = 0 };
+        static float Light(float v) => v < .04045f ? v / 12.92f : MathF.Pow((v + .055f) / 1.055f, 2.4f);
+        static float Stored(float v) => 255 * Math.Clamp(v <= .0031308f ? 12.92f * v : 1.055f * MathF.Pow(v, 1 / 2.4f) - .055f, 0, 1);
+        static float[] Three(int rgb) => [Light((rgb >> 16 & 255) / 255f), Light((rgb >> 8 & 255) / 255f), Light((rgb & 255) / 255f)];
+        int checkedParts = 0, size = AvatarPaint.ShineSize;
+        var plain = rig.Parts.Where(p => p.Alpha == "OPAQUE" && p.Pixels == null && (p.Name.StartsWith("outfit") || p.Name.StartsWith("acc_"))).ToList();
+        var groups = paint.SplitByShine(plain, scene);
+        Assert.Equal(plain.Count, groups.Sum(g => g.Count));
+        foreach (var group in groups)
+        {
+            var shine = paint.Shine(group[0], scene);
+            foreach (var part in group)
+            {
+                float[] lit = Three(paint.Lit(part, [part.Color])[0]), shade = Three(paint.Shaded(part, [part.Color])[0]);
+                var (shift, toony) = paint.Step(false, false);
+                float end = shift + (1 - toony) * (1 - shift), sum = 0; int count = 0;
+                for (int y = 8; y < size; y += 16)
+                    for (int x = 8; x < size; x += 16)
+                    {
+                        float nx = (x + .5f) / size * 2 - 1, ny = 1 - (y + .5f) / size * 2;
+                        if (nx * nx + ny * ny > .9f) continue;
+                        V n = new(nx, ny, MathF.Sqrt(1 - nx * nx - ny * ny));
+                        float t = Math.Clamp((V.Dot(n, light.KeyDir) - shift) / (end - shift), 0, 1);
+                        int want = AnimeShader.ShadePixel(RenderLook.Anime, AnimeShader.UnpackRgb(part.Color), n, V.UnitZ, default, AnimeShader.Prepare(part), light, rs, out _);
+                        float[] added = Three(shine[y * size + x]);
+                        for (int k = 0; k < 3; k++) { sum += Math.Abs(Stored(float.Lerp(shade[k], lit[k], t) + added[k]) - (want >> (16 - 8 * k) & 255)); count++; }
+                    }
+                Assert.True(sum / count < 15, $"{name} {part.Name} is off by {sum / count:F1} of 255 on average");
+                checkedParts++;
+            }
+        }
+        Assert.True(checkedParts > 3);
+    }
+
     [Fact]
     public void FaceResetReturnsToTheCharactersOwnFace()
     {

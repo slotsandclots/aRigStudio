@@ -1,7 +1,7 @@
 # aRigStudio anime look for Unreal Engine 5.4 and newer.
 #
 # Shows a character exported with "For Unreal Engine" the way the editor draws it. In short:
-# import the GLB, select its Skeletal Mesh, then Tools > Execute Python Script > this file.
+# import the GLB, select its meshes, then Tools > Execute Python Script > this file.
 # README.txt beside this file has the full steps, the settings and how to undo it.
 #
 # What it does: reads the shading data the GLB carries, makes textures, materials and one
@@ -156,14 +156,18 @@ def make_png(width, height, rgba):
             chunk(b"IDAT", zlib.compress(lines, 9)) + chunk(b"IEND", b""))
 
 
-def table_png(glb):
+def table_tga(glb):
     """The look table as a picture: one line per row. Padded to a power of two, so that Unreal
-    never has a reason to resize it."""
+    never has a reason to resize it. Not a PNG, because Unreal may recolour a PNG's clear pixels."""
     height = 1
     while height < len(glb.rows):
         height *= 2
     blank = bytes(glb.look["columns"] * 4)
-    return make_png(glb.look["columns"], height, b"".join(glb.rows + [blank] * (height - len(glb.rows))))
+    rgba = b"".join(glb.rows + [blank] * (height - len(glb.rows)))
+    bgra = bytearray(rgba)
+    bgra[0::4], bgra[2::4] = rgba[2::4], rgba[0::4]
+    # Uncompressed colour, 32 bits a pixel of which 8 are alpha, first line at the top.
+    return struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 0, 0, 0, glb.look["columns"], height, 32, 0x28) + bytes(bgra)
 
 
 def linear(v):
@@ -341,7 +345,7 @@ def match_slots(mesh, slots):
     exact = {s.name: s for s in slots}
     loose = {plain(s.name): s for s in slots}
     result = {}
-    for index, slot in enumerate(get(mesh, "materials")):
+    for index, slot in enumerate(get(mesh, slots_of(mesh))):
         names = [str(get(slot, "material_slot_name")), str(get(slot, "imported_material_slot_name"))]
         current = get(slot, "material_interface")
         if current:
@@ -400,7 +404,7 @@ def find_glb(mesh, kit):
                 glb = Glb(os.path.join(beside, name))
             except (KitError, ValueError, KeyError, OSError, struct.error):
                 continue
-            if len(match_slots(mesh, glb.slots())) == len(get(mesh, "materials")):
+            if len(match_slots(mesh, glb.slots())) == len(get(mesh, slots_of(mesh))):
                 fits.append(glb)
     if len(fits) == 1:
         say("using " + fits[0].path)
@@ -685,18 +689,34 @@ def overlay_per_slot(slots):
         return False
 
 
+def slots_of(mesh):
+    """The property with the material slots. An object bound to no bone comes in as a Static Mesh."""
+    return "static_materials" if isinstance(mesh, unreal.StaticMesh) else "materials"
+
+
+def overlay_of(mesh):
+    return mesh.get_overlay_material() if hasattr(mesh, "get_overlay_material") else None
+
+
 def path_of(asset):
     return asset.get_path_name() if asset else ""
 
 
-def remember(mesh, folder, table):
+def originals(folder):
+    """What the mesh wore before the first run, as remember() noted it."""
+    path = folder + "/" + TABLE_NAME
+    table = assets.load_asset(path) if assets.does_asset_exist(path) else None
+    try:
+        return json.loads((assets.get_metadata_tag(table, TAG_ORIGINALS) if table else "") or "{}")
+    except ValueError:
+        return {}
+
+
+def remember(mesh, folder, table, earlier):
     """Notes what the mesh wears now, for remove_anime_look.py. What the script itself put
     there on an earlier run is not worth remembering."""
-    try:
-        kept = json.loads(assets.get_metadata_tag(table, TAG_ORIGINALS) or "{}")
-    except ValueError:
-        kept = {}
-    slots = get(mesh, "materials")
+    kept = dict(earlier)
+    slots = get(mesh, slots_of(mesh))
     each = overlay_per_slot(slots)
 
     def note(key, asset):
@@ -707,7 +727,7 @@ def remember(mesh, folder, table):
         note("material:" + key, get(s, "material_interface"))
         if each:
             note("overlay:" + key, get(s, "overlay_material_interface"))
-    note("mesh overlay", mesh.get_overlay_material())
+    note("mesh overlay", overlay_of(mesh))
     assets.set_metadata_tag(table, TAG_ORIGINALS, json.dumps(kept))
 
 
@@ -715,8 +735,9 @@ def dress(mesh, slots, whole_overlay):
     """Writes the slots back. The structs are the mesh's own, changed in place, so the names that
     a new import is matched by stay as they were."""
     with unreal.ScopedEditorTransaction("aRigStudio anime look"):
-        put(mesh, materials=slots)
-        mesh.set_overlay_material(whole_overlay)
+        put(mesh, **{slots_of(mesh): slots})
+        if hasattr(mesh, "set_overlay_material"):
+            mesh.set_overlay_material(whole_overlay)
 
 
 def apply_to(mesh):
@@ -733,8 +754,10 @@ def apply_to(mesh):
     b = Builder(folder, shader)
     try:
         u = unreal
+        # Read first: importing the table again may wipe the note it carries.
+        earlier = originals(folder)
         # The numbers in the table must arrive untouched: no sRGB, no compression, no blending.
-        table = b.texture(TABLE_NAME, table_png(glb), ".png", srgb=False,
+        table = b.texture(TABLE_NAME, table_tga(glb), ".tga", srgb=False,
                           compression_settings=u.TextureCompressionSettings.TC_VECTOR_DISPLACEMENTMAP,
                           mip_gen_settings=u.TextureMipGenSettings.TMGS_NO_MIPMAPS, filter=u.TextureFilter.TF_NEAREST,
                           address_x=u.TextureAddress.TA_CLAMP, address_y=u.TextureAddress.TA_CLAMP, never_stream=True)
@@ -758,7 +781,7 @@ def apply_to(mesh):
             pictures[part] = b.texture("T_" + names[part], data, ending, address_x=wrap(repeat_x), address_y=wrap(repeat_y), **picture_settings)
 
         settings = b.settings(*look_settings(glb))
-        slots = get(mesh, "materials")
+        slots = get(mesh, slots_of(mesh))
         each = overlay_per_slot(slots)
         masters = {}
 
@@ -780,14 +803,14 @@ def apply_to(mesh):
                 inks[part] = b.instance("MI_Ink_" + names[part], master("MASK", True, ink=True), images,
                                         {**row, "BaseAlpha": part.factor[3], "AlphaCutoff": part.cutoff if part.blend == "MASK" else -1.0}, part.factor)
         whole = None
-        if not each and any(p.inked for p in parts):
+        if not each and hasattr(mesh, "set_overlay_material") and any(p.inked for p in parts):
             # One ink for the whole mesh cannot know each part's picture, so it uses a pale colour.
             # The mesh's own rows still say which parts are inked.
             whole = b.instance("MI_Ink", master("MASK", True, ink=True), {"LookTable": table, "BaseTexture": white},
                                {"RowFromMaterial": 0.0, "MaterialRow": 0.0, "BaseAlpha": 1.0, "AlphaCutoff": -1.0}, [.6, .6, .6, 1])
 
         # Everything exists and compiled. Only now is the mesh touched.
-        remember(mesh, folder, table)
+        remember(mesh, folder, table, earlier)
         for index, s in enumerate(slots):
             part = wanted.get(index)
             if part:
@@ -810,20 +833,18 @@ def apply_to(mesh):
 
 def other_overlay(mesh, folder):
     """The mesh's own overlay material, unless an earlier run put it there."""
-    now = mesh.get_overlay_material()
+    now = overlay_of(mesh)
     return None if path_of(now).startswith(folder + "/") else now
 
 
 def remove_from(mesh):
     """Gives the mesh back the materials it had before."""
     folder = look_folder(mesh)
-    table = assets.load_asset(folder + "/" + TABLE_NAME) if assets.does_asset_exist(folder + "/" + TABLE_NAME) else None
-    kept = assets.get_metadata_tag(table, TAG_ORIGINALS) if table else ""
+    kept = originals(folder)
     if not kept:
         raise KitError(mesh.get_name() + " does not have the anime look, or its folder " + folder + " is gone.\n\n"
                        "If its materials are missing, import the GLB again.")
-    kept = json.loads(kept)
-    slots, lost = get(mesh, "materials"), []
+    slots, lost = get(mesh, slots_of(mesh)), []
 
     def before(key):
         path = kept.get(key, "")
@@ -838,7 +859,7 @@ def remove_from(mesh):
         if each and path_of(get(s, "overlay_material_interface")).startswith(folder + "/"):
             put(s, overlay_material_interface=before("overlay:" + key))
         slots[index] = s
-    now = mesh.get_overlay_material()
+    now = overlay_of(mesh)
     dress(mesh, slots, before("mesh overlay") if path_of(now).startswith(folder + "/") else now)
     assets.save_loaded_asset(mesh)
     text = mesh.get_name() + " has its earlier materials back. You can delete the folder " + folder + "."
@@ -848,10 +869,10 @@ def remove_from(mesh):
 
 
 def run(work, title):
-    """Does the work for every selected Skeletal Mesh and shows one message at the end."""
+    """Does the work for every selected mesh and shows one message at the end."""
     done, failed = [], []
     try:
-        meshes = [a for a in unreal.EditorUtilityLibrary.get_selected_assets() if isinstance(a, unreal.SkeletalMesh)]
+        meshes = [a for a in unreal.EditorUtilityLibrary.get_selected_assets() if isinstance(a, (unreal.SkeletalMesh, unreal.StaticMesh))]
         if not meshes:
             raise KitError("Select your character's Skeletal Mesh in the Content Browser first, then run this again.\n\n"
                            "It is the one with the pink line under its picture. "
