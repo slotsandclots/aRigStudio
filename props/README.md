@@ -31,6 +31,13 @@ build-prop bedside-table with width=0.7 drawers=3 as wide-table
 The first line lists every recipe, the second lists one recipe's settings and how far each can go,
 and the third builds a changed copy. Listing works without Blender.
 
+`build-prop bedside-table for unreal` adds collision: a few simple, invisible shapes that Unreal uses to
+stop players. Doorways and the space under a table stay open; lettering, neon and other small details are
+left out. Other programs show those shapes as extra meshes named `UCX_...`, so leave `for unreal` off for them.
+In the Windows editor, pick **3D object for Unreal** as the file type when saving.
+
+To put props together into a room or a street, see `places/README.md`.
+
 ## Frame and units
 
 Metres. Y is up, the front faces +Z, and the floor is y = 0, the same as characters. The GLB comes

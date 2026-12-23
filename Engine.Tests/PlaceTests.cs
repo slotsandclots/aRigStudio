@@ -433,8 +433,10 @@ public class PlaceTests : IDisposable
         var first = Plan(Recipe(Box, Land, Placed("""{ "piece": "box", "at": [1, 0, 2], "turn": 90, "scale": 2 }"""), """ "views": [ { "at": [0, 1, 3], "look": [0, 1, 0] } ] """));
         var seen = new List<string>();
         PlaceBuilder.Build(first, home, true, 90, 60, FakeBlender(first, seen));
+        // The script that puts the place in an Unreal level comes along, next to the layout it reads.
+        Assert.Contains(PlaceBuilder.LayoutFormat, File.ReadAllText(Path.Combine(home, "place_in_unreal.py")));
         Assert.Contains("--unreal", seen);
-        Assert.Equal(["layout.json", "motel-sheet.png", "motel.glb", "pieces/box.glb", "pieces/ground.glb"], Files(home));
+        Assert.Equal(["layout.json", "motel-sheet.png", "motel.glb", "pieces/box.glb", "pieces/ground.glb", "place_in_unreal.py"], Files(home));
         var layout = JsonNode.Parse(File.ReadAllText(Path.Combine(home, "layout.json")))!;
         Assert.Equal(["format", "name", "units", "pieces", "instances", "ground"], layout.AsObject().Select(p => p.Key));
         Assert.Equal("""{"id":"box","file":"pieces/box.glb","mesh":"Solid","low":[-0.5,0,-0.5],"high":[0.5,1,0.5],"collision":1}""", layout["pieces"]![0]!.ToJsonString());
@@ -642,5 +644,25 @@ public class PlaceTests : IDisposable
         session.Run("place-settings yard");
         Assert.Contains("0 different pieces used 0 times, and ground", session.Log[0]);
         Assert.Contains("no settings", session.Log[1]);
+    }
+
+    // The places that ship, with every setting at both ends: they read cleanly, everything scattered
+    // fits and nothing runs into anything else.
+    [Theory]
+    [InlineData("motel-room")]
+    [InlineData("market-lane")]
+    public void ThePlacesThatShipWorkAcrossTheirSettings(string name)
+    {
+        string path = PlaceRecipe.FindPath(name);
+        Assert.Equal("places", Path.GetFileName(Path.GetDirectoryName(path)));
+        var place = PlaceRecipe.Open(File.ReadAllText(path));
+        var tries = new List<Dictionary<string, double>> { new() };
+        foreach (var setting in place.Settings) tries = [.. tries.SelectMany(t => new[] { setting.Low, setting.High }.Select(v => new Dictionary<string, double>(t) { [setting.Name] = v }))];
+        foreach (var asked in tries.Append([]))
+        {
+            var plan = PlaceBuilder.Plan(place, asked);
+            Assert.True(plan.Warnings.Count == 0, string.Join(", ", asked) + ": " + string.Join("\n", plan.Warnings));
+            Assert.True(plan.Pieces.Count < plan.Instances.Count);
+        }
     }
 }

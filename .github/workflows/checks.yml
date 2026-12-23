@@ -33,6 +33,39 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  blender:
+    name: Props, places and collision in Blender (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      ARIGSTUDIO_BLENDER: ${{ github.workspace }}/Blender/blender_from_pip.py
+      # There is no graphics card here, so the pictures are rough.
+      ARIGSTUDIO_SAMPLES: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      # bpy 5.2 is made for this version of Python.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1-mesa-dri libgles2 libxkbcommon0
+      - run: pip install bpy==5.2.6
+      - run: python Blender/blender_from_pip.py --background --python-exit-code 3 --python Blender/check_collision.py
+      - run: mkdir -p output/blender && cp Docs/examples/places.txt Docs/examples/motel-ice-machine.txt output/blender/
+      - run: dotnet run --project Cli/aRigStudio.Cli.csproj -c Release -- run output/blender/places.txt
+      - run: dotnet run --project Cli/aRigStudio.Cli.csproj -c Release -- run output/blender/motel-ice-machine.txt
+      - run: python Unreal/check_place.py output/blender/motel-room output/blender/market-lane
+      - name: Keep the places and sheets for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: places
+          path: output/blender/
+          if-no-files-found: ignore
+          retention-days: 14
+
   windows:
     name: Full in-app check (Windows)
     runs-on: windows-latest

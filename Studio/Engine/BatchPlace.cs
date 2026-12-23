@@ -42,7 +42,7 @@ public sealed partial class Session
         string changed = asked.Count == 0 ? "" : " with " + string.Join(", ", asked.Select(a => $"{a.Key} {PropSettings.Named(place.Settings, a.Key).Show(a.Value)}"));
         string stem = Path.GetFileName(folder);
         Say($"Built \"{plan.Name}\"{changed} in Blender {made.Blender}: {Counted(plan)}, {made.Triangles.ToString("N0", CultureInfo.InvariantCulture)} triangles, " +
-            $"{size} m (wide x tall x deep). Saved in the folder {output}: {stem}.glb, the separate pieces{(unreal ? " with collision for Unreal" : "")}, the picture sheet {stem}-sheet.png and layout.json.");
+            $"{size} m (wide x tall x deep). Saved in the folder {output}: {stem}.glb, the separate pieces{(unreal ? " with collision for Unreal" : "")}, the picture sheet {stem}-sheet.png and layout.json.{(unreal ? " Run place_in_unreal.py from that folder inside Unreal to put the place in a level." : "")}");
     }
 
     static bool FoundPlace(string name, string folder)

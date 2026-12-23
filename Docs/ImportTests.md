@@ -29,7 +29,18 @@ Use the same Unreal version as the Last Stop Motel project.
 
 1. Drag the prop's GLB in. A prop with glass arrives as two Static Meshes, the solid part and one ending in `_glass`. Place both at the same spot.
 2. **Nanite:** Unreal turns Nanite on for imported props. In a project where Nanite cannot run, such as one that does not target Shader Model 6, Unreal shows a rough stand-in with mangled lettering. If you see that, untick **Build Nanite** when importing, or turn Nanite off on the mesh.
-3. **Collision:** props arrive with none, so a player walks through them. Open the mesh and add a simple shape from the Collision menu.
+3. **Collision:** a prop built with `for unreal` carries simple shapes. Open the mesh and choose Show > Simple Collision: they should follow the prop, with doorways and the space under tables open. The Content Browser should hold no meshes named `UCX_...`. Then press Play and walk into it. Props built without `for unreal` have none. This has not been tried in Unreal yet.
+
+### Places in Unreal
+
+Not tried in Unreal yet. The cloud checks the script's arithmetic against a stand-in for Unreal, which can't show whether Unreal behaves as expected.
+
+1. Build `Docs/examples/places.txt`, or choose **Build a place** in the editor, and follow "In Unreal" in `places/README.md` with an empty level open.
+2. The Output Log should end with "placed 36 copies of 18 pieces from Motel room". Note any line starting with `aRigStudio:` that says collision shapes were missing.
+3. **Layout:** compare the level with the sheet, and look for walls that are turned, mirrored or out of line.
+4. **Collision:** press Play, walk through both doors, and try to walk through a wall, a window and a bedside table.
+5. In the market lane, walk up a hill. You should neither sink in nor float.
+6. **Again:** run the script a second time. Nothing should be doubled, and anything else in the level should be untouched.
 
 ## Unity test
 

@@ -405,9 +405,9 @@ public static class PlaceBuilder
     // the picture sheet and the layout. The folder is only touched once everything is finished.
     public static PlaceReport Build(PlacePlan plan, string folder, string blender, string? baseDir = null, bool unreal = false, int panelWidth = 960, int panelHeight = 640) =>
         Build(plan, folder, unreal, panelWidth, panelHeight, settings =>
-            BlenderBridge.Run(blender, BlenderBridge.Script("build_place.py", baseDir), settings, TimeSpan.FromMinutes(45)));
+            BlenderBridge.Run(blender, BlenderBridge.Script("build_place.py", baseDir), settings, TimeSpan.FromMinutes(45)), baseDir);
 
-    internal static PlaceReport Build(PlacePlan plan, string folder, bool unreal, int panelWidth, int panelHeight, Func<IEnumerable<string>, (int Code, List<string> Lines)> run)
+    internal static PlaceReport Build(PlacePlan plan, string folder, bool unreal, int panelWidth, int panelHeight, Func<IEnumerable<string>, (int Code, List<string> Lines)> run, string? baseDir = null)
     {
         string stem = CheckOutput(folder);
         string work = Path.Combine(Path.GetTempPath(), "arig-place-" + Guid.NewGuid().ToString("N"));
@@ -434,13 +434,23 @@ public static class PlaceBuilder
             var (sheet, w, h) = Compose(Picture("overview"), Picture("plan"), [.. plan.Views.Select((v, i) => (v.Name, Picture($"view{i + 1}")))]);
             Scene.Write(Path.Combine(built, stem + "-sheet.png"), Png.Write(sheet, w, h));
             File.WriteAllText(Path.Combine(built, LayoutFile), Layout(plan, made, id => MeshIn(Path.Combine(built, PieceFile(id)))).ToJsonString(new() { WriteIndented = true }));
-            Install(built, folder, [stem + ".glb", stem + "-sheet.png", .. files, LayoutFile]);
+            var extra = new List<string>();
+            if (unreal)
+            {
+                // Puts the pieces together in Unreal. It travels with the place, since it reads the layout next to it.
+                File.Copy(UnrealScript(baseDir), Path.Combine(built, InUnreal));
+                extra.Add(InUnreal);
+            }
+            Install(built, folder, [stem + ".glb", stem + "-sheet.png", .. extra, .. files, LayoutFile]);
             return made;
         }
         finally { Remove(work); }
     }
 
-    const string LayoutFile = "layout.json";
+    const string LayoutFile = "layout.json", InUnreal = "place_in_unreal.py";
+    static string UnrealScript(string? baseDir) =>
+        CharacterRecipe.SearchRoots(baseDir).Select(root => Path.Combine(root, "Unreal", InUnreal)).FirstOrDefault(File.Exists)
+        ?? throw new FileNotFoundException($"Could not find Unreal/{InUnreal}, which comes with aRigStudio. Reinstall aRigStudio or run it from its own folder.");
     static string PieceFile(string id) => $"pieces/{id}.glb";
 
     // Refuses a folder the place can't go in, before any time is spent. Returns what to call its files.

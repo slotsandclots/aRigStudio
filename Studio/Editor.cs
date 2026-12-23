@@ -41,6 +41,7 @@ public partial class Editor : Window
         Section(Library, "Start a scene");
         B(Library, "Create from scratch", StartFigure, true);
         AddPropMenu();
+        AddPlaceMenu();
         B(Library, "Celeste    /    Showcase", () => LoadRecipeCharacter("celeste"));
         B(Library, "Vesper    /    Showcase", () => LoadRecipeCharacter("vesper"));
         B(Library, "Nyx    /    Showcase", () => LoadRecipeCharacter("nyx"));
