@@ -92,7 +92,7 @@ public static partial class Export
                 }),
                 ["humanoid"] = VrmHumanoid(rig, Node),
                 ["firstPerson"] = VrmLook(meshes.Count, Node("head")),
-                ["blendShapeMaster"] = new JsonObject { ["blendShapeGroups"] = VrmClips(names, face) },
+                ["blendShapeMaster"] = new JsonObject { ["blendShapeGroups"] = AddOwnClips(VrmClips(names, face), s, names, face) },
                 ["secondaryAnimation"] = VrmSprings(s, rig, Node),
                 ["materialProperties"] = VrmMaterials(g, rig)
             }
