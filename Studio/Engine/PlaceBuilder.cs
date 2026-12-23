@@ -464,7 +464,7 @@ public static class PlaceBuilder
         return stem;
     }
 
-    // The pieces an earlier build left in a folder, as its layout.json lists them.
+    // The files only some builds have that an earlier one left in a folder, as its layout.json lists them.
     static List<string> ReadLayout(string folder)
     {
         string path = Path.Combine(folder, LayoutFile);
@@ -475,7 +475,8 @@ public static class PlaceBuilder
             throw new InvalidDataException($"{Path.GetFileName(folder)} already has a layout.json that aRigStudio did not write. Move it or pick another folder with \"as\".");
         var files = (old!["pieces"] as JsonArray ?? []).Append(old["ground"]).Select(p => PropSettings.Text((p as JsonObject)?["file"]));
         // Only names a build gives its pieces count, so an edited layout can never point at another file.
-        return [.. files.OfType<string>().Where(f => Regex.IsMatch(f, @"^pieces/[a-z0-9-]+\.glb\z"))];
+        // The Unreal script goes too, or it would place new pieces that were built without collision.
+        return [.. files.OfType<string>().Where(f => Regex.IsMatch(f, @"^pieces/[a-z0-9-]+\.glb\z")), InUnreal];
     }
 
     // Swaps the finished files into place, and removes pieces only the earlier build had. If one can't
