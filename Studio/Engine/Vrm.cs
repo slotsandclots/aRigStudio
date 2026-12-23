@@ -67,11 +67,25 @@ public static partial class Export
         rig.Update(s);
         var portrait = Png.Write(Sheet.Picture(s, rig, "face", 512, 512), 512, 512);
         rig.Update(original);
-        g["images"]!.AsArray().Add(J(new { name = "Thumbnail", bufferView = g["bufferViews"]!.AsArray().Count, mimeType = "image/png" }));
-        g["bufferViews"]!.AsArray().Add(J(new { buffer = 0, byteOffset = bin.Length, byteLength = portrait.Length }));
-        bin.Write(portrait);
-        while ((bin.Length & 3) != 0) bin.WriteByte(0);
-        g["textures"]!.AsArray().Add(J(new { sampler = 0, source = g["images"]!.AsArray().Count - 1 }));
+        int Picture(string name, byte[] png)
+        {
+            g["images"]!.AsArray().Add(J(new { name, bufferView = g["bufferViews"]!.AsArray().Count, mimeType = "image/png" }));
+            g["bufferViews"]!.AsArray().Add(J(new { buffer = 0, byteOffset = bin.Length, byteLength = png.Length }));
+            bin.Write(png);
+            while ((bin.Length & 3) != 0) bin.WriteByte(0);
+            g["textures"]!.AsArray().Add(J(new { sampler = 0, source = g["images"]!.AsArray().Count - 1 }));
+            return g["textures"]!.AsArray().Count - 1;
+        }
+        float[] Values(JsonNode part, string kind, int each)
+        {
+            var a = g["accessors"]![Rig.Index(part["attributes"]![kind])]!; var view = g["bufferViews"]![Rig.Index(a["bufferView"])]!;
+            int start = (view["byteOffset"]?.GetValue<int>() ?? 0) + (a["byteOffset"]?.GetValue<int>() ?? 0);
+            return MemoryMarshal.Cast<byte, float>(data.AsSpan(start, Rig.Index(a["count"]) * each * 4)).ToArray();
+        }
+        int? thin = null;
+        if (meshes[face]!["primitives"]!.AsArray().FirstOrDefault(p => g["materials"]![Rig.Index(p!["material"])]!["name"]!.ToString() is "Skin" or "Face_Skin") is { } bare &&
+            FemaleHead.OutlineMask(rig, Values(bare, "POSITION", 3), Values(bare, "TEXCOORD_0", 2)) is { } mask) thin = Picture("Outline_Width", mask);
+        int cover = Picture("Thumbnail", portrait);
 
         g["asset"]!.AsObject().Remove("extras");
         g.AsObject().Remove("extras");
@@ -86,15 +100,15 @@ public static partial class Export
                 ["meta"] = J(new
                 {
                     title = info.Title, version = info.Version, author = info.Author, contactInformation = info.Contact, reference = "",
-                    texture = g["textures"]!.AsArray().Count - 1,
+                    texture = cover,
                     allowedUserName = "ExplicitlyLicensedPerson", violentUssageName = "Disallow", sexualUssageName = "Disallow", commercialUssageName = "Allow",
                     otherPermissionUrl = "", licenseName = "Redistribution_Prohibited", otherLicenseUrl = ""
                 }),
                 ["humanoid"] = VrmHumanoid(rig, Node),
-                ["firstPerson"] = VrmLook(meshes.Count, Node("head")),
+                ["firstPerson"] = VrmLook(meshes.Count, Node("head"), rig.Parts.Any(p => p.Name == "face_skin" && p.Style?.LargeIris == true)),
                 ["blendShapeMaster"] = new JsonObject { ["blendShapeGroups"] = AddOwnClips(VrmClips(names, face), s, names, face) },
                 ["secondaryAnimation"] = VrmSprings(s, rig, Node),
-                ["materialProperties"] = VrmMaterials(g, rig)
+                ["materialProperties"] = VrmMaterials(g, rig, thin)
             }
         };
         return PackGlb(g, bin);
@@ -165,7 +179,7 @@ public static partial class Export
     static bool VrmBone(string name) =>
         ExportProfiles.Unity.Bones.ContainsKey(name) && name != "root";
 
-    static JsonObject VrmLook(int meshCount, int head)
+    static JsonObject VrmLook(int meshCount, int head, bool drawnFace)
     {
         static JsonNode Map(float degrees) => J(new { curve = new[] { 0, 0, 0, 1, 1, 1, 1, 0 }, xRange = 90, yRange = degrees });
         return new()
@@ -175,7 +189,8 @@ public static partial class Export
             ["meshAnnotations"] = J(Enumerable.Range(0, meshCount).Select(i => new { mesh = i, firstPersonFlag = "Auto" })),
             ["lookAtTypeName"] = "Bone",
             // The turns the CC0 base was made with: further than this the iris leaves the eye.
-            ["lookAtHorizontalInner"] = Map(8), ["lookAtHorizontalOuter"] = Map(12), ["lookAtVerticalDown"] = Map(10), ["lookAtVerticalUp"] = Map(10)
+            // The new face has a larger iris, which the lids would cut sooner.
+            ["lookAtHorizontalInner"] = Map(drawnFace ? 5.5f : 8), ["lookAtHorizontalOuter"] = Map(drawnFace ? 10 : 12), ["lookAtVerticalDown"] = Map(drawnFace ? 6 : 10), ["lookAtVerticalUp"] = Map(drawnFace ? 8 : 10)
         };
     }
 
@@ -223,7 +238,7 @@ public static partial class Export
         var thighs = new[] { "leftUpperLeg", "rightUpperLeg" }.SelectMany(bone => new[] { .12f, .60f, .85f }.Select(down =>
             new SpringCollider { Bone = bone, Offset = new(0, -body.ThighLength * down, 0), Radius = MathF.Min(.08f, body.ThighRadius * (1.1f - .3f * down)) }));
         // Offsets are kept in Unity's handedness, which is our own with x mirrored.
-        var colliders = SpringSolver.AllColliders(s, rig).Concat(back).Concat(thighs).GroupBy(c => c.Bone).Select(c => (Bone: c.Key, Group: J(new
+        var colliders = SpringSolver.AllColliders(s, rig).Concat(back).Concat(thighs).Concat(HairFinish.Colliders(rig, body)).GroupBy(c => c.Bone).Select(c => (Bone: c.Key, Group: J(new
         {
             node = node(c.Key),
             colliders = c.Select(b => new { offset = new { x = -b.Offset.X, y = b.Offset.Y, z = b.Offset.Z }, radius = b.Radius })
@@ -237,13 +252,14 @@ public static partial class Export
             // Loose hair hangs from the head whichever way it tips. Bunches keep more of
             // their styled arch, so they get less weight.
             bool hangs = hair && (chain.Name.StartsWith("hair", StringComparison.OrdinalIgnoreCase) || chain.Name.StartsWith("pony", StringComparison.OrdinalIgnoreCase));
+            var hold = HairFinish.Hold(rig, chain.Name);
             groups.Add(J(new
             {
                 comment = chain.Name,
                 // Our stiffness is a share from 0 to 1; VRM's pulls harder as it grows, up to 4.
                 // Wings are light enough to show every movement of the body.
-                stiffiness = chain.Stiffness * (soft ? 3f : hangs ? .8f : chain.Name.StartsWith("wing_") ? .9f : 2f),
-                gravityPower = soft ? 0 : chain.Gravity * (hangs ? 2.2f : .15f),
+                stiffiness = hold?.Stiff ?? chain.Stiffness * (soft ? 3f : hangs ? .8f : chain.Name.StartsWith("wing_") ? .9f : 2f),
+                gravityPower = hold?.Weight ?? (soft ? 0 : chain.Gravity * (hangs ? 2.2f : .15f)),
                 gravityDir = new { x = 0, y = -1, z = 0 },
                 dragForce = Math.Clamp(chain.Drag + .1f, 0, 1),
                 center = -1,
@@ -251,7 +267,8 @@ public static partial class Export
                 // VRM follows a chain from its first bone down.
                 bones = new[] { node(chain.Bones[0]) },
                 // Hair already lies against the head and neck it grows from.
-                colliderGroups = hair && !beside ? Enumerable.Range(0, colliders.Count).Where(i => colliders[i].Bone is not ("head" or "neck")).ToArray() : []
+                colliderGroups = hair ? Enumerable.Range(0, colliders.Count).Where(i => beside ? colliders[i].Bone.EndsWith("Bust", StringComparison.Ordinal) :
+                    colliders[i].Bone is not ("head" or "neck") && colliders[i].Bone != chain.Bones[0]).ToArray() : []
             }));
         }
         return new() { ["boneGroups"] = groups, ["colliderGroups"] = new JsonArray([.. colliders.Select(c => (JsonNode)c.Group)]) };
@@ -259,13 +276,13 @@ public static partial class Export
 
     // MToon, VRM's anime shading: a lit colour, a shadow colour with a soft step between them,
     // a light edge and a thin outline. The plain glTF material stays underneath for other viewers.
-    static JsonArray VrmMaterials(JsonNode g, Rig rig)
+    static JsonArray VrmMaterials(JsonNode g, Rig rig, int? thin)
     {
         // Hair is lined in a dark shade of its own colour. A black line round pale hair looks cut
         // out, and shows as a black hole wherever the inside of the hair can be seen.
         float[] hairLine = [.22f, .16f, .26f, 1];
-        if ((rig.Parts.Find(p => p.Name == "hair") ?? rig.Parts.Find(p => DrawnHairBuilder.Owns(p.Name))) is { Pixels: { Length: > 0 } pixels })
-            for (int k = 0; k < 3; k++) hairLine[k] = (float)pixels.Average(p => p >> (16 - 8 * k) & 255) / 255 * .5f;
+        if ((rig.Parts.Find(p => p.Name == "hair") ?? rig.Parts.Find(p => DrawnHairBuilder.Owns(p.Name))) is { Pixels: { Length: > 0 } pixels } strands)
+            for (int k = 0; k < 3; k++) hairLine[k] = (float)pixels.Average(p => p >> (16 - 8 * k) & 255) / 255 * (strands.Style?.OutlineTone ?? .5f);
         var list = new JsonArray();
         int cutouts = 0, clear = 0;
         foreach (var m in g["materials"]!.AsArray())
@@ -312,6 +329,7 @@ public static partial class Export
                 ["keywordMap"] = keywords,
                 ["tagMap"] = new JsonObject { ["RenderType"] = mode == 0 ? "Opaque" : mode == 1 ? "TransparentCutout" : "Transparent" }
             });
+            if (skin && thin is { } width) list[^1]!["textureProperties"]!["_OutlineWidthTexture"] = width;
             m.AsObject().Remove("extras");
             m["extensions"] = new JsonObject { ["KHR_materials_unlit"] = new JsonObject() };
         }

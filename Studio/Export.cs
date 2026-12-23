@@ -921,7 +921,7 @@ public static partial class Export
                 int tw, th;
                 if (p.Pixels != null && p.W > 0 && p.H > 0)
                 {
-                    (tilePixels, tw, th) = PrepareTilePixels(p.Pixels, p.W, p.H, tint, opacityByte, p.Alpha == "OPAQUE", s.PaintOn(p.Name) == null ? MaxTileDim : MaxPaintedTileDim);
+                    (tilePixels, tw, th) = PrepareTilePixels(p.Pixels, p.W, p.H, tint, opacityByte, p.Alpha == "OPAQUE", Math.Max(style.TextureSize, s.PaintOn(p.Name) == null ? MaxTileDim : MaxPaintedTileDim));
                 }
                 else
                 {
@@ -956,7 +956,9 @@ public static partial class Export
         // Shelf-pack tiles sorted by descending height into a compact atlas (<= 2048px wide).
         var order = Enumerable.Range(0, tiles.Count).OrderByDescending(i => tiles[i].H).ThenByDescending(i => tiles[i].W).ToArray();
         long totalArea = tiles.Sum(t => (long)(t.W + Gutter * 2) * (t.H + Gutter * 2));
-        int targetWidth = Math.Clamp((int)MathF.Ceiling(MathF.Sqrt(totalArea) * 1.15f), tiles.Max(t => t.W + Gutter * 2), 2048);
+        // One large picture with its edge can be a little wider than that by itself.
+        int widest = tiles.Max(t => t.W + Gutter * 2);
+        int targetWidth = Math.Clamp((int)MathF.Ceiling(MathF.Sqrt(totalArea) * 1.15f), widest, Math.Max(2048, widest));
 
         int curX = 0, curY = 0, rowH = 0, atlasW = 0;
         foreach (int idx in order)

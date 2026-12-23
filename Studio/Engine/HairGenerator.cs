@@ -10,6 +10,7 @@ public static class HairGenerator
         var spec = recipe.Hair ?? new HairSpec();
         // A bare head, for looking at a body on its own.
         if (spec.Style.Equals("none", StringComparison.OrdinalIgnoreCase)) return;
+        if (HairFinish.Wanted(spec)) { HairFinish.Generate(rig, recipe, spec, m); return; }
         var rng = new Random(spec.Seed);
         int headBone = m.BoneIdx("head");
 

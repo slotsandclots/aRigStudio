@@ -22,6 +22,7 @@ public static class CharacterBuilder
             if (recipe.Face.MaleHead) MaleHead.Apply(rig, recipe.Body, recipe.Face);
             if (recipe.Body.MaleHands) MaleHands.Apply(rig, recipe.Body);
         }
+        else if (recipe.Face.FemaleHead) FemaleHead.Apply(rig, recipe.Body, recipe.Face);
         var metrics = BodyMetrics.Measure(rig);
 
         // Append damped soft-body bust bones (leftBust/rightBust) BEFORE garments so lifted bodysuits/corsets
@@ -40,6 +41,7 @@ public static class CharacterBuilder
         // Last, so an edit can take the drawn hair off the end of the rig and put new hair on.
         DrawnHairBuilder.Add(rig, recipe, metrics);
 
+        if (recipe.Face.TidyFolds) FemaleHead.Tidy(rig);
         PopulateColliders(rig, metrics);
         rig.Procedural = true;
         rig.InitProceduralShares();
