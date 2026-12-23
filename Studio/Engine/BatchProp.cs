@@ -60,6 +60,11 @@ public sealed partial class Session
             unreal = true;
             return [.. w[..i], .. w[(i + 2)..]];
         }
+        // "as room for unreal engine" would do the same.
+        int named = Array.FindIndex(w, 1, word => Is(word, "as"));
+        for (int i = named + 1; named > 0 && i < w.Length - 2; i++)
+            if (Is(w[i], "for") && Is(w[i + 1], "unreal"))
+                throw Problem($"Write \"for unreal\" with nothing after it, such as: {w[0]} {w[1]} for unreal as my-name");
         // A misspelt one would quietly become part of the file name and leave collision out.
         if (w.Length > 3 && Is(w[^2], "for") && !exists(string.Join(' ', w[1..])))
         {

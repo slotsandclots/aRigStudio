@@ -88,6 +88,63 @@ public sealed class PlaceChecksTests : IDisposable
         }
     }
 
+    static double Steepest(int seed, params string[] paths) => Plan("", ground: $$"""
+        { "size": [60, 60], "material": "wood", "hills": 5, "hillSize": 20, "seed": {{seed}}, "paths": [
+          {{string.Join(",", paths.Select(p => $$"""{ "points": {{p}}, "material": "plaster", "width": 3, "blend": 4 }"""))}} ] }
+        """).Ground!.SteepestPath().Degrees;
+
+    [Fact]
+    public void ARingRoadIsNoSteeperWhereItCloses()
+    {
+        static string Ring(int start) => "[" + string.Join(",", Enumerable.Range(0, 17).Select(i => (i % 16 + start) * MathF.PI / 8).Select(a =>
+            string.Create(System.Globalization.CultureInfo.InvariantCulture, $"[{15 * MathF.Cos(a):0.###}, {15 * MathF.Sin(a):0.###}]"))) + "]";
+        for (int seed = 1; seed <= 6; seed++)
+            Assert.Equal(Steepest(seed, Ring(8), "[[15, 0], [30, 0]]"), Steepest(seed, Ring(0), "[[15, 0], [30, 0]]"), 1.0);
+    }
+
+    [Fact]
+    public void ManyCrossingsSettleAndNearMissesStayWalkable()
+    {
+        string[] grid = [.. new[] { -20, -8, 4, 16 }.SelectMany(k => new[] { $"[[-30, {k}], [30, {k + 3}]]", $"[[{k}, -30], [{k - 3}, 30]]" })];
+        for (int seed = 1; seed <= 4; seed++)
+        {
+            Assert.InRange(Steepest(seed, grid), 0, 40);
+            Assert.InRange(Steepest(seed, "[[-30, 0], [30, 0]]", "[[0, 3.2], [0, 30]]"), 0, 40);
+        }
+    }
+
+    [Fact]
+    public void DoorsThatOpenOntoAWallAreMentionedButADoorInTheFrameIsNot()
+    {
+        Assert.Contains("the left wall of room \"A\" opens onto a wall of room \"B\"", Assert.Single(Plan(Room("A", "0, 0, 0", openings: Door) + "," + Room("B", "4.54, 0, 0")).Warnings));
+        // A closed door: thin, and in the opening.
+        Assert.Empty(PlaceBuilder.Plan(PlaceRecipe.Open($$"""
+            { "format": "aRigStudio place 1", "name": "Test", "materials": { "wood": { "color": "#8A6A52" }, "plaster": { "color": "#D8D2C4" } },
+              "pieces": { "leaf": { "parts": [ { "shape": "box", "size": [0.04, 2, 0.86], "at": [0, 1, 0], "material": "wood" } ] } },
+              "rooms": [ {{Room("A", "0, 0, 0", openings: Door)}} ], "place": [ { "piece": "leaf", "at": [2.06, 0, 0] } ] }
+            """)).Warnings);
+    }
+
+    [Fact]
+    public void RoofsAndRaisedRoomsAreFloorsToo()
+    {
+        static string At(string at) => $$"""{ "piece": "crate", "at": [{{at}}] }""";
+        const string level = """{ "size": [20, 20], "material": "wood" }""";
+        Assert.Empty(Plan(Room("A", "0, 0, 0", "\"ceiling\": \"wood\""), At("0, 2.72, 0")).Warnings);
+        Assert.Empty(Plan(Room("A", "0, 2.5, 0"), At("0, 0, 0"), level).Warnings);
+        // Two that only hold each other up are both in the air.
+        Assert.Equal(2, Plan("", At("0, 2, 0") + "," + At("0.9, 2.9, 0"), level).Warnings.Count(w => w.Contains("floats")));
+    }
+
+    [Fact]
+    public void APatioIsOpenAndHugeRoomsAreCheckedQuickly()
+    {
+        Assert.Empty(Plan(Room("House", "0, 0, 0", "\"skip\": [\"left\"]") + """, { "name": "Patio", "at": [4.12, 0, 0], "size": [4, 4], "floor": "wood" }""").Warnings);
+        var clock = Stopwatch.StartNew();
+        Plan(string.Join(",", Enumerable.Range(0, 100).Select(i => Room("R" + i, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{i % 10 * 40.12f}, 0, {i / 10 * 40.12f}"), "\"skip\": [\"right\", \"back\"], \"height\": 20, \"module\": 10", "40, 40"))));
+        Assert.True(clock.Elapsed.TotalSeconds < 5, clock.Elapsed.ToString());
+    }
+
     [Fact]
     public void ScatterKeepsDoorwaysClear()
     {
@@ -138,6 +195,7 @@ public sealed class PlaceChecksTests : IDisposable
     [Fact]
     public void AMisspeltUnrealIsNotTakenForAName()
     {
+        Assert.Contains("nothing after it", Assert.ThrowsAny<Exception>(() => Session.TakeUnreal(["build-place", "hall", "as", "x", "for", "unreal", "engine"], _ => false, out bool _)).Message);
         foreach (string word in new[] { "unreel", "Unrael", "unity", "UE5" })
             Assert.Contains("Write \"for unreal\"", Assert.ThrowsAny<Exception>(() => Session.TakeUnreal(["build-place", "hall", "for", word], _ => false, out bool _)).Message);
     }

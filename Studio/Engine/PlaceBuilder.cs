@@ -119,6 +119,7 @@ public static class PlaceBuilder
             float scale = (float)item.Number("scale", .01, 100, 1);
             bool onGround = item.Flag("onGround");
             var feet = PropBounds.Feet(piece.Recipe);
+            var parts = PropBounds.Parts(piece.Recipe);
             if (onGround && ground == null) throw new InvalidDataException($"{item.What} has \"onGround\", but the place has no \"ground\".");
             int count = 1;
             if (item.Has("repeat"))
@@ -142,7 +143,8 @@ public static class PlaceBuilder
                     spot.Y += ground.HeightAt(spot.X, spot.Z);
                 }
                 Add(piece.Id, name, spot, turn, scale, item.What);
-                solids.Add(new(instances[^1].Name, Solid.Of(piece.Low, piece.High, spot, turn, scale), Solid.Of(feet.Low, feet.High, spot, turn, scale), onGround));
+                solids.Add(new(instances[^1].Name, Solid.Of(piece.Low, piece.High, spot, turn, scale), Solid.Of(feet.Low, feet.High, spot, turn, scale),
+                    [.. parts.Select(p => Solid.Of(p.Low, p.High, spot, turn, scale))], onGround));
             }
         }
         PlaceChecks.Look(rooms, solids, ground, warnings);
@@ -415,7 +417,7 @@ public static class PlaceBuilder
             (int[], int, int) Picture(string name) => Png.Read(File.ReadAllBytes(Path.Combine(views, name + ".png")));
             var (sheet, w, h) = Compose(Picture("overview"), Picture("plan"), [.. plan.Views.Select((v, i) => (v.Name, Picture($"view{i + 1}")))]);
             Scene.Write(Path.Combine(built, stem + "-sheet.png"), Png.Write(sheet, w, h));
-            File.WriteAllText(Path.Combine(built, LayoutFile), Layout(plan, made, id => MeshIn(Path.Combine(built, PieceFile(id))), Targets(stem, plan, unreal)).ToJsonString(new() { WriteIndented = true }));
+            File.WriteAllText(Path.Combine(built, LayoutFile), Layout(plan, made, id => MeshIn(Path.Combine(built, PieceFile(id))), Targets(stem, plan, unreal).Concat(Kept(folder)).Distinct()).ToJsonString(new() { WriteIndented = true }));
             // Puts the pieces together in Unreal. It travels with the place, since it reads the layout next to it.
             if (unreal) File.Copy(UnrealScript(baseDir), Path.Combine(built, InUnreal));
             Install(built, folder, Targets(stem, plan, unreal));
@@ -448,6 +450,10 @@ public static class PlaceBuilder
             throw new InvalidDataException($"{stem} already has a file called {theirs} that aRigStudio did not make for this place. Move it, or pick another folder with \"as\".");
         return stem;
     }
+
+    // What an earlier build made under another name, before the folder was renamed. It stays, and stays listed.
+    static IEnumerable<string> Kept(string folder) =>
+        ReadLayout(folder).Where(f => !f.StartsWith("pieces/") && f != InUnreal && File.Exists(Path.Combine(folder, f)));
 
     // The files an earlier build left in a folder, as its layout.json lists them.
     static List<string> ReadLayout(string folder)

@@ -31,8 +31,8 @@ public class PlaceGroundTests
                 var g = Build(Everything);
                 Assert.Equal((-20f, -15f, .5f, 81, 61), (g.X, g.Z, g.Step, g.Columns, g.Rows));
                 Assert.Equal(["grass", "dirt", "stone"], g.Materials);
-                Assert.Equal([0.939999998f, 0.882600009f, -0.201100007f, -0.525479972f], new[] { g.HeightAt(-20, -15), g.HeightAt(12, -9), g.HeightAt(-8, -6), g.HeightAt(17.3f, 11.1f) });
-                Assert.Equal(1736837017u, Sum(g.Heights.Select(h => (int)MathF.Round(h * 10000))));
+                Assert.Equal([0.939999998f, 0.882600009f, -0.191599995f, -0.525479972f], new[] { g.HeightAt(-20, -15), g.HeightAt(12, -9), g.HeightAt(-8, -6), g.HeightAt(17.3f, 11.1f) });
+                Assert.Equal(4175635173u, Sum(g.Heights.Select(h => (int)MathF.Round(h * 10000))));
                 Assert.Equal(650312915u, Sum(g.Cells));
             }
         }

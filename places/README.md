@@ -120,6 +120,9 @@ ground there.
 | `scale`, `turn` | A number or a range such as `[0.8, 1.3]`; degrees, or `"any"`. |
 | `maxSlope`, `offPaths` | Steepest ground in degrees, and `true` to keep off paths. |
 
+Paths that cross or meet are brought to one height. Two that run side by side at different heights need
+room for a bank between them, so keep them further apart than their widths and `blend` together.
+
 On a slope a scattered piece sinks until none of what it stands on hangs in the air. Give wide or low
 pieces a `maxSlope` of about 20 so they don't sink far.
 
@@ -132,7 +135,7 @@ Up to four pictures from inside: `name`, `at` (where the eye is, 1.6 m up for a 
 `place-settings NAME` and `build-place` mention, without stopping:
 
 - rooms that run into each other, build the same wall twice, or leave a hole beside a skipped wall;
-- doors that are blocked, too small for most players, or have a step higher than 0.45 m;
+- doors that are blocked, open onto a wall, too small for most players, or have a step higher than 0.45 m;
 - pieces that float, are buried, stand on a steep slope, or run into walls or each other. It compares
   outer boxes, so a chair pushed under a table is mentioned too;
 - paths steeper than 40 degrees.

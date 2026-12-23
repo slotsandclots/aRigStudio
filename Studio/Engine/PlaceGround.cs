@@ -123,12 +123,14 @@ public static class PlaceGround
 
         var materials = new List<string> { material };
         var land = new Land(hills, hillSize, seed, flats);
+        var joints = new List<Joint>();
         foreach (var (path, name) in pathSpecs)
         {
             var made = Path.Read(path, name, step, hillSize, edge, land, materials);
-            foreach (var other in land.Paths) Path.Meet(other, made, step / 2);
+            foreach (var other in land.Paths) joints.AddRange(Path.Joints(other, made));
             land.Paths.Add(made);
         }
+        Path.Meet(joints, step / 2);
 
         var heights = new float[(across + 1) * (along + 1)];
         for (int row = 0; row <= along; row++)
@@ -147,6 +149,14 @@ public static class PlaceGround
 
     // Eases from 0 to 1 with no corner at either end.
     static double Ease(double t) => t <= 0 ? 0 : t >= 1 ? 1 : t * t * t * (t * (t * 6 - 15) + 10);
+
+    // exp(-t * t / 2), from plain arithmetic for the same reason as the rest.
+    static double Bell(double t)
+    {
+        double x = 1 - t * t / 2048;
+        for (int i = 0; i < 10; i++) x *= x;
+        return x;
+    }
 
     readonly record struct Box(double Left, double Top, double Right, double Bottom)
     {
@@ -242,6 +252,8 @@ public static class PlaceGround
         return blend ?? Math.Max(usual, step);
     }
 
+    sealed record Joint(Path A, int On, Path B, int At);
+
     // A path as short straight pieces along a smooth centre line, with the path's height at each joint.
     sealed class Path
     {
@@ -251,6 +263,7 @@ public static class PlaceGround
         double[] heights = [];
         Box[] groups = [];
         double half, level, blend, soft;
+        bool closed;
 
         public static Path Read(JsonObject spec, string what, double step, double hillSize, Box ground, Land land, List<string> materials)
         {
@@ -286,9 +299,9 @@ public static class PlaceGround
             if (!path.line.Any(p => ground.Gap(p.X, p.Z) <= path.half))
                 throw new InvalidDataException($"{what} never crosses the ground. Its points are measured from the middle of the place.");
 
-            bool closed = points.Count > 2 && Length(points[0].X - points[^1].X, points[0].Z - points[^1].Z) < 1e-4;
+            path.closed = points.Count > 2 && Length(points[0].X - points[^1].X, points[0].Z - points[^1].Z) < 1e-4;
             // The path follows the land it crosses, without the bumps shorter than itself.
-            path.heights = Smooth([.. path.line.Select(p => land.Height(p.X, p.Z))], (int)Math.Ceiling(Math.Max(width, hillSize / 4) / (step / 2) / 2), closed);
+            path.heights = Smooth([.. path.line.Select(p => land.Height(p.X, p.Z))], (int)Math.Ceiling(Math.Max(width, hillSize / 4) / (step / 2) / 2), path.closed);
             for (int pass = 0; pass < 3; pass++) path.heights = path.Agree(width * 1.5);
             int slot = materials.IndexOf(material);
             if (slot < 0) { slot = materials.Count; materials.Add(material); }
@@ -321,31 +334,38 @@ public static class PlaceGround
             return next;
         }
 
-        // Brings two paths to one height wherever they cross. Left alone, each keeps the height it
-        // smoothed for itself, and one of them turns into a wall at the crossing. The difference is
-        // shared, and spread far enough along each path to stay an easy slope.
-        public static void Meet(Path a, Path b, double piece)
+        // Where two paths cross or come near enough to shape the same ground: the joints of each that are
+        // closest, once for every stretch where they do.
+        public static List<Joint> Joints(Path a, Path b)
+        {
+            double near = a.level + b.level + Math.Min(a.blend, b.blend) / 2;
+            var joints = new List<Joint>();
+            int at = -1, on = -1;
+            double close = double.PositiveInfinity;
+            for (int i = 0; i <= b.line.Length; i++)
+            {
+                var (gap, j) = i < b.line.Length ? a.Nearest(b.line[i], near) : (double.PositiveInfinity, -1);
+                if (j >= 0) { if (gap < close) (close, at, on) = (gap, i, j); continue; }
+                if (at >= 0) joints.Add(new(a, on, b, at));
+                (at, on, close) = (-1, -1, double.PositiveInfinity);
+            }
+            return joints;
+        }
+
+        // Brings paths to one height wherever they meet. Left alone, each keeps the height it smoothed for
+        // itself, and one of them turns into a wall at the crossing. The difference is shared, and spread
+        // far enough along each path to stay an easy slope.
+        public static void Meet(List<Joint> joints, double piece)
         {
             // Changing the height at one crossing can disturb the next one along, so go round again.
-            for (int pass = 0; pass < 4; pass++)
-            {
-                int at = -1, on = -1;
-                double close = double.PositiveInfinity;
-                for (int i = 0; i <= b.line.Length; i++)
+            for (int pass = 0; pass < 6; pass++)
+                foreach (var (a, on, b, at) in joints)
                 {
-                    var (gap, j) = i < b.line.Length ? a.Nearest(b.line[i], a.half + b.half) : (double.PositiveInfinity, -1);
-                    if (j >= 0) { if (gap < close) (close, at, on) = (gap, i, j); continue; }
-                    // The end of one stretch where they touch: join them where they come closest.
-                    if (at >= 0)
-                    {
-                        if (pass == 0) { a.Calm(on, piece); b.Calm(at, piece); }
-                        double height = (a.heights[on] + b.heights[at]) / 2;
-                        a.Bend(on, height, piece);
-                        b.Bend(at, height, piece);
-                    }
-                    (at, on, close) = (-1, -1, double.PositiveInfinity);
+                    if (pass == 0) { a.Calm(on, piece); b.Calm(at, piece); }
+                    double height = (a.heights[on] + b.heights[at]) / 2;
+                    a.Bend(on, height, piece);
+                    b.Bend(at, height, piece);
                 }
-            }
         }
 
         (double Gap, int At) Nearest((double X, double Z) p, double within)
@@ -363,19 +383,25 @@ public static class PlaceGround
             return (within, at);
         }
 
+        // How many joints lie between two of them, the short way round a closed path.
+        int Apart(int i, int j) => closed ? Math.Min(Math.Abs(i - j), line.Length - 1 - Math.Abs(i - j)) : Math.Abs(i - j);
+
         // Takes the steepness out of the path on the way to a crossing, where two slopes would add up.
         void Calm(int at, double piece)
         {
             double wide = (level + blend) * 1.5;
-            var calm = Smooth(heights, (int)Math.Ceiling(wide / piece), false);
-            for (int i = 0; i < heights.Length; i++) heights[i] += (calm[i] - heights[i]) * Ease(2 - Math.Abs(i - at) * piece / wide);
+            var calm = Smooth(heights, (int)Math.Ceiling(wide / piece), closed);
+            for (int i = 0; i < heights.Length; i++) heights[i] += (calm[i] - heights[i]) * Ease(2 - Apart(i, at) * piece / wide);
         }
 
-        // Raises or lowers a long stretch of the path, so that one joint is at this height.
+        // Raises or lowers a long stretch of the path, so that one joint is at this height. The shape is
+        // a bell curve, because with many crossings close together those settle instead of pushing each
+        // other further and further away.
         void Bend(int at, double height, double piece)
         {
-            double by = height - heights[at], reach = Math.Max(half * 14, Math.Abs(by) * 6);
-            for (int i = 0; i < heights.Length; i++) heights[i] += by * Ease(1 - (Math.Abs(i - at) * piece - level * 1.5) / reach);
+            double by = height - heights[at], wide = Math.Max(half * 5, level * 2);
+            for (int i = 0; i < heights.Length; i++)
+                if (Apart(i, at) * piece / wide is var off and < 5) heights[i] += by * Bell(off);
         }
 
         public bool Covers(double x, double z)

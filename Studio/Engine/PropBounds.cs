@@ -31,11 +31,15 @@ public static class PropBounds
     // its lowest point. A tree stands on its trunk, however wide its crown is.
     public static (V Low, V High) Feet(JsonObject resolvedRecipe)
     {
-        var parts = ((JsonArray)resolvedRecipe["parts"]!).Select((p, i) => Part((JsonObject)p!, PropSettings.PartName(p, i))).ToList();
+        var parts = Parts(resolvedRecipe);
         float bottom = parts.Min(p => p.Item1.Y) + .05f;
         var feet = parts.Where(p => p.Item1.Y <= bottom).ToList();
         return (feet.Select(p => p.Item1).Aggregate(V.Min), feet.Select(p => p.Item2).Aggregate(V.Max));
     }
+
+    // A box round each part.
+    public static List<(V Low, V High)> Parts(JsonObject resolvedRecipe) =>
+        [.. ((JsonArray)resolvedRecipe["parts"]!).Select((p, i) => Part((JsonObject)p!, PropSettings.PartName(p, i)))];
 
     static (V, V) Part(JsonObject part, string what)
     {

@@ -29,6 +29,8 @@ internal static class PlaceRooms
         public float HalfWidth => (float)(Width / 2 + Thick);
         public float HalfDepth => (float)(Depth / 2 + Thick);
         public string[] Skip { get; init; } = [];
+        public bool Walled { get; init; }
+        public bool HasCeiling { get; init; }
     }
     sealed record Opening(string What, bool Door, double From, double To, double Bottom, double Top, string? Glass)
     {
@@ -84,7 +86,7 @@ internal static class PlaceRooms
                     modules.Add(made.Module with { At = at + (across ? Point(made.Along, 0, line) : Point(line, 0, made.Along)), Turn = across ? 0 : -90 });
             }
         if (ceiling != null) Slab("ceiling", ceiling, height, 0);
-        return new(what, name, at, width, depth, height, thick, modules, floor != null) { Skip = walls == null ? [] : skip };
+        return new(what, name, at, width, depth, height, thick, modules, floor != null) { Skip = walls == null ? [] : skip, Walled = walls != null, HasCeiling = ceiling != null };
 
         // One wall from end to end: what stands around each opening, and plain modules between them.
         IEnumerable<(Module Module, double Along)> Along(string wall, double from, double to, List<Opening> gaps)
