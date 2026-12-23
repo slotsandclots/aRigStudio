@@ -287,6 +287,7 @@ public sealed partial class Session
     partial void RunRigCommand(string[] w, string rest, ref bool handled);
     partial void RunModelingCommand(string[] w, string rest, ref bool handled);
     partial void RunPropCommand(string[] w, string rest, ref bool handled);
+    partial void RunMotionCommand(string[] w, string rest, ref bool handled);
     partial void RunClipCommand(string[] w, string rest, ref bool handled);
     partial void RunObjectCommand(string[] w, string rest, ref bool handled);
     partial void DescribeClips();
@@ -573,11 +574,12 @@ public sealed partial class Session
                     if (!handled) RunRigCommand(w, rest, ref handled);
                     if (!handled) RunModelingCommand(w, rest, ref handled);
                     if (!handled) RunPropCommand(w, rest, ref handled);
+                    if (!handled) RunMotionCommand(w, rest, ref handled);
                     if (!handled) RunClipCommand(w, rest, ref handled);
                     if (!handled) RunObjectCommand(w, rest, ref handled);
                     if (handled) break;
                 }
-                throw Problem($"Unknown instruction \"{w[0]}\". Instructions: new, open, recipe, sculpt-face, figure, fit, shape, paint, hair, set, reset, color, face, gesture, face-study, smooth-motion, turn, raise, curl, grip, reach, pose, wave, frame, key, undo, save, export, sheet, picture, prop, island, build-prop, prop-settings, clip, ease, object, list.");
+                throw Problem($"Unknown instruction \"{w[0]}\". Instructions: new, open, recipe, sculpt-face, figure, fit, shape, paint, hair, set, reset, color, face, gesture, face-study, smooth-motion, turn, raise, curl, grip, reach, pose, wave, frame, key, undo, save, export, sheet, picture, prop, island, build-prop, prop-settings, motion, clip, ease, object, list.");
         }
     }
     // Words are separated by spaces. A # starts a comment unless it begins a colour such as #7D3A2C.

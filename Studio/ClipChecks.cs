@@ -56,5 +56,16 @@ public partial class Editor
         require(Scene.Read(File.ReadAllText("checks/Clips.arig")).Pack() == scene.Pack(), "Clips round trip");
         while (undo.Count > 0) History(undo, redo);
         require(scene.Pack() == wave, "Undo clips");
+
+        // Two seconds of walking, made for a taller skeleton with its arms built hanging down.
+        File.Copy("../Docs/examples/walk-and-wave.bvh", "checks/Walk.bvh", true);
+        Press("On the spot");
+        OpenMotion("checks/Walk.bvh");
+        require(scene.Clip == "Walk" && scene.ClipCount == 2 && scene.Keys.Count == 49, "Import animation");
+        Go(6); capture("imported-animation");
+        require(Math.Abs(scene.Get("t/hips/z")) < .2f, "Walk on the spot");
+        History(undo, redo);
+        require(scene.Pack() == wave, "Undo import");
+        Press("On the spot");
     }
 }

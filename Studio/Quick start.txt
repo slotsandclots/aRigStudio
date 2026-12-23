@@ -186,6 +186,11 @@ Each clip has its own keys, length and pose. Size, geometry, skin weights and
 material edits apply to every clip. Export puts every clip that has keys into
 the same file under its own name.
 
+To use a movement made elsewhere, such as a Mixamo FBX or a motion-capture BVH,
+open Animate and choose Import animation. It is fitted to your character and
+added as a new clip. On the spot takes out the distance covered. On Mixamo,
+download With Skin. Check that its licence covers what you plan to sell.
+
 For a showcase character, open Animate and choose Load turn example.
 Press Space to see the hair follow the turn. To use your own motion, save at
 least two poses first, then choose Subtle or Flowing. This replaces hair

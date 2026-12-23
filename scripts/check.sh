@@ -13,7 +13,7 @@ dotnet test Engine.Tests/aRigStudio.Engine.Tests.csproj -c Release
 
 echo "== Running the no-mouse examples (pictures land in output/no-mouse)"
 rm -rf output/no-mouse && mkdir -p output/no-mouse
-cp Docs/examples/*.txt output/no-mouse/
+cp Docs/examples/*.txt Docs/examples/*.bvh output/no-mouse/
 dotnet build Cli/aRigStudio.Cli.csproj -c Release
 for file in output/no-mouse/*.txt; do
   # Props are built by Blender. Without it, the only acceptable failure is the plain

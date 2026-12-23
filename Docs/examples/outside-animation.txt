@@ -1,0 +1,14 @@
+# Fits the same outside animation to two characters with different proportions.
+# walk-and-wave.bvh is our own test movement, so it is free to use.
+new Mira
+motion list walk-and-wave.bvh
+motion import walk-and-wave.bvh as Walk and wave
+frame 20
+picture threequarter outside-animation-mira.png
+motion import walk-and-wave.bvh as Walk on the spot in-place
+export outside-animation-mira.glb
+
+recipe base-male-broad
+motion import walk-and-wave.bvh as Walk and wave
+frame 20
+picture threequarter outside-animation-broad.png
