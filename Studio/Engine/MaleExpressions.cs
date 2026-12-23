@@ -15,7 +15,7 @@ static partial class MaleHead
         // The mouth: jaw in radians, width as a share of its own, corners up and out, each lip's own lift, lips pushed forward.
         public float Jaw, Wide, Corner, Upper, Lower, Forward, Square, Cheeks, NoTeeth;
         // Moves only face tracking asks for: the jaw alone, the mouth sliding, lips rolled in, puffed cheeks, a wrinkled nose, the tongue.
-        public float Sealed, JawSide, JawOut, Side, RollUpper, RollLower, Puff, CheekUp, Sneer, Tongue;
+        public float Sealed, JawSide, JawOut, Side, RollUpper, RollLower, Puff, CheekUp, Sneer, Tongue, Clench;
         // The eyes: how far the lids close on each side, where they meet (0 on the lower lid, 1 on the upper), and moods.
         public float CloseLeft, CloseRight, MeetAt = .10f, InnerLid, OuterLid, Widen, Squint, Pinpoint, HideIris, HideLight;
         // The brows: their inner and outer ends, the middle, and how far they draw together.
@@ -28,7 +28,7 @@ static partial class MaleHead
         ["Fun"] = new() { BrowInner = .010f, BrowOuter = .008f, BrowArch = .006f },
         ["Joy"] = new() { BrowInner = .014f, BrowOuter = .008f, BrowArch = .012f },
         ["Sorrow"] = new() { BrowInner = .030f, BrowOuter = -.016f, BrowIn = .010f, BrowArch = -.006f },
-        ["Surprised"] = new() { BrowInner = .034f, BrowOuter = .030f, BrowArch = .010f }
+        ["Surprised"] = new() { BrowInner = .042f, BrowOuter = .028f, BrowArch = .010f }
     };
     static readonly Dictionary<string, Pose> Eyes = new()
     {
@@ -51,7 +51,7 @@ static partial class MaleHead
         ["Sorrow"] = new() { Corner = -.021f, Wide = -.02f, Jaw = .020f, Upper = .001f, NoTeeth = 1 },
         ["Surprised"] = new() { Wide = -.30f, Jaw = .130f, Upper = .010f, Forward = .003f, NoTeeth = 1 },
         ["A"] = new() { Jaw = .190f, Upper = .005f, Wide = .02f },
-        ["I"] = new() { Jaw = .050f, Wide = .24f, Upper = .006f, Lower = -.005f, Corner = .003f, Square = 1 },
+        ["I"] = new() { Jaw = .050f, Wide = .24f, Upper = .006f, Lower = -.005f, Corner = .003f, Square = 1, Clench = 1 },
         ["U"] = new() { Jaw = .045f, Wide = -.52f, Forward = .014f, Upper = .009f, NoTeeth = 1 },
         ["E"] = new() { Jaw = .100f, Wide = .16f, Upper = .005f, Square = .7f },
         ["O"] = new() { Jaw = .150f, Wide = -.36f, Forward = .010f, Upper = .014f, NoTeeth = 1 }
@@ -75,13 +75,13 @@ static partial class MaleHead
     /// <summary>How each point moves for every face shape the skeleton knows, in the character's own size.</summary>
     static Vector3[][] Shapes(string[] names, IReadOnlyList<Vector3> rest, Func<Pose, IReadOnlyList<Vector3>>? moved, float tall)
     {
-        var made = new Vector3[names.Length][];
+        // Measured from what the same rule gives at rest, so a neutral face is exactly the modelled one.
+        var made = new Vector3[names.Length][]; var still = moved?.Invoke(new Pose());
         Vector3[] By(string name)
         {
             var by = new Vector3[rest.Count];
-            if (moved == null || Setting(name) is not { } pose) return by;
-            // Measured from what the same rule gives at rest, so a neutral face is exactly the modelled one.
-            var (at, still) = (moved(pose), moved(new Pose()));
+            if (moved == null || still == null || Setting(name) is not { } pose) return by;
+            var at = moved(pose);
             for (int i = 0; i < by.Length; i++) { Vector3 d = (at[i] - still[i]) * tall; by[i] = d.LengthSquared() > 1e-13f ? d : Vector3.Zero; }
             return by;
         }
@@ -133,13 +133,14 @@ static partial class MaleHead
             Add("MouthUpperUp" + end, new() { Upper = .012f }, side); Add("MouthLowerDown" + end, new() { Lower = -.012f }, side);
             Add("MouthPress" + end, new() { RollUpper = .5f, RollLower = .5f, Wide = .03f }, side); Add("MouthStretch" + end, new() { Wide = .22f, Corner = -.005f }, side);
         }
+        var resting = parts.Select(p => p.Moved(still)).ToArray();
         var shapes = parts.ToDictionary(p => p.Part, _ => new Vector3[all.Count][]);
         Parallel.For(0, all.Count, k =>
         {
             var (_, to, from, side, amount) = all[k];
-            foreach (var (part, rest, moved) in parts)
+            for (int n = 0; n < parts.Count; n++)
             {
-                var (a, b) = (moved(to), moved(from)); var by = new Vector3[rest.Count];
+                var (part, rest, moved) = parts[n]; var (a, b) = (moved(to), ReferenceEquals(from, still) ? resting[n] : moved(from)); var by = new Vector3[rest.Count];
                 for (int i = 0; i < by.Length; i++)
                 {
                     // Left and right cross-fade over the middle and add up to the whole.
@@ -213,8 +214,8 @@ static partial class MaleHead
             {
                 float t = Math.Clamp((a - Eye.X + EyeHalf) / (2 * EyeHalf), 0, 1), up = Lid(t, true).Y, down = Lid(t, false).Y;
                 var lids = Lids(p.X, pose);
-                dz += Bulge(p.X, pose) * beside * Smooth(.050f, .004f, MathF.Max(p.Y - up, down - p.Y));
-                if (p.Y > (up + down) / 2) dy += lids.Up * beside * Smooth(.125f, .012f, p.Y - up);
+                dz += Bulge(p.X, pose) * beside * Smooth(.032f, .004f, MathF.Max(p.Y - up, down - p.Y));
+                if (p.Y > (up + down) / 2) dy += lids.Up * beside * Smooth(1.6f * (LidUp + LidDown), .012f, p.Y - up);
                 else dy += lids.Down * beside * Smooth(.070f, .006f, down - p.Y);
             }
 
@@ -320,9 +321,12 @@ static partial class MaleHead
                 start = points.Count;
                 for (int r = 0; r <= 2; r++) for (int i = 0; i <= across; i++)
                 {
-                    float u = 2f * i / across - 1, x = u * form.MouthHalf * 1.02f * wide, y0 = form.MouthY + (upper ? .030f - .0215f * r : -.030f + .0145f * (2 - r));
-                    Vector3 lips = form.OnFace(x, form.MouthY); var p = new Vector3(x, y0 + pose.Corner * .9f * u * u * (upper ? 1 : .5f) + (upper ? .5f * r : -.5f * (2 - r)) * .0125f * MathF.Pow(u, 6), lips.Z - (upper ? .010f : .014f) * (1 - .6f * u * u));
-                    Point(upper ? p with { Y = p.Y + .022f * pose.NoTeeth } : form.Hinged(p with { Y = p.Y - .012f * MathF.Max(pose.NoTeeth, Smooth(.05f, .11f, pose.Jaw)) }, pose.Jaw), upper ? high : low);
+                    float u = 2f * i / across - 1, x = u * form.MouthHalf * .98f * wide, y0 = form.MouthY + (upper ? .030f - .0215f * r : -.030f + .0145f * (2 - r));
+                    Vector3 lips = form.OnFace(x, form.MouthY); var p = new Vector3(x, y0 + pose.Corner * .9f * u * u * (upper ? 1 : .5f) + (upper ? .5f * r : -.5f * (2 - r)) * (upper ? .0125f : .006f) * MathF.Pow(u, 8), lips.Z - (upper ? .010f : .014f) * (1 - .6f * u * u));
+                    p.Y += upper ? .022f * pose.NoTeeth : .007f * pose.Clench - .012f * MathF.Max(pose.NoTeeth, Smooth(.05f, .11f, pose.Jaw));
+                    // Never in front of the face, wherever the lips have gone.
+                    p.Z = MathF.Min(p.Z, form.OnFace(p.X, p.Y).Z - .008f);
+                    Point(upper ? p : form.Hinged(p, pose.Jaw) + new Vector3(pose.JawSide, 0, pose.JawOut), upper ? high : low);
                 }
                 Net(start, across + 1, 2, false);
             }
@@ -334,7 +338,7 @@ static partial class MaleHead
                 var p = new Vector3(MathF.Cos(a) * s * form.MouthHalf * .60f * wide, form.MouthY - .030f + .022f * MathF.Sqrt(MathF.Max(0, 1 - s * s)) + .004f * s * MathF.Sin(a), z + MathF.Sin(a) * -s * .042f);
                 // Put out, it lies over the lower lip and bends down past it.
                 float ahead = pose.Tongue * Smooth(z - .042f, z + .042f, p.Z);
-                Point(form.Hinged(p + new Vector3(0, ahead * (.046f - .052f * ahead * ahead * ahead), ahead * .105f), pose.Jaw), tongue);
+                Point(form.Hinged(p + new Vector3(0, ahead * (.046f - .052f * ahead * ahead * ahead), ahead * .105f), pose.Jaw) + new Vector3(pose.JawSide, 0, pose.JawOut), tongue);
             }
             Net(start, 20, 4, true);
             return points;

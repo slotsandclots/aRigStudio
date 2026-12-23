@@ -61,10 +61,10 @@ static partial class MaleHead
             float tip = T(.053f, .063f, .072f), bridge = T(.80f, 1f, 1.28f);
             NoseHeight = [(.222f, 0f), (.240f, .008f), (.258f, tip * .55f), (.276f, tip * .92f), (.292f, tip), (.312f, tip * .93f), (.36f, .044f * bridge), (.42f, .028f * bridge), (.47f, .017f * bridge), (.52f, .008f * bridge), (.60f, 0f)];
             NoseWidth = [(.225f, .026f), (.268f, T(.032f, .035f, .042f)), (.32f, T(.031f, .034f, .040f)), (.40f, T(.030f, .033f, .037f)), (.48f, .032f), (.60f, .050f)];
-            NeckWidth = T(.172f, .205f, .256f); Brow = T(.004f, .011f, .024f); Cheek = T(.028f, .027f, .026f);
+            NeckWidth = T(.172f, .205f, .256f); Brow = T(.004f, .011f, .024f); Cheek = T(.034f, .032f, .029f);
             JawBack = T(.105f, .100f, .098f); JawRise = T(.50f, .43f, .35f); Throat = T(.004f, .007f, .009f);
             Eye = new(T(.151f, .152f, .150f), T(.458f, .462f, .466f)); EyeHalf = T(.084f, .079f, .073f); LidUp = T(.056f, .043f, .031f); LidDown = T(.032f, .027f, .021f); EyeTilt = T(.004f, .009f, .012f);
-            BrowThick = T(.014f, .020f, .029f); BrowTilt = T(-.006f, .004f, .012f); BrowGap = T(.044f, .036f, .029f); MouthHalf = T(.058f, .068f, .082f);
+            BrowThick = T(.014f, .020f, .029f); BrowTilt = T(-.006f, .004f, .007f); BrowGap = T(.044f, .036f, .029f); MouthHalf = T(.058f, .068f, .082f);
         }
 
         /// <summary>Relief on the front of the face, in depth.</summary>
@@ -76,7 +76,9 @@ static partial class MaleHead
             d += .009f * Bell((a - .036f) / .015f) * Bell((y - .274f) / .018f);
             // The brow hangs over the sockets, and the sockets run into the sides of the nose.
             d += Brow * Bell((y - .555f + .05f * a) / .034f) * Smooth(.26f, .16f, a);
-            d -= .024f * Bell((a - .110f) / .080f) * Bell((y - .475f) / .050f) + .012f * Bell((a - .235f) / .045f) * Bell((y - .480f) / .050f);
+            d -= .024f * Bell((a - .110f) / .080f) * Bell((y - .475f) / .050f) + .016f * Bell((a - .235f) / .045f) * Bell((y - .480f) / .050f);
+            // The lips curve back towards their corners, so the mouth can be read from the side.
+            if (!plainLips) d -= .024f * Smooth(.015f, MouthHalf + .020f, a) * Bell((y - MouthY) / .055f) * Smooth(.26f, .14f, a);
             d += Cheek * Bell((a - .205f) / .070f) * Bell((y - .365f) / .065f) - .010f * Bell((a - .165f) / .050f) * Bell((y - .185f) / .050f);
             d += Bell(a / .060f) * (.010f * Bell((y - MouthY - .015f) / .014f) + .009f * Bell((y - MouthY + .017f) / .014f) - .003f * Bell((y - MouthY) / .006f));
             d -= .004f * Bell(a / .075f) * Bell((y - MouthY + .058f) / .018f);
@@ -115,14 +117,15 @@ static partial class MaleHead
             return Min(skull, face, .06f);
         }
 
-        bool calm;
+        bool calm, plainLips;
         /// <summary>
         /// The direction to shade a point by. The cheeks, temples and nape use a simplified head without small relief, and
         /// so does the underside of the nose, which keeps shadow edges to one clean curve as a drawing would.
         /// </summary>
         public Vector3 Shading(Vector3 p)
         {
-            Vector3 exact = Facing(p);
+            // The curve of the lips is left out of the shading, where it would notch the shadow on the cheek.
+            plainLips = true; Vector3 exact = Facing(p); plainLips = false;
             float a = MathF.Abs(p.X), side = MathF.Max(Smooth(.07f, .20f, a), Smooth(.12f, .02f, p.Z)) * Smooth(-.004f, .012f, NeckAt(p) - HeadAt(p) + .012f * Smooth(.10f, -.12f, p.Z)) * Smooth(.02f, .10f, p.Y + .35f * MathF.Max(0, .20f - p.Z) * -1 + .12f);
             float nose = p.Z > .2f ? Smooth(.075f, .050f, a) * Smooth(.215f, .232f, p.Y) * Smooth(.292f, .272f, p.Y) : 0;
             if (side <= 0 && nose <= 0) return exact;
@@ -130,7 +133,7 @@ static partial class MaleHead
             Vector3 n = Vector3.Lerp(Vector3.Lerp(exact, plain, side), front, nose * .92f);
             // The shadow under the jaw thins to a point below the ear instead of running on behind it.
             float corner = Smooth(.24f, -.06f, p.Z) * Smooth(-.22f, -.09f, p.Z) * Smooth(.12f, .18f, a) * Smooth(-.012f, .016f, NeckAt(p) - HeadAt(p)) * Smooth(.36f, .26f, p.Y);
-            return Vector3.Normalize(n + new Vector3(0, .62f * corner, 0));
+            return Vector3.Normalize(n + new Vector3(0, .34f * corner, 0));
         }
 
         public Vector3 Facing(Vector3 p, float e = .008f)
@@ -551,7 +554,9 @@ static partial class MaleHead
                 if (carry == null) return form.Move(p, pose, lip);
                 Vector2 q = carry(new(flat[i].X * side, flat[i].Y), pose, side);
                 Vector3 there = form.OnFace(q.X * side, q.Y);
-                return there + form.Facing(there, .02f) * lift;
+                // Where the skin beneath swells, the line rises with it, with a little to spare for a blink on top of a smile.
+                float swell = MathF.Max(0, form.Move(there, pose).Z - there.Z) + .006f * form.Shut(q.X * side, pose);
+                return there + form.Facing(there, .02f) * lift + new Vector3(0, 0, swell);
             }).ToArray());
         }
 
@@ -625,7 +630,7 @@ static partial class MaleHead
         {
             float u = t * 1.13f, shut = form.Shut(side * form.Eye.X, pose); Vector2 low = form.Lid(MathF.Min(u, 1), true); low.Y += form.Lids(side * low.X, pose).Up;
             if (u > 1) low += new Vector2((u - 1) * .125f, (u - 1) * .045f);
-            float thick = (.0065f + .0138f * Smooth(0, .75f, u)) * (1 - Smooth(.90f, 1.13f, u) * .97f) * (1 - shut * (.12f + .62f * Smooth(.62f, 1f, u)));
+            float thick = (.0065f + .0138f * Smooth(0, .75f, u)) * (1 - Smooth(.90f, 1.13f, u) * .97f) * (1 + shut * (.06f - .50f * Smooth(.68f, 1.05f, u)));
             return (low - new Vector2(0, .0015f), low + new Vector2(.15f * thick * (u - .4f), thick));
         }
         Stroke("face_eyeline", line, ink, 32, t => Lashes(t, new(), 1), .0035f, redrawn: Lashes);
@@ -710,7 +715,7 @@ static partial class MaleHead
                     foreach (int k in new[] { -1, 1 })
                     {
                         Vector2 e = q + across * k;
-                        marks.Add(root + up * e.Y + front * e.X + outward * (.027f + .012f * Smooth(.5f, .9f, e.Length() / .1f) + .05f * MathF.Max(0, -e.X))); faces.Add(outward);
+                        marks.Add(root + up * e.Y + front * e.X + outward * (.030f + .012f * Smooth(.5f, .9f, e.Length() / .1f) + .05f * MathF.Max(0, -e.X))); faces.Add(outward);
                     }
                     if (i > 0) { int m = first + 2 * i - 2; strips.AddRange([m, m + 1, m + 3, m, m + 3, m + 2, m, m + 3, m + 1, m, m + 2, m + 3]); }
                 }

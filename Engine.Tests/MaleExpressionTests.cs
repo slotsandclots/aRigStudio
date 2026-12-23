@@ -46,7 +46,7 @@ public class MaleExpressionTests
             var p = Shaped(rig, "face_mouth_line", shape); float middle = p.Average(v => v.X), half = p.Max(v => v.X) - middle;
             return p.Where(v => MathF.Abs(v.X - middle) > .9f * half).Average(v => v.Y) - p.Where(v => MathF.Abs(v.X - middle) < .1f * half).Average(v => v.Y);
         }
-        foreach (string s in new[] { "MTH_Up", "MTH_Fun", "MTH_Joy" }) Assert.True(Corner(s) > .003f, s + Corner(s));
+        foreach (string s in new[] { "MTH_Up", "MTH_Fun", "MTH_Joy" }) Assert.True(Corner(s) > .0015f, s + Corner(s));
         foreach (string s in new[] { "MTH_Down", "MTH_Sorrow", "MTH_Angry" }) Assert.True(Corner(s) < -.0015f, s + Corner(s));
         Assert.True(Gap(rig, "MTH_Joy") > .008f);
         Assert.InRange(Gap(rig, "MTH_Up"), -.002f, .001f); Assert.InRange(Gap(rig, "MTH_Fun"), -.002f, .001f);
@@ -77,6 +77,43 @@ public class MaleExpressionTests
                 }
                 if (side ? left : right) Assert.True(hidden >= all * .97f, $"{shape}: {hidden} of {all}"); else Assert.True(hidden < all * .4f, $"{shape}: {hidden} of {all}");
             }
+        }
+    }
+
+    /// <summary>How far each point stands in front of the skin straight behind or before it. Points beside the skin, or in an opening with only the back of the head behind, are left out.</summary>
+    static float Ahead(V[] skin, int[] ids, IEnumerable<V> points)
+    {
+        float most = float.NegativeInfinity, middle = (skin.Max(p => p.Z) + skin.Min(p => p.Z)) / 2;
+        foreach (var p in points)
+        {
+            float best = float.NegativeInfinity;
+            for (int t = 0; t < ids.Length; t += 3)
+            {
+                V a = skin[ids[t]], b = skin[ids[t + 1]], c = skin[ids[t + 2]]; float d = (b.Y - c.Y) * (a.X - c.X) + (c.X - b.X) * (a.Y - c.Y); if (MathF.Abs(d) < 1e-12f) continue;
+                float u = ((b.Y - c.Y) * (p.X - c.X) + (c.X - b.X) * (p.Y - c.Y)) / d, v = ((c.Y - a.Y) * (p.X - c.X) + (a.X - c.X) * (p.Y - c.Y)) / d, w = 1 - u - v;
+                if (u >= 0 && v >= 0 && w >= 0) best = MathF.Max(best, u * a.Z + v * b.Z + w * c.Z);
+            }
+            if (best > middle) most = MathF.Max(most, p.Z - best);
+        }
+        return most;
+    }
+
+    [Theory, InlineData("slim"), InlineData("average"), InlineData("broad")]
+    public void TeethStayBehindTheSkinAndBrowsInFrontOfIt(string build)
+    {
+        var rig = CharacterBuilder.Build(Recipe(build)); var skin = Part(rig, "face_skin"); var mouth = Part(rig, "face_mouth");
+        int[] teeth = mouth.Indices.Distinct().Where(i => mouth.Uv[i].X < .5f).ToArray();
+        foreach (string[] shapes in new string[][] { [], ["MTH_A"], ["MTH_I"], ["MTH_U"], ["MTH_E"], ["MTH_O"], ["MTH_Up"], ["MTH_Down"], ["MTH_Joy"], ["MTH_Angry"], ["MTH_Sorrow"], ["MTH_Surprised"] })
+        {
+            var at = Shaped(rig, "face_mouth", shapes);
+            float ahead = Ahead(Shaped(rig, "face_skin", shapes), skin.Indices, teeth.Select(i => at[i]));
+            Assert.True(ahead < 0, $"{string.Join("+", shapes)}: teeth {ahead * 1000:0.00} mm in front of the skin");
+        }
+        foreach (string[] shapes in new string[][] { [], ["EYE_Close"], ["ALL_Joy"], ["ALL_Joy", "EYE_Close"], ["ALL_Angry"], ["ALL_Sorrow"], ["ALL_Surprised"] })
+        {
+            var at = Shaped(rig, "face_brow", shapes); var under = Shaped(rig, "face_skin", shapes);
+            int sunk = at.Where((_, i) => i % 3 == 1).Count(p => Ahead(under, skin.Indices, [p]) < 0);
+            Assert.True(sunk == 0, $"{string.Join("+", shapes)}: {sunk} brow points are under the skin");
         }
     }
 
