@@ -73,6 +73,7 @@ public static partial class Export
 
         var s = Scene.Read(original.Pack());
         s.PrepareExport();
+        rig.MatchPaint(s);
         var g = rig.Source.DeepClone();
         var nodes = g["nodes"]!.AsArray();
         var roots = g["scenes"]![0]!["nodes"]!.AsArray();
@@ -82,6 +83,7 @@ public static partial class Export
         var accessors = g["accessors"]!.AsArray();
         using var bin = new MemoryStream();
         bin.Write(rig.Bin);
+        rig.WritePaint(g, bin);
         rig.Style(s);
         foreach (var part in rig.Parts.Where(p => p.Styled))
         {
@@ -259,6 +261,7 @@ public static partial class Export
     {
         var s = Scene.Read(original.Pack());
         s.PrepareExport();
+        rig.MatchPaint(s);
         rig.Style(s);
 
         var g = JsonNode.Parse("""{"asset":{"version":"2.0","generator":"aRigStudio"},"scene":0,"scenes":[{"nodes":[]}],"nodes":[],"materials":[],"meshes":[],"accessors":[],"bufferViews":[],"buffers":[{}]}""")!;
@@ -534,7 +537,7 @@ public static partial class Export
             }
             if (style.Emissive > 0.01f)
             {
-                var em = LinearRgb(tint, 1f);
+                var em = LinearRgb(rig.TintOf(s, part), 1f);
                 float e = Math.Clamp(style.Emissive, 0f, 1f);
                 matObj["emissiveFactor"] = J(new float[] { Math.Clamp(em[0] * e, 0f, 1f), Math.Clamp(em[1] * e, 0f, 1f), Math.Clamp(em[2] * e, 0f, 1f) });
             }
@@ -797,7 +800,7 @@ public static partial class Export
                 if (st.Emissive > emissive)
                 {
                     emissive = st.Emissive;
-                    emissiveRgb = s.Colors.TryGetValue(p.Name, out var hex) ? Convert.ToInt32(hex, 16) : p.Color;
+                    emissiveRgb = rig.TintOf(s, p);
                 }
                 if (st.Clearcoat > clearcoat) { clearcoat = st.Clearcoat; clearcoatRough = st.ClearcoatRoughness; }
                 if (st.Sheen > sheen) { sheen = st.Sheen; sheenColor = st.SheenColor; }
@@ -893,6 +896,7 @@ public static partial class Export
     static (int[] Pixels, int W, int H, Vector2[][] RemappedUvs, bool HasAlpha) PackGroupAtlas(Scene s, List<Surface> groupParts)
     {
         const int MaxTileDim = 512;
+        const int MaxPaintedTileDim = 1024;
         const int Gutter = 2;
 
         // Deduplicate source tiles across surfaces in the group.
@@ -916,7 +920,7 @@ public static partial class Export
                 int tw, th;
                 if (p.Pixels != null && p.W > 0 && p.H > 0)
                 {
-                    (tilePixels, tw, th) = PrepareTilePixels(p.Pixels, p.W, p.H, tint, opacityByte, p.Alpha == "OPAQUE", MaxTileDim);
+                    (tilePixels, tw, th) = PrepareTilePixels(p.Pixels, p.W, p.H, tint, opacityByte, p.Alpha == "OPAQUE", s.PaintOn(p.Name) == null ? MaxTileDim : MaxPaintedTileDim);
                 }
                 else
                 {
