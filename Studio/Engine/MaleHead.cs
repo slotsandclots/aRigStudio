@@ -39,7 +39,7 @@ static partial class MaleHead
     sealed partial class Form
     {
         public readonly (float, float)[] Width, Front, NoseHeight, NoseWidth;
-        public readonly float NeckWidth, Brow, Cheek, JawBack, JawRise, Throat;
+        public readonly float NeckWidth, Brow, Cheek, JawBack, JawRise, ChinBack, Throat;
         public readonly Vector2 Eye; public readonly float EyeHalf, LidUp, LidDown, EyeTilt, BrowThick, BrowTilt, BrowGap, MouthHalf, MouthY = .166f;
         /// <summary>Where the neck stands, and its radius by direction, taken from the body it joins.</summary>
         public Vector2 Neck; public Func<float, float> NeckRadius = _ => .2f; public float NeckBottom;
@@ -49,20 +49,20 @@ static partial class MaleHead
             float T(float a, float b, float c) => new Trio(a, b, c).At(build);
             Width =
             [
-                (0f, T(.098f, .116f, .176f)), (.05f, T(.138f, .160f, .216f)), (.11f, T(.176f, .204f, .250f)), (.18f, T(.218f, .244f, .276f)),
-                (.26f, T(.252f, .271f, .294f)), (.36f, T(.284f, .294f, .312f)), (.48f, T(.299f, .305f, .317f)), (.60f, T(.313f, .319f, .328f))
+                (0f, T(.088f, .104f, .138f)), (.05f, T(.127f, .149f, .187f)), (.11f, T(.176f, .200f, .236f)), (.17f, T(.218f, .237f, .267f)),
+                (.25f, T(.252f, .267f, .289f)), (.36f, T(.284f, .294f, .312f)), (.48f, T(.299f, .305f, .317f)), (.60f, T(.313f, .319f, .328f))
             ];
             // From the side: the chin comes level with the lips, the upper lip tucks in under the nose, and the forehead stands up over the brow.
             Front =
             [
-                (0f, T(.299f, .313f, .330f)), (.045f, T(.312f, .326f, .344f)), (.10f, T(.302f, .309f, .318f)), (.17f, T(.308f, .311f, .313f)), (.235f, T(.312f, .313f, .314f)),
+                (0f, T(.284f, .296f, .312f)), (.052f, T(.309f, .320f, .335f)), (.105f, T(.300f, .306f, .313f)), (.17f, T(.308f, .311f, .313f)), (.235f, T(.312f, .313f, .314f)),
                 (.30f, .313f), (.38f, .308f), (.46f, T(.309f, .307f, .303f)), (.53f, T(.324f, .325f, .328f)), (.60f, T(.334f, .335f, .337f)), (.70f, .334f)
             ];
             float tip = T(.053f, .063f, .072f), bridge = T(.80f, 1f, 1.28f);
             NoseHeight = [(.222f, 0f), (.240f, .008f), (.258f, tip * .55f), (.276f, tip * .92f), (.292f, tip), (.312f, tip * .93f), (.36f, .044f * bridge), (.42f, .028f * bridge), (.47f, .017f * bridge), (.52f, .008f * bridge), (.60f, 0f)];
             NoseWidth = [(.225f, .026f), (.268f, T(.032f, .035f, .042f)), (.32f, T(.031f, .034f, .040f)), (.40f, T(.030f, .033f, .037f)), (.48f, .032f), (.60f, .050f)];
             NeckWidth = T(.172f, .205f, .256f); Brow = T(.004f, .011f, .024f); Cheek = T(.034f, .032f, .029f);
-            JawBack = T(.105f, .100f, .098f); JawRise = T(.50f, .43f, .35f); Throat = T(.004f, .007f, .009f);
+            JawBack = T(.105f, .100f, .098f); JawRise = T(.50f, .43f, .35f); ChinBack = T(.272f, .267f, .260f); Throat = T(.004f, .007f, .009f);
             Eye = new(T(.151f, .152f, .150f), T(.458f, .462f, .466f)); EyeHalf = T(.084f, .079f, .073f); LidUp = T(.056f, .043f, .031f); LidDown = T(.032f, .027f, .021f); EyeTilt = T(.004f, .009f, .012f);
             BrowThick = T(.014f, .020f, .029f); BrowTilt = T(-.006f, .004f, .007f); BrowGap = T(.044f, .036f, .029f); MouthHalf = T(.058f, .068f, .082f);
         }
@@ -109,11 +109,11 @@ static partial class MaleHead
             float y = Math.Clamp(p.Y, 0f, .75f), w = Along(Width, y), f = Along(Front, y);
             float z = p.Z - (p.Z > 0 ? Relief(p.X, p.Y) * Smooth(.02f, .20f, p.Z) : 0);
             float deep = z > 0 ? f : JawBack + .15f * Smooth(.10f, .42f, y);
-            float n = float.Lerp(2.30f, 2.45f, Smooth(.05f, .45f, y));
+            float n = float.Lerp(2.05f, 2.45f, Smooth(.02f, .24f, y));
             float slice = (MathF.Pow(MathF.Pow(MathF.Abs(p.X) / w, n) + MathF.Pow(MathF.Abs(z) / deep, n), 1 / n) - 1) * MathF.Min(w, deep);
             // The underside of the jaw climbs from the chin to the corner under the ear.
-            float under = (MathF.Max(0f, .275f - p.Z) * JawRise * Smooth(.31f, .16f, p.Z) - p.Y) * .9f;
-            float face = Max(Max(slice, under, .022f), p.Y - .70f, .10f);
+            float under = (MathF.Max(0f, ChinBack - p.Z) * JawRise * Smooth(.31f, .16f, p.Z) - p.Y) * .9f;
+            float face = Max(Max(slice, under, .024f), p.Y - .70f, .10f);
             return Min(skull, face, .06f);
         }
 
@@ -133,7 +133,9 @@ static partial class MaleHead
             Vector3 n = Vector3.Lerp(Vector3.Lerp(exact, plain, side), front, nose * .92f);
             // The shadow under the jaw thins to a point below the ear instead of running on behind it.
             float corner = Smooth(.24f, -.06f, p.Z) * Smooth(-.22f, -.09f, p.Z) * Smooth(.12f, .18f, a) * Smooth(-.012f, .016f, NeckAt(p) - HeadAt(p)) * Smooth(.36f, .26f, p.Y);
-            return Vector3.Normalize(n + new Vector3(0, .34f * corner * (1 + .8f * Smooth(.02f, -.05f, p.Z)), 0));
+            // The side of the jaw stays in the light down to its edge, so its shadow is one even band and not a patch beside the mouth.
+            float rise = MathF.Max(0, ChinBack - p.Z) * JawRise, jaw = Smooth(.012f, .055f, p.Y - rise) * Smooth(.30f, .16f, p.Y) * Smooth(.02f, .13f, a) * Smooth(-.05f, .06f, p.Z);
+            return Vector3.Normalize(n + new Vector3(0, .30f * jaw + .34f * corner * (1 + .8f * Smooth(.02f, -.05f, p.Z)), 0));
         }
 
         public Vector3 Facing(Vector3 p, float e = .008f)
@@ -267,10 +269,17 @@ static partial class MaleHead
         Array.Fill(shell.Pixels, RecipeColor.WithAlpha(skinRgb, 255));
         float Painted(Vector3 real)
         {
-            Vector3 p = Unit(real); float a = MathF.Abs(p.X), dark = 0;
+            Vector3 p = Unit(real); float dark = 0;
+            // Neighbouring triangles must agree on every spot, or the edge of the shadow on the neck comes out ragged.
+            if (p.Y < .22f && p.Y > form.NeckBottom) for (int i = 0; i < 3; i++) p -= Vector3.Normalize(p - Middle) * form.At(p);
+            float a = MathF.Abs(p.X);
             // What the chin and the jaw throw on the neck.
-            float jaw = MathF.Max(0, .275f - p.Z) * form.JawRise, drop = jaw - p.Y;
-            dark = Smooth(.018f, -.002f, form.NeckAt(p) - form.HeadAt(p)) * .58f * Smooth(-.012f, .012f, drop) * Smooth(.17f - 1.5f * a * a, .11f - 1.5f * a * a, drop) * Smooth(-.14f, -.02f, p.Z);
+            float jaw = MathF.Max(0, form.ChinBack - p.Z) * form.JawRise, drop = jaw - p.Y;
+            // It is widest under the chin and runs out to a point below the ear.
+            float reach = .142f * Smooth(-.13f, .06f, p.Z) - 1.5f * a * a * Smooth(.02f, .10f, p.Z);
+            // Softer low on the neck, where it crosses to the coarser picture of the body.
+            float soft = float.Lerp(.006f, .024f, Smooth(.03f, -.03f, p.Y));
+            dark = Smooth(.026f, .008f, form.NeckAt(p) - form.HeadAt(p)) * .58f * Smooth(-.020f, -.004f, drop) * Smooth(reach + soft, reach - soft, drop) * Smooth(-.13f, -.09f, p.Z) * float.Lerp(1, Smooth(form.NeckWidth * 1.05f, form.NeckWidth * .62f, a), Smooth(.045f, form.NeckBottom, p.Y));
             if (p.Z > .15f)
             {
                 // One small wedge under the tip of the nose.
