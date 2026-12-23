@@ -36,7 +36,7 @@ static class FemaleHead
 
     // Millimetres on a head 216 mm tall, measured up from the chin. Half width of the face at each height.
     static readonly (float, float)[] Outline =
-        [(-4, 8f), (0, 12.5f), (4, 18.5f), (10, 27f), (18, 37f), (28, 47.5f), (38, 56f), (50, 63.2f), (62, 68f), (75, 71.5f), (88, 74.5f), (102, 77.5f), (118, 80f), (136, 82f)];
+        [(-4, 8f), (0, 12.5f), (4, 18.5f), (10, 27f), (18, 37f), (28, 48.2f), (38, 56.4f), (50, 63.8f), (62, 68f), (75, 71.5f), (88, 74.5f), (102, 77.5f), (118, 80f), (136, 82f)];
     // Depth of the middle of the face, without the nose and lips.
     static readonly (float, float)[] Front =
         [(-4, 64f), (1, 70f), (7, 74.4f), (13, 75.2f), (20, 76.0f), (30, 78.8f), (42, 79.8f), (58, 78.6f), (76, 77.6f), (92, 79.6f), (108, 83.2f), (124, 85.6f), (140, 85.8f)];
@@ -60,7 +60,7 @@ static class FemaleHead
             // The sockets sit a little back, beside the bridge.
             d -= 2.2f * Bell((a - 21) / 12f) * Bell((y - 84) / 12f);
             // The cheeks are fullest under the eyes.
-            d += 1.6f * Bell((a - 36) / 17f) * Bell((y - 47) / 16f);
+            d += 2.6f * Bell((a - 39) / 15f) * Bell((y - 56) / 13f) - .9f * Bell((a - 34) / 10f) * Bell((y - 33) / 9f);
             return d * amount;
         }
 
@@ -114,6 +114,8 @@ static class FemaleHead
         if (rig.Parts.Find(p => p.Name == "face_skin") is not { } skin || rig.Parts.Find(p => p.Name == "face_mouth") is not { } mouth
             || rig.Parts.Find(p => p.Name == "face_eye_white") is not { } white) return;
         rig.JoinMouthLining();
+        FaceFinish.MeetLips(rig, name => name is "MTH_Angry" or "MTH_Neutral" or "MTH_Up" or "MTH_Down");
+        Tune(rig);
         SkinRefine.Apply(rig, rig.Rest["neck"].Y - .01f);
         var used = skin.Indices.Distinct().ToArray();
         var points = used.Select(i => skin.Vertices[i]).ToHashSet();
@@ -129,7 +131,8 @@ static class FemaleHead
 
         // Where each point of the skin goes. The edge towards the body, the ears and the rims of the eyes and mouth do not go themselves:
         // they follow the skin round them, so everything that sits in the openings moves along in one piece.
-        var edge = FreeEdge(skin).Select(form.In).Where(p => p.Z < 45).ToArray();
+        var border = FreeEdge(skin).ToHashSet();
+        var edge = border.Select(form.In).Where(p => p.Z < 45).ToArray();
         var anchors = new List<(V At, V By)>();
         var place = new Dictionary<V, V>(); var byEye = new List<(V Raw, V At, float Gap)>();
         foreach (int i in used)
@@ -189,7 +192,7 @@ static class FemaleHead
             return k <= 0 ? plate : V.Lerp(plate, Nearby(p, 3), k);
         }
         foreach (var (raw, at, gap) in byEye) place[raw] = V.Lerp(plates[at.X > 0 ? 0 : 1](at), place[raw], Smooth(2, 12, gap));
-        V[] roots = used.Where(i => ears.Contains(i) && place.ContainsKey(skin.Vertices[i])).Select(i => form.In(skin.Vertices[i])).Distinct().ToArray();
+        V[] roots = used.Where(i => ears.Contains(i) && (place.ContainsKey(skin.Vertices[i]) || border.Contains(skin.Vertices[i]))).Select(i => form.In(skin.Vertices[i])).Distinct().ToArray();
 
         V Smaller(V p)
         {
@@ -217,15 +220,18 @@ static class FemaleHead
             {
                 V raw = part.Vertices[i], p = form.In(raw), by;
                 bool ear = part == skin && ears.Contains(i);
-                if (ear) by = place.TryGetValue(raw, out V joined) ? joined : Smaller(p);
+                if (ear) by = place.TryGetValue(raw, out V joined) ? joined : border.Contains(raw) ? V.Zero : Smaller(p);
                 else if (place.TryGetValue(raw, out V own)) by = own;
                 else if (!memory.TryGetValue(raw, out by)) memory[raw] = by = Follow(p);
+                // The new chin is shallower, so the lower teeth and the tongue sit further back and drop less.
+                bool low = part == mouth && !points.Contains(raw) && (FaceFinish.IsTongue(part, i) || FaceFinish.IsLowerTooth(part, i));
+                if (low) by += new V(-.08f * p.X, FaceFinish.IsTongue(part, i) ? .4f : -1.4f, -4.5f);
                 if (!ear)
                     for (int m = 0; m < part.Morphs.Length; m++)
                     {
                         V delta = part.Morphs[m][i] / unit;
                         // The new surface bends differently, so a lid or lip that travels over it has to bend with it.
-                        if (delta.LengthSquared() > 1e-4f) part.Morphs[m][i] = (delta + Follow(p + delta) - Follow(p)) * unit;
+                        if (delta.LengthSquared() > 1e-4f) part.Morphs[m][i] = (delta * (low ? new V(1, .86f, 1) : V.One) + Follow(p + delta) - Follow(p)) * unit;
                     }
                 part.Vertices[i] = raw + by * unit;
                 if (part != skin || ear) continue;
@@ -235,6 +241,7 @@ static class FemaleHead
                 part.Normals[i] = V.Normalize(V.Lerp(part.Normals[i], plain, mine));
             }
         }
+        Lids(rig, form, skin, used, left, right);
         // The skin has twice the points of the parts it borders. Its extra ones stay on the straight line between their neighbours, or gaps would show.
         foreach (var (at, a, b, other) in between)
         {
@@ -244,6 +251,94 @@ static class FemaleHead
         foreach (var part in rig.Parts.Where(p => p.MaterialGroup == "Face")) { part.Original = (V[])part.Vertices.Clone(); part.OriginalNormals = (V[])part.Normals.Clone(); }
 
         Draw(rig, body, face, form, ears);
+    }
+
+    /// <summary>Clearer moods and vowels, adjusted before the face changes shape.</summary>
+    static void Tune(Rig rig)
+    {
+        int Shape(string name) => Array.FindIndex(rig.Expressions, e => e.Equals(name, StringComparison.OrdinalIgnoreCase));
+        int a = Shape("MTH_A");
+        foreach (var part in rig.Parts.Where(p => p.Morphs.Length == rig.Expressions.Length))
+        {
+            void Scale(string name, V by, float open = 0)
+            {
+                int m = Shape(name); if (m < 0) return;
+                for (int i = 0; i < part.Morphs[m].Length; i++) part.Morphs[m][i] = part.Morphs[m][i] * by + (open > 0 && a >= 0 ? part.Morphs[a][i] * open : V.Zero);
+            }
+            Scale("BRW_Angry", new(1.2f)); Scale("BRW_Sorrow", new(1.25f)); Scale("EYE_Angry", new(1.35f)); Scale("EYE_Sorrow", new(1.25f));
+            // The small "oo" is a round opening and not a slit, and "ee" shows more than a sliver.
+            Scale("MTH_U", new(.62f, 1, 1)); Scale("MTH_I", V.One, .16f);
+        }
+    }
+
+    /// <summary>
+    /// Closing the eye bunches the skin above it and lays the thick lid line flat to the viewer. Evens out the first, so the crease
+    /// stays one arc, and draws the second in towards the edge of the lid.
+    /// </summary>
+    static void Lids(Rig rig, Form form, Surface skin, int[] used, Eye left, Eye right)
+    {
+        int[] shut = Enumerable.Range(0, rig.Expressions.Length).Where(m => rig.Expressions[m].StartsWith("EYE_Close", StringComparison.OrdinalIgnoreCase) || rig.Expressions[m].StartsWith("EYE_Joy", StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (shut.Length == 0) return;
+        float Gap(V p) => p.X > 0 ? left.Gap(p) : right.Gap(p with { X = -p.X });
+        // The eyes have moved a little since they were measured; a millimetre does not matter here.
+        var number = new Dictionary<V, int>(); var at = new Dictionary<int, int>();
+        foreach (int i in used) { if (!number.TryGetValue(skin.Vertices[i], out int n)) number[skin.Vertices[i]] = n = number.Count; at[i] = n; }
+        var near = new HashSet<int>[number.Count]; for (int i = 0; i < near.Length; i++) near[i] = [];
+        for (int t = 0; t < skin.Indices.Length; t++)
+        {
+            int a = at[skin.Indices[t]], b = at[skin.Indices[t % 3 == 2 ? t - 2 : t + 1]];
+            if (a != b) { near[a].Add(b); near[b].Add(a); }
+        }
+        var free = new float[number.Count];
+        foreach (var (raw, n) in number)
+        {
+            V p = form.In(raw); if (p.Z < 25) continue;
+            float gap = Gap(p); Eye e = p.X > 0 ? left : right;
+            free[n] = p.Y > e.Middle.Y ? .85f * Smooth(1.4f, 3.2f, gap) * Smooth(24, 15, gap) : 0;
+        }
+        foreach (int m in shut)
+        {
+            var by = new V[number.Count]; foreach (int i in used) by[at[i]] = skin.Morphs[m][i];
+            for (int round = 0; round < 40; round++)
+            {
+                var next = (V[])by.Clone();
+                for (int n = 0; n < by.Length; n++) if (free[n] > 0) next[n] = V.Lerp(by[n], near[n].Aggregate(V.Zero, (sum, k) => sum + by[k]) / near[n].Count, free[n]);
+                by = next;
+            }
+            foreach (int i in used) skin.Morphs[m][i] = by[at[i]];
+            foreach (string name in new[] { "face_eyeline", "face_eyelash" })
+            {
+                if (rig.Parts.Find(p => p.Name == name) is not { } line) continue;
+                var ids = line.Indices.Distinct().ToArray(); V[] rest = ids.Select(i => form.In(line.Vertices[i])).ToArray();
+                float[] far = rest.Select(Gap).ToArray();
+                // The edge of the lid: the points of the strip that lie on the opening.
+                var roots = Enumerable.Range(0, ids.Length).Where(k => far[k] < 1.2f && rest[k].Y > (rest[k].X > 0 ? left : right).Middle.Y).ToArray();
+                if (roots.Length == 0 || ids.All(i => line.Morphs[m][i] == V.Zero)) continue;
+                var drawn = new V[ids.Length];
+                for (int k = 0; k < ids.Length; k++)
+                {
+                    drawn[k] = line.Morphs[m][ids[k]];
+                    if (rest[k].Y < (rest[k].X > 0 ? left : right).Middle.Y - 2 || drawn[k].LengthSquared() < 1e-10f) continue;
+                    V sum = V.Zero; float all = 0;
+                    foreach (int q in roots)
+                    {
+                        if (rest[q].X * rest[k].X < 0) continue;
+                        float w = Bell((rest[q].X - rest[k].X) / 3) + 1e-6f; sum += w * (line.Vertices[ids[q]] + line.Morphs[m][ids[q]]); all += w;
+                    }
+                    if (all <= 0) continue;
+                    V root = sum / all, now = line.Vertices[ids[k]] + drawn[k];
+                    drawn[k].Y += (root.Y - now.Y) * .38f * Smooth(.5f, 2.5f, far[k]);
+                }
+                for (int k = 0; k < ids.Length; k++) line.Morphs[m][ids[k]] = drawn[k];
+            }
+            // A catchlight must not shine through a closed lid.
+            if (rig.Parts.Find(p => p.Name == "face_eye_highlight") is { } light)
+                foreach (int i in light.Indices.Distinct())
+                {
+                    bool mine = !rig.Expressions[m].EndsWith(light.Vertices[i].X > 0 ? "_R" : "_L", StringComparison.OrdinalIgnoreCase);
+                    if (mine) light.Morphs[m][i].Z -= .004f;
+                }
+        }
     }
 
     static (int, int) Cell(V p) => ((int)MathF.Floor(p.X / 9), (int)MathF.Floor(p.Y / 9));
@@ -407,7 +502,7 @@ static class FemaleHead
         int ink = RecipeColor.Lerp(RecipeColor.Scale(bare, .45f), 0x7A2F3A, .55f), line = RecipeColor.Parse(face.EyelineColor, 0x3A2A3A), soft = RecipeColor.Lerp(line, 0x9A4A5C, .55f);
 
         // Skin: plain colour with the few soft marks an anime face has drawn on.
-        var seamLine = new Stroke(32, t => { float x = float.Lerp(-half, half, t) * 1.03f; return new(x, Seam(x)); }, t => .32f + .16f * MathF.Pow(MathF.Abs(2 * t - 1), 3f) * Smooth(0, .06f, MathF.Min(t, 1 - t)));
+        var seamLine = new Stroke(32, t => { float x = float.Lerp(-half, half, t) * .90f; return new(x, Seam(x)); }, t => .32f + .16f * MathF.Pow(MathF.Abs(2 * t - 1), 3f) * Smooth(0, .06f, MathF.Min(t, 1 - t)));
         var crease = eyes.Select(e => new Stroke(40, t => { float u = .10f + .90f * t; Vector2 p = e.Top(u); return p + new Vector2(1.2f * t, 6.4f + .8f * MathF.Sin(u * MathF.PI)); }, t => .30f * Smooth(0, .3f, t) * Smooth(1, .75f, t) + .05f)).ToArray();
         Paint(skin, 2044, 2044, form, (p, old) =>
         {
@@ -437,17 +532,12 @@ static class FemaleHead
             Vector2 corner = e.Top(1), tip = corner + new Vector2(8.2f, 4.2f);
             var strokes = new List<Stroke>
             {
-                new(48, e.Top, t => 1.3f + 3.5f * MathF.Pow(Smooth(-.08f, .70f, t), .9f), _ => .9f),
+                new(48, e.Top, t => 1.3f + 3.9f * MathF.Pow(Smooth(-.08f, .70f, t), .9f), _ => .9f),
                 new(16, Bend(e.Top(.84f) + new Vector2(0, 1.6f), corner + new Vector2(1.8f, 2.0f), tip), t => 2.5f * MathF.Pow(1 - t, .8f), t => 2.4f * MathF.Pow(1 - t, .75f)),
                 // The corner turns down a little into the lower lid.
                 new(12, Bend(corner + new Vector2(.4f, .4f), corner + new Vector2(.7f, -1.6f), e.Bottom(.84f) + new Vector2(.9f, -.3f)), t => 1.35f * (1 - t) + .15f)
             };
             var lower = new List<Stroke> { new(40, t => e.Bottom(.34f + .62f * t) - new Vector2(0, .25f), t => .55f * MathF.Pow(MathF.Sin(MathF.PI * Math.Clamp(t * .8f + .1f, 0, 1)), .7f)) };
-            foreach (float t in new[] { .78f, .90f })
-            {
-                Vector2 root = e.Bottom(t) - new Vector2(0, .3f);
-                lower.Add(new(6, Bend(root, root + new Vector2(.5f, -.9f), root + new Vector2(1.5f, -1.7f)), k => .34f * (1 - k)));
-            }
             return (Upper: strokes, Lower: lower);
         }).ToArray();
         var liner = Part("face_eyeline");

@@ -24,9 +24,9 @@ public sealed partial class Scene
     {
         static bool Face(FaceSpec? f) => f != null && (f.EyeSize != 0 || f.LidArch != 0 || f.LowerLid != 0 || f.EyeLength != 0 || f.NoseBridge != 0 || f.FaceLength != 0 ||
             f.NoseHeight != 0 || f.NoseWidth != 0 || f.MouthWidth != 0 || f.MouthHeight != 0 || f.BrowTilt != 0 || f.BrowArch != 0 || f.BrowThickness != 0 || f.BrowHeight != 0 ||
-            f.Head != null || f.SmoothOutline || f.ChinShadow != 0 || f.LipLine != 0 || f.MaleHead || f.SoftEars != 0 ||
+            f.Head != null || f.SmoothOutline || f.ChinShadow != 0 || f.LipLine != 0 || f.MaleHead || f.FemaleHead || f.SoftEars != 0 ||
             f.Eyes is { } e && (!e.Lashes || e.LineWeight != 1 || e.Depth != 0 || e.LidShadow != 0) || Face(f.Own));
-        return d.Body.Form != "female" || d.Body.Curves != 0 || d.Body.MaleHands || Face(d.Face);
+        return d.Body.Form != "female" || d.Body.Curves != 0 || d.Body.MaleHands || d.Hair.Finish != 0 || Face(d.Face);
     }
     // Each feature that older editors would lose says here whether this project uses it.
     partial void UsesClips(ref bool used);
