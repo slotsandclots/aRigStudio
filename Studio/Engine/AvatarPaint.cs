@@ -18,7 +18,8 @@ public sealed class AvatarPaint(RenderSettings? render)
     // Metal shows its surroundings, and the reflection picture can only add to what is there. So
     // both its colours are the darkest it gets, facing the floor, and Shine holds the rest.
     static readonly V Floor = V.Normalize(new(.45f, -.85f, .25f));
-    static bool Metal(Surface part) => AnimeShader.ResolveStyle(part).Metallic > .4f;
+    // Glowing and see-through parts get no reflection picture, so they are painted like the rest.
+    static bool Metal(Surface part) => AnimeShader.ResolveStyle(part) is { Metallic: > .4f, Emissive: <= .25f } && part.Alpha != "BLEND";
 
     public int[] Lit(Surface part, int[] pixels) => Paint(part, pixels, Bright);
     public int[] Shaded(Surface part, int[] pixels) => Paint(part, pixels, Dark);

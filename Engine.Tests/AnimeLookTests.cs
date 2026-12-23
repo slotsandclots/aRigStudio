@@ -167,6 +167,14 @@ public class AnimeLookTests
             string first = AnimeLook.WriteKit(Path.Combine(a, "a.glb"), ExportProfiles.Unity, rig)!;
             Assert.Equal(first, AnimeLook.WriteKit(Path.Combine(b, "b.glb"), ExportProfiles.Unity, rig));
             Assert.Single(Directory.GetFiles(project, "aRigAnimeSetup.cs", SearchOption.AllDirectories));
+
+            // Moved apart by hand: nothing of theirs is touched, and they are told.
+            string assets = Path.Combine(project, "Assets"), readme = Path.Combine(assets, "README.txt");
+            Directory.CreateDirectory(Path.Combine(assets, "Editor"));
+            File.Move(Path.Combine(first, "Editor", "aRigAnimeSetup.cs"), Path.Combine(assets, "Editor", "aRigAnimeSetup.cs"));
+            File.WriteAllText(readme, "theirs");
+            Assert.Contains("already has parts", AnimeLook.WriteKitAndTell(Path.Combine(b, "b.glb"), ExportProfiles.Unity, rig));
+            Assert.Equal("theirs", File.ReadAllText(readme));
         }
         finally { Directory.Delete(project, true); }
     }

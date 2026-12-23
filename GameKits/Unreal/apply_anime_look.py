@@ -761,6 +761,8 @@ def apply_to(mesh):
                           compression_settings=u.TextureCompressionSettings.TC_VECTOR_DISPLACEMENTMAP,
                           mip_gen_settings=u.TextureMipGenSettings.TMGS_NO_MIPMAPS, filter=u.TextureFilter.TF_NEAREST,
                           address_x=u.TextureAddress.TA_CLAMP, address_y=u.TextureAddress.TA_CLAMP, never_stream=True)
+        # Put back at once, in case something after this goes wrong.
+        assets.set_metadata_tag(table, TAG_ORIGINALS, json.dumps(earlier))
         picture_settings = dict(srgb=True, compression_settings=u.TextureCompressionSettings.TC_BC7)
         white = b.texture("T_White", make_png(4, 4, b"\xff" * 64), ".png", **picture_settings)
 

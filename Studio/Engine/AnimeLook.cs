@@ -160,11 +160,11 @@ public sealed class AnimeLook
         try
         {
             return WriteKit(exported, profile, rig) is not { } kit ? ""
-                : " The folder \"" + Path.GetRelativePath(Path.GetDirectoryName(Path.GetFullPath(exported))!, kit) + "\" beside it brings the anime shading into the engine.";
+                : " The folder \"" + Path.GetRelativePath(Path.GetDirectoryName(Path.GetFullPath(exported))!, kit) + "\" brings the anime shading into the engine.";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return " The character is saved, but the anime shading kit beside it could not be written: " + e.Message;
+            return " The character is saved, but the anime shading kit could not be written: " + e.Message;
         }
     }
 
@@ -174,8 +174,16 @@ public sealed class AnimeLook
     {
         for (var at = new DirectoryInfo(folder); at?.Parent != null; at = at.Parent)
             if (at.Name.Equals("Assets", StringComparison.OrdinalIgnoreCase) && Directory.Exists(Path.Combine(at.Parent.FullName, "ProjectSettings")))
-                return Directory.EnumerateFiles(at.FullName, "aRigAnimeSetup.cs", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })
-                    .Order(StringComparer.Ordinal).Select(f => Path.GetDirectoryName(Path.GetDirectoryName(f))).FirstOrDefault();
+            {
+                string? script = Directory.EnumerateFiles(at.FullName, "aRigAnimeSetup.cs", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })
+                    .Order(StringComparer.Ordinal).FirstOrDefault();
+                if (script == null) return null;
+                string editor = Path.GetDirectoryName(script)!, kit = Path.GetDirectoryName(editor)!;
+                if (Path.GetFileName(editor) == "Editor" && File.Exists(Path.Combine(kit, "aRigAnime.shader")) && File.Exists(Path.Combine(kit, "aRigAnime.hlsl")) &&
+                    !kit.Equals(at.FullName, StringComparison.OrdinalIgnoreCase)) return kit;
+                // Its files were moved apart, so there is no folder that is only ours to write to.
+                throw new IOException("this Unity project already has parts of the kit in \"" + Path.GetRelativePath(at.Parent.FullName, script) + "\". Delete those and export again for the current ones.");
+            }
         return null;
     }
 
