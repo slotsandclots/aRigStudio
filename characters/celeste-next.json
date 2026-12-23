@@ -31,6 +31,7 @@
   },
   "hair": {
     "style": "long",
+    "finish": 1,
     "color": "#D8CCE8",
     "tip": "#8B7BB8",
     "highlightColor": "#FFF8E4",

@@ -252,6 +252,8 @@ public sealed class HairSpec
     public bool RuffledTie { get; set; } = false;
     /// <summary>Gives the scalp cap an inside surface, so gaps in a fringe show hair and not outline.</summary>
     public bool InnerCap { get; set; } = false;
+    /// <summary>1 builds long hair in clumps from a whorl, with painted shading (HairFinish). 0 keeps the first build.</summary>
+    public int Finish { get; set; } = 0;
     public BangsSpec Bangs { get; set; } = new();
     public SideLocksSpec Sides { get; set; } = new();
     public BackLocksSpec Back { get; set; } = new();

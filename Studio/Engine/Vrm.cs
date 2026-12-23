@@ -223,7 +223,7 @@ public static partial class Export
         var thighs = new[] { "leftUpperLeg", "rightUpperLeg" }.SelectMany(bone => new[] { .12f, .60f, .85f }.Select(down =>
             new SpringCollider { Bone = bone, Offset = new(0, -body.ThighLength * down, 0), Radius = MathF.Min(.08f, body.ThighRadius * (1.1f - .3f * down)) }));
         // Offsets are kept in Unity's handedness, which is our own with x mirrored.
-        var colliders = SpringSolver.AllColliders(s, rig).Concat(back).Concat(thighs).GroupBy(c => c.Bone).Select(c => (Bone: c.Key, Group: J(new
+        var colliders = SpringSolver.AllColliders(s, rig).Concat(back).Concat(thighs).Concat(HairFinish.Colliders(rig, body)).GroupBy(c => c.Bone).Select(c => (Bone: c.Key, Group: J(new
         {
             node = node(c.Key),
             colliders = c.Select(b => new { offset = new { x = -b.Offset.X, y = b.Offset.Y, z = b.Offset.Z }, radius = b.Radius })
@@ -251,7 +251,8 @@ public static partial class Export
                 // VRM follows a chain from its first bone down.
                 bones = new[] { node(chain.Bones[0]) },
                 // Hair already lies against the head and neck it grows from.
-                colliderGroups = hair && !beside ? Enumerable.Range(0, colliders.Count).Where(i => colliders[i].Bone is not ("head" or "neck")).ToArray() : []
+                colliderGroups = hair ? Enumerable.Range(0, colliders.Count).Where(i => beside ? colliders[i].Bone.EndsWith("Bust", StringComparison.Ordinal) :
+                    colliders[i].Bone is not ("head" or "neck") && colliders[i].Bone != chain.Bones[0]).ToArray() : []
             }));
         }
         return new() { ["boneGroups"] = groups, ["colliderGroups"] = new JsonArray([.. colliders.Select(c => (JsonNode)c.Group)]) };
@@ -264,8 +265,8 @@ public static partial class Export
         // Hair is lined in a dark shade of its own colour. A black line round pale hair looks cut
         // out, and shows as a black hole wherever the inside of the hair can be seen.
         float[] hairLine = [.22f, .16f, .26f, 1];
-        if (rig.Parts.Find(p => p.Name == "hair") is { Pixels: { Length: > 0 } pixels })
-            for (int k = 0; k < 3; k++) hairLine[k] = (float)pixels.Average(p => p >> (16 - 8 * k) & 255) / 255 * .5f;
+        if (rig.Parts.Find(p => p.Name == "hair") is { Pixels: { Length: > 0 } pixels } strands)
+            for (int k = 0; k < 3; k++) hairLine[k] = (float)pixels.Average(p => p >> (16 - 8 * k) & 255) / 255 * (strands.Style?.OutlineTone ?? .5f);
         var list = new JsonArray();
         int cutouts = 0, clear = 0;
         foreach (var m in g["materials"]!.AsArray())
