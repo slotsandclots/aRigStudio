@@ -245,7 +245,7 @@ internal static class FaceFinish
     }
 
     /// <summary>The whites share a few pixels of plain paint. Give them a picture of their own, seen from the front, so a shadow on them has a clean edge.</summary>
-    static void Unwrap(Surface white)
+    internal static void Unwrap(Surface white)
     {
         var used = white.Indices.Distinct().ToArray();
         if (used.Length == 0 || white.Pixels is not { } old) return;

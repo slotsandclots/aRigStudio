@@ -22,6 +22,7 @@ public static class CharacterBuilder
             if (recipe.Face.MaleHead) MaleHead.Apply(rig, recipe.Body, recipe.Face);
             if (recipe.Body.MaleHands) MaleHands.Apply(rig, recipe.Body);
         }
+        else if (recipe.Face.FemaleHead) FemaleHead.Apply(rig, recipe.Body, recipe.Face);
         var metrics = BodyMetrics.Measure(rig);
 
         // Append damped soft-body bust bones (leftBust/rightBust) BEFORE garments so lifted bodysuits/corsets

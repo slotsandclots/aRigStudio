@@ -200,6 +200,8 @@ public sealed record FaceSpec
     public float LipLine { get; set; }
     /// <summary>Male bodies only: use the new head, modelled for men, in place of the reshaped shared one. Its expressions are still to be made.</summary>
     public bool MaleHead { get; set; }
+    /// <summary>Female bodies only: use the new, originally modelled and drawn face in place of the reshaped shared one. All expressions work on it.</summary>
+    public bool FemaleHead { get; set; }
     /// <summary>From 0 to 1: draws the ears closer to the plain skin colour.</summary>
     public float SoftEars { get; set; }
     public FaceSpec NeutralShape() => this with
