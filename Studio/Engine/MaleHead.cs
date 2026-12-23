@@ -163,7 +163,7 @@ static class MaleHead
 
         float cut = chin - .034f * tall;
         Flare(skin, cut, origin.X, tall, form.NeckWidth * 1.20f);
-        var ring = CutNeck(skin, cut, origin.X, .5f * tall, out var ringFacing);
+        var ring = CutNeck(skin, cut, origin.X, .5f * tall, out var ringFacing, out var ringAt);
         if (ring.Count < 8) return;
         // The neck keeps the body's own cross-section where they meet.
         var edge = ring.Select(Unit).ToArray();
@@ -203,8 +203,20 @@ static class MaleHead
             for (int i = 0; i < points.Count; i++)
             {
                 float up = Smooth(form.NeckBottom + .02f, .16f, points[i].Y + .25f * MathF.Max(0, points[i].Z));
-                s.Bones[4 * i] = (ushort)headBone; s.Weights[4 * i] = up;
-                s.Bones[4 * i + 1] = (ushort)neckBone; s.Weights[4 * i + 1] = 1 - up;
+                float near = Smooth(form.NeckBottom + .11f, form.NeckBottom, points[i].Y) * Smooth(.05f, .01f, form.NeckAt(points[i]));
+                var held = new Dictionary<int, float> { [headBone] = up * (1 - near), [neckBone] = (1 - up) * (1 - near) };
+                if (near > 0)
+                {
+                    // At the join, held by the same bones as the body, or the neck would split when it bends.
+                    var close = edge.Select(e => 1 / (MathF.Pow(new Vector2(e.X - points[i].X, e.Z - points[i].Z).LengthSquared(), 2) + 1e-14f)).ToArray(); float all = close.Sum();
+                    for (int e = 0; e < edge.Length; e++) for (int k = 0; k < 4; k++)
+                    {
+                        float w = skin.Weights[4 * ringAt[e] + k] * near * close[e] / all; int b = skin.Bones[4 * ringAt[e] + k];
+                        if (w > 0) held[b] = held.GetValueOrDefault(b) + w;
+                    }
+                }
+                var four = held.OrderByDescending(h => h.Value).Take(4).ToArray(); float total = four.Sum(h => h.Value);
+                for (int k = 0; k < four.Length; k++) { s.Bones[4 * i + k] = (ushort)four[k].Key; s.Weights[4 * i + k] = four[k].Value / total; }
             }
             s.Original = (Vector3[])s.Vertices.Clone(); s.OriginalNormals = (Vector3[])s.Normals.Clone();
             s.Morphs = rig.Expressions.Select(_ => new Vector3[points.Count]).ToArray();
@@ -281,8 +293,9 @@ static class MaleHead
     }
 
     /// <summary>Takes the old head off the body with a straight cut, and returns the points along it.</summary>
-    static List<Vector3> CutNeck(Surface skin, float level, float middle, float reach, out List<Vector3> facing)
+    static List<Vector3> CutNeck(Surface skin, float level, float middle, float reach, out List<Vector3> facing, out List<int> at0)
     {
+        var places = at0 = [];
         var points = skin.Vertices.ToList(); var normals = skin.Normals.ToList(); var uv = skin.Uv.ToList(); var bones = skin.Bones.ToList(); var weights = skin.Weights.ToList();
         var made = new Dictionary<(int, int), int>(); var ring = new List<Vector3>(); var ids = new List<int>(); var turned = new List<Vector3>(); facing = turned;
         bool Head(int i) => skin.Vertices[i].Y > level && MathF.Abs(skin.Vertices[i].X - middle) < reach;
@@ -296,7 +309,7 @@ static class MaleHead
             points.Add(Vector3.Lerp(points[a], points[b], t)); normals.Add(Vector3.Normalize(Vector3.Lerp(normals[a], normals[b], t))); uv.Add(Vector2.Lerp(uv[a], uv[b], t));
             int near = t < .5f ? a : b;
             for (int k = 0; k < 4; k++) { bones.Add(bones[near * 4 + k]); weights.Add(weights[near * 4 + k]); }
-            ring.Add(points[at]); turned.Add(normals[at]);
+            ring.Add(points[at]); turned.Add(normals[at]); places.Add(at);
             return at;
         }
         for (int t = 0; t < skin.Indices.Length; t += 3)

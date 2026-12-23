@@ -62,6 +62,23 @@ public class MaleHeadAndHandsTests
         Assert.Equal(rig.Expressions.Length, face.Morphs.Length);
     }
 
+    [Theory, InlineData("slim"), InlineData("average"), InlineData("broad")]
+    public void NeckDoesNotSplitWhenTheHeadMoves(string build)
+    {
+        var rig = Man(build, true, false); Surface face = Part(rig, "face_skin"), skin = Part(rig, "skin_body");
+        static Dictionary<int, float> Held(Surface s, int i) => Enumerable.Range(4 * i, 4).Where(k => s.Weights[k] > 0).GroupBy(k => (int)s.Bones[k]).ToDictionary(g => g.Key, g => g.Sum(k => s.Weights[k]));
+        float low = face.Vertices.Min(p => p.Y); int joined = 0;
+        var body = skin.Indices.Distinct().Where(i => MathF.Abs(skin.Vertices[i].Y - low) < .0002f && MathF.Abs(skin.Vertices[i].X) < .15f).ToArray();
+        foreach (int i in Enumerable.Range(0, face.Vertices.Length).Where(i => face.Vertices[i].Y < low + .0002f))
+        {
+            int o = body.MinBy(b => V.DistanceSquared(skin.Vertices[b], face.Vertices[i]));
+            Assert.InRange(V.Distance(skin.Vertices[o], face.Vertices[i]), 0, .0003f);
+            var (a, b) = (Held(face, i), Held(skin, o));
+            Assert.All(a.Keys.Union(b.Keys), k => Assert.InRange(a.GetValueOrDefault(k) - b.GetValueOrDefault(k), -.03f, .03f)); joined++;
+        }
+        Assert.InRange(joined, 12, 1000);
+    }
+
     [Fact]
     public void NothingChangesUnlessAskedFor()
     {
