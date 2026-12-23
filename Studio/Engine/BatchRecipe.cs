@@ -120,6 +120,8 @@ public sealed partial class Session
                     "nosewidth" => nextFace with { NoseWidth = value },
                     "mouthwidth" => nextFace with { MouthWidth = value },
                     "mouthheight" => nextFace with { MouthHeight = value },
+                    "mouthdepth" => nextFace with { MouthDepth = value },
+                    "mouthcurve" => nextFace with { MouthCurve = value },
                     "browtilt" => nextFace with { BrowTilt = value },
                     "browarch" => nextFace with { BrowArch = value },
                     "browthickness" => nextFace with { BrowThickness = value },

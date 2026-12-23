@@ -330,6 +330,7 @@ public partial class Editor : Window
         }
         View.Selected = mode == "Materials" ? material : selected;
         View.ShowRig = mode == "Rig"; View.Bone = bone; View.Render(scene, rig);
+        queueStudy?.Invoke();
     }
     void Camera(float spin, float tilt)
     {

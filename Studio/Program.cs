@@ -246,13 +246,16 @@ public partial class Editor
         Change(() => SetDesignFace(baseline with
         {
             EyeTilt = .8f, EyeOpening = -.72f, ChinLength = -.2f, ChinRoundness = .6f,
-            Cheeks = .25f, JawWidth = -.22f, LipFullness = .4f
+            Cheeks = .25f, JawWidth = -.22f, LipFullness = .4f, MouthDepth = .5f, MouthCurve = .35f
         }));
         Capture("face-design");
         History(undo, redo);
         Require(scene.Design!.Face.EyeTilt == 0, "Undo design face");
         History(redo, undo);
-        Require(scene.Design!.Face.EyeTilt == .8f, "Redo design face");
+        Require(scene.Design!.Face.EyeTilt == .8f && scene.Design.Face.MouthDepth == .5f, "Redo design face");
+        OpenModelStudy();
+        Require(studyWindow?.IsVisible == true, "Model study window");
+        studyWindow!.Close();
         FrameDesignFace(-.68f);
         Capture("face-design-quarter");
         scene.Save("checks/Vesper.arig");

@@ -33,6 +33,7 @@ public partial class Editor
         B(views, "Front", () => FrameDesignFace(0));
         B(views, "¾", () => FrameDesignFace(-.68f));
         B(views, "Side", () => FrameDesignFace(-MathF.PI / 2));
+        B(Row(), "Model study…", OpenModelStudy);
         var face = design.Face;
         Section(Inspector, "Eyes");
         void Shape(string title, float current, Func<FaceSpec, float, FaceSpec> edit) =>
@@ -63,6 +64,8 @@ public partial class Editor
         Shape("Mouth width", face.MouthWidth, (f, v) => f with { MouthWidth = v });
         Shape("Mouth height", face.MouthHeight, (f, v) => f with { MouthHeight = v });
         Shape("Lip fullness", face.LipFullness, (f, v) => f with { LipFullness = v });
+        Shape("Mouth depth", face.MouthDepth, (f, v) => f with { MouthDepth = v });
+        Shape("Mouth curve", face.MouthCurve, (f, v) => f with { MouthCurve = v });
         Section(Inspector, "Starting shapes");
         void Apply(FaceSpec next)
         {

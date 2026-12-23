@@ -38,6 +38,14 @@ Try [the performance example](../Docs/examples/performance.txt) on Vesper. Start
 
 Batch equivalents include `breathe 70%`, `expression surprise 80%`, `voice Hello.wav 75%`, `visemes 0:- 4:A 8:I 12:-`, `physics hair-loop soft` and `physics cape`.
 
+## Model study
+
+In Character, choose Vesper and open **Sculpt face → Model study**. Keep this window beside the editor. Choose **Pin before**, then edit **Mouth depth** to move the mouth forward or back, or **Mouth curve** to lift or lower the corners. Both follow expressions. Shape controls require a recipe character with the standard expressive face. Projects with these two controls in use need format 8.
+
+The window shows the paused expression from the front, three-quarter and side at the same scale, aligned to the head. **Profile** hides hair. **Clay** and **Mesh** isolate skin and expose the eye openings. **Styled** restores the character's hair and outfit. Separate scene objects stay hidden. Changing views clears the pinned comparison. **Save PNG** saves the live row.
+
+In Character or Materials, choose **Anime** or **Soft** under Scene lighting. Raise **Hair sheen** to add highlights to the locks. **Model study → Light sweep** turns the light by −65° and +65° around the current angle. The middle panel uses your angle. Classic switches to Anime for this comparison only. The sheen is an aRigStudio rendering effect. It does not install a shader in Unity or Unreal. The mouth geometry and expression shapes travel with the GLB.
+
 ## Regression checks
 
 From the Studio directory run the following with no other test instance active. The test writes to checks in its working directory.

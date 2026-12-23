@@ -486,6 +486,15 @@ static class MaleBody
     /// </summary>
     static void WidenJaw(Rig rig, V head, float s, float build)
     {
+        // Save exact pairs before the jaw changes the outer corners. Rejoin
+        // after applying the preset so existing designs keep their silhouette.
+        if (rig.Parts.Find(p => p.Name == "face_skin") is { } skin &&
+            rig.Parts.Find(p => p.Name == "face_mouth") is { } mouth)
+        {
+            var outer = skin.Indices.Distinct().ToLookup(i => skin.Vertices[i]);
+            rig.LipPairs = mouth.Indices.Distinct()
+                .SelectMany(j => outer[mouth.Vertices[j]].Select(i => (i, j))).ToArray();
+        }
         float wider = new Trio(.02f, .04f, .07f).At(build);
         foreach (var part in rig.Parts)
         {

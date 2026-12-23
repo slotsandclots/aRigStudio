@@ -21,6 +21,7 @@ public sealed class Painter
     public int[] Rgb = [];
 
     M camera = M.Identity;
+    internal M CameraBasis = M.Identity;
     bool perspectiveActive;
     float camDistance;
     int[] hit = [];
@@ -171,7 +172,7 @@ public sealed class Painter
             Rgb = new int[w * h]; depth = new float[w * h]; hit = new int[w * h];
         }
         Unit = UnitFor(w, h, Zoom);
-        camera = Camera(Spin, Tilt);
+        camera = CameraBasis * Camera(Spin, Tilt);
         perspectiveActive = rs.Camera == CameraMode.Perspective;
         float fovRad = Math.Clamp(rs.Fov, 6f, 95f) * (MathF.PI / 180f);
         camDistance = perspectiveActive ? (h * 0.5f) / MathF.Max(1e-4f, Unit * MathF.Tan(fovRad * 0.5f)) : 0f;
@@ -987,8 +988,9 @@ public sealed class Painter
                 float inv = 1f / det;
                 float iwa = iw[ia], iwb = iw[ib], iwc = iw[ic];
                 bool flipN = part.TwoSided && det < 0;
-                bool hasTex = part.Pixels != null && part.Uv.Length > 0;
-                Vector2 uva = hasTex ? part.Uv[ia] : default, uvb = hasTex ? part.Uv[ib] : default, uvc = hasTex ? part.Uv[ic] : default;
+                bool hasUv = part.Uv.Length > 0;
+                bool hasTex = part.Pixels != null && hasUv;
+                Vector2 uva = hasUv ? part.Uv[ia] : default, uvb = hasUv ? part.Uv[ib] : default, uvc = hasUv ? part.Uv[ic] : default;
 
                 for (int y = top; y <= bottom; y++)
                 {
@@ -1036,7 +1038,7 @@ public sealed class Painter
                         else
                         {
                             V vDir = persp ? V.Normalize(new V(0, 0, distD) - (cPos[ia] * wi + cPos[ib] * wj + cPos[ic] * wk)) : V.UnitZ;
-                            shaded = AnimeShader.ShadePixel(rs.Look, albedo, n, vDir, hasTex ? (uva * wi + uvb * wj + uvc * wk) : default, mat, light, rs, out _);
+                            shaded = AnimeShader.ShadePixel(rs.Look, albedo, n, vDir, hasUv ? (uva * wi + uvb * wj + uvc * wk) : default, mat, light, rs, out _);
                         }
                         reflRgb[addr] = shaded;
                         reflDepth[addr] = z;
@@ -1310,11 +1312,11 @@ public sealed class Painter
 
                 V albedo = tintRgb;
                 float alpha = mat.Opacity;
-                Vector2 uv = default;
+                Vector2 uv = hasTex || (rs.HairSheen > 0 && mat.RenderLayer == 1)
+                    ? uva * wi + uvb * wj + uvc * wk : default;
                 bool maskSoftFringe = false;
                 if (hasTex)
                 {
-                    uv = uva * wi + uvb * wj + uvc * wk;
                     int tex = (bilinear || part!.LinearClamp)
                         ? ((isMask || isPartBlend) ? AnimeShader.SampleBilinearAlphaAware(part!, uv) : AnimeShader.SampleBilinear(part!, uv))
                         : AnimeShader.SampleNearest(part!, uv);

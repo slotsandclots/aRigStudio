@@ -120,6 +120,7 @@ public partial class Editor
         }
         if (!playing) return;
         timer.Stop(); playing = false; play.Content = "▶"; Inspect();
+        queueStudy?.Invoke();
     }
     void Play()
     {

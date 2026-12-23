@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Studio;
 
 public enum RenderLook { Classic = 0, Anime = 1, Soft = 2 }
@@ -16,6 +18,15 @@ public sealed class RenderSettings
     public float Fov { get; set; } = 34f;
     public LightPreset Light { get; set; } = LightPreset.Studio;
     public float LightAzimuth { get; set; } = 0f;
+
+    float hairSheen;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public float HairSheen
+    {
+        get => hairSheen;
+        set => hairSheen = float.IsFinite(value) ? Math.Clamp(value, 0f, 1f) : 0f;
+    }
+
     public bool Outlines { get; set; } = true;
     public float OutlineWidth { get; set; } = 1.0f;
     public int OutlineColor { get; set; } = 0x1a1520;
