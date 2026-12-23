@@ -79,6 +79,54 @@ public class MaleHeadAndHandsTests
         Assert.InRange(joined, 12, 1000);
     }
 
+    static void FacesOutward(Surface s, Func<V, bool> where)
+    {
+        int right = 0, wrong = 0;
+        for (int t = 0; t < s.Indices.Length; t += 3)
+        {
+            V a = s.Vertices[s.Indices[t]], n = V.Cross(s.Vertices[s.Indices[t + 1]] - a, s.Vertices[s.Indices[t + 2]] - a);
+            if (!where(a) || n.LengthSquared() < 1e-16f) continue;
+            if (V.Dot(n, s.Normals[s.Indices[t]] + s.Normals[s.Indices[t + 1]] + s.Normals[s.Indices[t + 2]]) > 0) right++; else wrong++;
+        }
+        Assert.True(right > 500 && wrong < right / 50, $"{right} triangles face outward and {wrong} inward.");
+    }
+
+    [Fact]
+    public void DressedManLooksAroundAndExports()
+    {
+        var recipe = CharacterRecipe.Load(CharacterRecipe.FindPath("base-male-average"));
+        recipe.Face = recipe.Face with { MaleHead = true }; recipe.Body.MaleHands = true;
+        recipe.Hair = CharacterRecipe.Load(CharacterRecipe.FindPath("vesper")).Hair;
+        var rig = CharacterBuilder.Build(recipe); var skin = Part(rig, "skin_body"); float wrist = rig.Rest["leftHand"].X;
+        FacesOutward(skin, p => p.X > wrist); FacesOutward(skin, p => p.X < -wrist); FacesOutward(Part(rig, "face_skin"), _ => true);
+        // Nothing is left of the old skull for the hair to be measured from.
+        Assert.True(skin.Vertices.Max(p => p.Y) < rig.Rest["head"].Y);
+        var iris = Part(rig, "face_eye_iris");
+        foreach (string name in new[] { "leftEye", "rightEye" })
+        {
+            int bone = rig.Base.FindIndex(b => b.Name == name); var mine = Enumerable.Range(0, iris.Vertices.Length).Where(i => iris.Bones[4 * i] == bone).ToArray();
+            Assert.Equal(iris.Vertices.Length / 2, mine.Length); Assert.All(mine, i => Assert.Equal(1, iris.Weights[4 * i]));
+            Assert.InRange(mine.Average(i => iris.Vertices[i].X) - rig.Rest[name].X, -.002f, .002f);
+        }
+        Assert.Empty(Part(rig, "skin_nails").Morphs);
+        Assert.True(Export.Glb(new Scene { Design = recipe, Recipe = "man" }, rig).Length > 100_000);
+    }
+
+    [Fact]
+    public void NewSettingsRaiseTheProjectFormat()
+    {
+        static int Saved(string name, Action<CharacterRecipe>? change = null)
+        {
+            var recipe = CharacterRecipe.Load(CharacterRecipe.FindPath(name)); change?.Invoke(recipe);
+            return Scene.Read(new Scene { Design = recipe, Recipe = name }.Pack()).Format;
+        }
+        Assert.True(Saved("celeste") < Scene.FinishFormat);
+        Assert.Equal(Scene.FinishFormat, Saved("base-male-slim"));
+        Assert.Equal(Scene.FinishFormat, Saved("celeste", r => r.Body.Curves = .5f));
+        Assert.Equal(Scene.FinishFormat, Saved("celeste", r => r.Face.Eyes.LidShadow = .5f));
+        Assert.Equal(Scene.FinishFormat, Saved("celeste", r => r.Face = r.Face with { BrowTilt = .5f }));
+    }
+
     [Fact]
     public void NothingChangesUnlessAskedFor()
     {

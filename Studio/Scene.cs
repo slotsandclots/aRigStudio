@@ -14,8 +14,17 @@ public sealed partial class Scene
     // two-joint weights are already valid four-joint weights, so the upgrade only moves the number.
     // Older editors discard unknown fields on save. Use the earliest format
     // that preserves the recipe (3), any non-neutral face sculpt (4), and several clips, eased
-    // keys or an object tree (5), and non-neutral calf shaping (6).
-    public const int StandardFormat = 2, RecipeFormat = 3, SculptFormat = 4, StudioFormat = 5, CalfFormat = 6, Newest = CalfFormat;
+    // keys or an object tree (5), non-neutral calf shaping (6), and male bodies, the later face sliders and the
+    // finishing options (7).
+    public const int StandardFormat = 2, RecipeFormat = 3, SculptFormat = 4, StudioFormat = 5, CalfFormat = 6, FinishFormat = 7, Newest = FinishFormat;
+    static bool UsesFinish(CharacterRecipe d)
+    {
+        static bool Face(FaceSpec? f) => f != null && (f.EyeSize != 0 || f.LidArch != 0 || f.LowerLid != 0 || f.EyeLength != 0 || f.NoseBridge != 0 || f.FaceLength != 0 ||
+            f.NoseHeight != 0 || f.NoseWidth != 0 || f.MouthWidth != 0 || f.MouthHeight != 0 || f.BrowTilt != 0 || f.BrowArch != 0 || f.BrowThickness != 0 || f.BrowHeight != 0 ||
+            f.Head != null || f.SmoothOutline || f.ChinShadow != 0 || f.LipLine != 0 || f.MaleHead || f.SoftEars != 0 ||
+            f.Eyes is { } e && (!e.Lashes || e.LineWeight != 1 || e.Depth != 0 || e.LidShadow != 0) || Face(f.Own));
+        return d.Body.Form != "female" || d.Body.Curves != 0 || d.Body.MaleHands || Face(d.Face);
+    }
     // Each feature that older editors would lose says here whether this project uses it.
     partial void UsesClips(ref bool used);
     partial void UsesObjectTree(ref bool used);
@@ -73,7 +82,7 @@ public sealed partial class Scene
     {
         bool newer = false;
         UsesClips(ref newer); UsesObjectTree(ref newer);
-        Format = Design != null && Design.Body.Calves != 1 ? CalfFormat : newer ? StudioFormat : Design == null ? StandardFormat :
+        Format = Design != null && UsesFinish(Design) ? FinishFormat : Design != null && Design.Body.Calves != 1 ? CalfFormat : newer ? StudioFormat : Design == null ? StandardFormat :
             Design.Face == Design.Face.NeutralShape() ? RecipeFormat : SculptFormat;
         return JsonSerializer.Serialize(this, Options);
     }
@@ -84,7 +93,7 @@ public sealed partial class Scene
             s.End is < 1 or > 2400 || s.Keys.Any(k => k.Key < 0 || k.Key > s.End || k.Value == null || k.Value.Keys.Any(key => !Animated(key))))
             throw new InvalidDataException("Unsupported project version, model or timeline.");
         foreach (var p in s.Props) p.Check();
-        if (s.Format < RecipeFormat && s.Design != null || s.Format is RecipeFormat or SculptFormat or CalfFormat && s.Design == null ||
+        if (s.Format < RecipeFormat && s.Design != null || s.Format is RecipeFormat or SculptFormat or CalfFormat or FinishFormat && s.Design == null ||
             s.Design != null && (string.IsNullOrWhiteSpace(s.Recipe) || s.Design.Body == null ||
             s.Design.Face?.Eyes == null || s.Design.Hair == null || s.Design.Outfit == null || s.Design.Accessories == null))
             throw new InvalidDataException("Incomplete character design.");

@@ -164,7 +164,7 @@ static class MaleHead
         float cut = chin - .034f * tall;
         Flare(skin, cut, origin.X, tall, form.NeckWidth * 1.20f);
         var ring = CutNeck(skin, cut, origin.X, .5f * tall, out var ringFacing, out var ringAt);
-        if (ring.Count < 8) return;
+        if (ring.Count < 8) throw new InvalidDataException("The new male head does not fit this body: its neck could not be found.");
         // The neck keeps the body's own cross-section where they meet.
         var edge = ring.Select(Unit).ToArray();
         form.Neck = new((edge.Min(p => p.X) + edge.Max(p => p.X)) / 2, (edge.Min(p => p.Z) + edge.Max(p => p.Z)) / 2);
@@ -272,7 +272,33 @@ static class MaleHead
         int at = rig.Parts.IndexOf(old);
         rig.Parts.RemoveAll(p => p.Name.StartsWith("face_"));
         rig.Parts.InsertRange(Math.Min(at, rig.Parts.Count), parts);
-        rig.Rest["leftEye"] = Real(form.OnFace(form.Eye.X, form.Eye.Y) with { Z = .20f });
+        Compact(skin);
+
+        // The eyes turn about points behind the new irises, so a glance still slides them across the white.
+        foreach (string name in new[] { "leftEye", "rightEye" })
+        {
+            int bone = rig.Base.FindIndex(b => b.Name == name); if (bone < 0) continue;
+            float side = rig.Rest[name].X > origin.X ? 1 : -1;
+            Vector3 front = form.OnFace(form.Eye.X, form.Eye.Y), pivot = Real(new(side * form.Eye.X, form.Eye.Y, front.Z - .11f)), shift = pivot - rig.Rest[name];
+            rig.Rest[name] = pivot; rig.Base[bone] = rig.Base[bone] with { Offset = rig.Base[bone].Offset + shift };
+            foreach (var part in parts.Where(p => p.Name is "face_eye_iris" or "face_eye_highlight"))
+                for (int i = 0; i < part.Vertices.Length; i++)
+                    if ((part.Vertices[i].X - origin.X) * side > 0)
+                        for (int k = 0; k < 4; k++) { part.Bones[4 * i + k] = (ushort)bone; part.Weights[4 * i + k] = k == 0 ? 1 : 0; }
+        }
+    }
+
+    /// <summary>Forgets points no triangle uses any more. Hair and clothes are measured from every point of the body.</summary>
+    internal static void Compact(Surface s)
+    {
+        int[] kept = s.Indices.Distinct().Order().ToArray(); if (kept.Length == s.Vertices.Length) return;
+        var to = new int[s.Vertices.Length]; for (int i = 0; i < kept.Length; i++) to[kept[i]] = i;
+        T[] Pick<T>(T[] all, int each = 1) => kept.SelectMany(i => Enumerable.Range(i * each, each)).Select(i => all[i]).ToArray();
+        int count = s.Vertices.Length;
+        s.Bones = Pick(s.Bones, 4); s.Weights = Pick(s.Weights, 4); s.Uv = Pick(s.Uv);
+        s.Morphs = s.Morphs.Select(m => m.Length == count ? Pick(m) : m).ToArray();
+        s.Vertices = Pick(s.Vertices); s.Normals = Pick(s.Normals); s.Indices = s.Indices.Select(i => to[i]).ToArray();
+        s.Original = (Vector3[])s.Vertices.Clone(); s.OriginalNormals = (Vector3[])s.Normals.Clone();
     }
 
     /// <summary>Sets the width of the neck at the cut and lets it run out into the shoulders in one hollow curve.</summary>
@@ -501,7 +527,7 @@ static class MaleHead
         Vector3 OnEye(float x, float y, float lift)
         {
             float t = (x - inner.X) / (far.X - inner.X);
-            return new(x, y, float.Lerp(inner.Z, far.Z, t) - .010f + .010f * (1 - MathF.Pow(2 * t - 1, 2)) + lift);
+            return new(x, y, float.Lerp(inner.Z, far.Z, t) - .017f + .010f * (1 - MathF.Pow(2 * t - 1, 2)) + lift);
         }
         void Plate(string name, int color, MaterialStyle style, Vector2 middle, Func<float, Vector2> rim, float lift, int[]? pixels, string alpha)
         {
@@ -532,7 +558,7 @@ static class MaleHead
             float t = .5f + .5f * MathF.Cos(a); Vector2 q = form.Lid(t, MathF.Sin(a) >= 0);
             return form.Eye + (q - form.Eye) * grow;
         }
-        Plate("face_eye_white", 0xF4F1F2, plain, form.Eye, a => Rim(a, 1.14f), 0, null, "OPAQUE");
+        Plate("face_eye_white", 0xF4F1F2, plain, form.Eye, a => Rim(a, 1.16f), -.021f, null, "OPAQUE");
         Vector2 look = form.Eye + new Vector2(-.002f, .005f); float wide = (form.LidUp * .62f + .0145f) * face.Eyes.IrisSize / .92f, high = wide * 1.14f;
         var iris = new int[1024 * 512]; Array.Fill(iris, unchecked((int)0xFFFFFFFF));
         FaceFinish.PaintIris(iris, 1024, 512, eye, face.Eyes.Glow is { } glow ? RecipeColor.Parse(glow, eye) : null, Math.Clamp(face.Eyes.Depth, 0, 1));

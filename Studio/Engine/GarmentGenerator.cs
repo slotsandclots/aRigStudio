@@ -50,7 +50,7 @@ public static class GarmentGenerator
         if (outfit.Bottom is { } bottom)
         {
             bool shorts = bottom.Type.Equals("shorts", StringComparison.OrdinalIgnoreCase);
-            if (outfit.Bodysuit == null)
+            if (outfit.Bodysuit == null || shorts)
                 BuildUnderShorts(rig, skinBody, weldedNormals, culledTris, m, sets, shorts ? bottom : null);
             if (!shorts) BuildSkirt(rig, bottom, m);
         }

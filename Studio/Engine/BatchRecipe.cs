@@ -75,7 +75,16 @@ public sealed partial class Session
                     case "waist": updated.Body.Waist = Within(key, raw, MaleBody.WaistLow, MaleBody.WaistHigh); break;
                     default: throw Problem("Use build, muscle, shoulders or waist. Try shape-body build 0.7 muscle 0.5.");
                 }
+            bool waist = Options(w).Any(o => o.Item1 == "waist");
+            var (was, now) = (man.Body, updated.Body);
+            if (was.Build == now.Build && was.Muscle == now.Muscle && was.Shoulders == now.Shoulders && was.Waist == now.Waist && !(waist && Scene.Values.ContainsKey("waist")))
+            {
+                Say("The body is unchanged.");
+                return;
+            }
             Rig = LegShape.Refit(Scene, Rig, updated, Remember);
+            // The waist asked for replaces the one from the Curves panel, as the Hips panel does.
+            if (waist && Scene.Values.Remove("waist")) Rig.Update(Scene);
             Say("Updated the body and refitted clothing across the animation.");
             return;
         }
@@ -84,6 +93,7 @@ public sealed partial class Session
             handled = true;
             if (Scene.Design is not { } design || !Rig.Procedural)
                 throw Problem("Start with a recipe such as Celeste or Vesper before using sculpt-face.");
+            if (design.Face.MaleHead) throw Problem("The new male head cannot be sculpted with sliders yet. Set maleHead to false in the recipe to use them.");
             var nextFace = design.Face;
             if (w.Length == 2 && Same(w[1], "reset")) nextFace = nextFace.NeutralShape();
             else foreach (var (key, raw) in Options(w))

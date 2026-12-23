@@ -69,9 +69,9 @@ public partial class Editor
             if (design.Face != next) Change(() => SetDesignFace(next));
         }
         var row = Row();
-        B(row, "Soft", () => Apply(face with { EyeTilt = -.25f, EyeOpening = .36f, JawWidth = -.24f, ChinLength = -.43f, ChinDepth = -.14f,
+        B(row, "Soft", () => Apply(design.Face with { EyeTilt = -.25f, EyeOpening = .36f, JawWidth = -.24f, ChinLength = -.43f, ChinDepth = -.14f,
             ChinRoundness = .85f, Cheeks = .53f, NoseDepth = -.16f, LipFullness = .34f }));
-        B(row, "Angular", () => Apply(face with { EyeTilt = .68f, EyeOpening = -.65f, JawWidth = .36f, ChinLength = .42f, ChinDepth = .48f,
+        B(row, "Angular", () => Apply(design.Face with { EyeTilt = .68f, EyeOpening = -.65f, JawWidth = .36f, ChinLength = .42f, ChinDepth = .48f,
             ChinRoundness = -.2f, Cheeks = -.38f, NoseDepth = .48f, LipFullness = -.15f }));
         B(row, "Reset", () => Apply(design.Face.NeutralShape()));
         Hint("Orbit to check the profile. Double-click a slider to reset it. The new shape follows every expression and pose.");

@@ -93,15 +93,14 @@ static class MaleHands
         var nails = new List<(Vector3 P, Vector3 N, ushort Bone)>(); var nailIds = new List<int>();
         foreach (string side in new[] { "left", "right" })
             if (Names.All(n => Segments.All(s => rig.Rest.ContainsKey(side + n + s)))) Replace(rig, skin, side, nails, nailIds);
-        skin.Original = (Vector3[])skin.Vertices.Clone(); skin.OriginalNormals = (Vector3[])skin.Normals.Clone();
+        MaleHead.Compact(skin);
         if (nails.Count == 0) return;
         int colour = RecipeColor.Lerp(RecipeColor.Parse(body.Skin, 0xFFDCCF), 0xEFA99C, .55f);
         var part = new Surface
         {
             Name = "skin_nails", MaterialGroup = skin.MaterialGroup, Color = colour, Tint = colour, Style = new() { Roughness = .45f, Specular = .2f, Rim = 0, Outline = false, ReceiveShadow = false },
             Vertices = nails.Select(n => n.P).ToArray(), Normals = nails.Select(n => n.N).ToArray(), Indices = nailIds.ToArray(), Uv = new Vector2[nails.Count],
-            Bones = nails.SelectMany(n => new ushort[] { n.Bone, 0, 0, 0 }).ToArray(), Weights = nails.SelectMany(_ => new[] { 1f, 0, 0, 0 }).ToArray(),
-            Morphs = rig.Expressions.Select(_ => new Vector3[nails.Count]).ToArray()
+            Bones = nails.SelectMany(n => new ushort[] { n.Bone, 0, 0, 0 }).ToArray(), Weights = nails.SelectMany(_ => new[] { 1f, 0, 0, 0 }).ToArray()
         };
         part.Original = (Vector3[])part.Vertices.Clone(); part.OriginalNormals = (Vector3[])part.Normals.Clone();
         rig.Parts.Insert(rig.Parts.IndexOf(skin) + 1, part);
@@ -119,7 +118,7 @@ static class MaleHands
         float wide = MathF.Abs(Rest("IndexProximal").Z - Rest("LittleProximal").Z) / .067f, thick = MathF.Sqrt(k * wide) * k / MathF.Max(k, .5f);
         float cut = wrist.X - .012f * k;
         var ring = Cut(skin, sign, cut);
-        if (ring.Count < 6) return;
+        if (ring.Count < 6) throw new InvalidDataException("The new male hands do not fit this body: its wrist could not be found.");
 
         var form = new Form { Wrist = wrist, K = k, Cut = cut };
         var rim = ring.Select(i => Turn(skin.Vertices[i])).ToArray();
