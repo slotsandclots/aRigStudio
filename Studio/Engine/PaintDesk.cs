@@ -24,6 +24,34 @@ static class PaintDesk
         return (paint, state ?? throw Problem(rig.PaintProblems.GetValueOrDefault(surface) ?? $"\"{surface}\" cannot be painted."));
     }
 
+    // The line of sight through a spot in the view.
+    public static (V From, V Along) Ray(float spin, float tilt, V center, float unit, int w, int h, RenderSettings? look, float x, float y)
+    {
+        var turn = M.Transpose(Painter.Camera(spin, tilt)); V near = V.TransformNormal(V.UnitZ, turn);
+        V at = center + V.TransformNormal(new V(x - w * .5f, h * .5f - y, 0) / unit, turn);
+        if (look?.Camera != CameraMode.Perspective) return (at + near * 50, -near);
+        V eye = center + near * (h * .5f / MathF.Max(1e-4f, unit * MathF.Tan(Math.Clamp(look.Fov, 6f, 95f) * MathF.PI / 360)));
+        return (eye, V.Normalize(at - eye));
+    }
+
+    // The colour of any surface along a line of sight, painted or not. Null when it misses.
+    public static int? ColourAt(Scene scene, Rig rig, string surface, V from, V along)
+    {
+        var part = Part(rig, surface);
+        if (rig.PaintOf(surface) is { } state)
+        {
+            state.Map.Pose();
+            if (state.Map.Look(from, along) is not { } on) return null;
+            var spot = state.Map.Flat(on);
+            return state.Shown[Math.Clamp((int)spot.Y, 0, state.H - 1) * state.W + Math.Clamp((int)spot.X, 0, state.W - 1)] & 0xffffff;
+        }
+        int tint = rig.TintOf(scene, part);
+        if (part.Pixels == null || part.Uv.Length != part.Vertices.Length) return tint;
+        var map = new PaintMap(part, 16, 16);
+        return map.Look(from, along) is { } hit ? PaintMix.Times(AnimeShader.SampleNearest(part, Wrap(map.Flat(hit) / 16)), tint) & 0xffffff : null;
+        static Vector2 Wrap(Vector2 v) => new(v.X - MathF.Floor(v.X), v.Y - MathF.Floor(v.Y));
+    }
+
     static SurfacePaint Start(Rig rig, string surface)
     {
         var part = Part(rig, surface); var made = rig.AsMade(part);

@@ -410,9 +410,32 @@ sealed class PaintStroke
     }
     public void Dab(PaintHit hit, float pressure = 1)
     {
+        // Dabs that are even on the screen lie far apart where the surface slopes away from the viewer.
+        // Fill such gaps along the surface, unless the pen has jumped to another place altogether.
+        if (before3 is { } from)
+        {
+            float gap = V.Distance(from.Point, hit.Point), step = MathF.Max(.0004f, Radius(MathF.Min(pressure, pressed)) * .25f);
+            if (gap > step * 1.5f && gap < MathF.Max(.02f, brush.Size * 2))
+            {
+                int steps = Math.Min(60, (int)(gap / step));
+                for (int i = 1; i < steps; i++)
+                {
+                    float t = (float)i / steps;
+                    if (state.Map.Nearest(V.Lerp(from.Point, hit.Point, t), step + gap * .5f, V.Lerp(from.Normal, hit.Normal, t)) is { } between) Both(between, pressed + (pressure - pressed) * t);
+                }
+            }
+        }
+        before3 = hit; pressed = pressure;
+        Both(hit, pressure);
+        Show();
+    }
+    PaintHit? before3; float pressed = 1;
+    // Starts a new line within the same stroke, after the pen left the surface.
+    public void Lift() { before3 = null; last[0] = last[1] = null; lastFlat = null; }
+    void Both(PaintHit hit, float pressure)
+    {
         One(hit, pressure, 0);
         if (brush.Mirror && state.Map.Opposite(hit, MathF.Max(.02f, brush.Size / 2)) is { } other) One(other, pressure, 1);
-        Show();
     }
 
     void One(PaintHit hit, float pressure, int side)

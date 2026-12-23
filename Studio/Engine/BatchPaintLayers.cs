@@ -280,8 +280,16 @@ public sealed partial class Session
             if (Looks.Contains(key) || key is "at" or "flat")
             {
                 int each = key == "at" ? 3 : 2, first = ask.Spots.Count;
-                while (IsNumber(at))
+                // A joint's name stands for the place of that joint, which saves measuring where a posed arm is.
+                while (IsNumber(at) || key != "flat" && at < w.Length && Rig.Bones.Exists(b => Same(b.Name, w[at])))
                 {
+                    if (!IsNumber(at))
+                    {
+                        Rig.Update(Scene);
+                        V p = Rig.World[Joint(w[at++])].Translation;
+                        ask.Spots.Add(key switch { "at" => new("joint", p.X, p.Y, p.Z), "front" or "back" => new(key, p.X, p.Y), "left" or "right" => new(key, p.Z, p.Y), _ => new(key, p.X, p.Z) });
+                        continue;
+                    }
                     if (!Enumerable.Range(at, each).All(IsNumber)) throw Problem($"Each place after \"{key}\" needs {each} numbers.");
                     ask.Spots.Add(new(key, Number(w[at]), Number(w[at + 1]), each == 3 ? Number(w[at + 2]) : 0)); at += each;
                 }
@@ -315,7 +323,7 @@ public sealed partial class Session
     };
     PaintHit? Find(PaintState state, Spot s) => s.From switch
     {
-        "at" => state.Map.Nearest(new(s.A, s.B, s.C), .05f),
+        "at" => state.Map.Nearest(new(s.A, s.B, s.C), .05f), "joint" => state.Map.Nearest(new(s.A, s.B, s.C), .25f),
         "flat" => state.Map.AtFlat(s.A * state.W, s.B * state.H),
         _ => Look(s) is var (from, along) ? state.Map.Look(from, along) : null
     };
@@ -325,8 +333,8 @@ public sealed partial class Session
         var (low, high) = Span(state.Part);
         throw Problem(s.From switch
         {
-            "at" => $"That point is more than 5 cm away from {state.Part.Name}. ", "flat" => $"Nothing of {state.Part.Name} lies at that spot of the flat layout. ",
-            _ => $"{state.Part.Name} cannot be seen there from {(s.From is "above" or "below" ? s.From : "the " + s.From)}. "
+            "at" => $"That point is more than 5 cm away from {state.Part.Name}. ", "joint" => $"That joint is nowhere near {state.Part.Name}. ", "flat" => $"Nothing of {state.Part.Name} lies at that spot of the flat layout. ",
+            _ => FormattableString.Invariant($"{state.Part.Name} cannot be seen at {s.A} {s.B} from") + $" {(s.From is "above" or "below" ? s.From : "the " + s.From)}. "
         } + $"In this pose it lies {Range3(low, high)}.");
     }
     static (V, V) Span(Surface part) => (part.World.Aggregate(V.Min), part.World.Aggregate(V.Max));
@@ -352,11 +360,11 @@ public sealed partial class Session
             var stroke = new PaintStroke(Scene, Rig, paint, layer, brush);
             // Every place given has to be on the surface; between them the brush may cross a gap.
             var hits = o.Spots.Select(s => Meet(state, s)).ToArray();
-            if (dab) foreach (var hit in hits) stroke.Dab(hit);
+            if (dab) foreach (var hit in hits) { stroke.Lift(); stroke.Dab(hit); }
             else
             {
                 const float fine = 10000;
-                bool space = o.Spots[0].From == "at"; float spacing = MathF.Max(.0003f, brush.Size * .1f);
+                bool space = o.Spots[0].From is "at" or "joint"; float spacing = MathF.Max(.0003f, brush.Size * .1f);
                 float along = 0;
                 float Pressure(float t) => o.Taper ? MathF.Min(1, MathF.Sin(MathF.PI * Math.Clamp(t, 0, 1)) * 1.3f) : 1;
                 if (space)
@@ -382,7 +390,7 @@ public sealed partial class Session
                     foreach (var (at, _) in dabs)
                     {
                         along += Vector2.Distance(before, at); before = at;
-                        if (Find(state, new(o.Spots[0].From, at.X / fine, at.Y / fine)) is { } hit) stroke.Dab(hit, Pressure(total > 0 ? along / total : 1));
+                        if (Find(state, new(o.Spots[0].From, at.X / fine, at.Y / fine)) is { } hit) stroke.Dab(hit, Pressure(total > 0 ? along / total : 1)); else stroke.Lift();
                     }
                 }
             }
