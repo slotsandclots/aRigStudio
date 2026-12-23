@@ -27,6 +27,16 @@ public static class PropBounds
         return (low, high);
     }
 
+    // The box round what a prop stands on: the parts that reach down to within a few centimetres of
+    // its lowest point. A tree stands on its trunk, however wide its crown is.
+    public static (V Low, V High) Feet(JsonObject resolvedRecipe)
+    {
+        var parts = ((JsonArray)resolvedRecipe["parts"]!).Select((p, i) => Part((JsonObject)p!, PropSettings.PartName(p, i))).ToList();
+        float bottom = parts.Min(p => p.Item1.Y) + .05f;
+        var feet = parts.Where(p => p.Item1.Y <= bottom).ToList();
+        return (feet.Select(p => p.Item1).Aggregate(V.Min), feet.Select(p => p.Item2).Aggregate(V.Max));
+    }
+
     static (V, V) Part(JsonObject part, string what)
     {
         V at = part.ContainsKey("at") ? Three(part["at"], $"{what} at") : V.Zero;
@@ -150,6 +160,9 @@ public static class PropBounds
 
         int count = path.Count, spans = loop ? count : count - 1;
         var ways = Enumerable.Range(0, spans).Select(i => V.Normalize(path[(i + 1) % count] - path[i])).ToArray();
+        for (int i = loop ? 0 : 1; i < spans; i++)
+            if (V.Dot(ways[(i + spans - 1) % spans], ways[i]) < -.866f)
+                throw new InvalidDataException($"{what} path doubles back on itself near [{PropSettings.Plain(path[i].X)}, {PropSettings.Plain(path[i].Y)}, {PropSettings.Plain(path[i].Z)}].");
         // Width starts level and height upright, and both are carried along the path without twisting.
         var wide = new V[spans + 1];
         wide[0] = V.Normalize(V.Cross(MathF.Abs(ways[0].Y) > .99f ? V.UnitZ : V.UnitY, ways[0]));

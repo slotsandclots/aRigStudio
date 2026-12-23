@@ -28,6 +28,18 @@ public sealed record Ground(float X, float Z, float Step, int Columns, int Rows,
 
     public bool Contains(float x, float z) => x >= X && z >= Z && x <= X + (Columns - 1) * Step && z <= Z + (Rows - 1) * Step;
 
+    // The steepest place on a path, in degrees, and where it is. Cells with the ground's own material don't count.
+    internal (double Degrees, float X, float Z) SteepestPath()
+    {
+        double most = 0;
+        int at = 0;
+        for (int i = 0; i < Cells.Length; i++)
+            if (Cells[i] != 0)
+                foreach (bool half in new[] { true, false })
+                    if (Rise(i % (Columns - 1), i / (Columns - 1), half) is var rise && rise > most) (most, at) = (rise, i);
+        return (Math.Atan(most) * 180 / Math.PI, X + (at % (Columns - 1) + .5f) * Step, Z + (at / (Columns - 1) + .5f) * Step);
+    }
+
     public string MaterialAt(float x, float z)
     {
         var (column, row, _, _) = Find(x, z);
@@ -88,7 +100,7 @@ public static class PlaceGround
             foreach (var (path, name) in pathSpecs) wanted = Math.Min(wanted, Width(path, name) / 8);
             if (hills > 0 && asked != null) wanted = Math.Min(wanted, asked.Value / 12);
             double least = Math.Max(width, depth) / 240;
-            step = Math.Max(Steps.LastOrDefault(s => s <= wanted, Steps[0]), Steps.First(s => s >= least));
+            step = Math.Max(Steps.LastOrDefault(s => s <= wanted, Steps[0]), Steps.FirstOrDefault(s => s >= least, Steps[^1]));
         }
         double hillSize = asked ?? Math.Max(12, step * 8);
         // The grid covers at least the size asked for, so it can reach a little past it.
@@ -111,7 +123,12 @@ public static class PlaceGround
 
         var materials = new List<string> { material };
         var land = new Land(hills, hillSize, seed, flats);
-        foreach (var (path, name) in pathSpecs) land.Paths.Add(Path.Read(path, name, step, hillSize, edge, land, materials));
+        foreach (var (path, name) in pathSpecs)
+        {
+            var made = Path.Read(path, name, step, hillSize, edge, land, materials);
+            foreach (var other in land.Paths) Path.Meet(other, made, step / 2);
+            land.Paths.Add(made);
+        }
 
         var heights = new float[(across + 1) * (along + 1)];
         for (int row = 0; row <= along; row++)
@@ -148,7 +165,18 @@ public static class PlaceGround
         public double Height(double x, double z)
         {
             double height = hills > 0 ? hills * Noise(x, z) : 0;
-            foreach (var path in Paths) height = path.Shape(x, z, height);
+            // Where paths meet, each counts by how much of the point it takes, so neither cuts a bank into
+            // the other. With only one, this is that path's own height.
+            double most = 0, mixed = 0, parts = 0;
+            foreach (var path in Paths)
+            {
+                var (level, share) = path.Shape(x, z);
+                most = Math.Max(most, share);
+                double part = share * share;
+                mixed += part * level;
+                parts += part;
+            }
+            if (parts > 0) height += (mixed / parts - height) * most;
             // Level areas share out a point between them by how close they are, whatever their order.
             // Inside one, its share is everything.
             double sum = height, shares = 1;
@@ -293,6 +321,63 @@ public static class PlaceGround
             return next;
         }
 
+        // Brings two paths to one height wherever they cross. Left alone, each keeps the height it
+        // smoothed for itself, and one of them turns into a wall at the crossing. The difference is
+        // shared, and spread far enough along each path to stay an easy slope.
+        public static void Meet(Path a, Path b, double piece)
+        {
+            // Changing the height at one crossing can disturb the next one along, so go round again.
+            for (int pass = 0; pass < 4; pass++)
+            {
+                int at = -1, on = -1;
+                double close = double.PositiveInfinity;
+                for (int i = 0; i <= b.line.Length; i++)
+                {
+                    var (gap, j) = i < b.line.Length ? a.Nearest(b.line[i], a.half + b.half) : (double.PositiveInfinity, -1);
+                    if (j >= 0) { if (gap < close) (close, at, on) = (gap, i, j); continue; }
+                    // The end of one stretch where they touch: join them where they come closest.
+                    if (at >= 0)
+                    {
+                        if (pass == 0) { a.Calm(on, piece); b.Calm(at, piece); }
+                        double height = (a.heights[on] + b.heights[at]) / 2;
+                        a.Bend(on, height, piece);
+                        b.Bend(at, height, piece);
+                    }
+                    (at, on, close) = (-1, -1, double.PositiveInfinity);
+                }
+            }
+        }
+
+        (double Gap, int At) Nearest((double X, double Z) p, double within)
+        {
+            int at = -1;
+            for (int g = 0; g < groups.Length; g++)
+            {
+                if (groups[g].Gap(p.X, p.Z) >= within) continue;
+                for (int j = g * Group; j < Math.Min(line.Length, (g + 1) * Group + 1); j++)
+                {
+                    double gap = Length(line[j].X - p.X, line[j].Z - p.Z);
+                    if (gap < within) (within, at) = (gap, j);
+                }
+            }
+            return (within, at);
+        }
+
+        // Takes the steepness out of the path on the way to a crossing, where two slopes would add up.
+        void Calm(int at, double piece)
+        {
+            double wide = (level + blend) * 1.5;
+            var calm = Smooth(heights, (int)Math.Ceiling(wide / piece), false);
+            for (int i = 0; i < heights.Length; i++) heights[i] += (calm[i] - heights[i]) * Ease(2 - Math.Abs(i - at) * piece / wide);
+        }
+
+        // Raises or lowers a long stretch of the path, so that one joint is at this height.
+        void Bend(int at, double height, double piece)
+        {
+            double by = height - heights[at], reach = Math.Max(half * 14, Math.Abs(by) * 6);
+            for (int i = 0; i < heights.Length; i++) heights[i] += by * Ease(1 - (Math.Abs(i - at) * piece - level * 1.5) / reach);
+        }
+
         public bool Covers(double x, double z)
         {
             for (int g = 0; g < groups.Length; g++)
@@ -303,9 +388,9 @@ public static class PlaceGround
             return false;
         }
 
-        // The height with this path worked into it. Where a bend or a crossing brings two stretches
+        // The path's height next to a point, and how much of it the point takes: all on the path, less down its sides. Where a bend or a crossing brings two stretches
         // close, the point takes a share of each, so the height never jumps from one to the other.
-        public double Shape(double x, double z, double height)
+        public (double Height, double Share) Shape(double x, double z)
         {
             double reach = level + blend, nearest = reach;
             for (int g = 0; g < groups.Length; g++)
@@ -313,7 +398,7 @@ public static class PlaceGround
                 if (groups[g].Gap(x, z) >= nearest) continue;
                 for (int i = g * Group; i < Math.Min(line.Length - 1, (g + 1) * Group); i++) nearest = Math.Min(nearest, To(i, x, z).Distance);
             }
-            if (nearest >= reach) return height;
+            if (nearest >= reach) return (0, 0);
             // Going by squared distance, a straight stretch counts the same length of path from every
             // point beside it, which is what keeps it level from side to side. Off the path, stretches
             // mix over a wider strip, so two of them side by side at different heights have a bank between.
@@ -332,7 +417,7 @@ public static class PlaceGround
                     shares += share;
                 }
             }
-            return height + (sum / shares - height) * Ease(1 - (nearest - level) / blend);
+            return (sum / shares, Ease(1 - (nearest - level) / blend));
         }
 
         // How far a point is from one straight piece, and how far along that piece it is, from 0 to 1.

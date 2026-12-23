@@ -1,8 +1,8 @@
 # Puts a place built by aRigStudio together inside Unreal Editor.
 #
 # "build-place NAME for unreal" saves a copy of this script in the place's folder, next to
-# layout.json. In Unreal: turn on the Python Editor Script Plugin once, open the level the place
-# should go in, choose Tools > Execute Python Script and pick that copy.
+# layout.json. In Unreal: turn on the Python Editor Script Plugin and Editor Scripting Utilities once,
+# open the level the place should go in, choose Tools > Execute Python Script and pick that copy.
 #
 # It imports each piece once, with its collision, into /Game/aRigStudio/<place>, then stands copies
 # of them in the open level. Running it again after a rebuild replaces what it placed before and
@@ -95,7 +95,8 @@ def import_file(unreal, path, into):
     task.replace_existing = True
     task.save = False
     unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
-    found = [unreal.EditorAssetLibrary.load_asset(p) for p in unreal.EditorAssetLibrary.list_assets(into, recursive=True)]
+    # Only what this import made. The folder may still hold meshes from an earlier version of the piece.
+    found = [unreal.EditorAssetLibrary.load_asset(p) for p in task.get_editor_property("imported_object_paths")]
     meshes = [a for a in found if isinstance(a, unreal.StaticMesh)]
     # Shapes that arrived as meshes of their own were not understood as collision.
     return sorted((m for m in meshes if not m.get_name().startswith("UCX_")), key=lambda m: len(m.get_name()))
@@ -108,14 +109,21 @@ def bounds_of(meshes):
     return low, high
 
 
-def use_surface_as_collision(unreal, mesh):
+def use_surface_as_collision(unreal, editor, mesh):
     """Makes a mesh solid exactly where it is drawn. Right for ground; dearer than simple shapes."""
+    # With Nanite on, Unreal would use a simplified copy of the surface, and feet would sink or hover.
+    nanite = editor.get_nanite_settings(mesh)
+    if nanite.get_editor_property("enabled"):
+        nanite.set_editor_property("enabled", False)
+        editor.set_nanite_settings(mesh, nanite, True)
     setup = mesh.get_editor_property("body_setup")
     setup.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
     mesh.modify()
 
 
 def build(unreal, folder):
+    if not hasattr(unreal, "EditorAssetLibrary"):
+        raise RuntimeError("Turn on the Editor Scripting Utilities plugin (Edit > Plugins), restart Unreal and run this again.")
     layout = read_layout(folder)
     name = asset_name(layout["name"])
     home, tag = f"/Game/aRigStudio/{name}", f"aRigStudio place {name}"
@@ -139,14 +147,14 @@ def build(unreal, folder):
                 raise RuntimeError(f"Unreal imported nothing from {piece['file']}. Look in the Output Log for why.")
             meshes[piece["id"]] = made
             if piece["collision"] and not editor.get_simple_collision_count(made[0]) + editor.get_convex_collision_count(made[0]):
-                use_surface_as_collision(unreal, made[0])
+                use_surface_as_collision(unreal, editor, made[0])
                 notes.append(f"{piece['id']} arrived without its collision shapes, so its own surface is used instead.")
         step("Importing the ground")
         land = import_file(unreal, os.path.join(folder, ground["file"]), f"{home}/ground") if ground else []
         if ground and not land:
             raise RuntimeError("Unreal imported nothing from the ground file. Look in the Output Log for why.")
         for mesh in land:
-            use_surface_as_collision(unreal, mesh)
+            use_surface_as_collision(unreal, editor, mesh)
 
         # Checked before anything in the level changes.
         way = "front along +Y"

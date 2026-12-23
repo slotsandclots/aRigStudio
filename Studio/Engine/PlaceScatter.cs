@@ -19,8 +19,10 @@ public static class PlaceScatter
 
     // Finds up to `count` spots; fewer when no more fit. `pieces` are the ones to pick from with their
     // boxes (PropBounds), and `taken` the floor space already in use. `what` names the group in
-    // messages. Formulas have to be worked out already.
-    public static List<Spot> Fill(JsonObject spec, string what, IReadOnlyList<(string Id, V Low, V High)> pieces, Ground? ground, IReadOnlyList<Footprint> taken)
+    // messages. `feet` are the boxes round what each piece stands on, when that is less than all of it
+    // (PropBounds.Feet). Formulas have to be worked out already.
+    public static List<Spot> Fill(JsonObject spec, string what, IReadOnlyList<(string Id, V Low, V High)> pieces, Ground? ground, IReadOnlyList<Footprint> taken,
+        IReadOnlyDictionary<string, (V Low, V High)>? feet = null)
     {
         PlaceFields.Check(spec, Fields, what);
         PlaceFields.Word(spec, "name", what);
@@ -91,11 +93,15 @@ public static class PlaceScatter
             if (box.Left < left || box.Right > right || box.Top < top || box.Bottom > bottom) return null;
             if (crowd.Hits(box, gap, avoid)) return null;
             double y = 0;
-            if (ground != null && Stand(ground, box, steep, offPaths) is { } lowest)
+            if (ground != null)
+            {
+                if (Stand(ground, box, steep, offPaths) is not { } lowest) return null;
+                if (feet?.TryGetValue(piece.Id, out var under) == true)
+                    lowest = Stand(ground, new(Foot(under.Low, under.High, x, z, way, scale)), double.PositiveInfinity, false)!.Value;
                 // A piece sinks until none of its underside hangs in the air, but never by more than
                 // half its height, so a low, wide piece on a steep slope is not swallowed.
                 y = Math.Max(lowest, ground.HeightAt((float)x, (float)z) - Math.Max(0, piece.High.Y - piece.Low.Y) * scale / 2);
-            else if (ground != null) return null;
+            }
             crowd.Add(foot, true, x, z);
             return new(piece.Id, new((float)x, (float)y, (float)z), way, scale);
         }

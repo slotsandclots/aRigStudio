@@ -272,7 +272,7 @@ internal sealed record PlaceItem(JsonObject Spec, string What)
     public string[] WordList(string key)
     {
         if (!Has(key)) return [];
-        if (Spec[key] is not JsonArray list || list.Any(n => PropSettings.Text(n) is not { Length: > 0 })) throw new InvalidDataException($"{What} {key} should be a list of words like [\"left\"], not {Shown(Spec[key])}.");
+        if (Spec[key] is not JsonArray list || list.Any(n => PropSettings.Text(n) is not { Length: > 0 })) throw new InvalidDataException($"{What} {key} should be a list of words like [\"{(PropSettings.Text(Spec[key]) is { Length: > 0 } one ? one : key == "skip" ? "left" : "rock")}\"], not {Shown(Spec[key])}.");
         return [.. list.Select(n => PropSettings.Text(n)!)];
     }
 }

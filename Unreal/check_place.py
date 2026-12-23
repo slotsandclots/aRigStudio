@@ -46,9 +46,20 @@ def check_turns():
             assert max(abs(a - b) for a, b in zip(wanted, got)) < 1e-6, (wanted, got)
 
 
+class Settings(dict):
+    get_editor_property = dict.__getitem__
+    set_editor_property = dict.__setitem__
+
+
+class Task(types.SimpleNamespace):
+    def get_editor_property(self, name):
+        return getattr(self, name)
+
+
 class Mesh:
     def __init__(self, name, box, hulls):
         self.name, self.box, self.hulls, self.setup = name, box, hulls, {}
+        self.nanite = Settings(enabled=True)
 
     def get_name(self):
         return self.name
@@ -86,7 +97,11 @@ def pretend(layout, way, collision=True):
             file = "pieces/" + os.path.basename(task.filename)
             name = os.path.basename(file)[:-4]
             hulls = next((p["collision"] for p in layout["pieces"] if p["file"] == file), 0) if collision else 0
-            assets[f"{task.destination_path}/{name}"] = Mesh(name, boxes.get(file, ((0, 0, 0), (1, 1, 1))), hulls)
+            path = f"{task.destination_path}/{name}"
+            task.imported_object_paths = [path]
+            # A glass half that an earlier version of the piece had and this one doesn't.
+            assets[path + "_glass"] = "left over"
+            assets[path] = Mesh(name, boxes.get(file, ((0, 0, 0), (1, 1, 1))), hulls)
 
     class Progress:
         def __enter__(self):
@@ -99,13 +114,14 @@ def pretend(layout, way, collision=True):
         level.append(Actor(mesh, at, turn))
         return level[-1]
 
-    editor = types.SimpleNamespace(get_simple_collision_count=lambda m: 0, get_convex_collision_count=lambda m: m.hulls)
+    editor = types.SimpleNamespace(get_simple_collision_count=lambda m: 0, get_convex_collision_count=lambda m: m.hulls,
+                                   get_nanite_settings=lambda m: Settings(m.nanite), set_nanite_settings=lambda m, s, apply: setattr(m, "nanite", s))
     actors = types.SimpleNamespace(get_all_level_actors=lambda: list(level), destroy_actor=level.remove, spawn_actor_from_object=spawn)
     fake = types.SimpleNamespace(
-        AssetImportTask=types.SimpleNamespace, StaticMesh=Mesh, StaticMeshEditorSubsystem=editor, EditorActorSubsystem=actors,
+        AssetImportTask=Task, StaticMesh=Mesh, StaticMeshEditorSubsystem=editor, EditorActorSubsystem=actors,
         get_editor_subsystem=lambda kind: kind, ScopedSlowTask=lambda n, what: Progress(), ScopedEditorTransaction=lambda what: contextlib.nullcontext(),
         AssetToolsHelpers=types.SimpleNamespace(get_asset_tools=lambda: types.SimpleNamespace(import_asset_tasks=run)),
-        EditorAssetLibrary=types.SimpleNamespace(load_asset=assets.get, list_assets=lambda into, recursive: [a for a in assets if a.startswith(into + "/")],
+        EditorAssetLibrary=types.SimpleNamespace(load_asset=assets.get,
                                                  save_directory=lambda *_, **__: None),
         CollisionTraceFlag=types.SimpleNamespace(CTF_USE_COMPLEX_AS_SIMPLE="surface"),
         Vector=lambda *v: v, Quat=lambda *q: types.SimpleNamespace(rotator=lambda: q), log=print, log_warning=print)
@@ -128,11 +144,14 @@ def check_build(folder):
         for one in layout["instances"]:
             assert max(abs(a - b) for a, b in zip(placed[one["name"]].at, place.place_of(way, one["at"]))) < 1e-6
         for path, mesh in assets.items():
+            if mesh == "left over":
+                continue
+            assert mesh.nanite["enabled"] != path.endswith("/ground")
             assert (mesh.setup == {"collision_trace_flag": "surface"}) == path.endswith("/ground")
     # Without the simple shapes, each piece that should have some is solid where it is drawn.
     fake, _, assets = pretend(layout, way, collision=False)
     place.build(fake, folder)
-    assert all(m.setup for m in assets.values())
+    assert all(m.setup for m in assets.values() if m != "left over")
     # Pieces of the wrong size stop it before the level changes.
     broken = json.loads(json.dumps(layout))
     for piece in broken["pieces"]:

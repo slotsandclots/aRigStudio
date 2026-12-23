@@ -339,7 +339,7 @@ public class PlaceTests : IDisposable
                 return new((float)(px * Math.Cos(z) - py * Math.Sin(z)), (float)(px * Math.Sin(z) + py * Math.Cos(z)), (float)pz);
             }
             var plan = Plan(Recipe(Box, Placed(string.Create(CultureInfo.InvariantCulture, $$"""{ "piece": "box", "at": [0, 0, 0], "turn": [{{turn.X}}, {{turn.Y}}, {{turn.Z}}] }"""))));
-            var q = PlaceBuilder.Layout(plan, Report(plan), id => id)["instances"]![0]!["quaternion"]!.AsArray().Select(v => (double)v!).ToArray();
+            var q = PlaceBuilder.Layout(plan, Report(plan), id => id, [])["instances"]![0]!["quaternion"]!.AsArray().Select(v => (double)v!).ToArray();
             Assert.Equal(1, q.Sum(v => v * v), 1e-5);
             foreach (V p in new[] { V.UnitX, V.UnitY, V.UnitZ, new V(1, 2, 3) })
             {
@@ -356,7 +356,8 @@ public class PlaceTests : IDisposable
         string At(string name, string at, string more = "") => $$"""{ "piece": "box", "name": "{{name}}", "at": [{{at}}]{{more}} }""";
         List<string> Said(params string[] items) => Plan(Recipe(Box, Room(""" "openings": [ { "wall": "front", "kind": "door", "width": 1.4, "height": 2 } ] """), Placed(string.Join(",", items)))).Warnings;
         // Touching, just brushing, standing in a doorway, and corners that only meet when the turn is ignored.
-        Assert.Empty(Said(At("A", "0, 0, 0"), At("B", "1, 0, 0"), At("C", "0, 0.97, 0"), At("D", "0, 0, 2.5"), At("E", "1.25, 0, 1.25", ", \"turn\": 45"), At("F", "-1, 0, -1", ", \"turn\": 45")));
+        Assert.Empty(Said(At("A", "0, 0, 0"), At("B", "1, 0, 0"), At("C", "0, 0.97, 0"), At("D", "1.4, 0, 3.3"), At("E", "1.25, 0, 1.25", ", \"turn\": 45"), At("F", "-1, 0, -1", ", \"turn\": 45")));
+        Assert.Contains("\"D\" stands in the way of the door in the front wall of room \"Hall\"", Assert.Single(Said(At("D", "0, 0, 2.5"))));
         string one = Assert.Single(Said(At("Bed", "0, 0, 0"), At("Lamp", "0.8, 0, 0")));
         Assert.Contains("\"Bed\" runs 0.20 m into \"Lamp\"", one);
         Assert.Contains("\"Bed\" runs 0.30 m into the right wall of room \"Hall\"", Assert.Single(Said(At("Bed", "-1.8, 0, 0"))));
@@ -387,7 +388,7 @@ public class PlaceTests : IDisposable
             Assert.Equal(first, plan.ToJson().ToJsonString());
             Assert.Contains(plan.Pieces, p => p.Id == "wall-plaster-70x260");
             Assert.Contains("height is 0.25,", Refused(Recipe(Room("\"height\": 0.25"))));
-            Assert.Contains("\"turn\":[12.5,33.3,1]", PlaceBuilder.Layout(plan, Report(plan), id => id).ToJsonString());
+            Assert.Contains("\"turn\":[12.5,33.3,1]", PlaceBuilder.Layout(plan, Report(plan), id => id, []).ToJsonString());
         }
         finally { CultureInfo.CurrentCulture = before; }
     }
@@ -438,7 +439,7 @@ public class PlaceTests : IDisposable
         Assert.Contains("--unreal", seen);
         Assert.Equal(["layout.json", "motel-sheet.png", "motel.glb", "pieces/box.glb", "pieces/ground.glb", "place_in_unreal.py"], Files(home));
         var layout = JsonNode.Parse(File.ReadAllText(Path.Combine(home, "layout.json")))!;
-        Assert.Equal(["format", "name", "units", "pieces", "instances", "ground"], layout.AsObject().Select(p => p.Key));
+        Assert.Equal(["format", "name", "units", "pieces", "instances", "ground", "files"], layout.AsObject().Select(p => p.Key));
         Assert.Equal("""{"id":"box","file":"pieces/box.glb","mesh":"Solid","low":[-0.5,0,-0.5],"high":[0.5,1,0.5],"collision":1}""", layout["pieces"]![0]!.ToJsonString());
         Assert.Equal("""{"piece":"box","name":"box","at":[1,0,2],"turn":[0,90,0],"quaternion":[0,0.707107,0,0.707107],"scale":2}""", layout["instances"]![0]!.ToJsonString());
         Assert.Equal("""{"file":"pieces/ground.glb"}""", layout["ground"]!.ToJsonString());
@@ -447,7 +448,7 @@ public class PlaceTests : IDisposable
         File.WriteAllText(Path.Combine(home, "notes.txt"), "mine");
         File.WriteAllText(Path.Combine(home, "pieces", "mine.glb"), "mine");
         File.WriteAllText(Path.Combine(folder, "out", "precious.glb"), "mine");
-        layout["pieces"]!.AsArray().Add(new JsonObject { ["file"] = "pieces/../../precious.glb" });
+        layout["files"]!.AsArray().Add("pieces/../../precious.glb");
         File.WriteAllText(Path.Combine(home, "layout.json"), layout.ToJsonString());
         var second = Plan(Recipe(Room()));
         seen.Clear();
@@ -497,9 +498,9 @@ public class PlaceTests : IDisposable
         finally { Directory.Delete(built, true); }
 
         File.WriteAllText(Path.Combine(home, "layout.json"), "{ \"mine\": 1 }");
-        Assert.Contains("layout.json that aRigStudio did not write", Assert.Throws<InvalidDataException>(() => PlaceBuilder.CheckOutput(home)).Message);
+        Assert.Contains("layout.json that aRigStudio did not write", Assert.Throws<InvalidDataException>(() => PlaceBuilder.CheckOutput(home, plan, false)).Message);
         File.WriteAllText(Path.Combine(folder, "taken"), "");
-        Assert.Contains("there is a file with that name", Assert.Throws<InvalidDataException>(() => PlaceBuilder.CheckOutput(Path.Combine(folder, "taken"))).Message);
+        Assert.Contains("there is a file with that name", Assert.Throws<InvalidDataException>(() => PlaceBuilder.CheckOutput(Path.Combine(folder, "taken"), plan, false)).Message);
     }
 
     [Theory]

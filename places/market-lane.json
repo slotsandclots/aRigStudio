@@ -5,7 +5,7 @@
   "settings": [
     { "name": "lanterns", "label": "Lanterns on each side", "default": 4, "low": 2, "high": 6, "step": 1 },
     { "name": "stones", "label": "Loose stones", "default": 60, "low": 10, "high": 200, "step": 10 },
-    { "name": "hills", "label": "Height of the hills in metres", "default": 2.5, "low": 0, "high": 5 }
+    { "name": "hills", "label": "Height of the hills in metres", "default": 2.5, "low": 0, "high": 3 }
   ],
   "materials": {
     "grass": { "color": "#6F9455", "rough": 0.95 },
@@ -21,7 +21,7 @@
   },
   "ground": {
     "size": [44, 32], "material": "grass", "hills": "=hills", "hillSize": 14, "seed": 5,
-    "flat": [ { "at": [0, -4.5], "size": [18, 5], "blend": 3 } ],
+    "flat": [ { "at": [0, -4.5], "size": [27, 8], "blend": 5 } ],
     "paths": [ { "points": [[-22, 1], [-10, 0], [0, 0], [10, 0], [22, -2]], "width": 3.4, "blend": 4, "material": "dirt" } ]
   },
   "place": [

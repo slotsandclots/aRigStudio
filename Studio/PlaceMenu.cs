@@ -50,8 +50,8 @@ public partial class Editor
             var pick = new OpenFolderDialog { Title = "Choose where to put the place. It gets a folder of its own there." };
             if (pick.ShowDialog(this) != true) return;
             string name = Path.GetFileNameWithoutExtension(path), folder = Path.Combine(pick.FolderName, name);
-            PlaceBuilder.CheckOutput(folder);
-            if (Directory.Exists(folder) && MessageBox.Show(this, "Replace the place that was built there before?\n" + folder,
+            PlaceBuilder.CheckOutput(folder, plan, true);
+            if (File.Exists(Path.Combine(folder, "layout.json")) && MessageBox.Show(this, "Replace the place that was built there before?\n" + folder,
                 "Build a place", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
             button.IsEnabled = false;
             button.Content = "Building place…";

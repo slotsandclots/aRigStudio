@@ -33,7 +33,7 @@ public sealed partial class Session
         var asked = ReadChanges(place, changes, example);
         var plan = PlaceBuilder.Plan(place, asked, Folder, Path.GetDirectoryName(path));
         string folder = PathOf(output);
-        PlaceBuilder.CheckOutput(folder);
+        PlaceBuilder.CheckOutput(folder, plan, unreal);
         string blender = BlenderBridge.Find() ?? throw Problem(BlenderBridge.Missing.Replace("props", "places"));
         foreach (string warning in plan.Warnings) Say("Check: " + warning);
 
@@ -81,6 +81,7 @@ public sealed partial class Session
         var place = PlaceRecipe.Open(File.ReadAllText(path));
         var plan = PlaceBuilder.Plan(place, null, Folder, Path.GetDirectoryName(path));
         Say($"\"{place.Name}\": {Counted(plan)}{(place.Settings.Count == 0 ? "" : " at its starting settings")}.");
+        foreach (string warning in plan.Warnings) Say("Check: " + warning);
         if (place.Settings.Count == 0) { Say($"It has no settings. Build it with: build-place {file}"); return; }
         foreach (var s in place.Settings) Say($"  {s.Name}: {s.Label}. {(s.IsChoice ? "Choose from" : "From")} {s.Range()}. Starts at {s.Show(s.Default)}.");
         var first = place.Settings[0];

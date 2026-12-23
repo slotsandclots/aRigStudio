@@ -18,12 +18,17 @@ internal static class PlaceRooms
     // A solid block of a module in its own frame, used to see what runs into a wall.
     public readonly record struct Block(V Low, V High);
     // Kind is wall, door, window, floor or ceiling. Turn is about y.
-    public sealed record Module(string Kind, string Material, string Title, string Label, string? Wall, JsonArray Parts, V At, float Turn, Block[] Solid);
+    public sealed record Module(string Kind, string Material, string Title, string Label, string? Wall, JsonArray Parts, V At, float Turn, Block[] Solid)
+    {
+        // The hole of a door or window.
+        public Block? Gap { get; init; }
+    }
     public sealed record Room(string What, string Name, V At, double Width, double Depth, double Height, double Thick, List<Module> Modules, bool HasFloor)
     {
         // Half the outside size.
         public float HalfWidth => (float)(Width / 2 + Thick);
         public float HalfDepth => (float)(Depth / 2 + Thick);
+        public string[] Skip { get; init; } = [];
     }
     sealed record Opening(string What, bool Door, double From, double To, double Bottom, double Top, string? Glass)
     {
@@ -79,7 +84,7 @@ internal static class PlaceRooms
                     modules.Add(made.Module with { At = at + (across ? Point(made.Along, 0, line) : Point(line, 0, made.Along)), Turn = across ? 0 : -90 });
             }
         if (ceiling != null) Slab("ceiling", ceiling, height, 0);
-        return new(what, name, at, width, depth, height, thick, modules, floor != null);
+        return new(what, name, at, width, depth, height, thick, modules, floor != null) { Skip = walls == null ? [] : skip };
 
         // One wall from end to end: what stands around each opening, and plain modules between them.
         IEnumerable<(Module Module, double Along)> Along(string wall, double from, double to, List<Opening> gaps)
@@ -146,7 +151,8 @@ internal static class PlaceRooms
                 double x0 = -w / 2 - Into(l), x1 = w / 2 + Into(r), y0 = bottom - Into(bottom), y1 = top + Into(h - top);
                 parts.Add(Box("Glass", [Round(x1 - x0), Round(y1 - y0), Round(Math.Min(.012, t / 2))], [Round((x0 + x1) / 2), Round((y0 + y1) / 2), 0], glass));
             }
-            return (new(kind, walls!, $"{Capital(kind)} wall {Cm(wide)} x {Cm(h)} cm", $"{name} {wall} {kind}", wall, parts, default, 0, [.. blocks]), gap.Middle);
+            return (new(kind, walls!, $"{Capital(kind)} wall {Cm(wide)} x {Cm(h)} cm", $"{name} {wall} {kind}", wall, parts, default, 0, [.. blocks])
+                { Gap = new(Point(-w / 2, bottom, -t / 2), Point(w / 2, top, t / 2)) }, gap.Middle);
         }
     }
 
@@ -160,9 +166,9 @@ internal static class PlaceRooms
         double sill = door ? 0 : spec.Number("sill", 0, 50, .9);
         string? glass = spec.Word("glass") is { } used ? source.Material(used, $"{spec.What} glass") : null;
         if (Math.Abs(at) + wide / 2 > inside / 2 + 1e-6)
-            throw new InvalidDataException($"{spec.What} runs past the end of the {wall} wall. It reaches {Plain(Math.Abs(at) + wide / 2)} m from the wall's middle, and the wall is {Plain(inside / 2)} m long each way inside the room.");
+            throw new InvalidDataException($"{spec.What} runs past the end of the {wall} wall. It reaches {Plain(Math.Abs(at) + wide / 2)} m from the wall's middle, and the wall is {Plain(inside / 2)} m long each way inside the room.{Metres(wide)}");
         if (sill + tall > height + 1e-6)
-            throw new InvalidDataException($"{spec.What} reaches {Plain(sill + tall)} m up, but the room is {Plain(height)} m high.");
+            throw new InvalidDataException($"{spec.What} reaches {Plain(sill + tall)} m up, but the room is {Plain(height)} m high.{Metres(tall)}");
         double top = sill + tall > height - Same ? height : sill + tall;
         var made = new Opening(spec.What, door, at - wide / 2, at + wide / 2, sill < Same ? 0 : sill, top, glass);
         foreach (var other in others)
@@ -170,6 +176,9 @@ internal static class PlaceRooms
                 throw new InvalidDataException($"{spec.What} overlaps {other.What} in the {wall} wall. Move them apart with \"at\" or make one narrower.");
         return made;
     }
+
+    // 90 for a door is nearly always centimetres.
+    static string Metres(double size) => size >= 20 ? $" Sizes are in metres, so {Plain(size)} cm is {Plain(size / 100)}." : "";
 
     static JsonObject Box(string? name, double[] size, double[] at, string? material)
     {

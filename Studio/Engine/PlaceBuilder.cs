@@ -49,9 +49,6 @@ public static class PlaceBuilder
 {
     public const string LayoutFormat = "aRigStudio place layout 1";
     public const int MostPieces = 200, MostInstances = 5000, MostViews = 4;
-    const int MostWarnings = 8;
-    // Bounds that overlap by less than this may just be touching, or a leg on a thick rug.
-    const float Clash = .05f;
 
     // ---------------------------------------------------------------- the plan
 
@@ -69,7 +66,9 @@ public static class PlaceBuilder
             named[key] = library.Add(Slug(key), ReadPiece(key, (JsonObject)node!, source, materials, baseDir, recipeDir), "", $"Piece \"{key}\"");
         PlacePiece Find(string name, string what) => named.TryGetValue(name, out var piece) ? piece : throw new InvalidDataException(source.SwitchedOff.Contains(name)
             ? $"{what} uses piece \"{name}\", which its \"when\" switches off at these settings. Give this one the same \"when\"."
-            : $"{what} uses piece \"{name}\", which the recipe does not list under \"pieces\"." + (named.Count == 0 ? "" : $" Pieces: {string.Join(", ", named.Keys)}."));
+            : $"{what} uses piece \"{name}\", which the recipe does not list under \"pieces\"." +
+              (named.Count == 0 ? "" : $" Pieces: {string.Join(", ", named.Keys)}.") +
+              (FindProp(name, baseDir, recipeDir) != null ? $" There is a prop with that name: add \"{name}\": {{ \"recipe\": \"{name}\" }} to \"pieces\"." : ""));
 
         Ground? ground = null;
         if (source.Recipe["ground"] is JsonObject land)
@@ -110,7 +109,7 @@ public static class PlaceBuilder
         }
 
         // Where every hand-placed copy stands, to see what it runs into.
-        var solids = new List<(string Name, Solid Body)>();
+        var solids = new List<Standing>();
         foreach (var item in source.Items("place"))
         {
             string key = item.Word("piece") ?? throw new InvalidDataException($"{item.What} needs \"piece\", the name of one of the recipe's pieces.");
@@ -119,6 +118,7 @@ public static class PlaceBuilder
             V at = item.Point("at"), turn = item.Spec["turn"] is JsonArray ? item.Point("turn") : new(0, (float)item.Number("turn", -10000, 10000, 0), 0), step = default;
             float scale = (float)item.Number("scale", .01, 100, 1);
             bool onGround = item.Flag("onGround");
+            var feet = PropBounds.Feet(piece.Recipe);
             if (onGround && ground == null) throw new InvalidDataException($"{item.What} has \"onGround\", but the place has no \"ground\".");
             int count = 1;
             if (item.Has("repeat"))
@@ -129,6 +129,9 @@ public static class PlaceBuilder
                 if (copies % 1 != 0) throw new InvalidDataException($"{repeat.What} count comes to {PropSettings.Plain(copies)}, but it has to be a whole number. Use round( ) in its formula.");
                 count = (int)copies;
                 step = repeat.Point("step");
+                V last = at + step * (count - 1);
+                if (MathF.Max(MathF.Abs(last.X), MathF.Max(MathF.Abs(last.Y), MathF.Abs(last.Z))) > 10000)
+                    throw new InvalidDataException($"{repeat.What} ends up more than 10 km away. Use a smaller \"step\" or \"count\".");
             }
             for (int i = 0; i < count; i++)
             {
@@ -139,21 +142,24 @@ public static class PlaceBuilder
                     spot.Y += ground.HeightAt(spot.X, spot.Z);
                 }
                 Add(piece.Id, name, spot, turn, scale, item.What);
-                solids.Add((instances[^1].Name, Solid.Of(piece.Low, piece.High, spot, turn, scale)));
+                solids.Add(new(instances[^1].Name, Solid.Of(piece.Low, piece.High, spot, turn, scale), Solid.Of(feet.Low, feet.High, spot, turn, scale), onGround));
             }
         }
-        Clashes(rooms, solids, warnings);
+        PlaceChecks.Look(rooms, solids, ground, warnings);
 
         // Each scatter keeps clear of the rooms, of what was placed by hand and of the scatters before it.
+        // It also leaves room to walk through each door.
         var placed = solids.Select(s => s.Body.Footprint).ToList();
+        var doorways = PlaceChecks.Doors(rooms).Select(d => d.Way.Footprint).ToList();
         foreach (var item in source.Items("scatter"))
         {
             var names = item.WordList("pieces");
             if (names.Length == 0) throw new InvalidDataException($"{item.What} needs \"pieces\", a list of the pieces to spread out, like [\"bush\", \"rock\"].");
             foreach (string name in names) Find(name, item.What);
             var keys = names.Distinct().ToList();
-            var taken = rooms.SelectMany(room => Taken(room, item)).Concat(placed).ToList();
-            var spots = PlaceScatter.Fill((JsonObject)item.Spec.DeepClone(), item.What, [.. keys.Select(k => (k, named[k].Low, named[k].High))], ground, taken);
+            var taken = rooms.SelectMany(room => Taken(room, item)).Concat(doorways).Concat(placed).ToList();
+            var spots = PlaceScatter.Fill((JsonObject)item.Spec.DeepClone(), item.What, [.. keys.Select(k => (k, named[k].Low, named[k].High))], ground, taken,
+                keys.ToDictionary(k => k, k => PropBounds.Feet(named[k].Recipe)));
             if (PropSettings.Number(item.Spec["count"]) is { } wanted && spots.Count < wanted)
                 warnings.Add($"{item.What}: only {spots.Count} of {PropSettings.Plain(wanted)} fit. Give it more room, or less \"spacing\" or \"avoid\".");
             foreach (var spot in spots)
@@ -217,7 +223,7 @@ public static class PlaceBuilder
         string name = new PlaceItem(spec, what).Word("recipe")!;
         string path;
         try { path = PropRecipe.FindPath(name, baseDir); }
-        catch (FileNotFoundException) when (recipeDir != null && TryFind(name, recipeDir) is { }) { path = TryFind(name, recipeDir)!; }
+        catch (FileNotFoundException) when (FindProp(name, null, recipeDir) is { } beside) { path = beside; }
         catch (FileNotFoundException e) { throw new InvalidDataException($"{what}: {e.Message}"); }
         try
         {
@@ -233,11 +239,13 @@ public static class PlaceBuilder
             return PropSettings.Resolve(prop.Recipe, PropSettings.Values(prop.Settings, asked));
         }
         catch (InvalidDataException e) { throw new InvalidDataException($"{what} ({name}): {e.Message}"); }
+    }
 
-        static string? TryFind(string name, string folder)
-        {
-            try { return PropRecipe.FindPath(name, folder); } catch (FileNotFoundException) { return null; }
-        }
+    static string? FindProp(string name, params string?[] folders)
+    {
+        foreach (string? folder in folders)
+            try { if (folder != null) return PropRecipe.FindPath(name, folder); } catch (Exception e) when (e is FileNotFoundException or ArgumentException) { }
+        return null;
     }
 
     // A prop recipe with these parts and only the materials they use.
@@ -345,32 +353,6 @@ public static class PlaceBuilder
         return Quaternion.Normalize(About(V.UnitZ, degrees.Z) * About(V.UnitY, degrees.Y) * About(V.UnitX, degrees.X));
     }
 
-    // Says which hand-placed pieces clearly run into a wall or each other. These are only hints: a
-    // chair pushed under a table overlaps it too.
-    static void Clashes(List<PlaceRooms.Room> rooms, List<(string Name, Solid Body)> placed, List<string> warnings)
-    {
-        var walls = rooms.SelectMany(room => room.Modules.SelectMany(m => m.Solid.Select(b =>
-            (Name: $"the {m.Wall} wall of {room.What[..1].ToLowerInvariant()}{room.What[1..]}", Body: Solid.Of(b.Low, b.High, m.At, new(0, m.Turn, 0), 1))))).ToList();
-        int found = 0;
-        var said = new HashSet<string>();
-        void Report(string first, string second, float by)
-        {
-            if (!said.Add(first + "\n" + second)) return;
-            if (++found < MostWarnings) warnings.Add($"\"{first}\" runs {by.ToString("0.00", CultureInfo.InvariantCulture)} m into {second}. Move one of them if that is not meant.");
-        }
-        for (int i = 0; i < placed.Count; i++)
-        {
-            var (name, body) = placed[i];
-            foreach (var wall in walls.Where(w => Near(w.Body, body)).Select(w => (w.Name, By: w.Body.Overlap(body))).Where(w => w.By > Clash).GroupBy(w => w.Name))
-                Report(name, wall.Key, wall.Max(w => w.By));
-            for (int k = i + 1; k < placed.Count; k++)
-                if (Near(body, placed[k].Body) && body.Overlap(placed[k].Body) is > Clash and var by) Report(name, $"\"{placed[k].Name}\"", by);
-        }
-        if (found >= MostWarnings) warnings.Add($"{found - MostWarnings + 1} more overlaps like these are not listed.");
-
-        static bool Near(Solid a, Solid b) => V.DistanceSquared(a.Centre, b.Centre) < (a.Radius + b.Radius) * (a.Radius + b.Radius);
-    }
-
     // The ground a room takes up for a scatter. One spread inside the room only keeps off its walls.
     static IEnumerable<Footprint> Taken(PlaceRooms.Room room, PlaceItem scatter)
     {
@@ -409,7 +391,7 @@ public static class PlaceBuilder
 
     internal static PlaceReport Build(PlacePlan plan, string folder, bool unreal, int panelWidth, int panelHeight, Func<IEnumerable<string>, (int Code, List<string> Lines)> run, string? baseDir = null)
     {
-        string stem = CheckOutput(folder);
+        string stem = CheckOutput(folder, plan, unreal);
         string work = Path.Combine(Path.GetTempPath(), "arig-place-" + Guid.NewGuid().ToString("N"));
         string built = Path.Combine(work, "built"), report = Path.Combine(work, "report.json"), views = Path.Combine(work, "views"), planned = Path.Combine(work, "plan.json");
         Directory.CreateDirectory(built);
@@ -425,7 +407,7 @@ public static class PlaceBuilder
                 ?? throw new InvalidDataException("Blender's report was empty.");
 
             string whole = Path.Combine(built, stem + ".glb"), blenders = Path.Combine(built, "place.glb");
-            var files = plan.Pieces.Select(p => PieceFile(p.Id)).Concat(plan.Ground == null ? [] : [PieceFile("ground")]).ToList();
+            var files = PieceFiles(plan);
             foreach (string file in files.Prepend("place.glb"))
                 if (!File.Exists(Path.Combine(built, file))) throw new InvalidOperationException($"Blender finished without saving {file}. Nothing was changed; try again.");
             if (whole != blenders) File.Move(blenders, whole);
@@ -433,15 +415,10 @@ public static class PlaceBuilder
             (int[], int, int) Picture(string name) => Png.Read(File.ReadAllBytes(Path.Combine(views, name + ".png")));
             var (sheet, w, h) = Compose(Picture("overview"), Picture("plan"), [.. plan.Views.Select((v, i) => (v.Name, Picture($"view{i + 1}")))]);
             Scene.Write(Path.Combine(built, stem + "-sheet.png"), Png.Write(sheet, w, h));
-            File.WriteAllText(Path.Combine(built, LayoutFile), Layout(plan, made, id => MeshIn(Path.Combine(built, PieceFile(id)))).ToJsonString(new() { WriteIndented = true }));
-            var extra = new List<string>();
-            if (unreal)
-            {
-                // Puts the pieces together in Unreal. It travels with the place, since it reads the layout next to it.
-                File.Copy(UnrealScript(baseDir), Path.Combine(built, InUnreal));
-                extra.Add(InUnreal);
-            }
-            Install(built, folder, [stem + ".glb", stem + "-sheet.png", .. extra, .. files, LayoutFile]);
+            File.WriteAllText(Path.Combine(built, LayoutFile), Layout(plan, made, id => MeshIn(Path.Combine(built, PieceFile(id))), Targets(stem, plan, unreal)).ToJsonString(new() { WriteIndented = true }));
+            // Puts the pieces together in Unreal. It travels with the place, since it reads the layout next to it.
+            if (unreal) File.Copy(UnrealScript(baseDir), Path.Combine(built, InUnreal));
+            Install(built, folder, Targets(stem, plan, unreal));
             return made;
         }
         finally { Remove(work); }
@@ -453,37 +430,46 @@ public static class PlaceBuilder
         ?? throw new FileNotFoundException($"Could not find Unreal/{InUnreal}, which comes with aRigStudio. Reinstall aRigStudio or run it from its own folder.");
     static string PieceFile(string id) => $"pieces/{id}.glb";
 
+    static List<string> PieceFiles(PlacePlan plan) => [.. plan.Pieces.Select(p => PieceFile(p.Id)), .. plan.Ground == null ? Array.Empty<string>() : [PieceFile("ground")]];
+    // Every file a build leaves in the folder. The layout goes last, so it never lists a file that isn't there yet.
+    static List<string> Targets(string stem, PlacePlan plan, bool unreal) =>
+        [stem + ".glb", stem + "-sheet.png", .. unreal ? [InUnreal] : Array.Empty<string>(), .. PieceFiles(plan), LayoutFile];
+
     // Refuses a folder the place can't go in, before any time is spent. Returns what to call its files.
-    internal static string CheckOutput(string folder)
+    internal static string CheckOutput(string folder, PlacePlan plan, bool unreal)
     {
         string stem = Path.GetFileName(folder);
         if (stem.Length == 0) throw new InvalidDataException("Name a folder for the place, like this: build-place my-room as motel-room");
         if (File.Exists(folder)) throw new InvalidDataException($"The place needs a folder called {stem}, but there is a file with that name. Pick another with \"as\".");
         if (File.Exists(Path.Combine(folder, "pieces"))) throw new InvalidDataException($"{stem} has a file called \"pieces\", where the place needs a folder. Move it or pick another folder with \"as\".");
-        ReadLayout(folder);
+        // Only files an earlier build made may be replaced. Anything else there is someone's own work.
+        var ours = ReadLayout(folder).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (Targets(stem, plan, unreal).Find(file => !ours.Contains(file) && Path.Exists(Path.Combine(folder, file))) is { } theirs)
+            throw new InvalidDataException($"{stem} already has a file called {theirs} that aRigStudio did not make for this place. Move it, or pick another folder with \"as\".");
         return stem;
     }
 
-    // The files only some builds have that an earlier one left in a folder, as its layout.json lists them.
+    // The files an earlier build left in a folder, as its layout.json lists them.
     static List<string> ReadLayout(string folder)
     {
         string path = Path.Combine(folder, LayoutFile);
         if (!File.Exists(path)) return [];
         JsonObject? old = null;
-        try { old = JsonNode.Parse(File.ReadAllText(path)) as JsonObject; } catch (JsonException) { }
+        try { old = JsonNode.Parse(File.ReadAllText(path), null, new JsonDocumentOptions { AllowDuplicateProperties = false }) as JsonObject; } catch (JsonException) { }
         if (PropSettings.Text(old?["format"]) != LayoutFormat)
             throw new InvalidDataException($"{Path.GetFileName(folder)} already has a layout.json that aRigStudio did not write. Move it or pick another folder with \"as\".");
-        var files = (old!["pieces"] as JsonArray ?? []).Append(old["ground"]).Select(p => PropSettings.Text((p as JsonObject)?["file"]));
-        // Only names a build gives its pieces count, so an edited layout can never point at another file.
-        // The Unreal script goes too, or it would place new pieces that were built without collision.
-        return [.. files.OfType<string>().Where(f => Regex.IsMatch(f, @"^pieces/[a-z0-9-]+\.glb\z")), InUnreal];
+        var files = (old!["files"] as JsonArray ?? []).Select(PropSettings.Text).OfType<string>().ToList();
+        // Only names in this folder count, so an edited layout can never point somewhere else.
+        return [.. files.Where(f => Regex.IsMatch(f, @"^(pieces/[a-z0-9-]+\.glb|[^/\\:]+)\z"))];
     }
 
     // Swaps the finished files into place, and removes pieces only the earlier build had. If one can't
     // be replaced, say because a program has it open, everything goes back to how it was.
     internal static void Install(string built, string folder, IReadOnlyList<string> files)
     {
-        var stale = ReadLayout(folder).Except(files, StringComparer.OrdinalIgnoreCase).ToList();
+        // A folder that was renamed still has the whole place under its old name, which is left alone. The
+        // Unreal script goes, or it would place new pieces that were built without collision.
+        var stale = ReadLayout(folder).Where(f => f.StartsWith("pieces/") || f == InUnreal).Except(files, StringComparer.OrdinalIgnoreCase).ToList();
         bool fresh = !Directory.Exists(folder);
         Directory.CreateDirectory(Path.GetDirectoryName(folder)!);
         // Next to the output, so the last step is only renames on the same drive.
@@ -551,7 +537,7 @@ public static class PlaceBuilder
     }
 
     // Where every piece goes, for putting the place together from its separate files in an engine.
-    internal static JsonObject Layout(PlacePlan plan, PlaceReport made, Func<string, string> mesh)
+    internal static JsonObject Layout(PlacePlan plan, PlaceReport made, Func<string, string> mesh, IEnumerable<string> files)
     {
         var sizes = made.Pieces.ToDictionary(p => p.Id);
         return new()
@@ -578,7 +564,9 @@ public static class PlaceBuilder
                     ["quaternion"] = new JsonArray([.. new[] { q.X, q.Y, q.Z, q.W }.Select(v => (JsonNode)(Math.Round((double)v, 6) + 0.0))]), ["scale"] = i.Scale
                 };
             })]),
-            ["ground"] = plan.Ground == null ? null : new JsonObject { ["file"] = PieceFile("ground") }
+            ["ground"] = plan.Ground == null ? null : new JsonObject { ["file"] = PieceFile("ground") },
+            // What this build may replace next time.
+            ["files"] = new JsonArray([.. files.Select(f => (JsonNode)f)])
         };
     }
 

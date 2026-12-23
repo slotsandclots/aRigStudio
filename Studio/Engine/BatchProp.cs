@@ -60,6 +60,13 @@ public sealed partial class Session
             unreal = true;
             return [.. w[..i], .. w[(i + 2)..]];
         }
+        // A misspelt one would quietly become part of the file name and leave collision out.
+        if (w.Length > 3 && Is(w[^2], "for") && !exists(string.Join(' ', w[1..])))
+        {
+            string engine = w[^1].ToLowerInvariant();
+            if (engine.StartsWith("unr") || engine.StartsWith("une") || engine.StartsWith("unity") || engine is "ue" or "ue4" or "ue5" or "urneal")
+                throw Problem($"\"for {w[^1]}\" is not something {w[0]} can do. Write \"for unreal\" to add collision for Unreal, or leave it out for other programs.");
+        }
         return w;
     }
 
