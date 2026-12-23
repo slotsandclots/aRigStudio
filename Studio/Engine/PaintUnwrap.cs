@@ -19,7 +19,8 @@ public sealed class PaintUnwrap
     static string Hash(ReadOnlySpan<byte> bytes) => Convert.ToHexString(SHA256.HashData(bytes))[..16];
     static string ShapeOf(Surface made) => made.Vertices.Length + "-" + Hash(MemoryMarshal.AsBytes(made.Indices.AsSpan()));
     // False when the surface has other points or triangles than the ones that were laid out.
-    public bool Fits(Surface made) => Uv.Length == made.Vertices.Length + Extra.Length && ShapeOf(made) == Shape && Extra.All(i => i < made.Vertices.Length);
+    public bool Fits(Surface made) => Uv.Length == made.Vertices.Length + Extra.Length && ShapeOf(made) == Shape && Extra.All(i => i < made.Vertices.Length) &&
+        (Indices == null || Indices.Length == made.Indices.Length);
 
     public string Pack()
     {
@@ -39,7 +40,10 @@ public sealed class PaintUnwrap
     {
         var bytes = Convert.FromBase64String(text);
         using var r = new BinaryReader(new DeflateStream(new MemoryStream(bytes), CompressionMode.Decompress));
-        string shape = r.ReadString();
+        // The length is looked at first: a damaged file could ask for any amount.
+        int letters = r.Read7BitEncodedInt();
+        if (letters is < 0 or > 200) throw new InvalidDataException("Damaged layout.");
+        string shape = System.Text.Encoding.UTF8.GetString(r.ReadBytes(letters));
         int extra = r.ReadInt32(), indices = r.ReadInt32(), points = r.ReadInt32();
         if (extra < 0 || indices < 0 || points < 0 || points > 4_000_000 || extra > points || indices > 12_000_000 || indices % 3 != 0) throw new InvalidDataException("Damaged layout.");
         int[] Ints(int count, int below)

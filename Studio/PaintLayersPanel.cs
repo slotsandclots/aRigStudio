@@ -30,13 +30,7 @@ public partial class Editor
         if (rig.Parts.Count == 0) { Say("Painting in layers needs a character."); return; }
         if (rig.Parts.All(p => p.Name != paintSurface))
             paintSurface = (rig.Parts.Find(p => p.Name is "face_skin" or "skin_face") ?? rig.Parts.Find(p => p.Name.Contains("skin")) ?? rig.Parts[0]).Name;
-        if (layerBrush == null)
-        {
-            layerBrush = new(this);
-            // A stroke cut short, by a message box or by switching windows, is kept as far as it got.
-            View.LostMouseCapture += (_, _) => Dispatcher.BeginInvoke(() => { if (paintStroke != null && Mouse.Captured == null) PaintUp(); });
-        }
-        OpenCreatorPanel(PaintPanel, layerBrush);
+        OpenCreatorPanel(PaintPanel, layerBrush ??= new(this));
         Say("Drag on the character to paint. Drag empty space, or hold Alt, to orbit.");
     }
 
@@ -51,10 +45,9 @@ public partial class Editor
     bool PaintEdit(Action edit)
     {
         PaintUp();
-        try { PaintDesk.NeedRoom(scene); }
-        catch (InvalidOperationException e) { Say(e.Message); return false; }
+        var room = PaintDesk.Room(scene);
         Remember();
-        try { edit(); Refresh(); return true; }
+        try { edit(); PaintDesk.NeedRoom(scene, room); Refresh(); return true; }
         catch (Exception e) when (e is InvalidOperationException or InvalidDataException or IOException or UnauthorizedAccessException)
         {
             scene = Scene.Read(undo.Pop()); Refresh(); Say(e.Message); return false;
@@ -135,7 +128,7 @@ public partial class Editor
         if (layer == null && rubs || layer is { } empty && rubs && empty.Version == 0) { Say($"This layer is empty, so there is nothing to {(kind == "eraser" ? "rub out" : kind)}."); return false; }
         if (layer is { Visible: false }) { Say($"\"{layer.Name}\" is hidden. Show it to paint on it."); return false; }
         if (layer is { Lock: true } && (kind == "eraser" || layer.Version == 0)) { Say($"The clear parts of \"{layer.Name}\" are locked. Turn that off to paint here."); return false; }
-        try { PaintDesk.NeedRoom(scene); } catch (InvalidOperationException e) { Say(e.Message); return false; }
+        try { if (kind != "eraser") PaintDesk.NeedRoom(scene); } catch (InvalidOperationException e) { Say(e.Message); return false; }
         Remember();
         try
         {
@@ -436,7 +429,7 @@ public partial class Editor
         var root = new DockPanel { Margin = new(12) };
         var hint = Text(root, "", Dim); DockPanel.SetDock(hint, Dock.Bottom);
         var bar = new WrapPanel(); root.Children.Add(bar); DockPanel.SetDock(bar, Dock.Top);
-        var sheet = flatSheet = new PaintSheet(this) { ClipToBounds = true, Focusable = true }; root.Children.Add(sheet);
+        var sheet = flatSheet = new PaintSheet(this) { ClipToBounds = true, Focusable = true }; root.Children.Add(sheet); Stylus.SetIsPressAndHoldEnabled(sheet, false);
         B(bar, "Fit", sheet.Fit); B(bar, "Lines", () => { sheet.Lines = !sheet.Lines; sheet.InvalidateVisual(); }, false, "Show or hide the edges of the flat layout.");
         flatWindow = new Window { Owner = IsVisible ? this : null, Title = "Flat view  ·  aRigStudio", Content = root, Width = 760, Height = 820, MinWidth = 420, MinHeight = 420, Background = Ink("161B24"), WindowStartupLocation = WindowStartupLocation.CenterOwner };
         flatWindow.PreviewKeyDown += Shortcuts;
@@ -478,7 +471,7 @@ public partial class Editor
         {
             if (next == null) { state = null; InvalidateVisual(); return false; }
             bool same = next == state && picture?.PixelWidth == next.W && picture.PixelHeight == next.H;
-            if (same && ReferenceEquals(shown, next.Shown) && !painting && lined == next.Map) return true;
+            if (same && ReferenceEquals(shown, next.Shown) && editor.paintStroke == null && lined == next.Map) return true;
             state = next; shown = next.Shown;
             if (!same) { picture = new(next.W, next.H, 96, 96, next.Solid ? PixelFormats.Bgr32 : PixelFormats.Bgra32, null); fitted = false; }
             var all = new Int32Rect(0, 0, next.W, next.H);

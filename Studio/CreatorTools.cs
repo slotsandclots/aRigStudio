@@ -43,7 +43,30 @@ public partial class Editor
 
     void CloseCreatorPanel()
     {
-        creatorPanel = null; viewTool = null; toolStroke = false;
+        EndToolStroke(last);
+        creatorPanel = null; viewTool = null;
         View.Overlay = null; View.Hover = null;
+    }
+
+    // A press that a tool takes is its own until the left button comes up, or until something else takes the
+    // mouse away, such as a message box or another window. Every stroke is finished exactly once.
+    bool BeginToolStroke(Point at, MouseButtonEventArgs e)
+    {
+        if (viewTool is not { } tool) return false;
+        Safe(() => toolStroke = tool.Down(at, e));
+        if (toolStroke && Mouse.Captured != View) EndToolStroke(at);
+        return toolStroke;
+    }
+    void MoveToolStroke(Point at, MouseEventArgs e)
+    {
+        bool fine = false;
+        Safe(() => { viewTool?.Move(at, e); fine = true; });
+        if (!fine) EndToolStroke(at);
+    }
+    void EndToolStroke(Point at)
+    {
+        if (!toolStroke) return;
+        toolStroke = false; View.ReleaseMouseCapture();
+        Safe(() => viewTool?.Up(at));
     }
 }

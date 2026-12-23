@@ -28,6 +28,10 @@ public sealed partial class Scene
     // stays well under what the undo history may use. Opening allows more than painting does, so
     // work that has grown a little past the limit can still be saved and opened.
     public const long MostPaint = 24_000_000, MostPaintToOpen = 96_000_000;
+    // Pictures are unpacked while a project is open, however small they are in the file. This is a little over
+    // 100 layers of 2048 pixels on each side, or 1.7 GB.
+    public const long MostPixels = 450_000_000, MostPixelsToOpen = 600_000_000;
+    internal long PaintPixels() => Painted?.Sum(p => (long)p.W * p.H * p.Layers.Count(l => l.Holds)) ?? 0;
     internal long PaintSize() => Painted?.Sum(p => p.Layers.Sum(l => (long)(l.Png?.Length ?? 0))) ?? 0;
 
     partial void CheckPaintLayers()
@@ -38,6 +42,8 @@ public sealed partial class Scene
         if (Painted.Count > SurfacePaint.Most) throw Bad($"a project can paint at most {SurfacePaint.Most} surfaces.");
         if (Painted.Any(p => p == null)) throw Bad("a surface is empty.");
         if (Painted.GroupBy(p => p.Surface).Any(g => g.Count() > 1)) throw Bad("a surface is listed twice.");
+        // Before anything is unpacked. A project changed in memory only counts what it holds.
+        if (Painted.Sum(p => (long)Math.Max(0, p.W) * Math.Max(0, p.H) * (p.Layers?.Count(l => l?.Holds == true) ?? 0)) > MostPixelsToOpen) throw Bad("there are more layers than fit in memory.");
         foreach (var p in Painted) p.Check();
         if (PaintSize() > MostPaintToOpen) throw Bad("the pictures are too large to open.");
     }
@@ -176,6 +182,9 @@ public sealed class PaintLayer
             return version;
         }
     }
+
+    // Whether there is a picture, without looking into it.
+    internal bool Holds => pixels != null || writing != null || stored.Png != null;
 
     // The whole layer, or null when nothing is painted. Do not write to it.
     public int[]? Pixels(int w, int h)
@@ -392,7 +401,7 @@ public sealed partial class Rig
         string.Join("|", p.Layers.Select(l => $"{l.Version},{(l.Visible ? l.Opacity : 0):R},{l.Blend},{l.Clip}"));
     internal string PaintKey(Scene s, SurfacePaint p, Surface part) => PaintKey(p, TintOf(s, part));
     internal int TintOf(Scene s, Surface part) =>
-        s.Colors.TryGetValue(part.Name, out var c) || s.MixedTints?.TryGetValue(part.Name, out c) == true ? Convert.ToInt32(c, 16) : AsMade(part).Color;
+        (s.MixedTints?.GetValueOrDefault(part.Name) ?? s.TintFor(part.Name)) is { } c ? Convert.ToInt32(c, 16) : AsMade(part).Color;
 
     partial void ApplyPaintLayers(Scene s)
     {
@@ -526,7 +535,7 @@ public sealed partial class Rig
     {
         ApplyPaintLayers(s);
         foreach (var part in painted.Keys)
-            if (s.Colors.Remove(part.Name, out var tint)) (s.MixedTints ??= [])[part.Name] = tint;
+            if (s.TintFor(part.Name) is { } tint) { (s.MixedTints ??= [])[part.Name] = tint; s.Colors.Remove(part.Name); }
     }
 
     // A built-in character is exported from the file it came in, which holds its own pictures and
@@ -549,7 +558,7 @@ public sealed partial class Rig
         foreach (var mesh in g["meshes"]!.AsArray())
             foreach (var primitive in mesh!["primitives"]!.AsArray())
             {
-                if (i >= Parts.Count) return;
+                if (i >= Parts.Count) break;
                 if (!painted.TryGetValue(Parts[i++], out var state)) continue;
                 var part = state.Part;
                 var attributes = primitive!["attributes"]!;
@@ -589,5 +598,8 @@ public sealed partial class Rig
                 look["baseColorTexture"] = new JsonObject { ["index"] = textures.Count - 1 };
                 look["baseColorFactor"] = new JsonArray(1f, 1f, 1f, 1f);
             }
+        // A picture can have any length, and whatever is written next has to start on a multiple of four.
+        while ((bin.Length & 3) != 0) bin.WriteByte(0);
+        bin.Position = bin.Length;
     }
 }

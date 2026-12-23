@@ -370,15 +370,15 @@ Paint on the character's own surfaces: skin, face, hair and clothes. Each surfac
 | --- | --- |
 | `layer surfaces` | Lists what can be painted. `layer where face_skin` says where a surface is, in metres. |
 | `layer add face_skin Blush` | Adds an empty layer on top. |
-| `layer dab face_skin Blush #F08A98 front 0.045 1.42 size 0.04 brush soft opacity 0.6 mirror on` | Presses the brush down once at each place given. |
-| `layer stroke face_skin Mark #A02030 front 0.03 1.44 0.05 1.42 0.04 1.40 size 0.004 taper on` | Draws one smooth line through the places. `taper on` makes both ends thin. |
+| `layer dab face_skin Blush #F08A98 front leftCheek size 0.04 brush soft opacity 0.6 mirror on` | Presses the brush down once at each place given. |
+| `layer stroke face_skin Mark #A02030 front leftCheek 0.05 1.52 size 0.004 taper on` | Draws one smooth line through the places. `taper on` makes both ends thin. |
 | `layer fill hair Tint #3355AA opacity 0.5` | Colours the whole surface. Add a place to fill just the flat piece there. |
 | `layer gradient hair Tips from clear to #66CCFF top 1.5 bottom 1.2` | Fades between two colours by height. The first one is at the top. |
 | `layer pattern top Print dots #FFFFFF size 0.03` | Repeats `stripes`, `bars`, `checks` or `dots` around the surface. |
 | `layer decal skin_body Tattoo rose.png front 0.4 1.35 size 0.08 turn 15` | Lays a PNG on the surface like a sticker, bending round the body. |
 | `layer pick face_skin front 0.03 1.45` | Says which colour is there. |
 
-A place is where you look from and two numbers in metres: `front`, `back`, `left`, `right`, `above` or `below`. From the front these are how far to the character's left, and the height. `at x y z` is a point in space, and `flat 0.5 0.25` a spot on the flat picture, from 0 to 1. A joint's name works in place of the numbers, as in `at leftLowerArm`. The pose counts: paint lands where the character is now. Brushes are `brush`, `soft`, `eraser`, `smudge` and `blur`. The last three work on the paint of the layer you name. `size` is the width in metres, and `hardness` and `opacity` go from 0 to 1.
+A place is where you look from and two numbers in metres: `front`, `back`, `left`, `right`, `above` or `below`. From the front these are how far to the character's left, and the height. `at x y z` is a point in space, and `flat 0.5 0.25` a spot on the flat picture, from 0 to 1. A name works in place of the numbers: a joint, as in `at leftLowerArm`, or a part of the face, as in `front leftCheek`. The parts are `nose`, `mouth`, `upperLip`, `lowerLip`, `chin`, and with `left` or `right` in front `Cheek`, `MouthCorner`, `UpperLid`, `LowerLid`, `InnerBrow`, `Brow` and `OuterBrow`. The pose counts: paint lands where the character is now. Brushes are `brush`, `soft`, `eraser`, `smudge` and `blur`. The last three work on the paint of the layer you name. `size` is the width in metres, and `hardness` and `opacity` go from 0 to 1.
 
 | Instruction | What it does |
 | --- | --- |

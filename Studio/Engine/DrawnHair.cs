@@ -316,6 +316,10 @@ public sealed partial class Scene
 {
     partial void UsesDrawnHair(ref bool used) => used |= Design?.DrawnHair != null;
     partial void CheckDrawnHair() => Design?.DrawnHair?.Check();
+
+    // The tint of a surface. Drawn hair in the character's own hair colours follows the tint of the made hair.
+    internal string? TintFor(string surface) => Colors.GetValueOrDefault(surface)
+        ?? (surface == DrawnHairBuilder.Mark && MixedTints?.ContainsKey(surface) != true ? Colors.GetValueOrDefault("hair") : null);
 }
 
 // Where one strand ended up in the mesh, for picking it on screen.
@@ -344,7 +348,7 @@ public sealed partial class Rig
         foreach (var part in Parts)
         {
             if (!DrawnHairBuilder.Owns(part.Name)) continue;
-            part.Tint = s.Colors.TryGetValue(part.Name, out var col) ? Convert.ToInt32(col, 16) : part.Color;
+            part.Tint = s.TintFor(part.Name) is { } col ? Convert.ToInt32(col, 16) : part.Color;
             part.Pose(matrices, face);
         }
     }
@@ -353,7 +357,7 @@ public sealed partial class Rig
 public static class DrawnHairBuilder
 {
     // Every bone, chain and surface made here starts with this.
-    const string Mark = "hair_drawn";
+    internal const string Mark = "hair_drawn";
     internal static bool Owns(string name) => name.StartsWith(Mark, StringComparison.Ordinal);
     internal static bool OwnsChain(SpringChain c) => c.Bones.Length > 0 && Owns(c.Bones[0]);
 
@@ -416,6 +420,25 @@ public static class DrawnHairBuilder
     }
     sealed record Chain(int[] Bones, float Length, float Held);
 
+    static (int Color, int Tip) MainColours(HairSpec spec)
+    {
+        int main = RecipeColor.Parse(spec.Color, 0xD8CCE8);
+        return (main, RecipeColor.Parse(spec.Tip, RecipeColor.Scale(main, .72f)));
+    }
+    static (int Color, int Tip) Colours(HairGroup group, int main, int tip)
+    {
+        int color = RecipeColor.Parse(group.Color, main);
+        return (color, RecipeColor.Parse(group.Tip, group.Color == null ? tip : RecipeColor.Scale(color, .72f)));
+    }
+    // Groups of one colour share a surface, so a character does not gain a material for every group.
+    static string Named(int color, int end, int main, int tip) => color == main && end == tip ? Mark : FormattableString.Invariant($"{Mark}_{color:X6}_{end:X6}");
+    // The surface each group is on.
+    internal static Dictionary<int, string> Surfaces(CharacterRecipe recipe)
+    {
+        var (main, tip) = MainColours(recipe.Hair ?? new HairSpec());
+        return (recipe.DrawnHair?.Groups ?? []).ToDictionary(g => g.Id, g => { var (color, end) = Colours(g, main, tip); return Named(color, end, main, tip); });
+    }
+
     static void Build(Rig rig, CharacterRecipe recipe, BodyMetrics m, Dictionary<string, Surface> old)
     {
         rig.DrawnStrands = [];
@@ -423,12 +446,11 @@ public static class DrawnHairBuilder
         drawn.Check();
         var spec = recipe.Hair ?? new HairSpec();
         int head = m.BoneIdx("head");
-        int main = RecipeColor.Parse(spec.Color, 0xD8CCE8), tip = RecipeColor.Parse(spec.Tip, RecipeColor.Scale(main, .72f));
+        var (main, tip) = MainColours(spec);
         var meshes = new Dictionary<string, (MeshBuilder Mesh, int Color, int Tip)>();
-        // Groups of one colour share a surface, so a character does not gain a material for every group.
         (string, MeshBuilder) For(int color, int end)
         {
-            string name = color == main && end == tip ? Mark : FormattableString.Invariant($"{Mark}_{color:X6}_{end:X6}");
+            string name = Named(color, end, main, tip);
             if (!meshes.TryGetValue(name, out var found)) meshes[name] = found = (new MeshBuilder(), color, end);
             return (name, found.Mesh);
         }
@@ -438,7 +460,7 @@ public static class DrawnHairBuilder
         foreach (var group in drawn.Groups)
         {
             if (!group.Visible) continue;
-            int color = RecipeColor.Parse(group.Color, main), end = RecipeColor.Parse(group.Tip, group.Color == null ? tip : RecipeColor.Scale(color, .72f));
+            var (color, end) = Colours(group, main, tip);
             var (name, mesh) = For(color, end);
             var strands = group.Fill?.Make(group.Guide, m) ?? group.Strands;
             var locks = new List<Lock>(strands.Count * (group.Mirror ? 2 : 1));

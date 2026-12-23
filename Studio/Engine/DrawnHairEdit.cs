@@ -27,7 +27,7 @@ public static class HairEdit
         next?.Check();
         if (next is { Empty: true }) next = null;
         var now = scene.Design!.DrawnHair;
-        var bones = Places(rig);
+        var bones = Places(rig); var surfaces = DrawnHairBuilder.Surfaces(scene.Design);
         bool full = (now?.HideFringe ?? false) != (next?.HideFringe ?? false) || (now?.HideSides ?? false) != (next?.HideSides ?? false) || (now?.HideBack ?? false) != (next?.HideBack ?? false);
         if (full)
         {
@@ -44,7 +44,7 @@ public static class HairEdit
             scene.Design.DrawnHair = next;
             DrawnHairBuilder.Rebuild(rig, scene.Design);
         }
-        Tidy(scene, rig, bones);
+        Tidy(scene, rig, bones); CarryPaint(scene, surfaces);
         rig.Update(scene);
         return rig;
     }
@@ -81,6 +81,25 @@ public static class HairEdit
         if (Rest(a) != Rest(b)) return null;
         DrawnHairBuilder.Rebuild(rig, b);
         return rig;
+    }
+
+    // A group in another colour is on another surface. What was painted on the old one comes along.
+    static void CarryPaint(Scene scene, Dictionary<int, string> before)
+    {
+        if (scene.Painted == null) return;
+        var now = DrawnHairBuilder.Surfaces(scene.Design!);
+        foreach (var (group, surface) in now)
+        {
+            if (!before.TryGetValue(group, out var was) || was == surface || scene.PaintOn(was) is not { } paint || scene.PaintOn(surface) != null) continue;
+            if (!now.ContainsValue(was)) paint.Surface = surface;
+            else if (scene.Painted.Count < SurfacePaint.Most) { var copy = paint.Copy(); copy.Surface = surface; scene.Painted.Add(copy); }
+        }
+    }
+
+    // After the character was built again in another shape, which can change how many joints the hair has.
+    internal static void Settle(Scene scene, Rig rig, Dictionary<string, V> before)
+    {
+        if (scene.Design?.DrawnHair != null) Tidy(scene, rig, before);
     }
 
     // The project names chains and bones of its own accord. Those have to match the ones there are.
@@ -287,6 +306,11 @@ public static class HairEdit
             into.Groups.Clear();
             into.HideFringe = from.HideFringe; into.HideSides = from.HideSides; into.HideBack = from.HideBack;
         }
+        else
+        {
+            // A whole hairstyle brings its choice of what it replaces, or two fringes would show at once.
+            into.HideFringe |= from.HideFringe; into.HideSides |= from.HideSides; into.HideBack |= from.HideBack;
+        }
         into.Scalp |= from.Scalp;
         foreach (var group in from.Groups) Add(into, Copy(group));
     }
@@ -346,6 +370,8 @@ public static class HairEdit
                     V[] way = [new(1.02f, .5f, -.12f), new(1.32f, .62f, -.14f), new(1.62f, .3f, -.18f), new(1.78f, -.6f, -.22f), new(1.76f, -1.7f, -.24f), new(1.72f, -2.8f, -.2f), new(1.86f, -3.7f, -.12f)];
                     float[] wide = [.05f, .16f, .26f, .36f, .38f, .28f, .12f];
                     for (int k = 0; k < 7; k++) strand.Put(k, way[k] with { Y = way[k].Y * (way[k].Y < 0 ? longer : 1) } + new V(c * wide[k], k < 3 ? s * wide[k] * .5f : 0, s * wide[k]));
+                    // The one in the middle is thick, so that nothing shows through between the others.
+                    if (i == 0) { strand.Shape = tail.Shape.Copy(); strand.Shape.Width = .085f; strand.Shape.Thickness = .06f; }
                     tail.Strands.Add(strand);
                 }
                 Group("Sides", new() { Center = 70, Spread = 18, Count = 2, Hairline = .15f, Length = .25f, Vary = .2f, Flow = -6 },
@@ -618,7 +644,8 @@ public sealed record HairView(Func<V, V> Project, Func<float, float, (V From, V 
         var m = HairEdit.Body(rig);
         var pose = HairPen.Head(rig).ToPose;
         int best = -1;
-        float nearest = float.MinValue;
+        // Only the half of the guide that faces the viewer: the rest is out of sight behind the head.
+        float nearest = Project(V.Transform(HairSpace.ToBody(m, V.Zero), pose)).Z;
         for (int i = 0; i < HairGuide.Rows * HairGuide.Columns; i++)
         {
             var q = Project(DotPlace(guide, m, pose, i));

@@ -83,22 +83,30 @@ public partial class Editor
         };
         slider.PreviewMouseLeftButtonUp += (_, _) => holding = false;
         slider.LostMouseCapture += (_, _) => holding = false;
-        slider.ValueChanged += (_, e) =>
+        // The value in the project, which instructions can set beyond the ends of the slider.
+        float kept = value; bool putBack = false;
+        slider.ValueChanged += (_, e) => Safe(() =>
         {
+            if (putBack) return;
             // Dragging changes the project in place, so a limit across all groups is looked at first.
             set((float)e.NewValue);
             try { scene.Design!.DrawnHair!.Check(); }
-            catch (InvalidDataException x) { set((float)e.OldValue); Say(x.Message); return; }
+            catch (InvalidDataException x)
+            {
+                set(kept); Say(x.Message);
+                putBack = true; slider.Value = kept; putBack = false;
+                return;
+            }
             if (!holding || !remembered)
             {
-                set((float)e.OldValue); Remember(); set((float)e.NewValue);
+                set(kept); Remember(); set((float)e.NewValue);
                 bones = HairEdit.Places(rig);
             }
-            remembered = true;
-            label.Text = show((float)slider.Value);
+            remembered = true; kept = (float)e.NewValue;
+            label.Text = show(kept);
             HairEdit.Finish(scene, rig, bones!);
             Draw();
-        };
+        });
     }
     static string Centimetres(float v) => (v * 100).ToString("0.0", CultureInfo.InvariantCulture) + " cm";
     static string Share(float v) => (v * 100).ToString("0", CultureInfo.InvariantCulture) + "%";
@@ -176,7 +184,7 @@ public partial class Editor
         var row = Row();
         B(row, group.Mirror ? "Mirror  •  On" : "Mirror  •  Off", () => Edit(g => g.Mirror = !g.Mirror), group.Mirror, "Shows every strand on the other side too");
         B(row, "Flip", () => Edit(HairEdit.Flip), false, "Move the group to the other side of the head");
-        B(row, "Duplicate", () => { ChangeHair(h => HairEdit.Duplicate(h, h.Find(id)!)); PickHairGroup(scene.Design!.DrawnHair!.Groups[^1].Id); Refresh(); });
+        B(row, "Duplicate", () => { ChangeHair(h => HairEdit.Duplicate(h, h.Find(id)!)); PickHairGroup(scene.Design!.DrawnHair!.Groups[^1].Id); Refresh(); Say("The copy lies exactly on the first group. Flip it, or move it with the sliders or Points."); });
         B(row, "Save…", () =>
         {
             var d = new SaveFileDialog { Filter = HairFilter, FileName = group.Name + ".hair.json" };

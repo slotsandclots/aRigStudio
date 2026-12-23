@@ -230,10 +230,10 @@ public sealed partial class Session
     // One undo step. If something goes wrong half way, the scene is put back, so a failed line changes nothing.
     void PaintChange(Action edit)
     {
-        PaintDesk.NeedRoom(Scene);
-        string before = Scene.Pack();
-        try { edit(); Rig.Update(Scene); }
-        catch { Scene = Scene.Read(before); Rig.Update(Scene); throw; }
+        var room = PaintDesk.Room(Scene);
+        string before = Scene.Pack(); int said = Log.Count;
+        try { edit(); PaintDesk.NeedRoom(Scene, room); Rig.Update(Scene); }
+        catch { Log.RemoveRange(said, Log.Count - said); Scene = Scene.Read(before); Rig.Update(Scene); throw; }
         undo.Push(before);
     }
 
@@ -273,6 +273,15 @@ public sealed partial class Session
     {
         var ask = new PaintAsk();
         bool IsNumber(int i) => i < w.Length && float.TryParse(w[i], System.Globalization.NumberStyles.Float, Plain, out _);
+        Dictionary<string, V>? face = null;
+        V? PlaceOf(string name)
+        {
+            if (Looks.Contains(Simple(name)) || name.StartsWith('#')) return null;
+            Rig.Update(Scene);
+            if (Rig.Bones.Exists(b => Same(b.Name, name))) return Rig.World[Joint(name)].Translation;
+            face ??= Rig.BuiltInShapes.Length == 0 || !Rig.FaceParts.Any() ? [] : new FaceBrush(Rig, new() { Name = "Plain" }, false).Spots(Rig);
+            return face.Where(s => Same(s.Key, name)).Select(s => (V?)s.Value).FirstOrDefault();
+        }
         while (at < w.Length)
         {
             string word = w[at++], key = Simple(word);
@@ -280,13 +289,12 @@ public sealed partial class Session
             if (Looks.Contains(key) || key is "at" or "flat")
             {
                 int each = key == "at" ? 3 : 2, first = ask.Spots.Count;
-                // A joint's name stands for the place of that joint, which saves measuring where a posed arm is.
-                while (IsNumber(at) || key != "flat" && at < w.Length && Rig.Bones.Exists(b => Same(b.Name, w[at])))
+                // A name stands for the place of that joint or part of the face, which saves measuring where it is.
+                while (IsNumber(at) || key != "flat" && at < w.Length && !allowed.Contains(Simple(w[at])) && PlaceOf(w[at]) != null)
                 {
                     if (!IsNumber(at))
                     {
-                        Rig.Update(Scene);
-                        V p = Rig.World[Joint(w[at++])].Translation;
+                        V p = PlaceOf(w[at++])!.Value;
                         ask.Spots.Add(key switch { "at" => new("joint", p.X, p.Y, p.Z), "front" or "back" => new(key, p.X, p.Y), "left" or "right" => new(key, p.Z, p.Y), _ => new(key, p.X, p.Z) });
                         continue;
                     }
@@ -343,7 +351,7 @@ public sealed partial class Session
     void PaintByWords(string[] w)
     {
         bool dab = Same(w[1], "dab");
-        string usage = dab ? "layer dab face_skin Blush #F08A98 front 0.045 1.42 size 0.04 brush soft opacity 0.6 mirror on" : "layer stroke face_skin Mark #A02030 front 0.03 1.44 0.05 1.42 0.04 1.40 size 0.004 taper on";
+        string usage = dab ? "layer dab face_skin Blush #F08A98 front leftCheek size 0.04 brush soft opacity 0.6 mirror on" : "layer stroke face_skin Mark #A02030 front leftCheek 0.05 1.52 size 0.004 taper on";
         if (w.Length < 6) throw Problem("Write it like this: " + usage);
         var (paint, layer) = LayerAt(w[2], w[3]);
         var o = PaintWords(w, 4, ["size", "opacity", "hardness", "brush", "mirror", "taper"]);

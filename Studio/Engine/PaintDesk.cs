@@ -6,13 +6,19 @@ static class PaintDesk
 {
     internal static InvalidOperationException Problem(string message) => new(message);
 
-    // Undo keeps whole copies of the project, so paint has a limit.
-    public static void NeedRoom(Scene scene)
+    // Paint is part of the project file and of every undo step, and is unpacked in memory, so it has a limit.
+    // With "before" it looks at an edit that was made: one that leaves less paint than there was is always fine,
+    // which is how a project gets back under the limit.
+    public static void NeedRoom(Scene scene, (long Size, long Pixels)? before = null)
     {
-        long size = scene.PaintSize();
-        if (size > Scene.MostPaint)
-            throw Problem($"The painted layers take up {size * .75 / 1e6:0} MB, and this project can hold {Scene.MostPaint * .75 / 1e6:0} MB. Merge or delete some layers, or lower the detail of a surface.");
+        long size = scene.PaintSize(), pixels = scene.PaintPixels();
+        const string help = " Merge or delete some layers, or lower the detail of a surface.";
+        if (size > Scene.MostPaint && !(size <= before?.Size))
+            throw Problem($"The painted layers {(before == null ? "take" : "would take")} up {size * .75 / 1e6:0} MB, and a project can hold {Scene.MostPaint * .75 / 1e6:0} MB.{help}");
+        if (pixels > Scene.MostPixels && !(pixels <= before?.Pixels))
+            throw Problem($"The painted layers {(before == null ? "need" : "would need")} {pixels * 4 / 1e9:0.0} GB of memory while they are open, and a project can use {Scene.MostPixels * 4 / 1e9:0.0} GB.{help}");
     }
+    public static (long Size, long Pixels) Room(Scene scene) => (scene.PaintSize(), scene.PaintPixels());
 
     public static Surface Part(Rig rig, string surface) => rig.Parts.Find(p => p.Name == surface) ?? throw Problem($"This character has no surface called \"{surface}\".");
 
@@ -145,6 +151,9 @@ static class PaintDesk
     {
         var below = Below(paint, layer);
         if (!layer.Visible || !below.Visible) throw Problem("Show both layers before merging them.");
+        int over = paint.Layers.IndexOf(layer) + 1;
+        if (!layer.Clip && over < paint.Layers.Count && paint.Layers[over] is { Clip: true } held)
+            throw Problem($"\"{held.Name}\" is clipped to \"{layer.Name}\", so merging would show more of it. Merge \"{held.Name}\" down first, or turn off its clipping.");
         var low = below.Pixels(paint.W, paint.H); var high = layer.Pixels(paint.W, paint.H);
         var under = low == null ? new int[paint.W * paint.H] : low;
         if (low != null && below.Opacity < 1) { under = new int[low.Length]; for (int i = 0; i < low.Length; i++) under[i] = (int)((low[i] >>> 24) * below.Opacity + .5f) << 24 | low[i] & 0xffffff; }
@@ -244,6 +253,8 @@ static class PaintDesk
             var (a, b, c) = map.AtRest(t);
             map.Pixels(t, PaintMap.Pad, (i, wa, wb, wc) =>
             {
+                // Neighbours share the pixels on their edge. Always the same one gets to colour it.
+                if (Math.Abs(map.Owner[i]) != t + 1) return;
                 var (rgb, amount) = colour(t, a * wa + b * wb + c * wc);
                 next[i] = PaintMix.Over(old == null ? 0 : old[i], rgb, amount, layer.Lock);
             });

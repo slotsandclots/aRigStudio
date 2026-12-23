@@ -125,6 +125,8 @@ sealed class PaintMap
         bool clear = made.Alpha != "OPAQUE";
         Pixels(t, Pad, (i, wa, wb, wc) =>
         {
+            // Pixels on an edge belong to two triangles. The same one colours them every time.
+            if (!strongest && Math.Abs(Owner[i]) != t + 1) return;
             var uv = a * wa + b * wb + c * wc;
             int got = clear ? AnimeShader.SampleBilinearAlphaAware(made, uv) : AnimeShader.SampleBilinear(made, uv);
             if (!strongest || got >>> 24 > to[i] >>> 24) to[i] = got;
@@ -447,25 +449,40 @@ sealed class PaintStroke
     {
         float radius = Radius(pressure), strength = Strength(pressure), per = 1 / radius;
         V move = last[side] is { } from ? hit.Point - from : default; last[side] = hit.Point;
-        bool sliding = brush.Kind is "smudge" or "blur";
-        foreach (int t in state.Map.Under(hit, radius))
+        var near = state.Map.Under(hit, radius);
+        // A wide brush covers millions of pixels. Several threads work out how much of each, every one on its own
+        // run of triangles, and the runs are put together in order, so the result does not depend on the threads.
+        int runs = near.Count < 64 ? 1 : Math.Min(near.Count / 16, Environment.ProcessorCount * 4);
+        var found = new List<(int Pixel, float Amount, float X, float Y)>[runs];
+        void Run(int run)
         {
-            var (a, b, c) = state.Map.Corners(t);
-            // Fade out where the surface turns away, instead of ending in a jagged row of triangles.
-            float turned = t == hit.Triangle ? 1 : AnimeShader.SmoothStep(0, .3f, V.Dot(state.Map.N[t], hit.Normal));
-            float fine = state.Map.Fineness(t);
-            float pixel = fine > 0 ? per / fine : 0;
-            Vector2 shift = brush.Kind == "smudge" ? state.Map.Shift(t, move) : default;
-            float step = brush.Kind == "blur" ? Math.Clamp(radius * fine / 8, 1, 5) : 0;
-            state.Map.Pixels(t, PaintMap.Pad, (i, wa, wb, wc) =>
+            var list = found[run] = [];
+            for (int n = (int)((long)near.Count * run / runs), end = (int)((long)near.Count * (run + 1) / runs); n < end; n++)
             {
-                float d = V.Distance(a * wa + b * wb + c * wc, hit.Point) * per;
-                if (d >= 1) return;
-                float amount = Falloff(brush, d, pixel) * turned * strength;
-                if (sliding) moved.Add((i, amount, brush.Kind == "blur" ? step : shift.X, shift.Y)); else Cover(i, amount);
-            });
+                int t = near[n];
+                var (a, b, c) = state.Map.Corners(t);
+                // Fade out where the surface turns away, instead of ending in a jagged row of triangles.
+                float turned = t == hit.Triangle ? 1 : AnimeShader.SmoothStep(0, .3f, V.Dot(state.Map.N[t], hit.Normal));
+                float fine = state.Map.Fineness(t);
+                float pixel = fine > 0 ? per / fine : 0;
+                Vector2 shift = brush.Kind == "smudge" ? state.Map.Shift(t, move) : new(brush.Kind == "blur" ? Math.Clamp(radius * fine / 8, 1, 5) : 0, 0);
+                state.Map.Pixels(t, PaintMap.Pad, (i, wa, wb, wc) =>
+                {
+                    float d = V.Distance(a * wa + b * wb + c * wc, hit.Point) * per;
+                    if (d < 1) list.Add((i, Falloff(brush, d, pixel) * turned * strength, shift.X, shift.Y));
+                });
+            }
         }
-        if (sliding) Slide();
+        if (runs == 1) Run(0); else Parallel.For(0, runs, Run);
+        if (brush.Kind is "smudge" or "blur")
+        {
+            foreach (var list in found) moved.AddRange(list);
+            Slide();
+            return;
+        }
+        int first = touched.Count;
+        foreach (var list in found) foreach (var (i, amount, _, _) in list) Cover(i, amount);
+        Settle(first);
     }
 
     // Paints straight on the flat picture. Position and size are in pixels.
@@ -473,7 +490,7 @@ sealed class PaintStroke
     {
         float radius = MathF.Max(.5f, Radius(pressure)), strength = Strength(pressure);
         Vector2 move = lastFlat is { } from ? at - from : default; lastFlat = at;
-        bool sliding = brush.Kind is "smudge" or "blur";
+        bool sliding = brush.Kind is "smudge" or "blur"; int first = touched.Count;
         for (int y = Math.Max(0, (int)(at.Y - radius)); y <= Math.Min(paint.H - 1, (int)(at.Y + radius)); y++)
             for (int x = Math.Max(0, (int)(at.X - radius)); x <= Math.Min(paint.W - 1, (int)(at.X + radius)); x++)
             {
@@ -481,7 +498,7 @@ sealed class PaintStroke
                 if (amount <= 0) continue;
                 if (sliding) moved.Add((y * paint.W + x, amount, brush.Kind == "blur" ? Math.Clamp(radius / 8, 1, 5) : move.X, move.Y)); else Cover(y * paint.W + x, amount);
             }
-        if (sliding) Slide();
+        if (sliding) Slide(); else Settle(first);
         Show();
     }
 
@@ -491,14 +508,28 @@ sealed class PaintStroke
         work[i] = PaintMix.Over(before == null ? 0 : before[i], rgb, amount, layer.Lock); touched.Add(i);
     }
 
+    // Notes how much of a pixel is covered. Settle then colours the ones noted since "first".
     void Cover(int i, float amount)
     {
         ushort now = (ushort)(Math.Clamp(amount, 0, 1) * 65535 + .5f);
         if (now <= cover[i]) return;
         cover[i] = now; touched.Add(i);
-        int old = before == null ? 0 : before[i]; float a = now / 65535f;
+    }
+    void Settle(int first) => Many(first, i =>
+    {
+        int old = before == null ? 0 : before[i]; float a = cover[i] / 65535f;
         if (brush.Kind != "eraser") work[i] = PaintMix.Over(old, brush.Color, a, layer.Lock);
         else if (!layer.Lock) { int left = (int)((old >>> 24) * (1 - a) + .5f); work[i] = left == 0 ? 0 : left << 24 | old & 0xffffff; }
+    });
+    // A pixel can be in the list twice. It comes out the same both times.
+    void Many(int first, Action<int> pixel)
+    {
+        const int each = 4096; int count = touched.Count - first;
+        if (count <= each * 2) { for (int n = first; n < touched.Count; n++) pixel(touched[n]); return; }
+        Parallel.For(0, (count + each - 1) / each, run =>
+        {
+            for (int n = first + run * each, end = Math.Min(touched.Count, n + each); n < end; n++) pixel(touched[n]);
+        });
     }
 
     // Smudge drags the paint along with the brush; blur evens it out with what is around it.
@@ -546,7 +577,7 @@ sealed class PaintStroke
         if (touched.Count == 0) return;
         Changed = true;
         var shown = state.Shown; var under = state.Under; bool solid = state.Solid;
-        foreach (int i in touched) shown[i] = PaintMix.Pixel(under[i], sheets, i, solid);
+        Many(0, i => shown[i] = PaintMix.Pixel(under[i], sheets, i, solid));
         touched.Clear();
     }
 

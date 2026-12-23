@@ -242,7 +242,7 @@ public sealed partial class Session
     public Rig Rig = new("Empty");
     public string Folder = Directory.GetCurrentDirectory();
     public readonly List<string> Log = [];
-    readonly Stack<string> undo = new();
+    readonly UndoSteps undo = new(int.MaxValue, 256_000_000);
     static readonly CultureInfo Plain = CultureInfo.InvariantCulture;
 
     // The same settings, limits and joints as the sliders under Character in the editor.
@@ -804,7 +804,8 @@ public sealed partial class Session
     }
     void Colour(string surface, string value)
     {
-        string? id = Rig.Parts.FirstOrDefault(p => Same(p.Name, surface))?.Name ?? Scene.Props.FirstOrDefault(p => Same(p.Name, surface))?.Id;
+        // Drawn hair follows the colour of the made hair, which a bald character does not have.
+        string? id = Same(surface, "hair") && Rig.Parts.Any(p => p.Name == DrawnHairBuilder.Mark) ? "hair" : Rig.Parts.FirstOrDefault(p => Same(p.Name, surface))?.Name ?? Scene.Props.FirstOrDefault(p => Same(p.Name, surface))?.Id;
         if (id == null)
             throw Problem($"There is no surface called \"{surface}\". Surfaces: {string.Join(", ", Rig.Parts.Select(p => p.Name).Concat(Scene.Props.Select(p => p.Name)).Distinct())}.");
         if (Same(value, "original")) { Scene.Colors.Remove(id); Rig.Update(Scene); Say($"{surface} has its original colour again."); return; }

@@ -137,7 +137,7 @@ public static partial class Export
             return accessors.Count - 1;
         }
         foreach (var mat in materials)
-            if (s.Colors.TryGetValue(mat!["name"]!.ToString(), out string? color))
+            if (s.TintFor(mat!["name"]!.ToString()) is { } color)
                 mat["pbrMetallicRoughness"]!["baseColorFactor"] = J(Linear(color));
         var ids = rig.Base.Select((b, i) => (b.Name, i)).ToDictionary(x => x.Name, x => x.i);
         void Add(string id, string name, string parent)
@@ -505,7 +505,7 @@ public static partial class Export
     {
         foreach (var part in parts)
         {
-            int tint = s.Colors.TryGetValue(part.Name, out var hex) ? Convert.ToInt32(hex, 16) : part.Color;
+            int tint = s.TintFor(part.Name) is { } hex ? Convert.ToInt32(hex, 16) : part.Color;
             var style = part.Style ?? MaterialStyle.DefaultFor(part.Name);
             float opacity = part.Alpha == "BLEND" ? Math.Clamp(style.Opacity, 0f, 1f) : 1f;
 
@@ -908,7 +908,7 @@ public static partial class Export
         for (int i = 0; i < groupParts.Count; i++)
         {
             var p = groupParts[i];
-            int tint = s.Colors.TryGetValue(p.Name, out var hex) ? Convert.ToInt32(hex, 16) : p.Color;
+            int tint = s.TintFor(p.Name) is { } hex ? Convert.ToInt32(hex, 16) : p.Color;
             var style = p.Style ?? MaterialStyle.DefaultFor(p.Name);
             byte opacityByte = p.Alpha == "BLEND"
                 ? (byte)Math.Clamp((int)MathF.Round(style.Opacity * 255f), 0, 255)
