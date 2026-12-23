@@ -44,11 +44,11 @@ static partial class MaleHead
     {
         ["Up"] = new() { Corner = .016f, Wide = .12f, Cheeks = .5f },
         ["Down"] = new() { Corner = -.015f, Wide = -.04f, Lower = .003f },
-        ["Angry"] = new() { Corner = -.012f, Wide = .10f, Jaw = .055f, Upper = .007f, Lower = -.004f, Square = 1 },
+        ["Angry"] = new() { Corner = -.012f, Wide = .26f, Jaw = .050f, Upper = .008f, Lower = -.006f, Square = 1 },
         ["Neutral"] = new() { Wide = -.08f, Forward = -.003f },
         ["Fun"] = new() { Corner = .020f, Wide = .24f, Cheeks = .7f },
-        ["Joy"] = new() { Corner = .020f, Wide = .40f, Jaw = .195f, Upper = .002f, Square = .8f, Cheeks = 1 },
-        ["Sorrow"] = new() { Corner = -.013f, Wide = -.10f, Jaw = .050f, Upper = .002f },
+        ["Joy"] = new() { Corner = .020f, Wide = .40f, Jaw = .190f, Upper = .012f, Square = .8f, Cheeks = 1 },
+        ["Sorrow"] = new() { Corner = -.021f, Wide = -.02f, Jaw = .020f, Upper = .001f, NoTeeth = 1 },
         ["Surprised"] = new() { Wide = -.30f, Jaw = .130f, Upper = .010f, Forward = .003f, NoTeeth = 1 },
         ["A"] = new() { Jaw = .190f, Upper = .005f, Wide = .02f },
         ["I"] = new() { Jaw = .050f, Wide = .24f, Upper = .006f, Lower = -.005f, Corner = .003f, Square = 1 },
@@ -178,6 +178,21 @@ static partial class MaleHead
             return (drop * (meet - up) + rise, Math.Clamp(close + (1 - close) * pose.Squint * .5f, 0, 1) * (meet - down) + (1 - close) * pose.Squint * .22f * open - rise * .35f);
         }
 
+        /// <summary>How far shut the eye is at a spot across it, from 0 as it rests to 1.</summary>
+        public float Shut(float x, Pose pose)
+        {
+            float t = Math.Clamp((MathF.Abs(x) - Eye.X + EyeHalf) / (2 * EyeHalf), .02f, .98f), open = Lid(t, true).Y - Lid(t, false).Y;
+            var (up, down) = Lids(x < 0 ? -(Eye.X - EyeHalf + 2 * EyeHalf * t) : Eye.X - EyeHalf + 2 * EyeHalf * t, pose);
+            return Math.Clamp((down - up) / open, 0, 1);
+        }
+
+        /// <summary>A closing lid passes in front of the eyeball, which stands out in the middle.</summary>
+        public float Bulge(float x, Pose pose)
+        {
+            float t = Math.Clamp((MathF.Abs(x) - Eye.X + EyeHalf) / (2 * EyeHalf), 0, 1);
+            return .014f * Shut(x, pose) * 4 * t * (1 - t);
+        }
+
         /// <summary>Where a brow point goes: its ends and middle are set apart from each other.</summary>
         public Vector2 Brows(Vector2 q, Pose pose, float side)
         {
@@ -198,6 +213,7 @@ static partial class MaleHead
             {
                 float t = Math.Clamp((a - Eye.X + EyeHalf) / (2 * EyeHalf), 0, 1), up = Lid(t, true).Y, down = Lid(t, false).Y;
                 var lids = Lids(p.X, pose);
+                dz += Bulge(p.X, pose) * beside * Smooth(.050f, .004f, MathF.Max(p.Y - up, down - p.Y));
                 if (p.Y > (up + down) / 2) dy += lids.Up * beside * Smooth(.125f, .012f, p.Y - up);
                 else dy += lids.Down * beside * Smooth(.070f, .006f, down - p.Y);
             }
@@ -250,7 +266,7 @@ static partial class MaleHead
         }
     }
 
-    delegate void Liner(string name, int color, MaterialStyle style, int count, Func<float, (Vector2 Low, Vector2 High)> edges, float lift, bool both = true, Func<Vector2, Pose, float, Vector2>? carry = null, int lip = 0);
+    delegate void Liner(string name, int color, MaterialStyle style, int count, Func<float, (Vector2 Low, Vector2 High)> edges, float lift, bool both = true, Func<Vector2, Pose, float, Vector2>? carry = null, int lip = 0, Func<float, Pose, float, (Vector2 Low, Vector2 High)>? redrawn = null);
 
     /// <summary>The lips' outline, and behind them the inside of the mouth: its walls, both rows of teeth and the tongue.</summary>
     static void Mouth(Form form, MaterialStyle ink, Liner stroke, Maker make)
@@ -258,7 +274,7 @@ static partial class MaleHead
         // At rest the two lines lie together and read as one. The upper is the darker, as it would be drawn.
         (Vector2, Vector2) Edge(float t, float down, float up)
         {
-            float u = 2 * t - 1, x = u * form.MouthHalf, y = form.Seam(x), thick = 1 - .70f * MathF.Abs(u) + .25f * Bell((MathF.Abs(u) - .93f) / .06f);
+            float u = 2 * t - 1, x = u * form.MouthHalf, y = form.Seam(x), thick = 1.35f - 1.08f * MathF.Abs(u) + .25f * Bell((MathF.Abs(u) - .93f) / .06f);
             return (new(x, y - down * thick), new(x, y + up * thick));
         }
         stroke("face_mouth_line", 0x6E3A38, ink, 32, t => Edge(t, .0006f, .0044f), .0030f, false, null, 1);
@@ -287,7 +303,7 @@ static partial class MaleHead
             }
             // The walls start at the lips' edges and run back to a dark end.
             var rim = Enumerable.Range(0, LipRound).Select(i => { var (x, y) = form.LipRing(i, 0); return form.Move(form.OnFace(x, y), pose, i <= LipRound / 2 ? 1 : -1); }).ToArray();
-            Vector3 middle = (rim[LipRound / 4] + rim[3 * LipRound / 4]) / 2; float wide = 1 + pose.Wide * .6f;
+            Vector3 middle = (rim[LipRound / 4] + rim[3 * LipRound / 4]) / 2; float wide = 1 + pose.Wide;
             int start = points.Count;
             for (int r = 0; r <= back; r++) for (int i = 0; i < LipRound; i++)
             {
@@ -304,8 +320,8 @@ static partial class MaleHead
                 start = points.Count;
                 for (int r = 0; r <= 2; r++) for (int i = 0; i <= across; i++)
                 {
-                    float u = 2f * i / across - 1, x = u * form.MouthHalf * 1.06f * (upper ? wide : wide * .94f), y0 = form.MouthY + (upper ? .030f - .0215f * r : -.030f + .0145f * (2 - r));
-                    Vector3 lips = form.OnFace(x, form.MouthY); var p = new Vector3(x, y0 + pose.Corner * .9f * u * u * (upper ? 1 : .5f), lips.Z - (upper ? .011f : .016f) - .010f * u * u);
+                    float u = 2f * i / across - 1, x = u * form.MouthHalf * 1.02f * wide, y0 = form.MouthY + (upper ? .030f - .0215f * r : -.030f + .0145f * (2 - r));
+                    Vector3 lips = form.OnFace(x, form.MouthY); var p = new Vector3(x, y0 + pose.Corner * .9f * u * u * (upper ? 1 : .5f) + (upper ? .5f * r : -.5f * (2 - r)) * .0125f * MathF.Pow(u, 6), lips.Z - (upper ? .010f : .014f) * (1 - .6f * u * u));
                     Point(upper ? p with { Y = p.Y + .022f * pose.NoTeeth } : form.Hinged(p with { Y = p.Y - .012f * MathF.Max(pose.NoTeeth, Smooth(.05f, .11f, pose.Jaw)) }, pose.Jaw), upper ? high : low);
                 }
                 Net(start, across + 1, 2, false);

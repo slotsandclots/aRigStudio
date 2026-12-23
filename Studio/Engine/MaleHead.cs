@@ -49,19 +49,19 @@ static partial class MaleHead
             float T(float a, float b, float c) => new Trio(a, b, c).At(build);
             Width =
             [
-                (0f, T(.088f, .116f, .176f)), (.05f, T(.126f, .158f, .218f)), (.11f, T(.170f, .204f, .256f)), (.18f, T(.216f, .246f, .288f)),
-                (.26f, T(.252f, .273f, .304f)), (.36f, T(.284f, .294f, .312f)), (.48f, T(.299f, .305f, .317f)), (.60f, T(.313f, .319f, .328f))
+                (0f, T(.098f, .116f, .176f)), (.05f, T(.138f, .160f, .216f)), (.11f, T(.176f, .204f, .250f)), (.18f, T(.218f, .244f, .276f)),
+                (.26f, T(.252f, .271f, .294f)), (.36f, T(.284f, .294f, .312f)), (.48f, T(.299f, .305f, .317f)), (.60f, T(.313f, .319f, .328f))
             ];
             // From the side: the chin comes level with the lips, the upper lip tucks in under the nose, and the forehead stands up over the brow.
             Front =
             [
-                (0f, T(.292f, .304f, .318f)), (.045f, T(.304f, .316f, .332f)), (.10f, T(.298f, .306f, .316f)), (.17f, T(.308f, .311f, .313f)), (.235f, T(.312f, .313f, .314f)),
+                (0f, T(.299f, .313f, .330f)), (.045f, T(.312f, .326f, .344f)), (.10f, T(.302f, .309f, .318f)), (.17f, T(.308f, .311f, .313f)), (.235f, T(.312f, .313f, .314f)),
                 (.30f, .313f), (.38f, .308f), (.46f, T(.309f, .307f, .303f)), (.53f, T(.324f, .325f, .328f)), (.60f, T(.334f, .335f, .337f)), (.70f, .334f)
             ];
-            float tip = T(.056f, .064f, .072f), bridge = T(.80f, 1f, 1.28f);
+            float tip = T(.053f, .063f, .072f), bridge = T(.80f, 1f, 1.28f);
             NoseHeight = [(.222f, 0f), (.240f, .008f), (.258f, tip * .55f), (.276f, tip * .92f), (.292f, tip), (.312f, tip * .93f), (.36f, .044f * bridge), (.42f, .028f * bridge), (.47f, .017f * bridge), (.52f, .008f * bridge), (.60f, 0f)];
             NoseWidth = [(.225f, .026f), (.268f, T(.032f, .035f, .042f)), (.32f, T(.031f, .034f, .040f)), (.40f, T(.030f, .033f, .037f)), (.48f, .032f), (.60f, .050f)];
-            NeckWidth = T(.172f, .205f, .256f); Brow = T(.006f, .011f, .019f); Cheek = T(.017f, .018f, .020f);
+            NeckWidth = T(.172f, .205f, .256f); Brow = T(.004f, .011f, .024f); Cheek = T(.028f, .027f, .026f);
             JawBack = T(.105f, .100f, .098f); JawRise = T(.50f, .43f, .35f); Throat = T(.004f, .007f, .009f);
             Eye = new(T(.151f, .152f, .150f), T(.458f, .462f, .466f)); EyeHalf = T(.084f, .079f, .073f); LidUp = T(.056f, .043f, .031f); LidDown = T(.032f, .027f, .021f); EyeTilt = T(.004f, .009f, .012f);
             BrowThick = T(.014f, .020f, .029f); BrowTilt = T(-.006f, .004f, .012f); BrowGap = T(.044f, .036f, .029f); MouthHalf = T(.058f, .068f, .082f);
@@ -76,9 +76,9 @@ static partial class MaleHead
             d += .009f * Bell((a - .036f) / .015f) * Bell((y - .274f) / .018f);
             // The brow hangs over the sockets, and the sockets run into the sides of the nose.
             d += Brow * Bell((y - .555f + .05f * a) / .034f) * Smooth(.26f, .16f, a);
-            d -= .024f * Bell((a - .125f) / .085f) * Bell((y - .475f) / .050f);
-            d += Cheek * Bell((a - .195f) / .075f) * Bell((y - .355f) / .070f);
-            d += Bell(a / .060f) * (.006f * Bell((y - MouthY - .016f) / .013f) + .006f * Bell((y - MouthY + .017f) / .014f) - .003f * Bell((y - MouthY) / .006f));
+            d -= .024f * Bell((a - .110f) / .080f) * Bell((y - .475f) / .050f) + .012f * Bell((a - .235f) / .045f) * Bell((y - .480f) / .050f);
+            d += Cheek * Bell((a - .205f) / .070f) * Bell((y - .365f) / .065f) - .010f * Bell((a - .165f) / .050f) * Bell((y - .185f) / .050f);
+            d += Bell(a / .060f) * (.010f * Bell((y - MouthY - .015f) / .014f) + .009f * Bell((y - MouthY + .017f) / .014f) - .003f * Bell((y - MouthY) / .006f));
             d -= .004f * Bell(a / .075f) * Bell((y - MouthY + .058f) / .018f);
             return d;
         }
@@ -127,7 +127,10 @@ static partial class MaleHead
             float nose = p.Z > .2f ? Smooth(.075f, .050f, a) * Smooth(.215f, .232f, p.Y) * Smooth(.292f, .272f, p.Y) : 0;
             if (side <= 0 && nose <= 0) return exact;
             calm = true; Vector3 plain = Facing(p, .055f), front = Facing(p, .03f); calm = false;
-            return Vector3.Normalize(Vector3.Lerp(Vector3.Lerp(exact, plain, side), front, nose * .92f));
+            Vector3 n = Vector3.Lerp(Vector3.Lerp(exact, plain, side), front, nose * .92f);
+            // The shadow under the jaw thins to a point below the ear instead of running on behind it.
+            float corner = Smooth(.24f, -.06f, p.Z) * Smooth(-.22f, -.09f, p.Z) * Smooth(.12f, .18f, a) * Smooth(-.012f, .016f, NeckAt(p) - HeadAt(p)) * Smooth(.36f, .26f, p.Y);
+            return Vector3.Normalize(n + new Vector3(0, .62f * corner, 0));
         }
 
         public Vector3 Facing(Vector3 p, float e = .008f)
@@ -264,7 +267,7 @@ static partial class MaleHead
             Vector3 p = Unit(real); float a = MathF.Abs(p.X), dark = 0;
             // What the chin and the jaw throw on the neck.
             float jaw = MathF.Max(0, .275f - p.Z) * form.JawRise, drop = jaw - p.Y;
-            dark = Smooth(.004f, -.010f, form.NeckAt(p) - form.HeadAt(p)) * .58f * Smooth(-.012f, .012f, drop) * Smooth(.17f - 1.5f * a * a, .11f - 1.5f * a * a, drop) * Smooth(-.14f, -.02f, p.Z);
+            dark = Smooth(.018f, -.002f, form.NeckAt(p) - form.HeadAt(p)) * .58f * Smooth(-.012f, .012f, drop) * Smooth(.17f - 1.5f * a * a, .11f - 1.5f * a * a, drop) * Smooth(-.14f, -.02f, p.Z);
             if (p.Z > .15f)
             {
                 // One small wedge under the tip of the nose.
@@ -514,7 +517,7 @@ static partial class MaleHead
         int line = RecipeColor.Parse(face.EyelineColor, 0x2A2220), brow = RecipeColor.Parse(face.BrowColor, 0x3A302C), eye = RecipeColor.Parse(face.Eyes.Color, 0x5E9A6B);
 
         // A drawn line: two edges that follow the face just in front of it, on both sides of the face.
-        void Stroke(string name, int color, MaterialStyle style, int count, Func<float, (Vector2 Low, Vector2 High)> edges, float lift, bool both = true, Func<Vector2, Pose, float, Vector2>? carry = null, int lip = 0)
+        void Stroke(string name, int color, MaterialStyle style, int count, Func<float, (Vector2 Low, Vector2 High)> edges, float lift, bool both = true, Func<Vector2, Pose, float, Vector2>? carry = null, int lip = 0, Func<float, Pose, float, (Vector2 Low, Vector2 High)>? redrawn = null)
         {
             var points = new List<Vector3>(); var normals = new List<Vector3>(); var ids = new List<int>(); var flat = new List<Vector2>();
             foreach (int side in both ? new[] { 1, -1 } : [1])
@@ -538,8 +541,15 @@ static partial class MaleHead
             // A line either rides on the skin or, like a brow, slides over it by a rule of its own.
             make(name, points, normals, ids.ToArray(), color, style, null, pose => points.Select((p, i) =>
             {
+                float side = flat[i].X < 0 ? -1 : 1;
+                if (redrawn != null)
+                {
+                    int along = i % (3 * (count + 1)) / 3; var (low, high) = redrawn(along / (float)count, pose, side);
+                    Vector2 r = Vector2.Lerp(low, high, i % 3 / 2f); Vector3 on = form.OnFace(r.X * side, r.Y);
+                    return on + form.Facing(on, .02f) * lift + new Vector3(0, 0, form.Bulge(r.X * side, pose));
+                }
                 if (carry == null) return form.Move(p, pose, lip);
-                float side = flat[i].X < 0 ? -1 : 1; Vector2 q = carry(new(flat[i].X * side, flat[i].Y), pose, side);
+                Vector2 q = carry(new(flat[i].X * side, flat[i].Y), pose, side);
                 Vector3 there = form.OnFace(q.X * side, q.Y);
                 return there + form.Facing(there, .02f) * lift;
             }).ToArray());
@@ -550,7 +560,7 @@ static partial class MaleHead
         Vector3 OnEye(float x, float y, float lift)
         {
             float t = (x - inner.X) / (far.X - inner.X);
-            return new(x, y, float.Lerp(inner.Z, far.Z, t) - .017f + .010f * (1 - MathF.Pow(2 * t - 1, 2)) + lift);
+            return new(x, y, float.Lerp(inner.Z, far.Z, t) - .012f + .020f * (1 - MathF.Pow(2 * t - 1, 2)) + lift);
         }
         void Plate(string name, int color, MaterialStyle style, Vector2 middle, Func<float, Vector2> rim, float lift, int[]? pixels, string alpha, Func<Pose, float>? size = null, Func<Pose, float>? away = null)
         {
@@ -610,13 +620,15 @@ static partial class MaleHead
         }
 
         // Upper lashes: thin at the nose, heavy past the middle, and a short flick beyond the corner.
-        Stroke("face_eyeline", line, ink, 32, t =>
+        // They are drawn afresh for every pose: on a closed eye they taper at both ends into one clean curve.
+        (Vector2, Vector2) Lashes(float t, Pose pose, float side)
         {
-            float u = t * 1.13f; Vector2 low = form.Lid(MathF.Min(u, 1), true);
+            float u = t * 1.13f, shut = form.Shut(side * form.Eye.X, pose); Vector2 low = form.Lid(MathF.Min(u, 1), true); low.Y += form.Lids(side * low.X, pose).Up;
             if (u > 1) low += new Vector2((u - 1) * .125f, (u - 1) * .045f);
-            float thick = (.0065f + .0138f * Smooth(0, .75f, u)) * (1 - Smooth(.90f, 1.13f, u) * .97f);
+            float thick = (.0065f + .0138f * Smooth(0, .75f, u)) * (1 - Smooth(.90f, 1.13f, u) * .97f) * (1 - shut * (.12f + .62f * Smooth(.62f, 1f, u)));
             return (low - new Vector2(0, .0015f), low + new Vector2(.15f * thick * (u - .4f), thick));
-        }, .0035f);
+        }
+        Stroke("face_eyeline", line, ink, 32, t => Lashes(t, new(), 1), .0035f, redrawn: Lashes);
         Stroke("face_eyeline_lower", RecipeColor.Lerp(line, 0x5A3A34, .35f), ink, 24, t =>
         {
             float u = .22f + .80f * t; Vector2 high0 = form.Lid(MathF.Min(u, 1), false); float thick = .0045f * MathF.Pow(4 * t * (1 - t) + .02f, .5f) * (.5f + .5f * t);
@@ -645,7 +657,7 @@ static partial class MaleHead
         Vector2 Outline(float a)
         {
             // Wide at the top, narrow at the lobe, nearly straight in front.
-            float s = MathF.Sin(a), c = MathF.Cos(a), wide = float.Lerp(.062f, .076f, Smooth(-1f, .55f, s));
+            float s = MathF.Sin(a), c = MathF.Cos(a), wide = float.Lerp(.052f, .076f, Smooth(-1f, .55f, s));
             return new(c < 0 ? c * wide * 1.0f : c * wide * .70f, s * (s < 0 ? .114f : .125f) + .012f * c);
         }
         float Height(float r, float a)
@@ -661,7 +673,7 @@ static partial class MaleHead
         {
             float y0 = .385f, z0 = -.055f; Vector3 root = form.Meet(new(0, y0, z0), new(side, 0, 0), .6f);
             // Leaning back a little, and standing off the head at the back.
-            Vector3 up = Vector3.Normalize(new(side * .30f, 1, -.32f)), front = Vector3.Normalize(new(-side * .42f, .18f, 1)), outward = Vector3.Normalize(Vector3.Cross(up, front) * side);
+            Vector3 up = Vector3.Normalize(new(side * .30f, 1, -.32f)), front = Vector3.Normalize(new(-side * .30f, .18f, 1)), outward = Vector3.Normalize(Vector3.Cross(up, front) * side);
             front = Vector3.Normalize(Vector3.Cross(outward, up) * side);
             return (root, up, front, outward);
         }
@@ -676,7 +688,7 @@ static partial class MaleHead
                     float a = MathF.Tau * i / around, s = r / (float)rings; Vector2 q = Outline(a) * s;
                     float h = face ? Height(s, a) : MathF.Min(Height(s, a), 0) - .016f * MathF.Sqrt(MathF.Max(0, 1 - s * s)) - .004f * (1 - s);
                     if (r == rings) h = -.004f;
-                    points.Add(root + up * q.Y + front * q.X + outward * (h + .020f + .10f * MathF.Max(0, -q.X)));
+                    points.Add(root + up * q.Y + front * q.X + outward * (h + .020f + .05f * MathF.Max(0, -q.X)));
                     if (r == 0) continue;
                     int j = (i + 1) % around, b0 = first + (r - 1) * around + i, b1 = first + (r - 1) * around + j, c0 = b0 + around, c1 = b1 + around;
                     // Seen from outside, front lies to the left on one side of the head and to the right on the other.
@@ -698,7 +710,7 @@ static partial class MaleHead
                     foreach (int k in new[] { -1, 1 })
                     {
                         Vector2 e = q + across * k;
-                        marks.Add(root + up * e.Y + front * e.X + outward * (.027f + .012f * Smooth(.5f, .9f, e.Length() / .1f) + .10f * MathF.Max(0, -e.X))); faces.Add(outward);
+                        marks.Add(root + up * e.Y + front * e.X + outward * (.027f + .012f * Smooth(.5f, .9f, e.Length() / .1f) + .05f * MathF.Max(0, -e.X))); faces.Add(outward);
                     }
                     if (i > 0) { int m = first + 2 * i - 2; strips.AddRange([m, m + 1, m + 3, m, m + 3, m + 2, m, m + 3, m + 1, m, m + 2, m + 3]); }
                 }
