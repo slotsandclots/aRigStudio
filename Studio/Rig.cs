@@ -269,8 +269,13 @@ public sealed partial class Rig
             part.Swell(part.Seat, hips, low - (belly - low) * .25f, (belly - low) * 2.2f, axis, 1, 1, 1);
         }
     }
+    // Both run before posing, because they decide what there is to pose and draw.
+    partial void ApplyPaintLayers(Scene s);
+    partial void ApplyOwnExpressions(Scene s);
     public void Update(Scene s)
     {
+        ApplyOwnExpressions(s);
+        ApplyPaintLayers(s);
         Bones = [.. Base, .. s.Joints];
         World.Clear();
         var matrices = new M[Base.Count];

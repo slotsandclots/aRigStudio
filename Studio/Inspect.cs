@@ -66,6 +66,7 @@ public partial class Editor
     void Inspect()
     {
         Inspector.Children.Clear();
+        if (creatorPanel != null && mode == "Character") { creatorPanel(); return; }
         if (mode == "Sculpt" && Blocked(Current)) { Heading.Text = "Sculpt"; BlockedPanel(Current!); return; }
         Heading.Text = mode switch { "Character" => "Character studio", "Model" => "Mesh tools", "Materials" => "Material tint", "Rig" => "Skeleton & pose", _ => "Animation clip" };
         switch (mode)
@@ -188,6 +189,7 @@ public partial class Editor
             }, true);
             B(sculpt, "Hips & legs", () => { Stop(); HipPanel(); });
         }
+        CreatorButtons();
         StudioLookPanel();
         if (!HasCharacter) { Section(Inspector, "Custom character"); Hint("Shape your figure in Sculpt. Pose it in Rig."); B(Inspector, "Open Sculpt", () => Switch("Sculpt"), true); return; }
         Section(Inspector, CharacterLabel + "   /   Proportions");

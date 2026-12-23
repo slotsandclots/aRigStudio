@@ -237,6 +237,7 @@ public partial class Editor : Window
         scene = next; rig = nextRig; file = path; session = Guid.NewGuid().ToString("N"); copied = null;
         recording = null;
         designingFace = false;
+        CloseCreatorPanel();
         undo.Clear(); redo.Clear(); dirty = false; frame = scene.Playhead; selected = FirstObject();
         bone = "head"; material = rig.Parts.FirstOrDefault()?.Name ?? "hair";
         mode = HasCharacter ? "Character" : "Model";
@@ -365,6 +366,7 @@ public partial class Editor : Window
     void Switch(string next)
     {
         Stop();
+        CloseCreatorPanel();
         designingFace = false;
         portraitId = null;
         mode = next; InspectorScroll.ScrollToTop();

@@ -57,6 +57,8 @@ public partial class Editor
     {
         Stop(); Keyboard.ClearFocus(); View.CaptureMouse();
         start = last = e.GetPosition(View); moved = false;
+        toolStroke = viewTool?.Down(start, e) == true;
+        if (toolStroke) return;
         whole = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
         edit = false; paintingWeights = false; paintingTexture = false; draggedJoint = "";
         if (mode == "Materials" && texturePainting && e.ChangedButton == MouseButton.Left && !Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)
@@ -94,7 +96,9 @@ public partial class Editor
     void MoveDrag(object sender, MouseEventArgs e)
     {
         if ((mode == "Sculpt" && !EditingPortrait) || (mode == "Rig" && weightPainting) || (mode == "Materials" && texturePainting)) { View.Hover = e.GetPosition(View); View.InvalidateVisual(); }
+        if (viewTool != null) { View.Hover = e.GetPosition(View); View.InvalidateVisual(); }
         if (!View.IsMouseCaptured) return;
+        if (toolStroke) { viewTool?.Move(e.GetPosition(View), e); return; }
         Point pt = e.GetPosition(View);
         if (!moved && (pt - start).Length < 3) return;
         float dx = (float)(pt.X - last.X), dy = (float)(pt.Y - last.Y);
@@ -177,6 +181,7 @@ public partial class Editor
     }
     void EndDrag(object sender, MouseButtonEventArgs e)
     {
+        if (toolStroke) { toolStroke = false; View.ReleaseMouseCapture(); viewTool?.Up(e.GetPosition(View)); return; }
         if (paintingTexture) { paintingTexture = false; View.ReleaseMouseCapture(); Inspect(); return; }
         if (paintingWeights) { paintingWeights = false; View.ReleaseMouseCapture(); Inspect(); return; }
         if (stroke != null) { stroke = null; View.ReleaseMouseCapture(); Inspect(); return; }
