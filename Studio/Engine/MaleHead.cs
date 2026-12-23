@@ -7,7 +7,7 @@ namespace Studio;
 /// rings of points round the eyes and the mouth is wrapped over them. Shading comes from the forms, not from the
 /// triangles, so its edges stay clean. Heights run from 0 at the chin to 1 at the crown; everything else uses that unit.
 /// </summary>
-static class MaleHead
+static partial class MaleHead
 {
     readonly record struct Trio(float Slim, float Average, float Broad)
     {
@@ -36,11 +36,11 @@ static class MaleHead
         return table[^1].V;
     }
 
-    sealed class Form
+    sealed partial class Form
     {
         public readonly (float, float)[] Width, Front, NoseHeight, NoseWidth;
         public readonly float NeckWidth, Brow, Cheek, JawBack, JawRise, Throat;
-        public readonly Vector2 Eye; public readonly float EyeHalf, LidUp, LidDown, EyeTilt, BrowThick, MouthHalf;
+        public readonly Vector2 Eye; public readonly float EyeHalf, LidUp, LidDown, EyeTilt, BrowThick, BrowTilt, BrowGap, MouthHalf, MouthY = .166f;
         /// <summary>Where the neck stands, and its radius by direction, taken from the body it joins.</summary>
         public Vector2 Neck; public Func<float, float> NeckRadius = _ => .2f; public float NeckBottom;
 
@@ -49,16 +49,22 @@ static class MaleHead
             float T(float a, float b, float c) => new Trio(a, b, c).At(build);
             Width =
             [
-                (0f, T(.104f, .124f, .158f)), (.05f, T(.142f, .164f, .200f)), (.11f, T(.182f, .206f, .240f)), (.18f, T(.224f, .246f, .276f)),
-                (.26f, T(.256f, .272f, .296f)), (.36f, T(.284f, .294f, .310f)), (.48f, T(.302f, .309f, .322f)), (.60f, T(.312f, .319f, .330f))
+                (0f, T(.088f, .116f, .176f)), (.05f, T(.126f, .158f, .218f)), (.11f, T(.170f, .204f, .256f)), (.18f, T(.216f, .246f, .288f)),
+                (.26f, T(.252f, .273f, .304f)), (.36f, T(.284f, .294f, .312f)), (.48f, T(.299f, .305f, .317f)), (.60f, T(.313f, .319f, .328f))
             ];
-            Front = [(0f, .308f), (.045f, .314f), (.10f, .300f), (.17f, .312f), (.25f, .311f), (.36f, .307f), (.46f, .304f), (.56f, .326f), (.68f, .334f)];
-            NoseHeight = [(.236f, 0f), (.252f, .016f), (.268f, .050f), (.290f, .068f), (.32f, .065f), (.38f, .050f), (.44f, .032f), (.49f, .018f), (.54f, .008f), (.60f, 0f)];
-            NoseWidth = [(.225f, .026f), (.268f, .036f), (.32f, .036f), (.40f, .034f), (.48f, .032f), (.60f, .050f)];
-            NeckWidth = T(.178f, .205f, .252f); Brow = T(.010f, .013f, .015f); Cheek = T(.012f, .012f, .010f);
-            JawBack = T(.105f, .100f, .098f); JawRise = T(.47f, .43f, .39f); Throat = T(.004f, .007f, .008f);
-            Eye = new(.152f, .462f); EyeHalf = T(.080f, .078f, .073f); LidUp = T(.049f, .040f, .034f); LidDown = T(.029f, .027f, .023f); EyeTilt = T(.007f, .008f, .006f);
-            BrowThick = T(.017f, .020f, .026f); MouthHalf = T(.064f, .070f, .080f);
+            // From the side: the chin comes level with the lips, the upper lip tucks in under the nose, and the forehead stands up over the brow.
+            Front =
+            [
+                (0f, T(.292f, .304f, .318f)), (.045f, T(.304f, .316f, .332f)), (.10f, T(.298f, .306f, .316f)), (.17f, T(.308f, .311f, .313f)), (.235f, T(.312f, .313f, .314f)),
+                (.30f, .313f), (.38f, .308f), (.46f, T(.309f, .307f, .303f)), (.53f, T(.324f, .325f, .328f)), (.60f, T(.334f, .335f, .337f)), (.70f, .334f)
+            ];
+            float tip = T(.056f, .064f, .072f), bridge = T(.80f, 1f, 1.28f);
+            NoseHeight = [(.222f, 0f), (.240f, .008f), (.258f, tip * .55f), (.276f, tip * .92f), (.292f, tip), (.312f, tip * .93f), (.36f, .044f * bridge), (.42f, .028f * bridge), (.47f, .017f * bridge), (.52f, .008f * bridge), (.60f, 0f)];
+            NoseWidth = [(.225f, .026f), (.268f, T(.032f, .035f, .042f)), (.32f, T(.031f, .034f, .040f)), (.40f, T(.030f, .033f, .037f)), (.48f, .032f), (.60f, .050f)];
+            NeckWidth = T(.172f, .205f, .256f); Brow = T(.006f, .011f, .019f); Cheek = T(.017f, .018f, .020f);
+            JawBack = T(.105f, .100f, .098f); JawRise = T(.50f, .43f, .35f); Throat = T(.004f, .007f, .009f);
+            Eye = new(T(.151f, .152f, .150f), T(.458f, .462f, .466f)); EyeHalf = T(.084f, .079f, .073f); LidUp = T(.056f, .043f, .031f); LidDown = T(.032f, .027f, .021f); EyeTilt = T(.004f, .009f, .012f);
+            BrowThick = T(.014f, .020f, .029f); BrowTilt = T(-.006f, .004f, .012f); BrowGap = T(.044f, .036f, .029f); MouthHalf = T(.058f, .068f, .082f);
         }
 
         /// <summary>Relief on the front of the face, in depth.</summary>
@@ -72,8 +78,8 @@ static class MaleHead
             d += Brow * Bell((y - .555f + .05f * a) / .034f) * Smooth(.26f, .16f, a);
             d -= .024f * Bell((a - .125f) / .085f) * Bell((y - .475f) / .050f);
             d += Cheek * Bell((a - .195f) / .075f) * Bell((y - .355f) / .070f);
-            d += Bell(a / .060f) * (.009f * Bell((y - .186f) / .014f) + .011f * Bell((y - .146f) / .015f) - .007f * Bell((y - .167f) / .006f));
-            d -= .006f * Bell(a / .075f) * Bell((y - .108f) / .018f);
+            d += Bell(a / .060f) * (.006f * Bell((y - MouthY - .016f) / .013f) + .006f * Bell((y - MouthY + .017f) / .014f) - .003f * Bell((y - MouthY) / .006f));
+            d -= .004f * Bell(a / .075f) * Bell((y - MouthY + .058f) / .018f);
             return d;
         }
 
@@ -93,8 +99,10 @@ static class MaleHead
         public float HeadAt(Vector3 p)
         {
             // The skull.
-            float qx = p.X / .336f, qy = (p.Y - .630f) / .345f, qz = (p.Z + .052f) / .388f;
-            float skull = (MathF.Pow(MathF.Pow(MathF.Abs(qx), 2.15f) + MathF.Pow(MathF.Abs(qy), 2.15f) + MathF.Pow(MathF.Abs(qz), 2.15f), 1 / 2.15f) - 1) * .36f;
+            // Fuller in front, so that the forehead stands up before it turns back.
+            float ahead = Smooth(-.05f, .22f, p.Z), k = 2.15f + .15f * ahead;
+            float qx = p.X / .336f, qy = (p.Y - .630f) / .345f, qz = (p.Z + .052f) / (.388f + .014f * ahead);
+            float skull = (MathF.Pow(MathF.Pow(MathF.Abs(qx), k) + MathF.Pow(MathF.Abs(qy), k) + MathF.Pow(MathF.Abs(qz), k), 1 / k) - 1) * .36f;
             // The face, as slices: each has a width, a depth in front and a softer corner between them.
             float y = Math.Clamp(p.Y, 0f, .75f), w = Along(Width, y), f = Along(Front, y);
             float z = p.Z - (p.Z > 0 ? Relief(p.X, p.Y) * Smooth(.02f, .20f, p.Z) : 0);
@@ -115,7 +123,7 @@ static class MaleHead
         public Vector3 Shading(Vector3 p)
         {
             Vector3 exact = Facing(p);
-            float a = MathF.Abs(p.X), side = MathF.Max(Smooth(.13f, .20f, a), Smooth(.12f, .02f, p.Z)) * Smooth(-.004f, .012f, NeckAt(p) - HeadAt(p) + .012f * Smooth(.10f, -.12f, p.Z)) * Smooth(.02f, .10f, p.Y + .35f * MathF.Max(0, .20f - p.Z) * -1 + .12f);
+            float a = MathF.Abs(p.X), side = MathF.Max(Smooth(.07f, .20f, a), Smooth(.12f, .02f, p.Z)) * Smooth(-.004f, .012f, NeckAt(p) - HeadAt(p) + .012f * Smooth(.10f, -.12f, p.Z)) * Smooth(.02f, .10f, p.Y + .35f * MathF.Max(0, .20f - p.Z) * -1 + .12f);
             float nose = p.Z > .2f ? Smooth(.075f, .050f, a) * Smooth(.215f, .232f, p.Y) * Smooth(.292f, .272f, p.Y) : 0;
             if (side <= 0 && nose <= 0) return exact;
             calm = true; Vector3 plain = Facing(p, .055f), front = Facing(p, .03f); calm = false;
@@ -179,7 +187,8 @@ static class MaleHead
 
         int headBone = rig.Base.FindIndex(b => b.Name == "head"), neckBone = rig.Base.FindIndex(b => b.Name == "neck");
         int skinRgb = RecipeColor.Parse(body.Skin, 0xFFDCCF), drawn = MaleBody.Drawn(skinRgb);
-        var parts = new List<Surface>();
+        var parts = new List<Surface>(); var moving = new List<(Surface, IReadOnlyList<Vector3>, Func<Pose, IReadOnlyList<Vector3>>)>();
+        rig.OwnTracking = () => Tracking(moving, tall);
         var bare = Wrap(form, edge, out var facing);
         // Near the cut, shade the way the body does there.
         for (int i = 0; i < facing.Count; i++)
@@ -192,7 +201,7 @@ static class MaleHead
         }
         var skinStyle = old.Style ?? new MaterialStyle();
 
-        Surface Make(string name, IReadOnlyList<Vector3> points, IReadOnlyList<Vector3> normals, int[] indices, int color, MaterialStyle style, Vector2[]? uv = null)
+        Surface Make(string name, IReadOnlyList<Vector3> points, IReadOnlyList<Vector3> normals, int[] indices, int color, MaterialStyle style, Vector2[]? uv = null, Func<Pose, IReadOnlyList<Vector3>>? moved = null)
         {
             var s = new Surface
             {
@@ -219,7 +228,8 @@ static class MaleHead
                 for (int k = 0; k < four.Length; k++) { s.Bones[4 * i + k] = (ushort)four[k].Key; s.Weights[4 * i + k] = four[k].Value / total; }
             }
             s.Original = (Vector3[])s.Vertices.Clone(); s.OriginalNormals = (Vector3[])s.Normals.Clone();
-            s.Morphs = rig.Expressions.Select(_ => new Vector3[points.Count]).ToArray();
+            s.Morphs = Shapes(rig.Expressions, points, moved, tall);
+            moving.Add((s, points.ToArray(), moved ?? (_ => points)));
             parts.Add(s);
             return s;
         }
@@ -243,7 +253,10 @@ static class MaleHead
                 ids[k] = copy;
             }
         }
-        var shell = Make("face_skin", points, normals, ids, 0xffffff, skinStyle, uv.ToArray());
+        // The points of the lips are told apart by their place in the ring, because the two edges lie together at rest.
+        int LipOf(int i) => i < bare.Mouth || i >= bare.Mouth + LipRound ? 0 : (i - bare.Mouth) % LipRound <= LipRound / 2 ? 1 : -1;
+        int[] from = Enumerable.Range(0, points.Count).ToArray(); foreach (var (original, copy) in copies) from[copy] = original;
+        var shell = Make("face_skin", points, normals, ids, 0xffffff, skinStyle, uv.ToArray(), pose => points.Select((p, i) => form.Move(p, pose, LipOf(from[i]))).ToArray());
         shell.W = shell.H = 1024; shell.Pixels = new int[1024 * 1024];
         Array.Fill(shell.Pixels, RecipeColor.WithAlpha(skinRgb, 255));
         float Painted(Vector3 real)
@@ -257,7 +270,7 @@ static class MaleHead
                 // One small wedge under the tip of the nose.
                 float down = (.266f - p.Y) / .026f;
                 dark = MathF.Max(dark, .62f * Smooth(-.10f, .12f, down) * Smooth(1f, .70f, down + a / .034f));
-                dark = MathF.Max(dark, .34f * Bell(a / .036f) * Bell((p.Y - .131f) / .0055f));
+                dark = MathF.Max(dark, .34f * Bell(a / .036f) * Bell((p.Y - form.MouthY + .035f) / .0055f));
                 // The fold of the socket, beside the bridge of the nose.
                 dark = MathF.Max(dark, .22f * Bell((a - .052f) / .016f) * Bell((p.Y - .505f) / .026f));
             }
@@ -354,7 +367,7 @@ static class MaleHead
         return ring;
     }
 
-    static (List<Vector3> Points, int[] Indices) Wrap(Form form, Vector3[] neck, out List<Vector3> facing)
+    static (List<Vector3> Points, int[] Indices, int Mouth) Wrap(Form form, Vector3[] neck, out List<Vector3> facing)
     {
         Vector3 centre = Middle;
         var points = new List<Vector3>(); var hole = new List<int>();
@@ -376,13 +389,14 @@ static class MaleHead
                     if (r == steps.Length - 1 && side == 1) outer.Add(at);
                     points.Add(form.OnFace(side * at.X, at.Y));
                 }
-        // Rings round the mouth.
-        float[] grow = [.010f, .021f, .034f];
-        foreach (float g in grow)
-            for (int i = 0; i < 28; i++)
+        // Rings round the mouth. The lips meet at rest, so while the points are being joined the mouth is held open.
+        int mouth = points.Count; var ajar = new Dictionary<int, Vector3>();
+        foreach (float g in LipRings)
+            for (int i = 0; i < LipRound; i++)
             {
-                float a = MathF.Tau * i / 28;
-                points.Add(form.OnFace(MathF.Cos(a) * (form.MouthHalf + g * .8f), .166f + MathF.Sin(a) * g * 1.15f));
+                var (x, y) = form.LipRing(i, g);
+                points.Add(form.OnFace(x, y));
+                ajar[points.Count - 1] = form.OnFace(x, y + .020f * MathF.Sin(MathF.Tau * i / LipRound) * (1 - .85f * Smooth(0, LipRings[^1], g)));
             }
         int kept = points.Count;
         bool NearRing(Vector3 p, float gap)
@@ -393,7 +407,7 @@ static class MaleHead
                 for (int i = 0, j = outer.Count - 1; i < outer.Count; j = i++)
                     if (outer[i].Y > q.Y != outer[j].Y > q.Y && q.X < (outer[j].X - outer[i].X) * (q.Y - outer[i].Y) / (outer[j].Y - outer[i].Y) + outer[i].X) inside = !inside;
                 if (inside) return true;
-                if (p.Z > .15f && MathF.Pow(p.X / (form.MouthHalf + .030f), 2) + MathF.Pow((p.Y - .166f) / .040f, 2) < 1) return true;
+                if (p.Z > .15f && MathF.Pow(p.X / (form.MouthHalf + LipRings[^1]), 2) + MathF.Pow((p.Y - form.MouthY) / (LipRings[^1] * 1.1f), 2) < 1) return true;
             }
             for (int i = 0; i < kept; i++) if (Vector3.DistanceSquared(points[i], p) < gap * gap) return true;
             return false;
@@ -406,15 +420,17 @@ static class MaleHead
             if (!NearRing(p, fine ? .008f : .011f)) points.Add(p);
         }
         int bottom = points.Count;
-        points.AddRange(neck.GroupBy(p => ((int)MathF.Round(p.X * 4000), (int)MathF.Round(p.Z * 4000))).Select(g => g.First()));
-        var sphere = points.Select((p, i) => { var d = Vector3.Normalize(p - centre); return (X: (double)d.X, Y: (double)d.Y, Z: (double)d.Z); }).ToArray();
-        // Drop what lies inside an eye or under the cut.
+        points.AddRange(neck.GroupBy(p => ((int)MathF.Round(p.X * 20000), (int)MathF.Round(p.Z * 20000))).Select(g => g.First()));
+        var sphere = points.Select((p, i) => { var d = Vector3.Normalize(ajar.GetValueOrDefault(i, p) - centre); return (X: (double)d.X, Y: (double)d.Y, Z: (double)d.Z); }).ToArray();
+        // Drop what lies inside an eye, between the lips or under the cut.
         var eye = hole.Select((v, i) => (v, i / Round)).ToDictionary(p => p.v, p => p.Item2);
+        bool Lip(int i) => i >= mouth && i < mouth + LipRound;
         var ids = new List<int>();
         foreach (var (a, b, c) in Hull(sphere))
         {
             if (a >= bottom && b >= bottom && c >= bottom) continue;
             if (eye.TryGetValue(a, out int ea) && eye.TryGetValue(b, out int eb) && eye.TryGetValue(c, out int ec) && ea == eb && eb == ec) continue;
+            if (Lip(a) && Lip(b) && Lip(c)) continue;
             ids.AddRange([a, b, c]);
         }
         facing = points.Select(form.Shading).ToList();
@@ -429,7 +445,7 @@ static class MaleHead
                 if (side == 0) ids.AddRange([a, c, b, b, c, d]); else ids.AddRange([a, b, c, b, d, c]);
             }
         }
-        return (points, ids.ToArray());
+        return (points, ids.ToArray(), mouth);
     }
 
     /// <summary>Even directions all round, and finer ones for the face. Left and right mirror each other.</summary>
@@ -489,7 +505,7 @@ static class MaleHead
         return faces.Select(f => (f.A, f.B, f.C)).ToList();
     }
 
-    delegate Surface Maker(string name, IReadOnlyList<Vector3> points, IReadOnlyList<Vector3> normals, int[] indices, int color, MaterialStyle style, Vector2[]? uv = null);
+    delegate Surface Maker(string name, IReadOnlyList<Vector3> points, IReadOnlyList<Vector3> normals, int[] indices, int color, MaterialStyle style, Vector2[]? uv = null, Func<Pose, IReadOnlyList<Vector3>>? moved = null);
 
     static void DrawFeatures(Form form, FaceSpec face, Maker make)
     {
@@ -498,9 +514,9 @@ static class MaleHead
         int line = RecipeColor.Parse(face.EyelineColor, 0x2A2220), brow = RecipeColor.Parse(face.BrowColor, 0x3A302C), eye = RecipeColor.Parse(face.Eyes.Color, 0x5E9A6B);
 
         // A drawn line: two edges that follow the face just in front of it, on both sides of the face.
-        void Stroke(string name, int color, MaterialStyle style, int count, Func<float, (Vector2 Low, Vector2 High)> edges, float lift, bool both = true)
+        void Stroke(string name, int color, MaterialStyle style, int count, Func<float, (Vector2 Low, Vector2 High)> edges, float lift, bool both = true, Func<Vector2, Pose, float, Vector2>? carry = null, int lip = 0)
         {
-            var points = new List<Vector3>(); var normals = new List<Vector3>(); var ids = new List<int>();
+            var points = new List<Vector3>(); var normals = new List<Vector3>(); var ids = new List<int>(); var flat = new List<Vector2>();
             foreach (int side in both ? new[] { 1, -1 } : [1])
             {
                 int first = points.Count;
@@ -511,7 +527,7 @@ static class MaleHead
                     {
                         Vector2 q = Vector2.Lerp(low, high, k / 2f);
                         Vector3 p = form.OnFace(q.X * side, q.Y), n = form.Facing(p, .02f);
-                        points.Add(p + n * lift); normals.Add(n);
+                        points.Add(p + n * lift); normals.Add(n); flat.Add(new(q.X * side, q.Y));
                     }
                     if (i == 0) continue;
                     int a = first + 3 * i - 3;
@@ -519,7 +535,14 @@ static class MaleHead
                         ids.AddRange(side == 1 ? [a, a + 3, a + 4, a, a + 4, a + 1] : [a, a + 4, a + 3, a, a + 1, a + 4]);
                 }
             }
-            make(name, points, normals, ids.ToArray(), color, style);
+            // A line either rides on the skin or, like a brow, slides over it by a rule of its own.
+            make(name, points, normals, ids.ToArray(), color, style, null, pose => points.Select((p, i) =>
+            {
+                if (carry == null) return form.Move(p, pose, lip);
+                float side = flat[i].X < 0 ? -1 : 1; Vector2 q = carry(new(flat[i].X * side, flat[i].Y), pose, side);
+                Vector3 there = form.OnFace(q.X * side, q.Y);
+                return there + form.Facing(there, .02f) * lift;
+            }).ToArray());
         }
 
         // The eyeball is a gently curved plate behind the lids.
@@ -529,7 +552,7 @@ static class MaleHead
             float t = (x - inner.X) / (far.X - inner.X);
             return new(x, y, float.Lerp(inner.Z, far.Z, t) - .017f + .010f * (1 - MathF.Pow(2 * t - 1, 2)) + lift);
         }
-        void Plate(string name, int color, MaterialStyle style, Vector2 middle, Func<float, Vector2> rim, float lift, int[]? pixels, string alpha)
+        void Plate(string name, int color, MaterialStyle style, Vector2 middle, Func<float, Vector2> rim, float lift, int[]? pixels, string alpha, Func<Pose, float>? size = null, Func<Pose, float>? away = null)
         {
             const int around = 40, rings = 5;
             var points = new List<Vector3>(); var normals = new List<Vector3>(); var ids = new List<int>(); var uv = new List<Vector2>();
@@ -549,7 +572,11 @@ static class MaleHead
                     ids.AddRange(side == 1 ? [b0, c0, c1, b0, c1, b1] : [b0, c1, c0, b0, b1, c1]);
                 }
             }
-            var s0 = make(name, points, normals, ids.ToArray(), color, style, uv.ToArray());
+            var s0 = make(name, points, normals, ids.ToArray(), color, style, uv.ToArray(), size == null ? null : pose => points.Select(p =>
+            {
+                float side = p.X < 0 ? -1 : 1, k = size(pose); Vector2 q = middle + (new Vector2(p.X * side, p.Y) - middle) * k;
+                return OnEye(q.X, q.Y, lift - away!(pose)) * new Vector3(side, 1, 1);
+            }).ToArray());
             if (pixels != null) { s0.Pixels = pixels; s0.W = 1024; s0.H = 512; }
             s0.Alpha = alpha;
         }
@@ -562,10 +589,10 @@ static class MaleHead
         Vector2 look = form.Eye + new Vector2(-.002f, .005f); float wide = (form.LidUp * .62f + .0145f) * face.Eyes.IrisSize / .92f, high = wide * 1.14f;
         var iris = new int[1024 * 512]; Array.Fill(iris, unchecked((int)0xFFFFFFFF));
         FaceFinish.PaintIris(iris, 1024, 512, eye, face.Eyes.Glow is { } glow ? RecipeColor.Parse(glow, eye) : null, Math.Clamp(face.Eyes.Depth, 0, 1));
-        Plate("face_eye_iris", 0xffffff, new() { Roughness = .14f, Specular = .4f, Rim = .05f, Emissive = .12f, Outline = false, ReceiveShadow = false }, look, a => look + new Vector2(MathF.Cos(a) * wide, MathF.Sin(a) * high), .0022f, iris, "OPAQUE");
+        Plate("face_eye_iris", 0xffffff, new() { Roughness = .14f, Specular = .4f, Rim = .05f, Emissive = .12f, Outline = false, ReceiveShadow = false }, look, a => look + new Vector2(MathF.Cos(a) * wide, MathF.Sin(a) * high), .0022f, iris, "OPAQUE", p => 1 - p.Pinpoint, p => .02f * p.HideIris);
         var light = new int[1024 * 512];
         FaceFinish.PaintHighlight(light, 1024, 512, RecipeColor.Parse(face.Eyes.Highlight, 0xffffff));
-        Plate("face_eye_highlight", 0xffffff, new() { Roughness = .1f, Specular = .4f, Rim = 0, Emissive = .65f, Outline = false, ReceiveShadow = false }, look, a => look + new Vector2(MathF.Cos(a) * wide, MathF.Sin(a) * high), .0060f, light, "BLEND");
+        Plate("face_eye_highlight", 0xffffff, new() { Roughness = .1f, Specular = .4f, Rim = 0, Emissive = .65f, Outline = false, ReceiveShadow = false }, look, a => look + new Vector2(MathF.Cos(a) * wide, MathF.Sin(a) * high), .0060f, light, "BLEND", p => 1 - p.Pinpoint, p => .02f * MathF.Max(p.HideIris, p.HideLight));
         // The shadow of the upper lid on the eye.
         {
             var points = new List<Vector3>(); var normals = new List<Vector3>(); var ids = new List<int>();
@@ -578,7 +605,7 @@ static class MaleHead
                     int a = points.Count - 4;
                     ids.AddRange(side == 1 ? [a, a + 2, a + 3, a, a + 3, a + 1] : [a, a + 3, a + 2, a, a + 1, a + 3]);
                 }
-            var shade = make("face_eye_shadow", points, normals, ids.ToArray(), 0x3E3654, new() { Roughness = 1, Rim = 0, Outline = false, ReceiveShadow = false, Opacity = .42f });
+            var shade = make("face_eye_shadow", points, normals, ids.ToArray(), 0x3E3654, new() { Roughness = 1, Rim = 0, Outline = false, ReceiveShadow = false, Opacity = .42f }, null, pose => points.Select(p => p with { Y = p.Y + form.Lids(p.X, pose).Up }).ToArray());
             shade.Alpha = "BLEND";
         }
 
@@ -603,15 +630,11 @@ static class MaleHead
         // Brows sit low and rise towards the temple, where they turn and thin out.
         Stroke("face_brow", brow, ink, 28, t =>
         {
-            float x = form.Eye.X - form.EyeHalf - .012f + (2 * form.EyeHalf + .030f) * t, y = form.Eye.Y + form.LidUp + .036f + .021f * MathF.Sin(MathF.PI * .5f * MathF.Min(1, t / .70f)) - .020f * MathF.Pow(MathF.Max(0, (t - .62f) / .38f), 1.6f);
+            float x = form.Eye.X - form.EyeHalf - .012f + (2 * form.EyeHalf + .030f) * t, y = form.Eye.Y + form.LidUp + form.BrowGap + form.BrowTilt * (2 * t - 1) + .021f * MathF.Sin(MathF.PI * .5f * MathF.Min(1, t / .70f)) - .020f * MathF.Pow(MathF.Max(0, (t - .62f) / .38f), 1.6f);
             float thick = form.BrowThick * (.70f + .30f * Smooth(0, .20f, t)) * (1 - .94f * Smooth(.38f, 1f, t));
             return (new(x, y - thick / 2), new(x - .005f * (1 - t), y + thick / 2));
-        }, .0045f);
-        Stroke("face_mouth", 0x6E3A38, ink, 24, t =>
-        {
-            float u = 2 * t - 1, x = u * form.MouthHalf, y = .1665f + .0060f * u * u - .0015f * Bell(u / .25f), thick = .0056f * (1 - .72f * MathF.Abs(u)) + .0012f * Bell((MathF.Abs(u) - .93f) / .06f);
-            return (new(x, y - thick / 2), new(x, y + thick / 2));
-        }, .0085f, both: false);
+        }, .0045f, carry: form.Brows);
+        Mouth(form, ink, Stroke, make);
     }
 
     /// <summary>Modelled ears: a rolled rim, the ridge inside it, the hollow in front and a lobe.</summary>

@@ -101,6 +101,8 @@ public sealed partial class Rig
     public List<Joint> Base = [];
     public List<Joint> Bones = [];
     public string[] Expressions = [];
+    // Set by a head that makes its own face tracking shapes instead of the ones cut out of the base face.
+    internal Func<(string[] Names, Dictionary<Surface, V[][]> Shapes)>? OwnTracking;
     public bool Procedural;
     public List<SpringChain> Springs = [];
     public List<SpringCollider> Colliders = [];
