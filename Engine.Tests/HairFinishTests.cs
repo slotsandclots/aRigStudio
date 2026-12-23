@@ -69,14 +69,24 @@ public class HairFinishTests
     [Fact]
     public void FinishedHairKeepsTheSameHairstyle()
     {
-        var first = Hair(CharacterBuilder.Build(Recipe(0)));
+        var first = Hair(CharacterBuilder.BuildByName("celeste"));
         var rig = CharacterBuilder.Build(Recipe(1));
         var finished = Hair(rig);
         var m = BodyMetrics.Measure(rig);
         // The outline from the front and back, side locks included.
-        float Wide(Surface s, float y) => s.Vertices.Where(v => MathF.Abs(v.Y - y) < .04f).Max(v => MathF.Abs(v.X));
+        // Measured where the edges cross the height, since the two builds have their rows at different places.
+        float Wide(Surface s, float y)
+        {
+            float wide = 0;
+            for (int i = 0; i < s.Indices.Length; i++)
+            {
+                V a = s.Vertices[s.Indices[i]], b = s.Vertices[s.Indices[i % 3 == 2 ? i - 2 : i + 1]];
+                if (a.Y > y != b.Y > y) wide = MathF.Max(wide, MathF.Abs(V.Lerp(a, b, (y - a.Y) / (b.Y - a.Y)).X));
+            }
+            return wide;
+        }
         foreach (float y in new[] { m.NeckY, m.UpperChestY, m.WaistY, m.HipsY })
-            Assert.InRange(Wide(finished, y) / Wide(first, y), .90f, 1.12f);
+            Assert.True(Wide(finished, y) / Wide(first, y) is > .90f and < 1.12f, $"{y:0.000}: {Wide(first, y):0.000} became {Wide(finished, y):0.000}");
         Assert.InRange(finished.Vertices.Min(v => v.Y) - first.Vertices.Min(v => v.Y), -.05f, .05f);
         // The fringe ends at the brows and leaves the eyes free.
         float Fringe(Surface s) => s.Vertices.Where(v => MathF.Abs(v.X) < .035f && v.Z > m.SkullCenter.Z + m.SkullRz * .6f).Min(v => v.Y);
