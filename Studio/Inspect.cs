@@ -238,6 +238,8 @@ public partial class Editor
         }));
         if (rig.Expressions.Length > 0)
         {
+            // The one chosen last may have been one of the person's own, since removed.
+            if (!rig.Expressions.Contains(expression)) expression = rig.Expressions[0];
             Section(Inspector, "Facial expressions");
             var row = Row();
             foreach (string key in new[] { "Joy", "Angry", "Sorrow", "Fun" }) B(row, key, () => Change(() =>
