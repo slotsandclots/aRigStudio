@@ -630,6 +630,15 @@ public static class AnimeShader
             }
         }
 
+        if (rs.HairSheen > 0f && mat.RenderLayer == 1 && !mat.IsSkin &&
+            (look is RenderLook.Anime or RenderLook.Soft) && ndotl > 0f && ndotv > 0f)
+        {
+            float band = DirectionalHairBand(n, viewDir, light.KeyDir, uv, look == RenderLook.Anime);
+            float visibility = SmoothStep(0f, 0.45f, ndotl) * SmoothStep(0f, 0.35f, ndotv);
+            V tint = light.KeyColor * V.Lerp(V.One, mat.HairRingColor, 0.35f);
+            color += tint * (rs.HairSheen * band * visibility * 0.32f);
+        }
+
         // === Phase 2 Tactile Surface Finishes & Optical IBL ===
         if (mat.ReceiveShadow)
         {
@@ -750,6 +759,33 @@ public static class AnimeShader
             return V.Lerp(new V(0.86f, 0.63f, 0.66f), new V(0.74f, 0.50f, 0.41f), tanFactor);
         }
         return new(0.68f, 0.67f, 0.81f);
+    }
+
+    // In camera space the reflection peaks halfway between the viewer and key.
+    // Keep it wide across locks but narrow along their approximate downward flow.
+    static float DirectionalHairBand(V n, V viewDir, V keyDir, Vector2 uv, bool crisp)
+    {
+        V half = keyDir + viewDir;
+        float lengthSq = half.LengthSquared();
+        if (lengthSq < 1e-8f) return 0f;
+        half /= MathF.Sqrt(lengthSq);
+        float across = SmoothStep(0.84f, 1f, V.Dot(n, half));
+        if (across <= 0f) return 0f;
+
+        // The ribbon generator maps U across locks and V from root to tip.
+        // Small periodic offsets break up the edge without pinning it to the UVs.
+        // Missing UVs (0,0) leave the normal-based band intact.
+        float offset = 0f;
+        if (float.IsFinite(uv.X) && float.IsFinite(uv.Y))
+        {
+            float u = uv.X - MathF.Floor(uv.X), v = uv.Y - MathF.Floor(uv.Y);
+            offset = 0.034f * MathF.Sin(MathF.Tau * (5f * u + v))
+                   + 0.014f * MathF.Sin(MathF.Tau * (13f * u - v));
+        }
+        float distance = MathF.Abs(n.Y - half.Y + offset);
+        float along = crisp ? 1f - SmoothStep(0.018f, 0.083f, distance)
+                            : 0.78f * (1f - SmoothStep(0f, 0.14f, distance));
+        return across * along;
     }
 
     // Single cohesive silky anime angel-ring crown highlight band (smoothed against facet bevel jitter on bangs).

@@ -489,7 +489,9 @@ static class MaleBody
         float wider = new Trio(.02f, .04f, .07f).At(build);
         foreach (var part in rig.Parts)
         {
-            if (part.Name is not ("skin_body" or "face_skin")) continue;
+            // The mouth lining shares the lip boundary. Moving only the skin
+            // leaves the corners behind and shortens the ring used by FaceSculpt.
+            if (part.Name is not ("skin_body" or "face_skin" or "face_mouth")) continue;
             for (int i = 0; i < part.Vertices.Length; i++)
             {
                 V p = part.Vertices[i];

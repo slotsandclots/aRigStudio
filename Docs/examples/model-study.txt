@@ -1,0 +1,10 @@
+recipe vesper
+look anime
+sculpt-face mouthDepth 0.55 mouthCurve 0.45
+hair-sheen 0.80
+study profile profile.png
+study clay clay.png
+study mesh mesh.png
+study styled styled.png
+study light light.png
+save study.arig

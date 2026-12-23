@@ -2,6 +2,12 @@ aRigStudio   |   Windows preview
 
 Start here
 
+Choose Vesper in Character, then Sculpt face and Model study.
+Pin the starting view and adjust Mouth depth and Mouth curve.
+Try Mesh to see the skin triangles. For moving hair highlights, use
+Anime or Soft in Scene lighting, raise Hair sheen and open Light sweep.
+Save PNG in the study window saves the current row.
+
 In Animate, select Face study, then Add breathing. Choose Surprise, Concern
 or Delight where you want the expression to start. Allow 36 frames.
 For dialogue, import a 16-bit PCM WAV. Play with voice uses the original

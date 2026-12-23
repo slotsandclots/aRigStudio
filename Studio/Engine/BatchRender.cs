@@ -22,6 +22,20 @@ public sealed partial class Session
         string cmd = w[0].ToLowerInvariant();
         switch (cmd)
         {
+            case "hair-sheen":
+                handled = true;
+                SetUnitScalar("Hair sheen", w, "hair-sheen 0.75", (r, v) => r.HairSheen = v);
+                return;
+            case "study":
+                handled = true;
+                int side = 384;
+                if (w.Length is < 3 or > 4 || (w.Length == 4 && !int.TryParse(w[3], out side)) ||
+                    !w[2].EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+                    throw Problem("Use study profile|clay|mesh|styled|light file.png [128-768]");
+                var study = ModelStudy.Render(Scene, Rig, w[1].ToLowerInvariant(), side);
+                Scene.Write(PathOf(w[2]), Png.Write(study.Pixels, study.Width, study.Height));
+                Say($"Saved {w[1]} study to {w[2]}.");
+                return;
             case "look":
                 handled = true;
                 if (w.Length != 2) throw Problem("Write it like this: look classic | look anime | look soft");

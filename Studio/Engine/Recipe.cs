@@ -173,6 +173,12 @@ public sealed record FaceSpec
     public float NoseWidth { get; set; }
     public float MouthWidth { get; set; }
     public float MouthHeight { get; set; }
+    /// <summary>Above zero brings the lips and the inside of the mouth forward together.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public float MouthDepth { get; set; }
+    /// <summary>Above zero lifts the resting corners, below zero turns them down.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public float MouthCurve { get; set; }
     public float BrowTilt { get; set; }
     public float BrowArch { get; set; }
     public float BrowThickness { get; set; }
@@ -200,7 +206,7 @@ public sealed record FaceSpec
     {
         EyeTilt = 0, EyeOpening = 0, EyeSize = 0, LidArch = 0, LowerLid = 0, EyeLength = 0, NoseBridge = 0, FaceLength = 0, JawWidth = 0, ChinLength = 0, ChinDepth = 0, ChinRoundness = 0,
         Cheeks = 0, NoseDepth = 0, LipFullness = 0, NoseHeight = 0, NoseWidth = 0, MouthWidth = 0, MouthHeight = 0,
-        BrowTilt = 0, BrowArch = 0, BrowThickness = 0, BrowHeight = 0
+        MouthDepth = 0, MouthCurve = 0, BrowTilt = 0, BrowArch = 0, BrowThickness = 0, BrowHeight = 0
     };
     public EyeSpec Eyes { get; set; } = new();
     public string BrowColor { get; set; } = "#4A3C54";

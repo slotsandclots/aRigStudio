@@ -15,8 +15,11 @@ public sealed partial class Scene
     // Older editors discard unknown fields on save. Use the earliest format
     // that preserves the recipe (3), any non-neutral face sculpt (4), and several clips, eased
     // keys or an object tree (5), non-neutral calf shaping (6), and male bodies, the later face sliders and the
-    // finishing options (7).
-    public const int StandardFormat = 2, RecipeFormat = 3, SculptFormat = 4, StudioFormat = 5, CalfFormat = 6, FinishFormat = 7, Newest = FinishFormat;
+    // finishing options (7), and mouth depth or curve (8).
+    public const int StandardFormat = 2, RecipeFormat = 3, SculptFormat = 4, StudioFormat = 5, CalfFormat = 6, FinishFormat = 7,
+        MouthProfileFormat = 8, Newest = MouthProfileFormat;
+    static bool UsesMouthProfile(FaceSpec? face) => face != null &&
+        (face.MouthDepth != 0 || face.MouthCurve != 0 || UsesMouthProfile(face.Own));
     static bool UsesFinish(CharacterRecipe d)
     {
         static bool Face(FaceSpec? f) => f != null && (f.EyeSize != 0 || f.LidArch != 0 || f.LowerLid != 0 || f.EyeLength != 0 || f.NoseBridge != 0 || f.FaceLength != 0 ||
@@ -82,7 +85,8 @@ public sealed partial class Scene
     {
         bool newer = false;
         UsesClips(ref newer); UsesObjectTree(ref newer);
-        Format = Design != null && UsesFinish(Design) ? FinishFormat : Design != null && Design.Body.Calves != 1 ? CalfFormat : newer ? StudioFormat : Design == null ? StandardFormat :
+        Format = UsesMouthProfile(Design?.Face) ? MouthProfileFormat :
+            Design != null && UsesFinish(Design) ? FinishFormat : Design != null && Design.Body.Calves != 1 ? CalfFormat : newer ? StudioFormat : Design == null ? StandardFormat :
             Design.Face == Design.Face.NeutralShape() ? RecipeFormat : SculptFormat;
         return JsonSerializer.Serialize(this, Options);
     }
@@ -93,7 +97,7 @@ public sealed partial class Scene
             s.End is < 1 or > 2400 || s.Keys.Any(k => k.Key < 0 || k.Key > s.End || k.Value == null || k.Value.Keys.Any(key => !Animated(key))))
             throw new InvalidDataException("Unsupported project version, model or timeline.");
         foreach (var p in s.Props) p.Check();
-        if (s.Format < RecipeFormat && s.Design != null || s.Format is RecipeFormat or SculptFormat or CalfFormat or FinishFormat && s.Design == null ||
+        if (s.Format < RecipeFormat && s.Design != null || s.Format is RecipeFormat or SculptFormat or CalfFormat or FinishFormat or MouthProfileFormat && s.Design == null ||
             s.Design != null && (string.IsNullOrWhiteSpace(s.Recipe) || s.Design.Body == null ||
             s.Design.Face?.Eyes == null || s.Design.Hair == null || s.Design.Outfit == null || s.Design.Accessories == null))
             throw new InvalidDataException("Incomplete character design.");

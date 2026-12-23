@@ -100,6 +100,10 @@ public partial class Editor
         Slide("Rotate light", "lightAzimuth", -180, 180,
             custom: angle => (scene.Render ??= new RenderSettings()).LightAzimuth = angle,
             current: MathF.IEEERemainder(rs.LightAzimuth, 360));
+        if (rs.Look != RenderLook.Classic)
+            Slide("Hair sheen", "hairSheen", 0, 1,
+                custom: v => (scene.Render ??= new RenderSettings()).HairSheen = v, current: rs.HairSheen);
+        if (ModelStudy.Available(rig)) B(Row(), "Model study…", OpenModelStudy);
         Hint(rs.Silhouette ? "Turn off Silhouette in Character to see lighting." :
             "Lights the whole scene. Double-click the slider to reset.");
     }

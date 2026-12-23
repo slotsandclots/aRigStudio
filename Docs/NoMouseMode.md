@@ -74,10 +74,12 @@ Use `recipe celeste`, `recipe vesper` or `recipe my-character.json`. These comma
 
 Use `sculpt-face` on a recipe character. Each setting goes from −1 to 1. Try
 `eyeTilt`, `eyeOpening`, `eyeSize`, `jawWidth`, `cheeks`, `chinLength`, `chinRoundness`, `chinDepth`,
-`noseDepth`, `noseBridge`, `noseHeight`, `noseWidth`, `mouthWidth`, `mouthHeight`, `lipFullness`,
+`noseDepth`, `noseBridge`, `noseHeight`, `noseWidth`, `mouthWidth`, `mouthHeight`, `mouthDepth`, `mouthCurve`, `lipFullness`,
 `faceLength`, `eyeLength`, `lidArch`, `lowerLid`, `browTilt`, `browArch`, `browThickness` and `browHeight`. One line is one undo step. `sculpt-face reset`
 restores the original base proportions. The shape applies to all expressions
 and keyframes. See [face-study.txt](examples/face-study.txt).
+
+Run [model-study.txt](examples/model-study.txt) for still comparisons. `study profile face.png 384` writes three square views of the current expression in one PNG. Panel size is optional, from 128 to 768 pixels, default 384. Use a filename without spaces. Replace `profile` with `clay` for untextured skin, `mesh` for triangles, `styled` for hair and costume, or `light` for a fixed three-quarter view with three light angles. Separate scene objects stay hidden. Use `look anime` or `look soft` and `hair-sheen 0.8` to see moving highlights. The range is 0 to 1. The default is off.
 
 ### Build a figure and edit its face
 

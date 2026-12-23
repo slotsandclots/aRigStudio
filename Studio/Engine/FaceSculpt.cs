@@ -10,12 +10,13 @@ public static class FaceSculpt
         float cheeks = Amount(face.Cheeks), nose = Amount(face.NoseDepth), lips = Amount(face.LipFullness);
         float roundness = Amount(face.ChinRoundness);
         float tipUp = Amount(face.NoseHeight), wing = Amount(face.NoseWidth), wide = Amount(face.MouthWidth), high = Amount(face.MouthHeight);
+        float projection = Amount(face.MouthDepth), corners = Amount(face.MouthCurve);
         float longer = Amount(face.FaceLength), ridge = Amount(face.NoseBridge);
         // The base already tapers. Limit further sharpening to avoid a kink
         // between the chin and jaw, especially on short, wide faces.
         if (roundness < 0) roundness *= .4f;
         if (jaw == 0 && length == 0 && depth == 0 && roundness == 0 && cheeks == 0 && nose == 0 && lips == 0 &&
-            longer == 0 && ridge == 0 && tipUp == 0 && wing == 0 && wide == 0 && high == 0) return;
+            longer == 0 && ridge == 0 && tipUp == 0 && wing == 0 && wide == 0 && high == 0 && projection == 0 && corners == 0) return;
 
         var skin = rig.Parts.Find(s => s.Name == "face_skin");
         var mouth = rig.Parts.Find(s => s.Name == "face_mouth");
@@ -65,7 +66,7 @@ public static class FaceSculpt
         var neutral = Measure(null);
         var openings = skin.Morphs.Select(Measure).ToArray();
 
-        V Offset(V p, Opening pose)
+        V Offset(V p, Opening pose, bool translateMouth, bool bend)
         {
             float x = MathF.Abs(p.X), side = MathF.Sign(p.X);
             float lateral = x / span;
@@ -105,6 +106,22 @@ public static class FaceSculpt
             // The mouth moves as one piece with its lips, teeth and the corners of a smile.
             float front = Ramp(-.55f, -.30f, p.Z);
             float around = Bell(x / (2.9f * halfLip)) * Bell(p.Y / (p.Y > 0 ? .95f * tip.Y : .9f * -chin)) * front;
+            // Translate the entire cavity rigidly, including both copies of its rim.
+            // Give the surrounding skin room for wide vowels before falling off.
+            float push = .026f * projection;
+            if (projection != 0 && !translateMouth)
+                push *= front * Ramp(3.7f, 1.9f, x / halfLip)
+                      * Ramp(.90f, .50f, p.Y / (p.Y > 0 ? tip.Y : chin));
+
+            // Both lips at the same lateral position rise together. Keep the
+            // centre level, blend into the cheeks and stop short of the nose.
+            float lift = 0;
+            if (corners != 0 && bend)
+            {
+                float across = x / halfLip;
+                lift = .019f * corners * Ramp(.18f, 1, across) * Ramp(2.7f, 1.1f, across)
+                     * Ramp(.82f, .16f, p.Y / (p.Y > 0 ? tip.Y : chin)) * Ramp(-.24f, -.05f, p.Z);
+            }
             // Everything under the eyes slides down together, most at the chin. The neck stays where it is.
             float under = Ramp(eyes - .16f, chin, p.Y) * Ramp(-.39f, -.17f, neck) * Ramp(-.90f, -.55f, p.Z);
             float up = eyes - tip.Y;
@@ -113,9 +130,9 @@ public static class FaceSculpt
                 side * (.064f * jaw * mandible + .034f * cheeks * cheek) + .24f * p.X * flank
                 + .38f * wing * p.X * Bell(x / .20f) * tipBand + .44f * wide * p.X * around,
                 -.066f * length * chinMask * lower + .19f * lip * (y - edge) - .058f * curve * flank
-                + .068f * tipUp * Bell(x / .22f) * tipBand + .040f * high * around - .15f * longer * under,
+                + .068f * tipUp * Bell(x / .22f) * tipBand + .040f * high * around - .15f * longer * under + lift,
                 .064f * depth * chinMask * pad + .053f * cheeks * cheek + .057f * nose * bridge + .046f * saddle
-                + .034f * lip);
+                + .034f * lip + push);
         }
 
         void Sculpt(Surface surface, int[] ids)
@@ -124,7 +141,12 @@ public static class FaceSculpt
             {
                 V vertex = surface.Vertices[i];
                 V rest = (vertex - origin) / scale;
-                V offset = Offset(rest, neutral);
+                bool onRim = (projection != 0 || corners != 0) && ring.Contains(vertex);
+                bool translateMouth = surface == mouth || onRim;
+                // On the base mouth atlas the lining occupies the upper UV range.
+                // The teeth and tongue below it keep their authored shapes.
+                bool bend = surface == skin || onRim || (corners != 0 && i < surface.Uv.Length && surface.Uv[i].Y > .5f);
+                V offset = Offset(rest, neutral, translateMouth, bend);
                 for (int m = 0; m < surface.Morphs.Length; m++)
                 {
                     var target = surface.Morphs[m];
@@ -132,7 +154,7 @@ public static class FaceSculpt
                     if (delta == V.Zero && (lips == 0 || openings[m] == neutral)) continue;
                     // Difference of offsets avoids subtracting two metre-scale positions
                     // to recover tiny expression details. Unaffected deltas stay exact.
-                    target[i] += scale * (Offset(rest + delta / scale, openings[m]) - offset);
+                    target[i] += scale * (Offset(rest + delta / scale, openings[m], translateMouth, bend) - offset);
                 }
                 surface.Vertices[i] = surface.Original[i] = vertex + scale * offset;
 
@@ -142,7 +164,7 @@ public static class FaceSculpt
                 {
                     const float step = .001f;
                     V a = rest + step * axis, b = rest - step * axis;
-                    return (Offset(a, neutral) - Offset(b, neutral)) / (2 * step);
+                    return (Offset(a, neutral, translateMouth, bend) - Offset(b, neutral, translateMouth, bend)) / (2 * step);
                 }
                 V dx = Derivative(V.UnitX), dy = Derivative(V.UnitY), dz = Derivative(V.UnitZ);
                 if (dx == V.Zero && dy == V.Zero && dz == V.Zero) continue;
@@ -156,8 +178,39 @@ public static class FaceSculpt
             }
         }
 
+        // SkinRefine splits the outer skin up to twice. The inner lining still
+        // spans each original edge. Track its quarter points before sculpting so
+        // curved offsets cannot bow the skin away from the lining in a vowel.
+        var splits = new List<(int Index, int A, int B, float T)>();
+        if (projection != 0 || corners != 0)
+        {
+            var byPoint = skinIds.ToLookup(i => skin.Vertices[i]);
+            for (int t = 0; t < mouth.Indices.Length; t += 3)
+            for (int k = 0; k < 3; k++)
+            {
+                int a = mouth.Indices[t + k], b = mouth.Indices[t + (k + 1) % 3];
+                var start = mouth.Vertices[a];
+                var end = mouth.Vertices[b];
+                if (start == end || !byPoint.Contains(start) || !byPoint.Contains(end)) continue;
+                var mid = (start + end) / 2;
+                void Track(V p, float fraction)
+                {
+                    if (ring.Contains(p)) return;
+                    foreach (int i in byPoint[p]) splits.Add((i, a, b, fraction));
+                }
+                Track((start + mid) / 2, .25f);
+                Track(mid, .5f);
+                Track((mid + end) / 2, .75f);
+            }
+        }
         Sculpt(skin, skinIds);
         Sculpt(mouth, mouthIds);
+        foreach (var (i, a, b, t) in splits)
+        {
+            skin.Vertices[i] = skin.Original[i] = V.Lerp(mouth.Vertices[a], mouth.Vertices[b], t);
+            for (int m = 0; m < skin.Morphs.Length; m++)
+                skin.Morphs[m][i] = V.Lerp(mouth.Morphs[m][a], mouth.Morphs[m][b], t);
+        }
     }
 
     readonly record struct Opening(V Top, V Bottom, float Width);
