@@ -49,9 +49,10 @@ public static class GarmentGenerator
         // 7) Patterned Asymmetrical Skirt / Pleated Skirt (+ modest dark under-shorts when no bodysuit!)
         if (outfit.Bottom is { } bottom)
         {
-            if (outfit.Bodysuit == null)
-                BuildUnderShorts(rig, skinBody, weldedNormals, culledTris, m, sets);
-            BuildSkirt(rig, bottom, m);
+            bool shorts = bottom.Type.Equals("shorts", StringComparison.OrdinalIgnoreCase);
+            if (outfit.Bodysuit == null || shorts)
+                BuildUnderShorts(rig, skinBody, weldedNormals, culledTris, m, sets, shorts ? bottom : null);
+            if (!shorts) BuildSkirt(rig, bottom, m);
         }
 
         // 8) Sculpted Footwear (High-Heeled Pointed Pumps / Contoured Split-Wedge Platform Heels)
@@ -552,18 +553,21 @@ public static class GarmentGenerator
         }
     }
 
-    static void BuildUnderShorts(Rig rig, Surface skin, V[] weldedNormals, bool[] culledTris, BodyMetrics m, RegionSets sets)
+    static void BuildUnderShorts(Rig rig, Surface skin, V[] weldedNormals, bool[] culledTris, BodyMetrics m, RegionSets sets, BottomSpec? shorts = null)
     {
-        float yTop = m.HipsY + 0.012f;
-        float yBot = m.CrotchY - 0.052f;
+        // Worn alone they sit a little higher, clear of the fold a seated body makes.
+        float yTop = m.HipsY + (shorts == null ? 0.012f : 0.034f);
+        // Shorts worn on their own reach as far down the thigh as their length asks.
+        float yBot = shorts == null ? m.CrotchY - 0.052f : m.CrotchY - Math.Clamp(shorts.Length, 0.08f, 0.40f) * m.ThighLength;
+        int rgb = shorts == null ? 0x1A1B24 : RecipeColor.Parse(shorts.Color, 0x2C3140);
         bool Eligible(int i, V v, V n) =>
             BodyMetrics.BoneWeightSum(skin, i, sets.Arms) <= 0.15f &&
-            v.Y <= yTop + 0.04f && v.Y >= yBot - 0.04f;
+            v.Y <= yTop + 0.04f && v.Y >= yBot - (shorts == null ? 0.04f : 0.20f); // thigh triangles are long: drop none that cross the hem
         float ShortsSdf(int i, V v, V n) => MathF.Min(yTop - v.Y, v.Y - yBot);
         Vector2 ShortsUv(V v, V n) => new(MathF.Abs(MathF.Atan2(v.X, v.Z - m.BackSpineZ)) / MathF.PI, Math.Clamp((yTop - v.Y) / MathF.Max(0.12f, yTop - yBot), 0f, 1f));
 
-        var style = new MaterialStyle { Roughness = 0.78f, Specular = 0.08f, Rim = 0.15f, ShadowTint = 0x0E0F16, Outline = false };
-        var clipped = ClipShellByContour(skin, weldedNormals, culledTris, "outfit_under_shorts", 0.0032f, Eligible, ShortsSdf, 0.008f, ShortsUv, 0x1A1B24, style, addHemRim: true);
+        var style = new MaterialStyle { Roughness = 0.78f, Specular = 0.08f, Rim = 0.15f, ShadowTint = shorts == null ? 0x0E0F16 : RecipeColor.Scale(rgb, 0.6f), Outline = shorts != null };
+        var clipped = ClipShellByContour(skin, weldedNormals, culledTris, "outfit_under_shorts", 0.0032f, Eligible, ShortsSdf, 0.008f, ShortsUv, rgb, style, addHemRim: true);
         if (clipped is { } res) rig.Parts.Add(res.Surface);
     }
 

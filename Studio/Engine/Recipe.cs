@@ -29,6 +29,9 @@ public sealed class CharacterRecipe
             ?? throw new InvalidDataException($"Could not parse character recipe \"{path}\".");
         if (string.IsNullOrWhiteSpace(recipe.Name))
             recipe.Name = Path.GetFileNameWithoutExtension(path);
+        recipe.Body.Form = string.IsNullOrWhiteSpace(recipe.Body.Form) ? "female" : recipe.Body.Form.Trim().ToLowerInvariant();
+        if (recipe.Body.Form is not ("female" or "male"))
+            throw new InvalidDataException($"The body form \"{recipe.Body.Form}\" is not known. Use \"female\" or \"male\".");
         if (recipe.Height is > 0.5f and < 2.6f && Math.Abs(recipe.Body.Height - 1.66f) < 1e-4f)
             recipe.Body.Height = recipe.Height.Value;
         return recipe;
@@ -84,6 +87,12 @@ public sealed class CharacterRecipe
 
 public sealed class BodySpec
 {
+    /// <summary>"female" or "male".</summary>
+    public string Form { get; set; } = "female";
+    /// <summary>Male bodies only: 0 is slim, 0.5 average, 1 broad and heavy.</summary>
+    public float Build { get; set; } = 0.35f;
+    /// <summary>Male bodies only: how clearly the muscles show, from 0 to 1.</summary>
+    public float Muscle { get; set; } = 0.35f;
     public float Height { get; set; } = 1.66f;
     public float Head { get; set; } = 0.90f;
     public float LegLength { get; set; } = 1.10f;
@@ -97,6 +106,10 @@ public sealed class BodySpec
     public float Calves { get; set; } = 1.0f;
     public float Glutes { get; set; } = 1.0f;
     public float Shoulders { get; set; } = 0.96f;
+    /// <summary>From 0 to 1: hips that flow into the thighs in one curve, and legs with shaped knees, calves and ankles.</summary>
+    public float Curves { get; set; }
+    /// <summary>Uses the original male hands, with separate fingers modelled on the finger joints.</summary>
+    public bool MaleHands { get; set; }
     public string Skin { get; set; } = "#FFE4D8";
     public string SkinShadow { get; set; } = "#DBA4A4";
     public string RimColor { get; set; } = "#FFFFFF";
@@ -109,10 +122,46 @@ public sealed class BodySpec
     public string? ArmDecalColor { get; set; }
 }
 
+/// <summary>The build of the head, each from -1 to 1. Two characters with the same head look related, whatever their features.</summary>
+public sealed record HeadSpec
+{
+    /// <summary>Above 0 sets the eyes further apart.</summary>
+    public float EyeSpacing { get; set; }
+    /// <summary>Above 0 sets the eyes and brows higher on the head.</summary>
+    public float EyeHeight { get; set; }
+    public float SkullWidth { get; set; }
+    public float SkullHeight { get; set; }
+    /// <summary>Width of the cheekbones.</summary>
+    public float Cheekbones { get; set; }
+    /// <summary>Where the cheekbones are widest: above 0 is nearer the eyes.</summary>
+    public float CheekboneHeight { get; set; }
+    /// <summary>Above 0 gives the jaw a visible corner, below 0 a long taper.</summary>
+    public float JawCorner { get; set; }
+    /// <summary>Width of the tip of the chin.</summary>
+    public float ChinWidth { get; set; }
+    public float EarSize { get; set; }
+    /// <summary>Below 0 sets the brows down close over the eyes, further than the brow height slider goes.</summary>
+    public float BrowRidge { get; set; }
+    /// <summary>From 0 to 1: a straighter bridge, a lower and blunter nose tip, a stronger brow and a deeper chin, seen from the side.</summary>
+    public float Profile { get; set; }
+    /// <summary>From 0 to 1: a corner in the jaw under the ear, seen from the side.</summary>
+    public float JawAngle { get; set; }
+}
+
 public sealed record FaceSpec
 {
     public float EyeTilt { get; set; }
     public float EyeOpening { get; set; }
+    public float EyeSize { get; set; }
+    /// <summary>Where the upper lid peaks: above 0 towards the outer corner, below 0 towards the nose.</summary>
+    public float LidArch { get; set; }
+    /// <summary>Lower lid: above 0 is raised and flat, below 0 sags at the outer corner.</summary>
+    public float LowerLid { get; set; }
+    public float EyeLength { get; set; }
+    /// <summary>The ridge between the eyes and the tip: above 0 is high and straight, below 0 is scooped.</summary>
+    public float NoseBridge { get; set; }
+    /// <summary>Distance from the eyes to the chin.</summary>
+    public float FaceLength { get; set; }
     public float JawWidth { get; set; }
     public float ChinLength { get; set; }
     public float ChinDepth { get; set; }
@@ -120,6 +169,14 @@ public sealed record FaceSpec
     public float Cheeks { get; set; }
     public float NoseDepth { get; set; }
     public float LipFullness { get; set; }
+    public float NoseHeight { get; set; }
+    public float NoseWidth { get; set; }
+    public float MouthWidth { get; set; }
+    public float MouthHeight { get; set; }
+    public float BrowTilt { get; set; }
+    public float BrowArch { get; set; }
+    public float BrowThickness { get; set; }
+    public float BrowHeight { get; set; }
     /// <summary>Resting mouth: 0 is level, 1 is a clear smile, below 0 turns the corners down.</summary>
     public float Smile { get; set; } = .45f;
     /// <summary>
@@ -127,10 +184,23 @@ public sealed record FaceSpec
     /// clothes are fitted, so the sliders above start from it and reset to it.
     /// </summary>
     public FaceSpec? Own { get; set; }
+    /// <summary>The head under the features. Left out, it is the head every character starts from.</summary>
+    public HeadSpec? Head { get; set; }
+    /// <summary>Rounds the outline of the head and neck, so it curves where the base mesh has straight edges.</summary>
+    public bool SmoothOutline { get; set; }
+    /// <summary>From 0 to 1: a painted shadow under the chin.</summary>
+    public float ChinShadow { get; set; }
+    /// <summary>From 0 to 1: a drawn line between the lips and a soft tint on the lower lip.</summary>
+    public float LipLine { get; set; }
+    /// <summary>Male bodies only: use the new head, modelled for men, in place of the reshaped shared one. Its expressions are still to be made.</summary>
+    public bool MaleHead { get; set; }
+    /// <summary>From 0 to 1: draws the ears closer to the plain skin colour.</summary>
+    public float SoftEars { get; set; }
     public FaceSpec NeutralShape() => this with
     {
-        EyeTilt = 0, EyeOpening = 0, JawWidth = 0, ChinLength = 0, ChinDepth = 0, ChinRoundness = 0,
-        Cheeks = 0, NoseDepth = 0, LipFullness = 0
+        EyeTilt = 0, EyeOpening = 0, EyeSize = 0, LidArch = 0, LowerLid = 0, EyeLength = 0, NoseBridge = 0, FaceLength = 0, JawWidth = 0, ChinLength = 0, ChinDepth = 0, ChinRoundness = 0,
+        Cheeks = 0, NoseDepth = 0, LipFullness = 0, NoseHeight = 0, NoseWidth = 0, MouthWidth = 0, MouthHeight = 0,
+        BrowTilt = 0, BrowArch = 0, BrowThickness = 0, BrowHeight = 0
     };
     public EyeSpec Eyes { get; set; } = new();
     public string BrowColor { get; set; } = "#4A3C54";
@@ -140,6 +210,14 @@ public sealed record FaceSpec
 
 public sealed class EyeSpec
 {
+    /// <summary>Off, only the lid line is drawn, without the separate long lashes.</summary>
+    public bool Lashes { get; set; } = true;
+    /// <summary>Thickness of the drawn lid line, from .3 to 1. At 1 it is the line as painted.</summary>
+    public float LineWeight { get; set; } = 1f;
+    /// <summary>From 0 to 1: more painted depth in the iris, with streaks running out from the pupil.</summary>
+    public float Depth { get; set; }
+    /// <summary>From 0 to 1: the shadow the upper lid casts on the eye.</summary>
+    public float LidShadow { get; set; }
     public string Color { get; set; } = "#3AA0C8";
     public string? Highlight { get; set; }
     /// <summary>Colour of the bright pool at the bottom of the iris. Left out, it is a paler eye colour.</summary>

@@ -5,16 +5,27 @@ public static class CharacterBuilder
     public static Rig Build(CharacterRecipe recipe, string? vrmPath = null)
     {
         var rig = VrmLoader.LoadBase(recipe.Body, recipe.Face, vrmPath);
+        HeadShape.Apply(rig, recipe.Face.Head);
         if (recipe.Face.Own is { } own)
         {
             FaceSculpt.Apply(rig, own);
             EyeShape.Apply(rig, own);
+            BrowShape.Apply(rig, own, recipe.Face.Head?.BrowRidge ?? 0);
+        }
+        if (MaleBody.Wanted(recipe.Body))
+        {
+            FaceFinish.MeetLips(rig);
+            SkinRefine.Apply(rig);
+            // A bald head shows every straight edge, so it gets a second round.
+            SkinRefine.Apply(rig, rig.Rest["neck"].Y - .01f, finish: true);
+            if (recipe.Face.MaleHead) MaleHead.Apply(rig, recipe.Body, recipe.Face);
+            if (recipe.Body.MaleHands) MaleHands.Apply(rig, recipe.Body);
         }
         var metrics = BodyMetrics.Measure(rig);
 
         // Append damped soft-body bust bones (leftBust/rightBust) BEFORE garments so lifted bodysuits/corsets
         // inherit exact bust weights with ZERO sternum tearing or poke-through!
-        if (recipe.Body.Bust >= 1.25f)
+        if (recipe.Body.Bust >= 1.25f && !MaleBody.Wanted(recipe.Body))
         {
             AddSoftBodyBustBones(rig, recipe.Body, metrics);
             metrics = BodyMetrics.Measure(rig);
@@ -23,6 +34,8 @@ public static class CharacterBuilder
         HairGenerator.Generate(rig, recipe, metrics);
         GarmentGenerator.Generate(rig, recipe, metrics);
         AccessoryGenerator.Generate(rig, recipe, metrics);
+        // Hair, clothes and accessories are measured on the skin as it is, so they stay exactly the same.
+        if (recipe.Face.SmoothOutline && !MaleBody.Wanted(recipe.Body)) SkinRefine.Apply(rig, rig.Rest["neck"].Y - .01f, faceOnly: true);
 
         PopulateColliders(rig, metrics);
         rig.Procedural = true;

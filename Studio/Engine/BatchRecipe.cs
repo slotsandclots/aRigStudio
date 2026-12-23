@@ -60,11 +60,40 @@ public sealed partial class Session
             else Say("Leg proportions are unchanged.");
             return;
         }
+        if (Same(w[0], "shape-body"))
+        {
+            handled = true;
+            if (Scene.Design is not { } man || !Rig.Procedural || !MaleBody.Wanted(man.Body))
+                throw Problem("Start with a male body, such as recipe base-male-average, before using shape-body.");
+            var updated = LegShape.Copy(man, null, null);
+            foreach (var (key, raw) in Options(w))
+                switch (key)
+                {
+                    case "build": updated.Body.Build = Within(key, raw, 0f, 1f); break;
+                    case "muscle": updated.Body.Muscle = Within(key, raw, 0f, 1f); break;
+                    case "shoulders": updated.Body.Shoulders = Within(key, raw, MaleBody.ShouldersLow, MaleBody.ShouldersHigh); break;
+                    case "waist": updated.Body.Waist = Within(key, raw, MaleBody.WaistLow, MaleBody.WaistHigh); break;
+                    default: throw Problem("Use build, muscle, shoulders or waist. Try shape-body build 0.7 muscle 0.5.");
+                }
+            bool waist = Options(w).Any(o => o.Item1 == "waist");
+            var (was, now) = (man.Body, updated.Body);
+            if (was.Build == now.Build && was.Muscle == now.Muscle && was.Shoulders == now.Shoulders && was.Waist == now.Waist && !(waist && Scene.Values.ContainsKey("waist")))
+            {
+                Say("The body is unchanged.");
+                return;
+            }
+            Rig = LegShape.Refit(Scene, Rig, updated, Remember);
+            // The waist asked for replaces the one from the Curves panel, as the Hips panel does.
+            if (waist && Scene.Values.Remove("waist")) Rig.Update(Scene);
+            Say("Updated the body and refitted clothing across the animation.");
+            return;
+        }
         if (Same(w[0], "sculpt-face"))
         {
             handled = true;
             if (Scene.Design is not { } design || !Rig.Procedural)
                 throw Problem("Start with a recipe such as Celeste or Vesper before using sculpt-face.");
+            if (design.Face.MaleHead) throw Problem("The new male head cannot be sculpted with sliders yet. Set maleHead to false in the recipe to use them.");
             var nextFace = design.Face;
             if (w.Length == 2 && Same(w[1], "reset")) nextFace = nextFace.NeutralShape();
             else foreach (var (key, raw) in Options(w))
@@ -74,6 +103,12 @@ public sealed partial class Session
                 {
                     "eyetilt" => nextFace with { EyeTilt = value },
                     "eyeopening" => nextFace with { EyeOpening = value },
+                    "eyesize" => nextFace with { EyeSize = value },
+                    "lidarch" => nextFace with { LidArch = value },
+                    "lowerlid" => nextFace with { LowerLid = value },
+                    "eyelength" => nextFace with { EyeLength = value },
+                    "nosebridge" => nextFace with { NoseBridge = value },
+                    "facelength" => nextFace with { FaceLength = value },
                     "jawwidth" => nextFace with { JawWidth = value },
                     "chinlength" => nextFace with { ChinLength = value },
                     "chindepth" => nextFace with { ChinDepth = value },
@@ -81,6 +116,14 @@ public sealed partial class Session
                     "cheeks" => nextFace with { Cheeks = value },
                     "nosedepth" => nextFace with { NoseDepth = value },
                     "lipfullness" => nextFace with { LipFullness = value },
+                    "noseheight" => nextFace with { NoseHeight = value },
+                    "nosewidth" => nextFace with { NoseWidth = value },
+                    "mouthwidth" => nextFace with { MouthWidth = value },
+                    "mouthheight" => nextFace with { MouthHeight = value },
+                    "browtilt" => nextFace with { BrowTilt = value },
+                    "browarch" => nextFace with { BrowArch = value },
+                    "browthickness" => nextFace with { BrowThickness = value },
+                    "browheight" => nextFace with { BrowHeight = value },
                     _ => throw Problem($"Unknown face shape control \"{key}\".")
                 };
             }

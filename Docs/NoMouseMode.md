@@ -73,8 +73,9 @@ colour such as `#6C96F3`. Capital letters do not matter, and `hairLength`, `hair
 Use `recipe celeste`, `recipe vesper` or `recipe my-character.json`. These commands start a new scene. Saving an `.arig` captures the design, so editing the JSON later does not change the saved character. Reopen it with the matching app and its bundled vendor folder.
 
 Use `sculpt-face` on a recipe character. Each setting goes from −1 to 1. Try
-`eyeTilt`, `eyeOpening`, `jawWidth`, `cheeks`, `chinLength`, `chinRoundness`, `chinDepth`,
-`noseDepth` and `lipFullness`. One line is one undo step. `sculpt-face reset`
+`eyeTilt`, `eyeOpening`, `eyeSize`, `jawWidth`, `cheeks`, `chinLength`, `chinRoundness`, `chinDepth`,
+`noseDepth`, `noseBridge`, `noseHeight`, `noseWidth`, `mouthWidth`, `mouthHeight`, `lipFullness`,
+`faceLength`, `eyeLength`, `lidArch`, `lowerLid`, `browTilt`, `browArch`, `browThickness` and `browHeight`. One line is one undo step. `sculpt-face reset`
 restores the original base proportions. The shape applies to all expressions
 and keyframes. See [face-study.txt](examples/face-study.txt).
 
@@ -285,6 +286,7 @@ Use [the stance example](examples/stance.txt) for an editable bend and two GLB e
 | Instruction | Effect |
 | --- | --- |
 | `shape-legs length 1.06 calves 1.12` | Refit a recipe character and clothes. Length accepts 0.85–1.28 and calves accepts 0.8–1.2. Omit either to leave it alone. Check foot contact again after changing length. |
+| `shape-body build 0.7 muscle 0.5` | Male bodies only. Start with `recipe base-male-slim`, `recipe base-male-average` or `recipe base-male-broad`, which are plain bodies in shorts to dress. Build goes from 0 (slim) to 1 (broad) and muscle from 0 to 1. Also takes `shoulders` (0.82–1.15) and `waist` (0.78–1.06). |
 | `mirror-pose left` | Copy the character's left limb offsets and rotations to the right. Use `right` for the reverse or `swap` for both. Includes paired fingers and toes. |
 | `lower-hips 10` | Move the hips down another 10 cm at the current frame. Accepts 1–20 cm. The knees bend forward while both foot joints keep their position and orientation. |
 | `hold-feet` | Use the first keyed pose as the anchor. Solve both legs on every frame through the last key. If a pose is unreachable the clip stays unchanged. Undo restores the sparse keys. |

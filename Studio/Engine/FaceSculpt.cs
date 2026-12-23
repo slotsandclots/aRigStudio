@@ -9,10 +9,13 @@ public static class FaceSculpt
         float jaw = Amount(face.JawWidth), length = Amount(face.ChinLength), depth = Amount(face.ChinDepth);
         float cheeks = Amount(face.Cheeks), nose = Amount(face.NoseDepth), lips = Amount(face.LipFullness);
         float roundness = Amount(face.ChinRoundness);
+        float tipUp = Amount(face.NoseHeight), wing = Amount(face.NoseWidth), wide = Amount(face.MouthWidth), high = Amount(face.MouthHeight);
+        float longer = Amount(face.FaceLength), ridge = Amount(face.NoseBridge);
         // The base already tapers. Limit further sharpening to avoid a kink
         // between the chin and jaw, especially on short, wide faces.
         if (roundness < 0) roundness *= .4f;
-        if (jaw == 0 && length == 0 && depth == 0 && roundness == 0 && cheeks == 0 && nose == 0 && lips == 0) return;
+        if (jaw == 0 && length == 0 && depth == 0 && roundness == 0 && cheeks == 0 && nose == 0 && lips == 0 &&
+            longer == 0 && ridge == 0 && tipUp == 0 && wing == 0 && wide == 0 && high == 0) return;
 
         var skin = rig.Parts.Find(s => s.Name == "face_skin");
         var mouth = rig.Parts.Find(s => s.Name == "face_mouth");
@@ -97,10 +100,21 @@ public static class FaceSculpt
                       edge * Math.Clamp((pose.Top.Z - pose.Bottom.Z) / MathF.Max(gap, .01f), -1, 1);
             float lip = lips * Bell(x / (1.65f * pose.Width)) * Bell((y - edge) / halfLip)
                       * Ramp(-.16f, .035f, p.Z - z);
+            // The nose slides along its own ridge. It fades out before the lip below and the eyes above.
+            float tipBand = Bell((p.Y - tip.Y) / (p.Y < tip.Y ? .85f * tip.Y : .34f)) * Ramp(-.31f, -.06f, p.Z - tip.Z);
+            // The mouth moves as one piece with its lips, teeth and the corners of a smile.
+            float front = Ramp(-.55f, -.30f, p.Z);
+            float around = Bell(x / (2.9f * halfLip)) * Bell(p.Y / (p.Y > 0 ? .95f * tip.Y : .9f * -chin)) * front;
+            // Everything under the eyes slides down together, most at the chin. The neck stays where it is.
+            float under = Ramp(eyes - .16f, chin, p.Y) * Ramp(-.39f, -.17f, neck) * Ramp(-.90f, -.55f, p.Z);
+            float up = eyes - tip.Y;
+            float saddle = ridge * Bell(x / .15f) * Bell((p.Y - tip.Y - .52f * up) / (.62f * up)) * Ramp(-.40f, -.12f, p.Z - tip.Z);
             return new V(
-                side * (.064f * jaw * mandible + .034f * cheeks * cheek) + .24f * p.X * flank,
-                -.066f * length * chinMask * lower + .19f * lip * (y - edge) - .058f * curve * flank,
-                .064f * depth * chinMask * pad + .053f * cheeks * cheek + .057f * nose * bridge
+                side * (.064f * jaw * mandible + .034f * cheeks * cheek) + .24f * p.X * flank
+                + .38f * wing * p.X * Bell(x / .20f) * tipBand + .44f * wide * p.X * around,
+                -.066f * length * chinMask * lower + .19f * lip * (y - edge) - .058f * curve * flank
+                + .068f * tipUp * Bell(x / .22f) * tipBand + .040f * high * around - .15f * longer * under,
+                .064f * depth * chinMask * pad + .053f * cheeks * cheek + .057f * nose * bridge + .046f * saddle
                 + .034f * lip);
         }
 

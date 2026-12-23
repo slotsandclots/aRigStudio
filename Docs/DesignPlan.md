@@ -167,6 +167,25 @@ Stage 1 comes first; the others can then run partly side by side. Stages marked 
 7. **Animation:** per-bone keys with a curve editor, a dope sheet, several clips, a control rig, retargeting of outside animations, and physics baked into exports. **Done Dec 21:** several clips per project, all exported in one file, and easing between whole-pose keys. Still to come: per-bone keys, the curve editor and dope sheet, the control rig and retargeting.
 8. **World asset generator (B):** modular kits that snap to a grid, a building generator, rocks, trees and terrain, and scattering, exported as kits for each game.
 
+## Male and female bodies (added Dec 22)
+
+The quality target for proportions and finish is the main cast of Trails and of Fire Emblem: Three Houses. It is a target only; every body and face here is original, and clearly adult.
+
+**In place:**
+
+- Three plain male bodies in shorts, ready to dress: `base-male-slim`, `base-male-average` and `base-male-broad`. Build, muscle, shoulders and waist are adjustable.
+- A **new male head** (`"maleHead": true` under `face`) with its own skull, jaw, nose, eyes and ears, and **new male hands** (`"maleHands": true` under `body`) shaped on the finger joints, with nails. Both are off by default and no shipped character uses them yet.
+- **Finishing options for women's faces and bodies**, also off by default: `curves` under `body` (hips and legs in one flowing line), `lidShadow` under `eyes` (the upper lid shades the eye) and `lipLine` under `face` (drawn lips).
+
+**Waiting for Noble:**
+
+- Whether the new male faces are the right direction.
+- Whether the four previews with different builds replace the current Celeste, Nyx, Lyra and Vesper. Until then those four stay exactly as they are.
+
+**Next, once the faces are approved:** expressions for the new male head (it cannot blink, smile or talk yet), then hair and clothes for the men.
+
+**Still weak:** the three male faces are too alike; ears are simple; the thumb sticks out in the fist grip; a tiny shadow spot shows by the thumb in the open palm; shoulders and toes need more work in strong poses; the women's faces are too alike; Vesper's skirt lets her thighs through when she sits.
+
 ## What each teammate builds next
 
 - **Programmer:** add Wren as a fourth starter character (Noble's decision): embed her GLB, add her to the starter list and to the models `.arig` files accept, and keep Mira, Nova and Aria projects opening unchanged. Then start M1 (command-line mode and turnaround sheet), then the M2 export profiles. Four-bone weights are needed by M2's export and M5, so do the data change once, early in M2.
@@ -180,6 +199,9 @@ Stage 1 comes first; the others can then run partly side by side. Stages marked 
 - **Dec 19:** add the Silver Palace video's ideas and its overall visual output to the plan (see "Visual target").
 - **Dec 21:** the tool serves Noble's JRPG and Last Stop Motel, in two art styles (goals 9 and 10).
 - **Dec 21:** use Blender as a back end behind aRigStudio, to avoid rebuilding decades-old software (see "Props, worlds and Blender").
+- **Dec 22:** characters are anime, not realistic. Designs do not change without telling Noble first; work on the engine and the technical side only.
+- **Dec 22:** the earlier looks of Celeste, Nyx, Lyra and Vesper are restored (PR 42).
+- **Dec 22:** the women should differ in build ("curvier, slender, thin"), with the Silver Palace video as the benchmark. Shown as previews first.
 
 ## Rules for the team
 

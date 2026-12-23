@@ -11,7 +11,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Characters/*.glb" LogicalName="%(Filename).glb"/>
     <Content Include="Quick start.txt" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
-    <Content Include="Characters/LICENSE-NOTE.md;../characters/celeste.json;../characters/vesper.json;../characters/nyx.json;../characters/lyra.json"
+    <Content Include="Characters/LICENSE-NOTE.md;../characters/celeste.json;../characters/vesper.json;../characters/nyx.json;../characters/lyra.json;../characters/base-male-*.json"
              Link="characters/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
     <Content Include="../vendor/vroid-base-female/Base_Female.vrm;../vendor/vroid-base-female/LICENSE-NOTE.md"

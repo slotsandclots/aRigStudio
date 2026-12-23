@@ -327,7 +327,7 @@ public static class VrmLoader
                     {
                         var mean = refSkinMean ?? SampleAverageSkin(tex.pixels, tex.w, tex.h);
                         refSkinMean ??= mean;
-                        CleanBodySkinTexture(tex.pixels, mean, targetSkinRgb);
+                        CleanBodySkinTexture(tex.pixels, mean, targetSkinRgb, MaleBody.Wanted(body));
                         bodySurf.Pixels = tex.pixels;
                         bodySurf.W = tex.w;
                         bodySurf.H = tex.h;
@@ -375,6 +375,7 @@ public static class VrmLoader
                     string rawName = mat["name"]!.ToString();
                     string shortName = CleanFaceName(rawName);
                     if (shortName == "face_eye_extra") continue; // Skip unused empty extra overlay
+                    if (shortName == "face_eyelash" && !face.Eyes.Lashes) continue;
 
                     var surf = MergePrimitives(shortName, list, remap, ReadVec3Flipped, ReadVec2, ReadIndices, ReadSkinWeights, morphCount);
                     surf.MaterialGroup = "Face";
@@ -392,14 +393,16 @@ public static class VrmLoader
                             refSkinMean ??= mean;
                             FillMaskedSkinHolesAndRecolor(tex.pixels, mean, targetSkinRgb);
                             FaceFinish.MatchBody(tex.pixels, targetSkinRgb);
+                            if (MaleBody.Wanted(body)) FaceFinish.EvenSkin(tex.pixels, tex.w, tex.h, targetSkinRgb);
                             FaceFinish.CleanChin(tex.pixels, tex.w, tex.h);
+                            if (MaleBody.Wanted(body)) FaceFinish.DrawMale(surf, tex.pixels, tex.w, tex.h, targetSkinRgb, MaleBody.Drawn(targetSkinRgb));
                             surf.Alpha = "OPAQUE";
                             surf.Color = 0xffffff;
                             surf.Tint = 0xffffff;
                         }
                         else if (shortName == "face_eye_iris")
                         {
-                            FaceFinish.PaintIris(tex.pixels, tex.w, tex.h, eyeRgb, face.Eyes.Glow is { } glow ? RecipeColor.Parse(glow, eyeRgb) : null);
+                            FaceFinish.PaintIris(tex.pixels, tex.w, tex.h, eyeRgb, face.Eyes.Glow is { } glow ? RecipeColor.Parse(glow, eyeRgb) : null, Math.Clamp(face.Eyes.Depth, 0, 1));
                             surf.Color = 0xffffff;
                             surf.Tint = 0xffffff;
                         }
@@ -412,6 +415,7 @@ public static class VrmLoader
                         else if (shortName == "face_brow")
                         {
                             RecolorSolidAlphaTexture(tex.pixels, browRgb);
+                            if (MaleBody.Wanted(body)) FaceFinish.JoinBrows(tex.pixels, tex.w, tex.h);
                             surf.Color = 0xffffff;
                             surf.Tint = 0xffffff;
                         }
@@ -421,6 +425,7 @@ public static class VrmLoader
                             surf.Color = 0xffffff;
                             surf.Tint = 0xffffff;
                         }
+                        if (shortName == "face_eyeline" && face.Eyes.LineWeight < 1f) FaceFinish.ThinLidLine(tex.pixels, tex.w, tex.h, Math.Clamp(face.Eyes.LineWeight, .3f, 1f));
                         surf.Pixels = tex.pixels;
                         surf.W = tex.w;
                         surf.H = tex.h;
@@ -437,10 +442,23 @@ public static class VrmLoader
         FaceFinish.OpenMouth(rig);
 
         // Apply recipe body proportion scaling & smooth anatomical shaping BEFORE hair & garments
-        ApplyBodyProportions(rig, boneWorld, boneIndex, body);
+        bool male = MaleBody.Wanted(body);
+        ApplyBodyProportions(rig, boneWorld, boneIndex, male ? MaleBody.Neutral(body) : body);
+        if (male)
+        {
+            MaleBody.Shape(rig, boneWorld, boneIndex, body);
+            MaleBody.Paint(rig, boneWorld, boneIndex, body, MaleBody.Drawn(targetSkinRgb), !face.MaleHead);
+            RecomputeWeldedSmoothNormals(rig.Parts.Single(p => p.Name == "skin_body"));
+        }
+
+        else if (face.ChinShadow > 0)
+            MaleBody.PaintChinShadow(rig, boneWorld, boneIndex, Math.Clamp(face.ChinShadow, 0, 1), RecipeColor.Scale(RecipeColor.Lerp(targetSkinRgb, skinShadowRgb, .8f), .80f));
+        if (face.Eyes.LidShadow > 0) FaceFinish.ShadeUnderLid(rig, Math.Clamp(face.Eyes.LidShadow, 0, 1));
+        if (face.LipLine > 0) FaceFinish.DrawLips(rig, Math.Clamp(face.LipLine, 0, 1), targetSkinRgb);
+        if (face.SoftEars > 0 && rig.Parts.Find(p => p.Name == "face_skin") is { } eared) FaceFinish.SoftenEars(eared, Math.Clamp(face.SoftEars, 0, 1), targetSkinRgb);
 
         // Stamp subtle warm cleavage/underbust shading on curvy skin_body (keeps fair skin r>=165!)
-        if ((body.Bust >= 1.25f || body.Cleavage >= 0.25f) && rig.Parts.Find(p => p.Name == "skin_body") is { } shadedBody && shadedBody.Pixels != null)
+        if (!male && (body.Bust >= 1.25f || body.Cleavage >= 0.25f) && rig.Parts.Find(p => p.Name == "skin_body") is { } shadedBody && shadedBody.Pixels != null)
             PaintAnatomicalBustShading(shadedBody, boneWorld, boneIndex, body, targetSkinRgb, skinShadowRgb);
 
         // Stamp optional crisp deltoid arm decal (e.g. "07" on Nyx's left upper arm)
@@ -660,7 +678,7 @@ public static class VrmLoader
         }
     }
 
-    static void CleanBodySkinTexture(int[] pixels, (float r, float g, float b) refMean, int targetRgb)
+    static void CleanBodySkinTexture(int[] pixels, (float r, float g, float b) refMean, int targetRgb, bool exact = false)
     {
         // VRoid Base_Female's Body_00_SKIN texture has painted-on pale-blue camisole straps, white underwear,
         // dark knee-high socks, and alpha-cutout holes. Compute the EXACT matched skin tone post-(kr,kg,kb)
@@ -695,6 +713,13 @@ public static class VrmLoader
         int matchedR = (int)MathF.Round(Math.Clamp(baseR * kr, 0f, 255f));
         int matchedG = (int)MathF.Round(Math.Clamp(baseG * kg, 0f, 255f));
         int matchedB = (int)MathF.Round(Math.Clamp(baseB * kb, 0f, 255f));
+        if (exact)
+        {
+            // The face is evened to exactly the asked colour (FaceFinish.EvenSkin). Start the body from the
+            // same flat colour, so neither the neck nor the old clothing patches show a step.
+            Array.Fill(pixels, RecipeColor.Pack(tr, tg, tb, 255));
+            return;
+        }
         int seamlessSkin = RecipeColor.Pack(matchedR, matchedG, matchedB, 255);
 
         for (int i = 0; i < pixels.Length; i++)
@@ -889,6 +914,7 @@ public static class VrmLoader
         float calvesAmt = Math.Clamp(spec.Calves, 0.80f, 1.20f) - 1f;
         float glutesAmt = Math.Clamp(spec.Glutes, 0.80f, 1.55f) - 1f;
         float legThick = Math.Clamp(spec.LegThickness, 0.85f, 1.20f);
+        float curves = Math.Clamp(spec.Curves, 0f, 1f);
 
         float hipY = boneWorld[bIdx["hips"]].Y;
         float footY = 0f;
@@ -1143,9 +1169,9 @@ public static class VrmLoader
                 // C) Wide Curved Hourglass Hips (silky-smooth asymmetric vertical blend flowing straight into plush upper thighs!)
                 if (sw > 0.01f && Math.Abs(hipsAmt) > 1e-4f)
                 {
-                    float hipCentre = lowY - (spineY - lowY) * 0.42f;
-                    float hipReachUp = Math.Max(0.11f, (spineY - lowY) * 2.35f);
-                    float hipReachDn = Math.Max(0.18f, (lowY - lKnee.Y) * 0.56f);
+                    float hipCentre = lowY - (spineY - lowY) * (0.42f - 0.34f * curves);
+                    float hipReachUp = Math.Max(0.11f, (spineY - lowY) * 2.35f) * (1f + 0.25f * curves);
+                    float hipReachDn = Math.Max(0.18f, (lowY - lKnee.Y) * 0.56f) * (1f + 0.45f * curves);
                     float dy = v.Y - hipCentre;
                     float near = 1f - MathF.Abs(dy) / (dy >= 0f ? hipReachUp : hipReachDn);
                     if (near > 0f)
@@ -1224,9 +1250,40 @@ public static class VrmLoader
                 ShapeCalf(bodyPart, lKnee, lAnkle, bIdx["leftLowerLeg"], calvesAmt);
                 ShapeCalf(bodyPart, rKnee, rAnkle, bIdx["rightLowerLeg"], calvesAmt);
             }
+            if (curves > 0f)
+            {
+                ShapeLeg(bodyPart, lHip, lKnee, lAnkle, lLegSet, curves);
+                ShapeLeg(bodyPart, rHip, rKnee, rAnkle, rLegSet, curves);
+            }
             ShapeArm(bodyPart, boneWorld, bIdx["leftUpperArm"], bIdx["leftLowerArm"], bIdx["leftHand"]);
             ShapeArm(bodyPart, boneWorld, bIdx["rightUpperArm"], bIdx["rightLowerArm"], bIdx["rightHand"]);
             RecomputeWeldedSmoothNormals(bodyPart);
+        }
+    }
+
+    /// <summary>Gives a straight leg its rhythm: a slim knee, a calf that is full high at the back, and a fine ankle.</summary>
+    static void ShapeLeg(Surface skin, V hip, V knee, V ankle, HashSet<int> leg, float amount)
+    {
+        static float Bell(float x) => MathF.Exp(-x * x);
+        float span = knee.Y - ankle.Y, thigh = hip.Y - knee.Y, side = MathF.Sign(knee.X);
+        if (span < 1e-4f || thigh < 1e-4f) return;
+        for (int i = 0; i < skin.Vertices.Length; i++)
+        {
+            V p = skin.Vertices[i];
+            // Down from the knee in shin lengths; above it the thigh, below 0.
+            float t = (knee.Y - p.Y) / span;
+            if (p.X * side <= 0 || t < -.75f || t > 1.02f) continue;
+            float w = WeightInSet(skin, i, leg) * amount * SmoothStep(-.75f, -.45f, t) * SmoothStep(1.02f, .92f, t);
+            if (w <= 0f) continue;
+            V axis = t < 0 ? V.Lerp(knee, hip, Math.Clamp(-t * span / thigh, 0f, 1f)) : V.Lerp(knee, ankle, t);
+            float outX = (p.X - axis.X) * side, outZ = p.Z - axis.Z;
+            float outer = SmoothStep(-.02f, .02f, outX), back = SmoothStep(.015f, -.025f, outZ);
+            float slim = -.085f * Bell((t - .02f) / .17f) - .13f * Bell((t - .84f) / .20f);
+            // The outer calf peaks higher than the inner one, which gives the shin its slant.
+            float calf = float.Lerp(.115f * Bell((t - .37f) / .16f), .10f * Bell((t - .30f) / .16f), outer);
+            float wide = slim + calf, deep = slim * .8f + .10f * Bell((t - .32f) / .17f) * back + .055f * Bell((t + .03f) / .10f) * (1f - back) * Bell(outX / .03f);
+            float x = axis.X + (p.X - axis.X) * (1f + wide * w);
+            skin.Vertices[i] = p with { X = side * MathF.Max(MathF.Min(.005f, p.X * side), x * side), Z = axis.Z + outZ * (1f + deep * w) };
         }
     }
 

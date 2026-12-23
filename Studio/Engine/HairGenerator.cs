@@ -8,6 +8,8 @@ public static class HairGenerator
     public static void Generate(Rig rig, CharacterRecipe recipe, BodyMetrics m)
     {
         var spec = recipe.Hair ?? new HairSpec();
+        // A bare head, for looking at a body on its own.
+        if (spec.Style.Equals("none", StringComparison.OrdinalIgnoreCase)) return;
         var rng = new Random(spec.Seed);
         int headBone = m.BoneIdx("head");
 

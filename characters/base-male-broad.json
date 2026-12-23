@@ -1,0 +1,73 @@
+{
+  "name": "Male base, broad",
+  "body": {
+    "form": "male",
+    "build": 1,
+    "muscle": 0.9,
+    "height": 1.92,
+    "head": 0.9,
+    "legLength": 1.1,
+    "skinShadow": "#FFE0CC",
+    "skin": "#FFDCCF"
+  },
+  "face": {
+    "own": {
+      "faceLength": 1,
+      "jawWidth": 0.6,
+      "chinLength": 0.8,
+      "chinDepth": 1,
+      "chinRoundness": 0.9,
+      "eyeOpening": -0.55,
+      "eyeSize": -0.45,
+      "eyeLength": -0.3,
+      "eyeTilt": -0.35,
+      "lowerLid": -0.05,
+      "cheeks": -0.4,
+      "noseDepth": 0.9,
+      "noseBridge": 1,
+      "noseWidth": 1,
+      "noseHeight": -1,
+      "lipFullness": 0.2,
+      "mouthWidth": 0.8,
+      "mouthHeight": 0,
+      "browThickness": 1,
+      "browTilt": 0.55,
+      "browArch": -1,
+      "browHeight": -1
+    },
+    "smile": 0.05,
+    "eyes": {
+      "lashes": false,
+      "irisSize": 0.86,
+      "color": "#B0743A",
+      "lineWeight": 0.65,
+      "depth": 0.35
+    },
+    "browColor": "#3A302C",
+    "eyelineColor": "#2A2220",
+    "head": {
+      "eyeSpacing": -0.55,
+      "eyeHeight": 0.2,
+      "skullWidth": -0.95,
+      "skullHeight": -0.8,
+      "cheekbones": 0.45,
+      "cheekboneHeight": -0.1,
+      "jawCorner": 0.35,
+      "chinWidth": 0.85,
+      "earSize": -0.3,
+      "browRidge": -0.75,
+      "profile": 1,
+      "jawAngle": 1
+    }
+  },
+  "hair": {
+    "style": "none"
+  },
+  "outfit": {
+    "bottom": {
+      "type": "shorts",
+      "color": "#5A5F6B",
+      "length": 0.3
+    }
+  }
+}

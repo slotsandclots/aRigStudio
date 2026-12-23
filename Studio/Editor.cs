@@ -45,6 +45,7 @@ public partial class Editor : Window
         B(Library, "Vesper    /    Showcase", () => LoadRecipeCharacter("vesper"));
         B(Library, "Nyx    /    Showcase", () => LoadRecipeCharacter("nyx"));
         B(Library, "Lyra    /    Showcase", () => LoadRecipeCharacter("lyra"));
+        B(Library, "Male base    /    Plain body", () => LoadRecipeCharacter("base-male-average"));
         foreach (string name in Scene.Starters) B(Library, name + "    /    Character", () => New(name));
         B(Library, "Empty studio", () => New("Empty"));
         B(Library, "Add island", ShowIslandDialog, false, "Add an editable island to the current scene.");
