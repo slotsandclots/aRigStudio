@@ -78,8 +78,8 @@ static partial class MaleHead
             d += Brow * Bell((y - .555f + .05f * a) / .034f) * Smooth(.26f, .16f, a);
             d -= .024f * Bell((a - .110f) / .080f) * Bell((y - .475f) / .050f) + .016f * Bell((a - .235f) / .045f) * Bell((y - .480f) / .050f);
             // The lips curve back towards their corners, so the mouth can be read from the side.
-            if (!plainLips) d -= .024f * Smooth(.015f, MouthHalf + .020f, a) * Bell((y - MouthY) / .055f) * Smooth(.26f, .14f, a);
-            d += Cheek * Bell((a - .205f) / .070f) * Bell((y - .365f) / .065f) - .010f * Bell((a - .165f) / .050f) * Bell((y - .185f) / .050f);
+            if (!plainLips) d -= .017f * Smooth(.015f, MouthHalf + .020f, a) * Bell((y - MouthY) / .055f) * Smooth(.26f, .14f, a);
+            d += Cheek * Bell((a - .205f) / .070f) * Bell((y - .375f) / .070f) - .010f * Bell((a - .165f) / .050f) * Bell((y - .185f) / .050f);
             d += Bell(a / .060f) * (.010f * Bell((y - MouthY - .015f) / .014f) + .009f * Bell((y - MouthY + .017f) / .014f) - .003f * Bell((y - MouthY) / .006f));
             d -= .004f * Bell(a / .075f) * Bell((y - MouthY + .058f) / .018f);
             return d;
@@ -133,7 +133,7 @@ static partial class MaleHead
             Vector3 n = Vector3.Lerp(Vector3.Lerp(exact, plain, side), front, nose * .92f);
             // The shadow under the jaw thins to a point below the ear instead of running on behind it.
             float corner = Smooth(.24f, -.06f, p.Z) * Smooth(-.22f, -.09f, p.Z) * Smooth(.12f, .18f, a) * Smooth(-.012f, .016f, NeckAt(p) - HeadAt(p)) * Smooth(.36f, .26f, p.Y);
-            return Vector3.Normalize(n + new Vector3(0, .34f * corner, 0));
+            return Vector3.Normalize(n + new Vector3(0, .34f * corner * (1 + .8f * Smooth(.02f, -.05f, p.Z)), 0));
         }
 
         public Vector3 Facing(Vector3 p, float e = .008f)
@@ -567,7 +567,7 @@ static partial class MaleHead
             float t = (x - inner.X) / (far.X - inner.X);
             return new(x, y, float.Lerp(inner.Z, far.Z, t) - .012f + .020f * (1 - MathF.Pow(2 * t - 1, 2)) + lift);
         }
-        void Plate(string name, int color, MaterialStyle style, Vector2 middle, Func<float, Vector2> rim, float lift, int[]? pixels, string alpha, Func<Pose, float>? size = null, Func<Pose, float>? away = null)
+        void Plate(string name, int color, MaterialStyle style, Vector2 middle, Func<float, Vector2> rim, float lift, int[]? pixels, string alpha, Func<Pose, float>? size = null, Func<Pose, float, float>? away = null)
         {
             const int around = 40, rings = 5;
             var points = new List<Vector3>(); var normals = new List<Vector3>(); var ids = new List<int>(); var uv = new List<Vector2>();
@@ -590,7 +590,7 @@ static partial class MaleHead
             var s0 = make(name, points, normals, ids.ToArray(), color, style, uv.ToArray(), size == null ? null : pose => points.Select(p =>
             {
                 float side = p.X < 0 ? -1 : 1, k = size(pose); Vector2 q = middle + (new Vector2(p.X * side, p.Y) - middle) * k;
-                return OnEye(q.X, q.Y, lift - away!(pose)) * new Vector3(side, 1, 1);
+                return OnEye(q.X, q.Y, lift - away!(pose, side)) * new Vector3(side, 1, 1);
             }).ToArray());
             if (pixels != null) { s0.Pixels = pixels; s0.W = 1024; s0.H = 512; }
             s0.Alpha = alpha;
@@ -601,13 +601,15 @@ static partial class MaleHead
             return form.Eye + (q - form.Eye) * grow;
         }
         Plate("face_eye_white", 0xF4F1F2, plain, form.Eye, a => Rim(a, 1.16f), -.021f, null, "OPAQUE");
+        // A closed lid lies close over the eye, so what is drawn on it draws back.
+        float Behind(Pose p, float side) => .012f * form.Shut(side * form.Eye.X, p);
         Vector2 look = form.Eye + new Vector2(-.002f, .005f); float wide = (form.LidUp * .62f + .0145f) * face.Eyes.IrisSize / .92f, high = wide * 1.14f;
         var iris = new int[1024 * 512]; Array.Fill(iris, unchecked((int)0xFFFFFFFF));
         FaceFinish.PaintIris(iris, 1024, 512, eye, face.Eyes.Glow is { } glow ? RecipeColor.Parse(glow, eye) : null, Math.Clamp(face.Eyes.Depth, 0, 1));
-        Plate("face_eye_iris", 0xffffff, new() { Roughness = .14f, Specular = .4f, Rim = .05f, Emissive = .12f, Outline = false, ReceiveShadow = false }, look, a => look + new Vector2(MathF.Cos(a) * wide, MathF.Sin(a) * high), .0022f, iris, "OPAQUE", p => 1 - p.Pinpoint, p => .02f * p.HideIris);
+        Plate("face_eye_iris", 0xffffff, new() { Roughness = .14f, Specular = .4f, Rim = .05f, Emissive = .12f, Outline = false, ReceiveShadow = false }, look, a => look + new Vector2(MathF.Cos(a) * wide, MathF.Sin(a) * high), .0022f, iris, "OPAQUE", p => 1 - p.Pinpoint, (p, side) => .02f * p.HideIris + Behind(p, side));
         var light = new int[1024 * 512];
         FaceFinish.PaintHighlight(light, 1024, 512, RecipeColor.Parse(face.Eyes.Highlight, 0xffffff));
-        Plate("face_eye_highlight", 0xffffff, new() { Roughness = .1f, Specular = .4f, Rim = 0, Emissive = .65f, Outline = false, ReceiveShadow = false }, look, a => look + new Vector2(MathF.Cos(a) * wide, MathF.Sin(a) * high), .0060f, light, "BLEND", p => 1 - p.Pinpoint, p => .02f * MathF.Max(p.HideIris, p.HideLight));
+        Plate("face_eye_highlight", 0xffffff, new() { Roughness = .1f, Specular = .4f, Rim = 0, Emissive = .65f, Outline = false, ReceiveShadow = false }, look, a => look + new Vector2(MathF.Cos(a) * wide, MathF.Sin(a) * high), .0060f, light, "BLEND", p => 1 - p.Pinpoint, (p, side) => .02f * MathF.Max(p.HideIris, p.HideLight) + Behind(p, side));
         // The shadow of the upper lid on the eye.
         {
             var points = new List<Vector3>(); var normals = new List<Vector3>(); var ids = new List<int>();
@@ -630,7 +632,7 @@ static partial class MaleHead
         {
             float u = t * 1.13f, shut = form.Shut(side * form.Eye.X, pose); Vector2 low = form.Lid(MathF.Min(u, 1), true); low.Y += form.Lids(side * low.X, pose).Up;
             if (u > 1) low += new Vector2((u - 1) * .125f, (u - 1) * .045f);
-            float thick = (.0065f + .0138f * Smooth(0, .75f, u)) * (1 - Smooth(.90f, 1.13f, u) * .97f) * (1 + shut * (.06f - .50f * Smooth(.68f, 1.05f, u)));
+            float thick = (.0065f + .0138f * Smooth(0, .75f, u)) * (1 - Smooth(.90f, 1.13f, u) * .97f) * (1 + shut * (.06f - .50f * Smooth(.68f, 1.05f, u) - .80f * Smooth(.30f, 0, u)));
             return (low - new Vector2(0, .0015f), low + new Vector2(.15f * thick * (u - .4f), thick));
         }
         Stroke("face_eyeline", line, ink, 32, t => Lashes(t, new(), 1), .0035f, redrawn: Lashes);

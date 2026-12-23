@@ -44,7 +44,7 @@ static partial class MaleHead
     {
         ["Up"] = new() { Corner = .016f, Wide = .12f, Cheeks = .5f },
         ["Down"] = new() { Corner = -.015f, Wide = -.04f, Lower = .003f },
-        ["Angry"] = new() { Corner = -.012f, Wide = .26f, Jaw = .050f, Upper = .008f, Lower = -.006f, Square = 1 },
+        ["Angry"] = new() { Clench = 1.5f, NoTeeth = .25f, Corner = -.017f, Wide = .22f, Jaw = .050f, Upper = .008f, Lower = -.006f, Square = 1 },
         ["Neutral"] = new() { Wide = -.08f, Forward = -.003f },
         ["Fun"] = new() { Corner = .020f, Wide = .24f, Cheeks = .7f },
         ["Joy"] = new() { Corner = .020f, Wide = .40f, Jaw = .190f, Upper = .012f, Square = .8f, Cheeks = 1 },
@@ -322,7 +322,7 @@ static partial class MaleHead
                 for (int r = 0; r <= 2; r++) for (int i = 0; i <= across; i++)
                 {
                     float u = 2f * i / across - 1, x = u * form.MouthHalf * .98f * wide, y0 = form.MouthY + (upper ? .030f - .0215f * r : -.030f + .0145f * (2 - r));
-                    Vector3 lips = form.OnFace(x, form.MouthY); var p = new Vector3(x, y0 + pose.Corner * .9f * u * u * (upper ? 1 : .5f) + (upper ? .5f * r : -.5f * (2 - r)) * (upper ? .0125f : .006f) * MathF.Pow(u, 8), lips.Z - (upper ? .010f : .014f) * (1 - .6f * u * u));
+                    Vector3 lips = form.OnFace(x, form.MouthY); var p = new Vector3(x, y0 + pose.Corner * .9f * u * u * (upper ? 1 : .5f) + (upper ? .5f * r : -.5f * (2 - r)) * (upper ? .0125f : .006f) * MathF.Pow(u, 8), lips.Z - (upper ? .020f : .023f) * (1 - .8f * u * u));
                     p.Y += upper ? .022f * pose.NoTeeth : .007f * pose.Clench - .012f * MathF.Max(pose.NoTeeth, Smooth(.05f, .11f, pose.Jaw));
                     // Never in front of the face, wherever the lips have gone.
                     p.Z = MathF.Min(p.Z, form.OnFace(p.X, p.Y).Z - .008f);

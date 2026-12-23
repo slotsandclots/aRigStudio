@@ -109,6 +109,8 @@ public class MaleExpressionTests
             float ahead = Ahead(Shaped(rig, "face_skin", shapes), skin.Indices, teeth.Select(i => at[i]));
             Assert.True(ahead < 0, $"{string.Join("+", shapes)}: teeth {ahead * 1000:0.00} mm in front of the skin");
         }
+        foreach (string shape in new[] { "EYE_Close", "EYE_Joy" }) foreach (string part in new[] { "face_eye_iris", "face_eye_highlight" })
+            Assert.True(Ahead(Shaped(rig, "face_skin", shape), skin.Indices, Shaped(rig, part, shape)) < 0, $"{part} shows through a closed lid in {shape}");
         foreach (string[] shapes in new string[][] { [], ["EYE_Close"], ["ALL_Joy"], ["ALL_Joy", "EYE_Close"], ["ALL_Angry"], ["ALL_Sorrow"], ["ALL_Surprised"] })
         {
             var at = Shaped(rig, "face_brow", shapes); var under = Shaped(rig, "face_skin", shapes);
