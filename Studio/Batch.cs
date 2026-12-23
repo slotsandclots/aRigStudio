@@ -527,7 +527,8 @@ public sealed partial class Session
                 Rig.Update(Scene);
                 Scene.Write(PathOf(rest), Export.Glb(Scene, Rig, profile, groupMaterials: Rig.Procedural && profile.MergeMaterials));
                 Rig.Update(Scene);
-                Say("Exported " + rest + " for " + profile.Label);
+                string? kit = AnimeLook.WriteKit(PathOf(rest), profile, Rig);
+                Say("Exported " + rest + " for " + profile.Label + (kit == null ? "" : ", with the anime shading kit in \"" + Path.GetFileName(kit) + "\""));
                 break;
             case "sheet":
                 Count(1, 99, "sheet my-character.png");
