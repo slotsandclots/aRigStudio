@@ -20,8 +20,8 @@
     "sssColor": "#E86C58"
   },
   "face": {
-    "femaleHead": true,
     "own": { "eyeOpening": 0.65, "eyeTilt": -0.15, "chinRoundness": 0.35, "cheeks": 0.35 },
+    "tidyFolds": true,
     "smile": 0.6,
     "eyes": {
       "color": "#E6A835"

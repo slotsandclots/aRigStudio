@@ -39,6 +39,7 @@ public static class CharacterBuilder
         // Hair, clothes and accessories are measured on the skin as it is, so they stay exactly the same.
         if (recipe.Face.SmoothOutline && !MaleBody.Wanted(recipe.Body)) SkinRefine.Apply(rig, rig.Rest["neck"].Y - .01f, faceOnly: true);
 
+        if (recipe.Face.TidyFolds) FemaleHead.Tidy(rig);
         PopulateColliders(rig, metrics);
         rig.Procedural = true;
         rig.InitProceduralShares();

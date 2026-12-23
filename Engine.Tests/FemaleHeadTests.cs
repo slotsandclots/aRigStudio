@@ -5,7 +5,7 @@ public class FemaleHeadTests
     static CharacterRecipe Recipe(bool on)
     {
         var recipe = CharacterRecipe.Load(CharacterRecipe.FindPath("celeste-next"));
-        recipe.Face.FemaleHead = on;
+        recipe.Face.FemaleHead = on; recipe.Face.TidyFolds = false;
         return recipe;
     }
     static Surface Part(Rig rig, string name) => rig.Parts.Single(p => p.Name == name);
@@ -61,6 +61,28 @@ public class FemaleHeadTests
         bool Lips(V v) => MathF.Abs(v.X) < .003f;
         Assert.True(Height("face_eye_white", "EYE_Close", Middle) < .3f * Height("face_eye_white", null, Middle));
         Assert.True(Height("face_mouth", "MTH_A", Lips) > Height("face_mouth", null, Lips) + .008f);
+    }
+
+    [Fact]
+    public void TidyingKeepsTheFaceItself()
+    {
+        var recipe = Recipe(false);
+        var before = CharacterBuilder.Build(recipe);
+        recipe.Face.TidyFolds = true;
+        var after = CharacterBuilder.Build(recipe);
+        foreach (var part in before.Parts.Where(p => p.Name.StartsWith("face_")))
+        {
+            var same = Part(after, part.Name);
+            Assert.Equal(part.Pixels, same.Pixels);
+            foreach (int i in part.Indices.Distinct())
+            {
+                Assert.Equal(part.Vertices[i], same.Vertices[i]);
+                for (int m = 0; m < part.Morphs.Length; m++)
+                    Assert.True(part.Morphs[m][i] == same.Morphs[m][i] || part.Name == "face_mouth" && FaceFinish.IsLowerTooth(part, i), part.Name);
+            }
+        }
+        Assert.True(Part(after, "face_skin").Style!.QuietFolds);
+        Assert.Equal(Scene.FinishFormat, Scene.Read(new Scene { Model = "Empty", Recipe = "study", Design = new CharacterRecipe { Face = new() { TidyFolds = true } } }.Pack()).Format);
     }
 
     [Fact]

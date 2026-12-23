@@ -384,6 +384,21 @@ static class FemaleHead
         return Png.Write(mask, size, size);
     }
 
+    /// <summary>Mends two faults of the first face without changing how it looks: see <see cref="FaceSpec.TidyFolds"/>.</summary>
+    internal static void Tidy(Rig rig)
+    {
+        if (rig.Parts.Find(p => p.Name == "face_skin") is { Style: { } style }) style.QuietFolds = true;
+        if (rig.Parts.Find(p => p.Name == "face_mouth") is not { } mouth) return;
+        // Wide vowels drop the lower teeth, and with a mood on top they come out through the chin. Hold them up and back, where
+        // they stay out of sight. The moods are left alone: there the teeth would show in the smile.
+        foreach (int m in new[] { "MTH_A", "MTH_O" }.Select(n => Array.IndexOf(rig.Expressions, n)).Where(m => m >= 0))
+            foreach (int i in mouth.Indices.Distinct().Where(i => FaceFinish.IsLowerTooth(mouth, i)))
+            {
+                float far = MathF.Max(0, -mouth.Morphs[m][i].Y - .003f);
+                mouth.Morphs[m][i] += new V(-MathF.Sign(mouth.Vertices[i].X) * .15f, .35f, -.6f) * far;
+            }
+    }
+
     static (int, int) Cell(V p) => ((int)MathF.Floor(p.X / 9), (int)MathF.Floor(p.Y / 9));
 
     static List<V> FreeEdge(Surface s)
@@ -569,7 +584,7 @@ static class FemaleHead
             return Over(c, ink, .92f * Smooth(.92f, .74f, MathF.Abs(p.X) / half) * seamLine[new(p.X, y), .16f]);
         }, ears.Contains);
 
-        if (skin.Style != null) skin.Style.QuietFolds = true;
+        if (skin.Style != null) skin.Style.QuietFolds = skin.Style.LargeIris = true;
 
         // The lid line: thin at the nose, full over the outer half, and drawn out into a wing.
         var lids = eyes.Select(e =>

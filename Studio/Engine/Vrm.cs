@@ -105,7 +105,7 @@ public static partial class Export
                     otherPermissionUrl = "", licenseName = "Redistribution_Prohibited", otherLicenseUrl = ""
                 }),
                 ["humanoid"] = VrmHumanoid(rig, Node),
-                ["firstPerson"] = VrmLook(meshes.Count, Node("head"), rig.Parts.Any(p => p.Name == "face_skin" && p.Style?.QuietFolds == true)),
+                ["firstPerson"] = VrmLook(meshes.Count, Node("head"), rig.Parts.Any(p => p.Name == "face_skin" && p.Style?.LargeIris == true)),
                 ["blendShapeMaster"] = new JsonObject { ["blendShapeGroups"] = VrmClips(names, face) },
                 ["secondaryAnimation"] = VrmSprings(s, rig, Node),
                 ["materialProperties"] = VrmMaterials(g, rig, thin)
