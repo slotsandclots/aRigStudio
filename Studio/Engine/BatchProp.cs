@@ -5,7 +5,8 @@ namespace Studio;
 
 // "build-prop motel-ice-machine" builds a prop recipe in Blender and saves its GLB and turnaround
 // sheet next to the instructions. "with width=0.6 drawers=3" changes the recipe's settings, and
-// "prop-settings" lists the recipes or one recipe's settings. The scene being edited is left alone.
+// "prop-settings" lists the recipes or one recipe's settings. "for unreal" adds collision to the GLB.
+// The scene being edited is left alone.
 public sealed partial class Session
 {
     partial void RunPropCommand(string[] w, string rest, ref bool handled)
@@ -19,29 +20,8 @@ public sealed partial class Session
         if (!Same(w[0], "build-prop")) return;
         handled = true;
         if (w.Length < 2) throw Problem("Write it like this: build-prop motel-ice-machine   (or: build-prop motel-ice-machine as lobby-ice)");
-        // "with" only starts the settings when a name=value follows it, since a file name may hold the word too.
-        string changes = "";
-        int with = Array.FindIndex(w, 1, word => Same(word, "with"));
-        while (with > 0 && !(with + 1 < w.Length && w[with + 1].Contains('=') || with + 2 < w.Length && w[with + 2].StartsWith('=')))
-            with = with + 1 < w.Length ? Array.FindIndex(w, with + 1, word => Same(word, "with")) : -1;
-        if (with > 0)
-        {
-            if (with == 1) throw Problem("Name the prop first, like this: build-prop bedside-table with width=0.6");
-            int end = Array.FindIndex(w, with + 1, word => Same(word, "as"));
-            if (end < 0) end = w.Length;
-            changes = string.Join(' ', w[(with + 1)..end]);
-            w = [.. w[..with], .. w[end..]];
-            rest = string.Join(' ', w.Skip(1));
-        }
-        else if (Same(w[^1], "with")) throw Problem("Say what to change after \"with\", like this: build-prop bedside-table with width=0.6");
-        string name = rest, output;
-        int split = Array.FindLastIndex(w, word => Same(word, "as"));
-        if (split > 1 && split < w.Length - 1)
-        {
-            name = string.Join(' ', w[1..split]);
-            output = string.Join(' ', w[(split + 1)..]);
-        }
-        else output = Path.GetFileNameWithoutExtension(name.Trim('"'));
+        w = TakeUnreal(w, name => FoundProp(name, Folder), out bool unreal);
+        var (name, changes, output) = ReadBuild(w, "build-prop bedside-table with width=0.6");
         if (output.EndsWith(".glb", StringComparison.OrdinalIgnoreCase)) output = output[..^4];
 
         string recipe = PropRecipe.FindPath(name, Folder);
@@ -52,21 +32,72 @@ public sealed partial class Session
         PropSettings.Resolve(plan.Recipe, values);
         string blender = BlenderBridge.Find() ?? throw Problem(BlenderBridge.Missing);
         string glb = output + ".glb", sheet = output + "-sheet.png";
-        var made = PropBuilder.Build(recipe, PathOf(glb), PathOf(sheet), blender, Folder, settings: values);
+        var made = PropBuilder.Build(recipe, PathOf(glb), PathOf(sheet), blender, Folder, settings: values, collision: unreal);
         string size = string.Join(" x ", made.Size.Select(s => s.ToString("0.##", CultureInfo.InvariantCulture)));
         string changed = asked.Count == 0 ? "" : " with " + string.Join(", ", asked.Select(a => $"{a.Key} {PropSettings.Named(plan.Settings, a.Key).Show(a.Value)}"));
         Say($"Built \"{made.Name}\"{changed} in Blender {made.Blender}: {made.Points.ToString("N0", CultureInfo.InvariantCulture)} points, {made.Triangles.ToString("N0", CultureInfo.InvariantCulture)} triangles, " +
-            $"{size} m (wide x tall x deep), {made.Materials.Length} materials. Saved {glb} and its turnaround sheet {sheet}.");
+            $"{size} m (wide x tall x deep), {made.Materials.Length} materials{(unreal ? ", with collision for Unreal" : "")}. Saved {glb} and its turnaround sheet {sheet}.");
+    }
+
+    static bool FoundProp(string name, string folder)
+    {
+        try { PropRecipe.FindPath(name, folder); return true; }
+        catch (FileNotFoundException) { return false; }
+    }
+
+    // Takes "for unreal" out of a build instruction. It counts at the end or right before "as" or
+    // "with", and not when a recipe is really called that, since a file name may hold the words too.
+    internal static string[] TakeUnreal(string[] w, Func<string, bool> exists, out bool unreal)
+    {
+        static bool Is(string word, string wanted) => word.Equals(wanted, StringComparison.OrdinalIgnoreCase);
+        unreal = false;
+        for (int i = w.Length - 2; i > 1; i--)
+        {
+            if (!Is(w[i], "for") || !Is(w[i + 1], "unreal")) continue;
+            if (i + 2 < w.Length && !Is(w[i + 2], "as") && !StartsSettings(w, i + 2)) continue;
+            bool inName = !w.Take(i).Where((word, k) => k > 1 && (Is(word, "as") || StartsSettings(w, k))).Any();
+            if (inName && exists(string.Join(' ', w[1..(i + 2)]))) continue;
+            unreal = true;
+            return [.. w[..i], .. w[(i + 2)..]];
+        }
+        return w;
+    }
+
+    // "with" only starts the settings when a name=value follows it, since a file name may hold the word too.
+    static bool StartsSettings(string[] w, int i) => Same(w[i], "with") &&
+        (i + 1 < w.Length && w[i + 1].Contains('=') || i + 2 < w.Length && w[i + 2].StartsWith('='));
+
+    // "NAME with a=1 b=2 as OUTPUT", with the last two parts in either order or left out.
+    internal static (string Name, string Changes, string Output) ReadBuild(string[] w, string example)
+    {
+        string changes = "";
+        int with = Array.FindIndex(w, 1, word => Same(word, "with"));
+        while (with > 0 && !StartsSettings(w, with))
+            with = with + 1 < w.Length ? Array.FindIndex(w, with + 1, word => Same(word, "with")) : -1;
+        if (with > 0)
+        {
+            if (with == 1) throw Problem($"Name the {(Same(w[0], "build-place") ? "place" : "prop")} first, like this: {example}");
+            int end = Array.FindIndex(w, with + 1, word => Same(word, "as"));
+            if (end < 0) end = w.Length;
+            changes = string.Join(' ', w[(with + 1)..end]);
+            w = [.. w[..with], .. w[end..]];
+        }
+        else if (Same(w[^1], "with")) throw Problem($"Say what to change after \"with\", like this: {example}");
+        int split = Array.FindLastIndex(w, word => Same(word, "as"));
+        if (split > 1 && split < w.Length - 1)
+            return (string.Join(' ', w[1..split]), changes, string.Join(' ', w[(split + 1)..]));
+        string name = string.Join(' ', w.Skip(1));
+        return (name, changes, Path.GetFileNameWithoutExtension(name.Trim('"')));
     }
 
     // "width=1.2 size=Extra large shelves = 4": a value runs up to the next name=.
-    internal static Dictionary<string, double> ReadChanges(PropPlan plan, string text)
+    internal static Dictionary<string, double> ReadChanges(PropPlan plan, string text, string example = "build-prop bedside-table with width=0.6 drawers=3")
     {
         var asked = new Dictionary<string, double>();
         if (text.Length == 0) return asked;
         var found = Regex.Matches(text, @"([A-Za-z][\w-]*)\s*=\s*([^=]*?)(?=\s+[A-Za-z][\w-]*\s*=|$)");
         if (found.Count == 0 || found[0].Index > 0 || found.Sum(m => m.Value.Length) + found.Count - 1 != text.Length)
-            throw Problem($"Could not read \"{text}\". Write each setting as name=value, like this: build-prop bedside-table with width=0.6 drawers=3");
+            throw Problem($"Could not read \"{text}\". Write each setting as name=value, like this: {example}");
         foreach (Match m in found)
         {
             var setting = PropSettings.Named(plan.Settings, m.Groups[1].Value);
