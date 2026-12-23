@@ -148,7 +148,7 @@ public static class MotionRetarget
             if (lost.Length > 0) notes.Add($"No joint was recognised for {string.Join(" or ", lost)}, so {(lost.Length > 1 || lost[0] != "the head" ? "they follow" : "it follows")} the rest of the body. A joint names file can say which they are.");
             if (MotionNames.Chain(file, theirs).Spine.Length == 0) notes.Add("No joints were recognised for the back, so it stays straight.");
             float from = options.From, to = options.To ?? take.Seconds;
-            if (!(from >= 0) || from > 0 && from >= take.Seconds) throw new InvalidOperationException(FormattableString.Invariant($"This animation is {take.Seconds:0.##} seconds long. Start before its end."));
+            if (!(from >= 0) || from > 0 && from >= take.Seconds) throw new InvalidOperationException(FormattableString.Invariant($"\"{take.Name}\" is {take.Seconds:0.##} seconds long. Start before its end."));
             to = Math.Min(to, take.Seconds);
             if (to < from) throw new InvalidOperationException("The end has to come after the start.");
             // A length that is a hair over a whole frame, from rounding in the file, is not another frame.
@@ -332,6 +332,13 @@ public static class MotionRetarget
             // The ground under us is at our feet's own height when standing.
             float Height(float y) => ourAnkle + (y - floor - ankle) * scale;
 
+            // A foot that dips a little under the ground stays on it. One far below is on stairs or in a pit.
+            float Settled(float y)
+            {
+                float high = Height(y), under = ourAnkle * .8f - high;
+                return under <= 0 ? high : high + under * Math.Clamp(1.5f - under / (.1f * ourLeg), 0, 1);
+            }
+
             var hips = new V[count];
             for (int f = 0; f < count; f++)
             {
@@ -354,7 +361,7 @@ public static class MotionRetarget
             }
             if (options.LooseFeet) { }
             else if (PlantedPose.ScaledLegs(scene)) notes.Add("The feet were not held to the ground, because this character's thigh size is changed. " + PlantedPose.ScaleHint);
-            else HoldFeet(poses, turns, hips, theirLeg, y => Math.Max(ourAnkle * .8f, Height(y)), floor + ankle, front);
+            else HoldFeet(poses, turns, hips, theirLeg, Settled, floor + ankle, front);
             RestOnGround(poses, turns, hips, theirLeg, floor);
             if (options.InPlace)
             {
@@ -407,21 +414,23 @@ public static class MotionRetarget
         }
         // Frames an end is on the ground: low, and hardly moving. Speed is the faster of the steps
         // before and after, because a jittering point ends up where it was and looks still otherwise.
-        End Follow(Placed[][] poses, string joint, float usual, float leg)
+        End Follow(Placed[][] poses, string joint, float usual, float leg, bool[]? may = null)
         {
             const int Easing = 6;
             int count = poses.Length;
             var path = poses.Select(p => Place(p, joint)).ToArray();
             // Not every file has the ground exactly where the skeleton suggests, so believe the feet.
-            float low = path.Select(p => p.Y).Order().ElementAt(count / 20), stands = Math.Abs(low - usual) < .12f * leg ? low : usual;
+            float[] heights = [.. path.Where((_, f) => may?[f] != false).Select(p => p.Y).Order()];
+            float low = heights.Length > 0 ? heights[heights.Length / 20] : usual, stands = Math.Abs(low - usual) < .12f * leg ? low : usual;
+            bool Near(int f) => may?[f] != false && path[f].Y < stands + .06f * leg && path[f].Y > stands - .12f * leg;
             var down = new bool[count];
             for (int f = 0; f < count; f++)
             {
                 float before = f > 0 ? V.Distance(path[f], path[f - 1]) : 0, after = f + 1 < count ? V.Distance(path[f + 1], path[f]) : before;
-                down[f] = path[f].Y < stands + .06f * leg && Math.Max(f > 0 ? before : after, after) * Fps < .22f * leg;
+                down[f] = Near(f) && Math.Max(f > 0 ? before : after, after) * Fps < .22f * leg;
             }
             // A short tremble in the middle of standing does not lift the foot and put it back.
-            bool Stays(int a, int b, int near) => Enumerable.Range(a, b - a + 1).All(k => V.Distance(path[k], path[near]) < .07f * leg && path[k].Y < stands + .06f * leg);
+            bool Stays(int a, int b, int near) => Enumerable.Range(a, b - a + 1).All(k => V.Distance(path[k], path[near]) < .07f * leg && Near(k));
             int last = -1;
             for (int f = 0; f < count; f++)
             {
@@ -457,7 +466,10 @@ public static class MotionRetarget
             {
                 string upper = s + "UpperLeg", lower = s + "LowerLeg", foot = s + "Foot", toes = s + "Toes";
                 V ball = ours.ContainsKey(toes) ? ours[toes] - ours[foot] : new(0, -.7f * ours[foot].Y, .15f * ourLegs);
-                var heel = Follow(poses, foot, standing, theirLeg);
+                // On tiptoe only the ball of the foot stands, however still the heel is.
+                float Raised(int f) => Has(toes) ? (MathF.Asin(Math.Clamp(ball.Y / ball.Length(), -1, 1)) - MathF.Asin(Math.Clamp(Turned(ball, turns[f][foot]).Y / ball.Length(), -1, 1))) * (180 / MathF.PI) : 0;
+                float[] raised = [.. Enumerable.Range(0, count).Select(Raised)];
+                var heel = Follow(poses, foot, standing, theirLeg, [.. raised.Select(d => d < 20)]);
                 var tip = Has(toes) ? Follow(poses, toes, standing + Place(rest, toes).Y - Place(rest, foot).Y, theirLeg) : null;
                 var ankles = new V[count];
                 for (int f = 0; f < count; f++)
@@ -467,6 +479,7 @@ public static class MotionRetarget
                     ankles[f].Y = height(Place(poses[f], foot).Y);
                     // With both ends down the foot is flat, even if the original's skeleton says it tips a little.
                     if (tip == null || Math.Min(heel.Rests[f], tip.Rests[f]) is not (> 0 and var flat)) continue;
+                    flat *= Math.Clamp((22 - raised[f]) / 10, 0, 1);
                     V along = Turned(ball, t[foot]);
                     float forward = MathF.Sqrt(Math.Max(1e-8f, ball.LengthSquared() - ball.Y * ball.Y)), across = Flat(along).Length();
                     if (across < .3f * forward) continue;
@@ -509,7 +522,14 @@ public static class MotionRetarget
                 Hold(heel, default, ours[foot].Y);
                 Hold(tip, ball, ours[foot].Y + ball.Y);
                 var goal = goals[s] = new V[count];
-                for (int f = 0; f < count; f++) goal[f] = ankles[f] + move[f] / Math.Max(1, share[f]);
+                for (int f = 0; f < count; f++)
+                {
+                    goal[f] = ankles[f] + move[f] / Math.Max(1, share[f]);
+                    // A foot longer than the original's must not dig its toes in when it points down.
+                    float dug = ours[foot].Y + ball.Y - goal[f].Y - Turned(ball, turns[f][foot]).Y;
+                    var low = tip ?? heel;
+                    if (dug > 0) goal[f].Y += dug * Math.Clamp(1.5f + (low.Path[f].Y - low.Stands) / (.08f * theirLeg), 0, 1);
+                }
             }
 
             // How far the leg stretched before the feet were held. The hips come down so
@@ -586,7 +606,9 @@ public static class MotionRetarget
             for (int f = 0; f < count; f++)
             {
                 float high = (Place(poses[f], "hips").Y - floor) / theirLeg;
-                float near = Math.Clamp((.6f - high) / .25f, 0, 1);
+                float near = Math.Clamp((.42f - high) / .17f, 0, 1);
+                // Someone walking down stairs has low hips too, but their feet are lower still.
+                near *= Math.Clamp(1 + (Sides.Min(s => Place(poses[f], s + "Foot").Y) - floor) / (.1f * theirLeg), 0, 1);
                 // Crouching with the back upright still rests on the feet.
                 float upright = Turned(V.UnitY, Moved(poses[f], theirs["hips"])).Y;
                 float lying = Math.Max(Math.Clamp((.7f - upright) / .3f, 0, 1), Math.Clamp((.3f - high) / .1f, 0, 1));

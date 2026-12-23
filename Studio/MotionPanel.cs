@@ -20,7 +20,7 @@ public partial class Editor
         Toggle("On the spot", motionInPlace, "Take out the distance covered, so your game moves the character", () => motionInPlace = !motionInPlace);
         Toggle("Face forward", motionFaceFront, "Turn the whole movement so it starts facing the front", () => motionFaceFront = !motionFaceFront);
         Toggle("Hold feet", !motionLooseFeet, "Keep each foot still while it is on the ground", () => motionLooseFeet = !motionLooseFeet);
-        Toggle("Only a part", motionPart, "Open the file first, then say from which second to which", () => motionPart = !motionPart);
+        Toggle("Only a part", motionPart, "Open the file first, then say from which second to which", () => { motionPart = !motionPart; motionFrom = motionTo = ""; });
         if (outside is { } chosen)
         {
             var takes = chosen.File.Takes;
@@ -28,9 +28,12 @@ public partial class Editor
             Hint(takes.Count == 1 ? $"{Path.GetFileName(chosen.Path)} is {About(takes[0])} long." :
                 $"{Path.GetFileName(chosen.Path)} holds {takes.Count} animations. This one is {About(takes.First(t => t.Name == outsideTake))} long.");
             if (takes.Count > 1) Choose(takes.Select(t => t.Name), outsideTake, v => { outsideTake = v; Inspect(); });
-            var part = Row();
-            Seconds(part, "From second", motionFrom, v => motionFrom = v);
-            Seconds(part, "to", motionTo, v => motionTo = v);
+            if (motionPart)
+            {
+                var part = Row();
+                Seconds(part, "From second", motionFrom, v => motionFrom = v);
+                Seconds(part, "to", motionTo, v => motionTo = v);
+            }
             var row = Row();
             B(row, "Bring in", () => BringIn(false), true);
             if (takes.Count > 1) B(row, "Bring in all", () => BringIn(true));

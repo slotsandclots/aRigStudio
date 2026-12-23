@@ -430,6 +430,42 @@ public class MotionRetargetTests
         }
     }
 
+    [Theory, InlineData(false), InlineData(true)]
+    public void WalkingDownstairsIsNotLyingDown(bool loose)
+    {
+        var walk = MotionFile.Open(Walk);
+        var file = new MotionFile { Joints = walk.Joints, Rest = walk.Rest, SureRest = true, Takes = [walk.Takes[0] with { At = t => [.. walk.Takes[0].At(t).Select(p => p with { Place = p.Place - new V(0, 60 * t, 0) })] }] };
+        var s = Start("Mira");
+        Import(s, file, new() { LooseFeet = loose });
+        float before = 0, first = 0;
+        for (int f = 0; f <= 48; f++)
+        {
+            Seek(s, f);
+            float hips = s.Rig.World["hips"].Translation.Y;
+            if (f == 0) first = hips; else Assert.InRange(before - hips, -.02f, .07f);
+            before = hips;
+        }
+        float leg = V.Distance(s.Rig.Rest["leftUpperLeg"], s.Rig.Rest["leftLowerLeg"]) + V.Distance(s.Rig.Rest["leftLowerLeg"], s.Rig.Rest["leftFoot"]);
+        Assert.Equal(1.2f / .91f * leg, first - before, .1f);
+    }
+
+    [Theory, InlineData(25, 0), InlineData(40, 0), InlineData(25, 1), InlineData(40, 1)]
+    public void TiptoeStaysOnTheToes(float degrees, float from)
+    {
+        // The toes stay where they are while the heels come up.
+        var walk = MotionFile.Open(Walk);
+        V foot = walk.Rest[Array.FindIndex(walk.Joints, j => j.Name == "LeftToe")].Place - walk.Rest[Array.FindIndex(walk.Joints, j => j.Name == "LeftAnkle")].Place;
+        var up = Around(V.UnitX, degrees);
+        float rise = foot.Y - V.Transform(foot, up).Y;
+        var file = Standing(2, (t, joint) => t < from ? null : joint switch { "Hips" => (Quaternion.Identity, new(0, rise, 0)), "LeftAnkle" or "RightAnkle" => (up, default), _ => null });
+        var s = Start("Mira");
+        Import(s, file);
+        Seek(s, 40);
+        V ours = Way(s, "leftFoot", "leftToes"), flat = V.Normalize(s.Rig.Rest["leftToes"] - s.Rig.Rest["leftFoot"]);
+        Assert.Equal(degrees, (MathF.Asin(flat.Y) - MathF.Asin(ours.Y)) * 180 / MathF.PI, 1f);
+        Assert.Equal(s.Rig.Rest["leftToes"].Y, s.Rig.World["leftToes"].Translation.Y, .015f);
+    }
+
     [Theory, InlineData("Mira"), InlineData("base-male-broad")]
     public void SomeoneLyingDownRestsOnTheGround(string who)
     {
