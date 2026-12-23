@@ -346,7 +346,7 @@ Not to be confused with `prop cube`, which adds a simple shape to the scene for 
 | `place-settings` | Lists every place recipe in the `places` folder. Works without Blender. |
 | `place-settings motel-room` | Shows how many pieces that place uses and what can be adjusted. |
 | `build-place motel-room` | Builds the room into a folder called `motel-room` next to the instruction file: the whole place, its separate pieces, a picture sheet and a layout file. The scene being edited is not changed. |
-| `build-place motel-room with width=5 for unreal as room-12` | The same with changes, with collision and a script that puts the place in an Unreal level, in a folder called `room-12`. |
+| `build-place motel-room with width=5 for unreal as room-12` | The same with changes, with collision and a script that puts the place in an Unreal level, in a folder called `room-12`. "for unreal" is always read this way, so an output name can't end in those words. |
 
 `places/README.md` describes how to write a place. [places.txt](examples/places.txt) builds both examples.
 

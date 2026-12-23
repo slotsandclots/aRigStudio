@@ -36,7 +36,7 @@ Use the same Unreal version as the Last Stop Motel project.
 Not tried in Unreal yet. The cloud checks the script's arithmetic against a stand-in for Unreal, which can't show whether Unreal behaves as expected.
 
 1. Build `Docs/examples/places.txt`, or choose **Build a place** in the editor, and follow "In Unreal" in `places/README.md` with an empty level open.
-2. The Output Log should end with "placed 36 copies of 18 pieces from Motel room". Note any line starting with `aRigStudio:` that says collision shapes were missing.
+2. The Output Log should end with "placed 37 copies of 18 pieces from Motel room". Note any line starting with `aRigStudio:` that says collision shapes were missing.
 3. **Layout:** compare the level with the sheet, and look for walls that are turned, mirrored or out of line.
 4. **Collision:** press Play, walk through both doors, and try to walk through a wall, a window and a bedside table.
 5. In the market lane, walk up a hill. You should neither sink in nor float.

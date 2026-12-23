@@ -9,10 +9,11 @@ one from a description and change it on request.
 place-settings
 place-settings motel-room
 build-place motel-room with width=5 for unreal as room-12
+build-place my-place.json
 ```
 
 The first line lists every place, the second lists one place's settings, and the third builds it into
-a folder called `room-12` next to the instruction file:
+a folder called `room-12` next to the instruction file. A recipe of your own works by its file name:
 
 | File | What it is |
 | --- | --- |
@@ -24,7 +25,8 @@ a folder called `room-12` next to the instruction file:
 
 In the Windows editor, choose **Build a place**. It always includes the Unreal parts.
 
-Building again into the same folder replaces what the last build made and leaves other files alone.
+Building again into the same folder replaces what the last build made, as `layout.json` lists it, and
+leaves other files alone. If a file of yours has a name the build needs, it stops before changing anything.
 It needs Blender (see `Blender/README.md`); the listing does not.
 
 ## In Unreal
@@ -32,13 +34,14 @@ It needs Blender (see `Blender/README.md`); the listing does not.
 Importing the whole-place file with **Import Into Level** works, but Unreal leaves collision out there,
 so players walk through walls. Use the script instead:
 
-1. Turn on **Python Editor Script Plugin** (Edit > Plugins) once and restart Unreal.
+1. Turn on **Python Editor Script Plugin** and **Editor Scripting Utilities** (Edit > Plugins) once and restart Unreal.
 2. Open the level the place should go in.
 3. Choose **Tools > Execute Python Script** and pick `place_in_unreal.py` in the place's folder.
 
 It imports the pieces into `/Game/aRigStudio/<place>` and stands copies of them in the level, in a
 folder of the same name in the Outliner. Run it again after a rebuild: it replaces the copies it made
-before, including any you moved by hand, and touches nothing else. **This has not been run in Unreal
+before, including any you moved by hand, and touches nothing else. In a World Partition level, load the
+whole area first, since copies that aren't loaded can't be found and would be left behind. **This has not been run in Unreal
 yet**; the test steps are in `Docs/ImportTests.md`.
 
 ## The recipe
@@ -83,7 +86,12 @@ Walls are `front` (+Z), `back` (-Z), `left` (+X) and `right` (-X), as on a chara
 room's own left. `at` runs along +X on the front and back walls, and along +Z on the other two.
 
 Two rooms side by side share a wall: place the second one the first one's size plus one wall
-thickness away, and `skip` that wall in one of them. `motel-room.json` does this for its bathroom.
+thickness away, and `skip` that wall in one of them. `motel-room.json` does this for its bathroom. The
+larger or taller room should build the shared wall, or part of it stays open. If both skip it, the two
+rooms are open to each other.
+
+With `ground`, lift rooms a little so grass doesn't come through the floor: put the room's `at` at a
+height of 0.05, give the things inside it the same height, and put a `flat` area under it.
 
 ### Ground
 
@@ -99,8 +107,7 @@ thickness away, and `skip` that wall in one of them. `motel-room.json` does this
 
 `place` stands pieces exactly: `piece`, `at`, and optionally `name`, `turn` (degrees around the upright,
 or three numbers), `scale`, `repeat` (`count` and `step`), and `onGround`, which adds the height of the
-ground there. aRigStudio notes placed pieces that run into walls or each other. It compares their
-outer boxes, so a chair pushed under a table is mentioned too.
+ground there.
 
 `scatter` spreads pieces at random but the same way every time:
 
@@ -113,9 +120,22 @@ outer boxes, so a chair pushed under a table is mentioned too.
 | `scale`, `turn` | A number or a range such as `[0.8, 1.3]`; degrees, or `"any"`. |
 | `maxSlope`, `offPaths` | Steepest ground in degrees, and `true` to keep off paths. |
 
+On a slope a scattered piece sinks until none of what it stands on hangs in the air. Give wide or low
+pieces a `maxSlope` of about 20 so they don't sink far.
+
 ### Views
 
 Up to four pictures from inside: `name`, `at` (where the eye is, 1.6 m up for a person) and `look`.
+
+## What it checks for you
+
+`place-settings NAME` and `build-place` mention, without stopping:
+
+- rooms that run into each other, build the same wall twice, or leave a hole beside a skipped wall;
+- doors that are blocked, too small for most players, or have a step higher than 0.45 m;
+- pieces that float, are buried, stand on a steep slope, or run into walls or each other. It compares
+  outer boxes, so a chair pushed under a table is mentioned too;
+- paths steeper than 40 degrees.
 
 ## Limits
 
