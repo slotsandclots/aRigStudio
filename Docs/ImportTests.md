@@ -25,6 +25,17 @@ Use the same Unreal version as the Last Stop Motel project.
 7. **Animation:** open the Animation Sequence that came in with the file (`Mira_Unreal_Anim`: Unreal names it after the file, not the clip) and play it. She should wave.
 8. **Optional, Unreal 5.4 or newer:** right-click a mannequin animation, choose **Retarget Animations** and pick Mira as the target. Note whether Unreal lines the bones up by itself. Mannequin animations are not expected to play on her without this step: her bones use the mannequin's naming, but she rests in a T-pose with fewer bones.
 
+### The anime look in Unreal
+
+Exporting for Unreal also makes a folder, **aRigStudio anime look (Unreal Engine)**, beside the GLB. Its README.txt has the full steps and settings.
+
+1. Turn on the plugins **Python Editor Script Plugin** and **Editor Scripting Utilities** (once per project).
+2. Select the imported Skeletal Mesh (all of them if there are several), choose **Tools > Execute Python Script** and pick `apply_anime_look.py` from that folder.
+3. Compare her with the editor: two-tone shading on skin and cloth, the band of light on the hair, dark outlines, lashes without a pale edge. In a Post Process Volume set **Tone Curve Amount** and **Expand Gamut** to 0 first, or Unreal's own film colours get in the way.
+4. Turn the level's sun. The shading should follow it. Then set `FollowSun` to 0 in `MPC_LookSettings`: the shading should look as in the editor from every side.
+5. Run `remove_anime_look.py`. She should have her ordinary materials back.
+6. Note the Unreal version, and copy any red lines from the Output Log.
+
 ### Props in Unreal
 
 1. Drag the prop's GLB in. A prop with glass arrives as two Static Meshes, the solid part and one ending in `_glass`. Place both at the same spot.
@@ -52,23 +63,25 @@ Unity does not read GLB files by itself. Install Unity's free **glTFast** packag
 4. **Skin:** rotate `LeftUpperArm` and `LeftUpperLeg`. The body should bend with the bone.
 5. **Face shapes:** select the face mesh. The Skinned Mesh Renderer should list the face shapes under BlendShapes, and dragging one should move the face.
 6. **Materials:** there should be 8 materials, named as in the Unreal test. Check that colours and textures look right, especially the eyes, lashes and brows, and from far away as in the Unreal test.
-7. **Animation:** select `Mira_Unity.glb` in the Project window. In the Inspector set **Animation** to **Legacy** and click **Apply**. Drag her into the scene and press Play. She should wave. (With the default setting, Mecanim, the clip is imported but not hooked up to anything.)
+7. **Anime look:** exporting for Unity also makes a folder, **aRigStudio anime look (Unity)**, beside the GLB. Drag that whole folder into the Project window once, then right-click the GLB and choose **aRigStudio > Set up the anime look**. Drag the new `Mira_Unity (anime)` prefab into the scene and compare it with the editor: two-tone shading, the band of light on the hair, outlines, brows showing faintly through the fringe. Try it with the Universal Render Pipeline and, if you can, with the Built-in one. Note the Unity version and any red lines in the Console.
+8. **Animation:** select `Mira_Unity.glb` in the Project window. In the Inspector set **Animation** to **Legacy** and click **Apply**. Drag her into the scene and press Play. She should wave. (With the default setting, Mecanim, the clip is imported but not hooked up to anything.)
 
 ## Known limits and open questions
 
 - **Tried in Unreal 5.9 on Dec 21, 2026**, in an empty project with the default import settings: Mira, Celeste (a recipe character), the potion bottle and the snack machine. Size, uprightness, bone names, materials, face shapes and the wave all came through. The run found two faults, both fixed: a recipe character arrived with no face, and every character arrived as two Skeletal Meshes, body and face. Not tried: comparing her with the mannequin, turning bones by hand, and retargeting (steps 3, 4 and 8).
-- In Unreal the characters are lit like any other object. The editor's anime shading is not part of the file yet.
-- **Unity has not been tried.** Those steps come from Unity's and glTFast's documentation, not from a run.
+- **The anime look has not been tried in Unreal or Unity yet.** The shader gives the same colours as the editor on 1,128 test points, both kits compile outside the engines, and the Unity shader was drawn in a browser beside the editor's picture. What only a real run can show is whether each engine accepts the materials and the scripts.
+- **Unity has not been tried at all.** Those steps come from Unity's and glTFast's documentation, not from a run.
 - **Unreal:** the export aims at Unreal's retargeting, not at sharing the mannequin's own skeleton. Sharing it directly would need the mannequin's A-pose, bone directions and full bone set, which is a much larger change.
 - **Unity:** glTFast has no Rig tab, so a GLB cannot be set up as **Humanoid** in the Inspector. The bone names equal Unity's `HumanBodyBones` names, which leaves two ways forward: ship a small Unity editor script that builds the Humanoid Avatar from those names, or add FBX export for Unity. That is a decision for Noble.
 - A joint you add in the editor is called "Joint 1", with a space. Note whether either engine changes that name on import.
 
 ## VTuber program test
 
-Not yet run in a real VTuber program. The file has been opened in three-vrm, a browser viewer, where expressions, blinks and hair worked.
+Not yet run in a real VTuber program. The file has been opened in three-vrm, a browser viewer, where expressions, blinks and hair worked, and the colours, hair shine and shadows matched the editor closely. Avatars use MToon, the shading VTuber programs share, with textures painted by the editor's own shader.
 
 1. Open a recipe character such as Celeste, click **Export GLB** and choose **For VTuber programs** in **Save as type**.
 2. Open the `.vrm` file in VSeeFace, Warudo or VMagicMirror.
 3. She should stand facing you with her arms following the program's own idle pose.
 4. Blink, talk and smile at the camera. Her eyes and mouth should follow. With an iPhone face tracker, turn on Perfect Sync (the name varies) and try raised brows, puffed cheeks and tongue out.
 5. Nod and turn your head. Hair should swing and stay outside the body.
+6. Hold her next to the editor's picture. The band of light on the hair should slide as she turns, and black leather and gold should look as they do in the editor.

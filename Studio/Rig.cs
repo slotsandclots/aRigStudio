@@ -20,6 +20,8 @@ public sealed class Surface
     public int PositionAccessor, NormalAccessor;
     public bool Styled;
     public Vector2[] Uv = [];
+    // Only set while exporting: which row of the anime look table each point uses (AnimeLook.cs).
+    public Vector2[] LookRow = [];
     public int[] Indices = [];
     public ushort[] Bones = [];
     public float[] Weights = [];

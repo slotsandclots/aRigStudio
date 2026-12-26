@@ -188,9 +188,13 @@ public static partial class Export
         AddAnimations(g, s, clips, frames, moving, accessors, Buffer);
         // Engine exports gather the character's materials into a handful. If that cannot be done
         // the file is left as it was, and says so, which is still a complete export.
+        var animeLook = profile.MergeMaterials && rig.Base.Count > 0 ? new AnimeLook() : null;
+        animeLook?.Attach(g, bin, rig, rig.Source["meshes"]!.AsArray().Count);
         if (profile.MergeMaterials && rig.Base.Count > 0)
             (g["asset"]!["extras"] ??= new JsonObject())["materials"] =
                 MaterialMerge.Apply(g, bin, rig.Source["materials"]!.AsArray().Count, rig.Source["meshes"]!.AsArray().Count) ? "merged" : "separate";
+        animeLook?.MarkAll(g, rig);
+        animeLook?.Write(g, s.Render);
         if (profile.OneMesh) JoinFaceToBody(g, bin, ids, rig.Base.Count);
         var finalBoneNames = RenameNodesForProfile(g, nodes, rig, s, ids, profile);
         AppendSpringBoneExtras(g, s, rig, ids, finalBoneNames);
@@ -258,7 +262,7 @@ public static partial class Export
         if (animations.Count > 0) g["animations"] = animations;
     }
 
-    static byte[] BuildProceduralOrGroupedGlb(Scene original, Rig rig, ExportProfile profile, bool groupMaterials)
+    static byte[] BuildProceduralOrGroupedGlb(Scene original, Rig rig, ExportProfile profile, bool groupMaterials, AvatarPaint? avatar = null)
     {
         var s = Scene.Read(original.Pack());
         s.PrepareExport();
@@ -396,10 +400,11 @@ public static partial class Export
         };
 
         var usedExtensions = new HashSet<string>(StringComparer.Ordinal);
+        var animeLook = profile.MergeMaterials && activeParts.Count > 0 ? new AnimeLook() : null;
         if (activeParts.Count > 0)
         {
             if (groupMaterials)
-                BuildGroupedPrimitives(s, rig, activeParts, morphCount, materials, accessors, bodyPrimitives, facePrimitives, bufDel, AddPngTexture, usedExtensions);
+                BuildGroupedPrimitives(s, rig, activeParts, morphCount, materials, accessors, bodyPrimitives, facePrimitives, bufDel, AddPngTexture, usedExtensions, animeLook, avatar);
             else
                 BuildIndividualPrimitives(s, rig, activeParts, morphCount, materials, accessors, bodyPrimitives, facePrimitives, bufDel, AddPngTexture, usedExtensions);
         }
@@ -468,6 +473,9 @@ public static partial class Export
         }
         moving.AddRange(shapes);
         AddAnimations(g, s, clips, frames, moving, accessors, Buffer);
+
+        animeLook?.MarkAll(g, rig);
+        animeLook?.Write(g, s.Render);
 
         // 5. Engine profile mesh joining, bone renaming + extras.springBones metadata.
         if (profile.OneMesh) JoinFaceToBody(g, bin, ids, rig.Base.Count);
@@ -659,6 +667,8 @@ public static partial class Export
 
         if (part.Uv.Length == n)
             attrs["TEXCOORD_0"] = buf.Vec2(part.Uv, "VEC2", 5126, 34962, null, null);
+        if (part.LookRow.Length == n)
+            attrs["TEXCOORD_1"] = buf.Vec2(part.LookRow, "VEC2", 5126, 34962, null, null);
 
         if (skinned && part.Bones.Length >= n * 4 && part.Weights.Length >= n * 4)
         {
@@ -731,7 +741,9 @@ public static partial class Export
         JsonArray facePrimitives,
         BufferDelegate buf,
         Func<int[], int, int, bool, int> addPngTexture,
-        HashSet<string> usedExtensions)
+        HashSet<string> usedExtensions,
+        AnimeLook? animeLook,
+        AvatarPaint? avatar)
     {
         // Bucket surfaces by (MaterialGroup, FinishBucket) so incompatible finishes NEVER cross-contaminate:
         // Glow (emissive > 0.25) is strictly isolated (e.g. halo / eye highlights never leak onto skin or ears),
@@ -774,10 +786,19 @@ public static partial class Export
             list.Add(part);
         }
 
-        foreach (var (groupName, groupParts) in buckets)
+        // Avatars carry shine as a picture per material, so parts that shine differently part ways.
+        static bool Shines(string group) => !group.EndsWith("_Glow", StringComparison.Ordinal) && (group == "Face_Skin" || !group.StartsWith("Face", StringComparison.Ordinal));
+        // They stay as they would be together otherwise: some parts are only seen from behind, and
+        // are visible because a neighbour made the material two-sided.
+        var groups = buckets.Select(b => (Name: b.Key, Parts: b.Value, TwoSided: b.Value.Any(p => p.TwoSided)));
+        if (avatar != null)
+            groups = groups.SelectMany(g => !Shines(g.Name) || g.Name is "Skin" or "Face_Skin" || g.Parts.All(p => p.Alpha == "BLEND") ? [g]
+                : avatar.SplitByShine(g.Parts, s).Select((parts, i) => (i == 0 ? g.Name : g.Name + "_" + (i + 1), parts, g.TwoSided)));
+
+        foreach (var (groupName, groupParts, twoSided) in groups)
         {
             // Pack all surfaces in this group into a single clean texture atlas and 1 material.
-            var (atlasPixels, atlasW, atlasH, remappedUvs, hasAlpha) = PackGroupAtlas(s, groupParts);
+            var (atlasPixels, atlasW, atlasH, remappedUvs, hasAlpha) = PackGroupAtlas(s, groupParts, avatar == null ? null : avatar.Lit);
             int texIdx = addPngTexture(atlasPixels, atlasW, atlasH, true);
 
             // Derive aggregate PBR + tactile finish properties for the group material.
@@ -788,7 +809,6 @@ public static partial class Export
             // A recipe iris can specify a cutoff above 0.5. Keep the existing defaults for other groups.
             bool recipeFace = rig.Procedural && groupName == "Face";
             float cutoff = recipeFace ? 1f : 0.5f;
-            bool twoSided = false;
             bool allBlend = true;
             bool anyMask = false;
             int emissiveRgb = 0xffffff;
@@ -810,7 +830,6 @@ public static partial class Export
                 if (st.Anisotropy > anisotropy) anisotropy = st.Anisotropy;
                 if (st.HairRing > hairRing) hairRing = st.HairRing;
                 if (shadowTint == 0 && st.ShadowTint != 0) shadowTint = st.ShadowTint;
-                if (p.TwoSided) twoSided = true;
                 if (p.Alpha != "BLEND") allBlend = false;
                 if (p.Alpha == "MASK") { anyMask = true; cutoff = MathF.Min(cutoff, p.Cutoff); }
             }
@@ -860,6 +879,16 @@ public static partial class Export
                 Opacity = allBlend ? groupParts.Min(p => p.Style?.Opacity ?? 1f) : 1f
             };
             ApplyTactileMaterialExtensions(matObj, groupStyle, usedExtensions);
+            if (avatar != null)
+            {
+                // Same parts, same places on the sheet, in the colours of their shaded side.
+                var shaded = PackGroupAtlas(s, groupParts, avatar.Shaded);
+                var extras = (matObj["extras"] ??= new JsonObject());
+                extras["shadeTexture"] = addPngTexture(shaded.Pixels, shaded.W, shaded.H, true);
+                if (!allBlend && Shines(groupName))
+                    extras["shineTexture"] = addPngTexture(avatar.Shine(groupParts.MaxBy(p => p.Vertices.Length)!, s), AvatarPaint.ShineSize, AvatarPaint.ShineSize, true);
+            }
+            if (animeLook != null) AnimeLook.Mark(matObj, animeLook.Row(groupParts[0]));
 
             int matIdx = materials.Count;
             materials.Add(matObj);
@@ -876,12 +905,12 @@ public static partial class Export
 
             if (unmorphed.Count > 0)
             {
-                var merged = WeldSurface(MergeSurfaces(groupName, unmorphed, morphCount: 0));
+                var merged = WeldSurface(MergeSurfaces(groupName, unmorphed, 0, animeLook));
                 bodyPrimitives.Add(WriteSurfacePrimitive(merged, matIdx, rig.Base.Count > 0, 0, accessors, buf));
             }
             if (morphed.Count > 0)
             {
-                var merged = WeldSurface(MergeSurfaces(groupName + "_Face", morphed, morphCount));
+                var merged = WeldSurface(MergeSurfaces(groupName + "_Face", morphed, morphCount, animeLook));
                 facePrimitives.Add(WriteSurfacePrimitive(merged, matIdx, rig.Base.Count > 0, morphCount, accessors, buf));
             }
         }
@@ -894,7 +923,7 @@ public static partial class Export
         public int X, Y;
     }
 
-    static (int[] Pixels, int W, int H, Vector2[][] RemappedUvs, bool HasAlpha) PackGroupAtlas(Scene s, List<Surface> groupParts)
+    static (int[] Pixels, int W, int H, Vector2[][] RemappedUvs, bool HasAlpha) PackGroupAtlas(Scene s, List<Surface> groupParts, Func<Surface, int[], int[]>? repaint = null)
     {
         const int MaxTileDim = 512;
         const int MaxPaintedTileDim = 1024;
@@ -903,7 +932,7 @@ public static partial class Export
         // Deduplicate source tiles across surfaces in the group.
         var tiles = new List<AtlasTile>();
         var partTileIndex = new int[groupParts.Count];
-        var texCache = new Dictionary<(int[]? Pixels, int Tint, byte Alpha), int>();
+        var texCache = new Dictionary<(int[]? Pixels, int Tint, byte Alpha, string Look), int>();
 
         for (int i = 0; i < groupParts.Count; i++)
         {
@@ -914,7 +943,8 @@ public static partial class Export
                 ? (byte)Math.Clamp((int)MathF.Round(style.Opacity * 255f), 0, 255)
                 : (byte)255;
 
-            var key = (p.Pixels, tint, opacityByte);
+            // Repainted parts share a tile only if the shading gives them the same colours.
+            var key = (p.Pixels, tint, opacityByte, repaint == null ? "" : Convert.ToHexString(AnimeLook.Encode(p)));
             if (!texCache.TryGetValue(key, out int tIdx))
             {
                 int[] tilePixels;
@@ -929,6 +959,7 @@ public static partial class Export
                     tilePixels = new int[tw * th];
                     Array.Fill(tilePixels, (opacityByte << 24) | (tint & 0xffffff));
                 }
+                if (repaint != null) tilePixels = repaint(p, tilePixels);
                 tIdx = tiles.Count;
                 tiles.Add(new AtlasTile { Pixels = tilePixels, W = tw, H = th });
                 texCache[key] = tIdx;
@@ -1037,6 +1068,8 @@ public static partial class Export
 
     static (int[] Pixels, int W, int H) PrepareTilePixels(int[] src, int w, int h, int tint, byte opacityByte, bool forceOpaque, int maxDim)
     {
+        // Before anything is shrunk, so the edges keep their colour.
+        if (!forceOpaque) src = Png.Bleed(src, w, h);
         int dstW = w, dstH = h;
         if (Math.Max(w, h) > maxDim)
         {
@@ -1104,7 +1137,7 @@ public static partial class Export
         return (dst, dstW, dstH);
     }
 
-    static Surface MergeSurfaces(string name, List<(Surface Part, Vector2[] Uv)> items, int morphCount)
+    static Surface MergeSurfaces(string name, List<(Surface Part, Vector2[] Uv)> items, int morphCount, AnimeLook? animeLook = null)
     {
         int totalVerts = items.Sum(x => x.Part.Vertices.Length);
         int totalIndices = items.Sum(x => x.Part.Indices.Length);
@@ -1113,6 +1146,7 @@ public static partial class Export
         var verts = new V[totalVerts];
         var norms = new V[totalVerts];
         var uvs = new Vector2[totalVerts];
+        var lookRows = animeLook != null ? new Vector2[totalVerts] : [];
         var indices = new int[totalIndices];
         var bones = anySkinned ? new ushort[totalVerts * 4] : Array.Empty<ushort>();
         var weights = anySkinned ? new float[totalVerts * 4] : Array.Empty<float>();
@@ -1126,6 +1160,7 @@ public static partial class Export
             if (part.Normals.Length == n) Array.Copy(part.Normals, 0, norms, vBase, n);
             else Array.Fill(norms, V.UnitY, vBase, n);
             Array.Copy(uv, 0, uvs, vBase, n);
+            if (animeLook != null) Array.Fill(lookRows, new(animeLook.Row(part), 0), vBase, n);
 
             if (anySkinned)
             {
@@ -1162,6 +1197,7 @@ public static partial class Export
             Vertices = verts,
             Normals = norms,
             Uv = uvs,
+            LookRow = lookRows,
             Indices = indices,
             Bones = bones,
             Weights = weights,
@@ -1177,6 +1213,7 @@ public static partial class Export
         if (n == 0 || s.Indices.Length == 0) return s;
 
         bool hasUv = s.Uv.Length == n;
+        bool hasLook = s.LookRow.Length == n;
         bool hasSkin = s.Bones.Length >= n * 4 && s.Weights.Length >= n * 4;
         int morphCount = s.Morphs.Length;
 
@@ -1206,6 +1243,7 @@ public static partial class Export
             if (V.DistanceSquared(s.Vertices[a], s.Vertices[b]) > 1e-10f) return false;
             if (V.DistanceSquared(s.Normals[a], s.Normals[b]) > 1e-6f) return false;
             if (hasUv && Vector2.DistanceSquared(s.Uv[a], s.Uv[b]) > 1e-10f) return false;
+            if (hasLook && s.LookRow[a] != s.LookRow[b]) return false;
             if (hasSkin)
             {
                 for (int k = 0; k < 4; k++)
@@ -1264,6 +1302,7 @@ public static partial class Export
         var verts = new V[newN];
         var norms = new V[newN];
         var uvs = hasUv ? new Vector2[newN] : Array.Empty<Vector2>();
+        var looks = hasLook ? new Vector2[newN] : [];
         var bones = hasSkin ? new ushort[newN * 4] : Array.Empty<ushort>();
         var weights = hasSkin ? new float[newN * 4] : Array.Empty<float>();
         var morphs = morphCount > 0 ? Enumerable.Range(0, morphCount).Select(_ => new V[newN]).ToArray() : Array.Empty<V[]>();
@@ -1274,6 +1313,7 @@ public static partial class Export
             verts[i] = s.Vertices[old];
             norms[i] = s.Normals[old];
             if (hasUv) uvs[i] = s.Uv[old];
+            if (hasLook) looks[i] = s.LookRow[old];
             if (hasSkin)
             {
                 Array.Copy(s.Bones, old * 4, bones, i * 4, 4);
@@ -1291,6 +1331,7 @@ public static partial class Export
             Vertices = verts,
             Normals = norms,
             Uv = uvs,
+            LookRow = looks,
             Indices = indices,
             Bones = bones,
             Weights = weights,

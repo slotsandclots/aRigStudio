@@ -35,12 +35,13 @@ public static partial class Export
         var expressions = rig.Expressions;
         var morphs = rig.Parts.ToDictionary(p => p, p => p.Morphs);
         var (tracked, shapes) = FaceTracking.Build(rig);
+        var avatar = new AvatarPaint(s.Render);
         byte[] glb;
         try
         {
             rig.Expressions = [.. expressions, .. tracked];
             foreach (var (part, extra) in shapes) part.Morphs = [.. part.Morphs, .. extra];
-            glb = BuildProceduralOrGroupedGlb(s, rig, ExportProfiles.Neutral, groupMaterials: true);
+            glb = BuildProceduralOrGroupedGlb(s, rig, ExportProfiles.Neutral, groupMaterials: true, avatar);
         }
         finally
         {
@@ -108,7 +109,7 @@ public static partial class Export
                 ["firstPerson"] = VrmLook(meshes.Count, Node("head"), rig.Parts.Any(p => p.Name == "face_skin" && p.Style?.LargeIris == true)),
                 ["blendShapeMaster"] = new JsonObject { ["blendShapeGroups"] = AddOwnClips(VrmClips(names, face), s, names, face) },
                 ["secondaryAnimation"] = VrmSprings(s, rig, Node),
-                ["materialProperties"] = VrmMaterials(g, rig, thin)
+                ["materialProperties"] = VrmMaterials(g, rig, avatar, thin)
             }
         };
         return PackGlb(g, bin);
@@ -275,8 +276,10 @@ public static partial class Export
     }
 
     // MToon, VRM's anime shading: a lit colour, a shadow colour with a soft step between them,
-    // a light edge and a thin outline. The plain glTF material stays underneath for other viewers.
-    static JsonArray VrmMaterials(JsonNode g, Rig rig, int? thin)
+    // a reflection picture for shine, and a thin outline. AvatarPaint makes the colours and the
+    // shine with the editor's own shader, so the avatar looks as it does in the editor. The plain
+    // glTF material stays underneath for other viewers.
+    static JsonArray VrmMaterials(JsonNode g, Rig rig, AvatarPaint avatar, int? thin)
     {
         // Hair is lined in a dark shade of its own colour. A black line round pale hair looks cut
         // out, and shows as a black hole wherever the inside of the hair can be seen.
@@ -297,12 +300,17 @@ public static partial class Export
             var texture = Rig.Index(m["pbrMetallicRoughness"]!["baseColorTexture"]!["index"]);
             var tint = Rig.ArrayOf(m["pbrMetallicRoughness"]!["baseColorFactor"]);
             float opacity = m["extras"]?["materialStyle"]?["opacity"]?.GetValue<float>() ?? 1;
-            float[] shade = face && !skin ? [1, 1, 1, 1] : skin ? [.95f, .76f, .78f, 1] : hair ? [.76f, .72f, .88f, 1] : [.70f, .68f, .82f, 1];
+            int shade = Rig.Index(m["extras"]!["shadeTexture"]!);
+            int? shine = m["extras"]!["shineTexture"] is { } picture ? Rig.Index(picture) : null;
+            var (shift, toony) = avatar.Step(skin, hair);
             var keywords = new JsonObject();
             if (mode == 1) keywords["_ALPHATEST_ON"] = true;
             if (mode == 2) keywords["_ALPHABLEND_ON"] = true;
             if (lined) { keywords["MTOON_OUTLINE_WIDTH_WORLD"] = true; keywords["MTOON_OUTLINE_COLOR_MIXED"] = true; }
-            float glowing = glow ? .45f : 0;
+            float glowing = glow ? .3f : 0;
+            var pictures = new Dictionary<string, int> { ["_MainTex"] = texture, ["_ShadeTexture"] = shade };
+            if (glow) pictures["_EmissionMap"] = texture;
+            if (shine is { } reflection) pictures["_SphereAdd"] = reflection;
             list.Add(new JsonObject
             {
                 ["name"] = name,
@@ -311,7 +319,7 @@ public static partial class Export
                 ["floatProperties"] = J(new Dictionary<string, float>
                 {
                     ["_Cutoff"] = m["alphaCutoff"]?.GetValue<float>() ?? .5f, ["_BumpScale"] = 1, ["_ReceiveShadowRate"] = face || skin ? 0 : 1, ["_ShadingGradeRate"] = 1,
-                    ["_ShadeShift"] = skin ? -.25f : -.1f, ["_ShadeToony"] = .85f, ["_LightColorAttenuation"] = 0, ["_IndirectLightIntensity"] = .1f,
+                    ["_ShadeShift"] = shift, ["_ShadeToony"] = toony, ["_LightColorAttenuation"] = 0, ["_IndirectLightIntensity"] = .1f,
                     ["_RimLightingMix"] = .6f, ["_RimFresnelPower"] = 5, ["_RimLift"] = 0,
                     ["_OutlineWidth"] = skin ? .06f : .08f, ["_OutlineScaledMaxDistance"] = 1, ["_OutlineLightingMix"] = 1, ["_DebugMode"] = 0,
                     ["_BlendMode"] = mode, ["_OutlineWidthMode"] = lined ? 1 : 0, ["_OutlineColorMode"] = 1, ["_CullMode"] = twoSided ? 0 : 2, ["_OutlineCullMode"] = 1,
@@ -319,13 +327,12 @@ public static partial class Export
                 }),
                 ["vectorProperties"] = J(new Dictionary<string, float[]>
                 {
-                    ["_Color"] = [tint[0], tint[1], tint[2], mode == 2 ? Math.Min(tint[3], opacity) : 1], ["_ShadeColor"] = shade,
+                    ["_Color"] = [tint[0], tint[1], tint[2], mode == 2 ? Math.Min(tint[3], opacity) : 1], ["_ShadeColor"] = [1, 1, 1, 1],
                     ["_MainTex"] = [0, 0, 1, 1], ["_ShadeTexture"] = [0, 0, 1, 1],
-                    ["_RimColor"] = face ? [0, 0, 0, 1] : [.12f, .11f, .14f, 1],
+                    ["_RimColor"] = [0, 0, 0, 1],
                     ["_EmissionColor"] = [glowing, glowing, glowing, 1], ["_OutlineColor"] = skin ? [.45f, .2f, .2f, 1] : hair ? hairLine : [.22f, .16f, .26f, 1]
                 }),
-                ["textureProperties"] = J(glow ? new Dictionary<string, int> { ["_MainTex"] = texture, ["_ShadeTexture"] = texture, ["_EmissionMap"] = texture }
-                    : new Dictionary<string, int> { ["_MainTex"] = texture, ["_ShadeTexture"] = texture }),
+                ["textureProperties"] = J(pictures),
                 ["keywordMap"] = keywords,
                 ["tagMap"] = new JsonObject { ["RenderType"] = mode == 0 ? "Opaque" : mode == 1 ? "TransparentCutout" : "Transparent" }
             });

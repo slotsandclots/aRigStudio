@@ -96,7 +96,7 @@ Moved up from last place, because it is the biggest unknown and the whole point 
 - Draw on the graphics card, so a 250,000-point character stays smooth; keep the CPU path for tests and turnaround pictures. Smooth shading and a perspective camera option.
 - **Two looks** with a switch: the soft painted look (gentle gradients, soft shadow colour, rim light) and the two-tone anime look (light and shadow bands, ink outline).
 - **Muted-base palettes** with accent colours as the default colour sets.
-- **On export:** ship ready-made material setups for both looks for Unreal and for Unity, with instructions, so the character looks the same in the game.
+- **On export:** ship ready-made material setups for both looks for Unreal and for Unity, with instructions, so the character looks the same in the game. **Built Dec 23:** each Unreal and Unity export writes a kit folder with the editor's shader, and avatars for VTuber programs are painted by it. Not yet tried in the real programs.
 - **Done when:** turnaround sheets in both looks from aRigStudio and screenshots from Unreal look alike side by side.
 
 ### M4. A character creator, the VRoid way

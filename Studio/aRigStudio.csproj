@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Characters/*.glb" LogicalName="%(Filename).glb"/>
+    <EmbeddedResource Include="../GameKits/**/*.*" LogicalName="GameKits/%(RecursiveDir)%(Filename)%(Extension)" />
     <Content Include="Quick start.txt" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
     <Content Include="Characters/LICENSE-NOTE.md;../characters/celeste.json;../characters/vesper.json;../characters/nyx.json;../characters/lyra.json;../characters/base-male-*.json"
              Link="characters/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"

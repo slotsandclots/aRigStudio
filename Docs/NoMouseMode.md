@@ -440,7 +440,7 @@ Changing the shape of a character after painting, such as its hair length in a d
 | --- | --- |
 | `save hero.arig` | Saves the editable project. |
 | `export hero.glb` | Exports a GLB file with the editor's own bone names, for Blender and other tools. Every clip with keys is included. |
-| `export hero.glb for unreal` | The same character with Unreal Engine bone names and its materials gathered into a handful. `for unity` does the same with Unity bone names. |
+| `export hero.glb for unreal` | The same character with Unreal Engine bone names and its materials gathered into a handful. `for unity` does the same with Unity bone names. Both also write a folder, `aRigStudio anime look (...)`, that gives the character the editor's shading in that engine; its README.txt has the steps. |
 | `export hero.vrm by Studio Name` | Saves a dressed recipe character as an avatar for VTuber programs (VRM 0.x): blinks, mouth sounds, moods, the 52 face tracking shapes, and hair that swings. The part after `by` is the author written in the file and can be left out. |
 | `sheet hero.png` | Saves the turnaround sheet. |
 | `picture face hero-face.png` | Saves one larger view: `front`, `left`, `back`, `right`, `above`, `below`, `face` or `threequarter`. `leftHand` and `rightHand` give a close look at one hand's grip from the front, from the thumb side and from underneath. The hand is shown with the arm straight out, whatever the pose, so nothing hides it. |

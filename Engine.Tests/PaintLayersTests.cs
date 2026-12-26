@@ -275,10 +275,12 @@ public class PaintLayersTests : IDisposable
             return sum;
         }
         string before = s.Scene.Pack();
-        foreach (byte[] file in new[] { Export.Glb(s.Scene, s.Rig), Export.Glb(s.Scene, s.Rig, ExportProfiles.Find("unreal")), Export.Vrm(s.Scene, s.Rig, new VrmInfo("Painted", "Tester")) })
+        // Avatars hold each colour as the editor shows it in the light (AvatarPaint.cs).
+        int InTheLight(string part, int rgb) => new AvatarPaint(s.Scene.Render).Lit(s.Rig.Parts.Single(p => p.Name == part), [rgb])[0] & 0xffffff;
+        foreach (var (file, avatar) in new[] { (Export.Glb(s.Scene, s.Rig), false), (Export.Glb(s.Scene, s.Rig, ExportProfiles.Find("unreal")), false), (Export.Vrm(s.Scene, s.Rig, new VrmInfo("Painted", "Tester")), true) })
         {
-            Assert.True(Everywhere(file, 0x11EE22) > 20000, "The bodysuit's paint is missing");
-            Assert.True(Everywhere(file, 0xEE11DD) > 20000, "The face's paint is missing");
+            Assert.True(Everywhere(file, avatar ? InTheLight("outfit_bodysuit", 0x11EE22) : 0x11EE22) > 20000, "The bodysuit's paint is missing");
+            Assert.True(Everywhere(file, avatar ? InTheLight("face_skin", 0xEE11DD) : 0xEE11DD) > 20000, "The face's paint is missing");
         }
         Assert.Equal(before, s.Scene.Pack());
     }

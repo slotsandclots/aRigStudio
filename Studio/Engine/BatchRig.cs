@@ -197,7 +197,7 @@ public sealed partial class Session
             Rig.Update(Scene);
             Scene.Write(PathOf(file), Export.Glb(Scene, Rig, profile, groupMaterials: true));
             Rig.Update(Scene);
-            Say("Exported grouped " + file + " for " + profile.Label);
+            Say("Exported grouped " + file + " for " + profile.Label + "." + AnimeLook.WriteKitAndTell(PathOf(file), profile, Rig));
             handled = true;
         }
     }

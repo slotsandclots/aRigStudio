@@ -305,7 +305,7 @@ public partial class Editor : Window
         }
         var profile = ExportProfiles.All[exportProfile];
         Scene.Write(d.FileName, Export.Glb(scene, rig, profile, groupMaterials: rig.Procedural && profile.MergeMaterials));
-        Say("Exported " + d.FileName + " for " + profile.Label + ". To change that, export again and use \"Save as type\".");
+        Say("Exported " + d.FileName + " for " + profile.Label + "." + AnimeLook.WriteKitAndTell(d.FileName, profile, rig) + " To change that, export again and use \"Save as type\".");
     }
     void Draw(bool update = false)
     {

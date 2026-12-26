@@ -532,7 +532,7 @@ public sealed partial class Session
                 Rig.Update(Scene);
                 Scene.Write(PathOf(rest), Export.Glb(Scene, Rig, profile, groupMaterials: Rig.Procedural && profile.MergeMaterials));
                 Rig.Update(Scene);
-                Say("Exported " + rest + " for " + profile.Label);
+                Say("Exported " + rest + " for " + profile.Label + "." + AnimeLook.WriteKitAndTell(PathOf(rest), profile, Rig));
                 break;
             case "sheet":
                 Count(1, 99, "sheet my-character.png");

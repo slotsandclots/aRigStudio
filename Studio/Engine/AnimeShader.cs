@@ -382,6 +382,20 @@ public static class AnimeShader
         in PreparedMaterial mat,
         in LightRig light,
         RenderSettings rs,
+        out V emissiveOut) =>
+        PackRgb(ShadeColor(look, albedo, n, viewDir, uv, mat, light, rs, out emissiveOut));
+
+    // The same colour before it is rounded to 8 bits a channel, for painting avatar textures.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static V ShadeColor(
+        RenderLook look,
+        V albedo,
+        V n,
+        V viewDir,
+        Vector2 uv,
+        in PreparedMaterial mat,
+        in LightRig light,
+        RenderSettings rs,
         out V emissiveOut)
     {
         float ndotl = V.Dot(n, light.KeyDir);
@@ -721,7 +735,7 @@ public static class AnimeShader
             emissiveOut = specBloom;
         }
 
-        return PackRgb(color);
+        return color;
     }
 
     // Resolves skin-tone-adaptive shadow tint: fair porcelain gets warm peach-rose,
