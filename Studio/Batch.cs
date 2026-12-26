@@ -242,7 +242,7 @@ public sealed partial class Session
     public Rig Rig = new("Empty");
     public string Folder = Directory.GetCurrentDirectory();
     public readonly List<string> Log = [];
-    readonly Stack<string> undo = new();
+    readonly UndoSteps undo = new(int.MaxValue, 256_000_000);
     static readonly CultureInfo Plain = CultureInfo.InvariantCulture;
 
     // The same settings, limits and joints as the sliders under Character in the editor.
@@ -290,6 +290,9 @@ public sealed partial class Session
     partial void RunMotionCommand(string[] w, string rest, ref bool handled);
     partial void RunClipCommand(string[] w, string rest, ref bool handled);
     partial void RunObjectCommand(string[] w, string rest, ref bool handled);
+    partial void RunDrawHairCommand(string[] w, string rest, ref bool handled);
+    partial void RunPaintLayerCommand(string[] w, string rest, ref bool handled);
+    partial void RunExpressionCommand(string[] w, string rest, ref bool handled);
     partial void DescribeClips();
     partial void DescribeObjects();
     void Load(Scene next)
@@ -493,7 +496,7 @@ public sealed partial class Session
                 string back = "";
                 for (int i = 0; i < steps; i++) back = undo.Pop();
                 var earlier = Scene.Read(back);
-                if (earlier.SameCharacter(Scene)) { Scene = earlier; Rig.Update(Scene); } else Load(earlier);
+                if (earlier.SameCharacter(Scene) || HairEdit.Refit(Rig, Scene, earlier) != null) { Scene = earlier; Rig.Update(Scene); } else Load(earlier);
                 Say(steps == 1 ? "Undid the last change." : $"Undid the last {steps} changes.");
                 break;
             case "save":
@@ -577,9 +580,12 @@ public sealed partial class Session
                     if (!handled) RunMotionCommand(w, rest, ref handled);
                     if (!handled) RunClipCommand(w, rest, ref handled);
                     if (!handled) RunObjectCommand(w, rest, ref handled);
+                    if (!handled) RunDrawHairCommand(w, rest, ref handled);
+                    if (!handled) RunPaintLayerCommand(w, rest, ref handled);
+                    if (!handled) RunExpressionCommand(w, rest, ref handled);
                     if (handled) break;
                 }
-                throw Problem($"Unknown instruction \"{w[0]}\". Instructions: new, open, recipe, sculpt-face, figure, fit, shape, paint, hair, set, reset, color, face, gesture, face-study, smooth-motion, turn, raise, curl, grip, reach, pose, wave, frame, key, undo, save, export, sheet, picture, prop, island, build-prop, prop-settings, motion, clip, ease, object, list.");
+                throw Problem($"Unknown instruction \"{w[0]}\". Instructions: new, open, recipe, sculpt-face, figure, fit, shape, paint, hair, set, reset, color, face, gesture, face-study, smooth-motion, turn, raise, curl, grip, reach, pose, wave, frame, key, undo, save, export, sheet, picture, prop, island, build-prop, prop-settings, motion, clip, ease, object, draw-hair, layer, expression, list.");
         }
     }
     // Words are separated by spaces. A # starts a comment unless it begins a colour such as #7D3A2C.
@@ -800,13 +806,15 @@ public sealed partial class Session
     }
     void Colour(string surface, string value)
     {
-        string? id = Rig.Parts.FirstOrDefault(p => Same(p.Name, surface))?.Name ?? Scene.Props.FirstOrDefault(p => Same(p.Name, surface))?.Id;
+        // Drawn hair follows the colour of the made hair, which a bald character does not have.
+        string? id = Same(surface, "hair") && Rig.Parts.Any(p => p.Name == DrawnHairBuilder.Mark) ? "hair" : Rig.Parts.FirstOrDefault(p => Same(p.Name, surface))?.Name ?? Scene.Props.FirstOrDefault(p => Same(p.Name, surface))?.Id;
         if (id == null)
             throw Problem($"There is no surface called \"{surface}\". Surfaces: {string.Join(", ", Rig.Parts.Select(p => p.Name).Concat(Scene.Props.Select(p => p.Name)).Distinct())}.");
         if (Same(value, "original")) { Scene.Colors.Remove(id); Rig.Update(Scene); Say($"{surface} has its original colour again."); return; }
         string hex = value.TrimStart('#').ToUpperInvariant();
         if (hex.Length != 6 || !hex.All(Uri.IsHexDigit)) throw Problem("Write a colour as six digits, such as #63DFC8, or the word original.");
         Scene.Colors[id] = hex;
+        if (id == "hair") Scene.Colors.Remove(DrawnHairBuilder.Mark);
         Rig.Update(Scene); Say($"{surface} is tinted #{hex}.");
     }
     void Face(string[] w)

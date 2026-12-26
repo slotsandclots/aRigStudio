@@ -194,6 +194,30 @@ Chest, waist and hips reshape the body and the clothes on it together. `reset ha
 
 `list` shows every face shape a character has. Mira has the most. Wren has none yet.
 
+### Your own expressions
+
+Mix the built-in face shapes into something new, sculpt it further, and use it like any other face shape: `face Smirk 1`, keys, clips and exports all work. Left and right are the character's own. Mira and every recipe character can have them. In the editor the same tool is **Expressions…** under Character. [own-expressions.txt](examples/own-expressions.txt) is a complete example.
+
+| Instruction | What it does |
+| --- | --- |
+| `expression new Smirk` | Starts a blank expression. `expression new Smirk from MTH_Joy` starts from a built-in shape or another of yours, and `from current` starts from the face as it is set now. |
+| `expression mix Smirk MTH_Fun 0.8 left` | Sets how much of a built-in shape is in it, from -1 (the opposite) to 1. End with `left` or `right` for one side only. 0 takes it out. |
+| `expression shapes` | Lists the built-in shapes that do something on this face.. |
+| `expression push Smirk leftMouthCorner 0.002 0.005 0 0.02` | Pulls a part of the face: where, then how far along x, y and z, then the brush radius, in metres. Instead of a named part you can give a spot as three numbers. |
+| `expression smooth Smirk leftCheek 0.03 80%` | Evens out the movement there. The radius comes first, then an optional strength. `inflate` and `deflate` puff out or draw in, and `erase` takes sculpting away again. |
+| `expression spots Smirk` | Lists the named parts of the face and where they are while that expression shows. |
+| `expression push MTH_A chin 0 -0.004 0 0.03` | Corrects a built-in shape on this character. Speech and expressions that use the shape follow. |
+| `expression reset Smirk` | Removes its sculpting and keeps the mix. `expression reset MTH_A` removes your correction. |
+| `expression copy Smirk Grin` | Makes a copy. `expression mirror Smirk SmirkRight` makes one with left and right swapped. |
+| `expression rename Smirk Sly` | Renames it, in the keys of every clip too. `expression delete Sly` removes it and its keys. |
+| `expression vrm Smirk happy` | Avatar files (VRM) always hold it under its own name. This also shows it when a program asks for `happy`, `angry`, `sad`, `relaxed`, `surprised`, `neutral`, `blink`, `blink left`, `blink right` or a mouth sound such as `mouth aa`. `none` undoes that. |
+| `expression save faces.expressions` | Saves all of them, with your corrections, to a small file. `expression load faces.expressions` adds them to another character. Mixes always come over. Sculpting does only when the face mesh is the same, and the log says so when it is not. |
+| `expression list` | Lists yours and anything that could not be used. |
+
+Words you can add at the end of `push`, `smooth`, `inflate`, `deflate` and `erase`: `mirror` does the same on the other side, `together` lets the brush reach both lips at once (without it each lip moves alone), and `only brows`, `only lashes`, `only eyes` or `only mouth` moves those parts and leaves the skin.
+
+`expression surprise`, `expression concern` and `expression delight` are something else: they add a short piece of acting to the animation.
+
 ### Pose
 
 | Instruction | What it does |
@@ -338,6 +362,77 @@ Use `island 42 7 6` to choose a layout number (0–9999), approximate beach radi
 The result is a collection of editable meshes. `undo` removes the whole addition immediately after generation. Mesh commands work on the last rock until you choose another piece with `object select`. Use `list` for individual surface names and `color Meadow #86C478` to recolour the grass. With one generated figure in an Empty scene, `fit`, `shape`, `paint` and `hair` still target that figure alongside scenery.
 
 `render overview island.png 1200 800` frames a whole scene from above at an angle. See [the example](examples/island.txt).
+
+### Draw hair
+
+These work on a recipe character, such as `recipe celeste`. Hair is kept in groups. A group is either made from settings (`procedural`) or drawn strand by strand (`group` and `strand`). See [the example](examples/draw-hair.txt). In the editor the same tool is under Character, Draw hair.
+
+| Instruction | What it does |
+| --- | --- |
+| `draw-hair start bob` | Replaces the made hairstyle with one you can change piece by piece: `bob`, `long`, `twintails` or `short`. Add `keep` to leave the made hair on. |
+| `draw-hair procedural Fringe count 11 spread 110 length 19 width 4` | Adds a group that fills itself with strands. |
+| `draw-hair group Bangs mirror on color #C04060` | Adds an empty group to draw strands in. `mirror on` shows every strand on both sides. |
+| `draw-hair strand Bangs -20,0.9 -25,0.5 -28,0.1,1` | Draws one strand from root to tip. A point is degrees around the head (0 is the front, 90 the character's left, 180 the back) and height (1 is the crown, 0 the widest line of the head, below 0 hangs down). A third number moves the point that many centimetres off the guide, and a fourth sets its share of the width. |
+| `draw-hair set Fringe width 5 tip 0.2 section ridge` | Changes any number of settings of a group. `draw-hair set Bangs strand 2 curl 1.5` changes the shape of one strand. |
+| `draw-hair move Bangs 1 3 1,0,0.5` | Moves point 3 of strand 1 by centimetres left, up and forward. The points next to it come along. |
+| `draw-hair widths Bangs 1 0.6,1.5,1` | Sets the width along one strand from root to tip, as shares of the group's width. |
+| `draw-hair dot Fringe 2 1 1.5` | Pushes the guide out by 1.5 cm in row 2, column 1. Rows go from the crown down, columns around from the front to the character's left. |
+| `draw-hair smooth Bangs`, `flip`, `duplicate`, `delete` | Work on a group, or on one strand with `strand 2` at the end. |
+| `draw-hair rename Bangs Side-bangs`, `show`, `hide` | Look after the groups. |
+| `draw-hair convert Fringe` | Turns a group made from settings into separate strands that can be moved one by one. |
+| `draw-hair hide-generated back` | Leaves out part of the made hairstyle: `fringe`, `sides`, `back` or `all`. `show-generated` brings it back. |
+| `draw-hair scalp on` | Colours the scalp under the hair on a character with no made hairstyle. |
+| `draw-hair settle` | Lets the hair hang for the current pose. |
+| `draw-hair save all my-hair.hair.json`, `draw-hair load my-hair.hair.json` | Saves one group or all of them, and adds them to any other recipe character, fitted to that head. Add `replace` to `load` to take the drawn hair that is there off first. |
+| `draw-hair list`, `draw-hair clear` | Lists the groups with their size, or takes all drawn hair off and brings the made hairstyle back. |
+
+Lengths are in centimetres, angles in degrees and everything else is a share, mostly from 0 to 1.
+
+- Shape: `width`, `thickness`, `section` (`soft`, `round`, `ridge` or `flat`), `root` and `tip` (width at the ends), `widest` (where it is widest), `twist`, `curl`, `wave`, `turns`.
+- Colour: `color` and `tip-color`. `own` goes back to the character's hair colour.
+- Guide, the surface strands lie on: `guide-height`, `guide-front`, `guide-back`, `guide-side`, `guide-lift`, `guide-drop`, `guide-flare`.
+- Bounce: `joints` (0 to 8, 0 is stiff), `stiffness`, `drag`, `gravity`, `held` (the part at the root that stays still, or `auto`), `together` (the group swings as one).
+- Groups made from settings: `count`, `layers`, `center`, `spread`, `hairline`, `length`, `vary`, `level`, `flow`, `part`, `parting`, `clump`, `clump-size`, `arch`, `random`, `seed`.
+
+Drawn hair swings with `physics hair flow` and in VRM files. It is pushed clear of the body and clothes in the rest pose. In other poses long hair can still go through an arm or a skirt.
+
+### Paint layers
+
+Paint on the character's own surfaces: skin, face, hair and clothes. Each surface has a stack of layers over the picture it was made with. That picture is never changed, and `layer clear` brings it back. Every export contains the paint. Surfaces without a usable flat picture get one by themselves the first time you paint on them.
+
+| Instruction | What it does |
+| --- | --- |
+| `layer surfaces` | Lists what can be painted. `layer where face_skin` says where a surface is, in metres. |
+| `layer add face_skin Blush` | Adds an empty layer on top. |
+| `layer dab face_skin Blush #F08A98 front leftCheek size 0.04 brush soft opacity 0.6 mirror on` | Presses the brush down once at each place given. |
+| `layer stroke face_skin Mark #A02030 front leftCheek 0.05 1.52 size 0.004 taper on` | Draws one smooth line through the places. `taper on` makes both ends thin. |
+| `layer fill hair Tint #3355AA opacity 0.5` | Colours the whole surface. Add a place to fill just the flat piece there. |
+| `layer gradient hair Tips from clear to #66CCFF top 1.5 bottom 1.2` | Fades between two colours by height. The first one is at the top. |
+| `layer pattern top Print dots #FFFFFF size 0.03` | Repeats `stripes`, `bars`, `checks` or `dots` around the surface. |
+| `layer decal skin_body Tattoo rose.png front 0.4 1.35 size 0.08 turn 15` | Lays a PNG on the surface like a sticker, bending round the body. |
+| `layer pick face_skin front 0.03 1.45` | Says which colour is there. |
+
+A place is where you look from and two numbers in metres: `front`, `back`, `left`, `right`, `above` or `below`. From the front these are how far to the character's left, and the height. `at x y z` is a point in space, and `flat 0.5 0.25` a spot on the flat picture, from 0 to 1. A name works in place of the numbers: a joint, as in `at leftLowerArm`, or a part of the face, as in `front leftCheek`. The parts are `nose`, `mouth`, `upperLip`, `lowerLip`, `chin`, and with `left` or `right` in front `Cheek`, `MouthCorner`, `UpperLid`, `LowerLid`, `InnerBrow`, `Brow` and `OuterBrow`. The pose counts: paint lands where the character is now. Brushes are `brush`, `soft`, `eraser`, `smudge` and `blur`. The last three work on the paint of the layer you name. `size` is the width in metres, and `hardness` and `opacity` go from 0 to 1.
+
+| Instruction | What it does |
+| --- | --- |
+| `layer list` | Lists the layers from the bottom up. Layers go by name or by number; use the number when a name has spaces. |
+| `layer hide face_skin Blush` | Hides a layer. `show` brings it back. |
+| `layer opacity face_skin Blush 0.5` | Sets how strongly a layer shows. |
+| `layer blend face_skin Blush multiply` | `normal`, `multiply`, `screen`, `overlay` or `add`. |
+| `layer lock face_skin Blush on` | Painting then only recolours what is already on the layer. |
+| `layer clip face_skin Shade on` | Shows the layer only where the one below has paint. On the bottom layer: only where the surface is not see-through. |
+| `layer up`, `down`, `duplicate`, `merge`, `delete`, `rename` | Each takes a surface and a layer, as in `layer merge face_skin Blush`, which joins it with the layer below. `rename` takes the new name at the end. |
+| `layer clear face_skin` | Removes every layer on the surface. |
+| `layer export face_skin all face.png` | Saves the flat picture. In place of `all`: a layer, `base` for the bare surface, or `guide` for the flat layout as lines to paint over in another program. |
+| `layer import face_skin Makeup makeup.png` | Puts a picture of the whole flat layout on a layer. PNG files with 8 bits per colour work here; the editor window reads other kinds too. |
+| `layer save face_skin my.paint`, `layer load face_skin my.paint` | Takes a surface's layers to another character with the same surface. |
+| `layer detail outfit_bodysuit 2048` | Sets how many pixels the longer side has: 256, 512, 1024 or 2048. |
+| `layer unwrap hair off` | Goes back to the layout the surface was made with, where parts that share pixels repeat the paint. `on` gives every place its own pixels. |
+
+Drawn hair (`hair_drawn`) is painted like the texture of one strand: the paint shows on every strand of that colour and stays when you change them. `layer unwrap hair_drawn on` lets you paint one place at a time instead, but then those layers fit only the strands as they are.
+
+Changing the shape of a character after painting, such as its hair length in a design, can rebuild a surface. If its layers no longer fit they are kept but not shown, and `layer list` says so. See [the example](examples/painted-layers.txt).
 
 ### Save and look
 

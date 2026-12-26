@@ -66,6 +66,7 @@ public partial class Editor
     void Inspect()
     {
         Inspector.Children.Clear();
+        if (creatorPanel != null && mode == "Character") { creatorPanel(); return; }
         if (mode == "Sculpt" && Blocked(Current)) { Heading.Text = "Sculpt"; BlockedPanel(Current!); return; }
         Heading.Text = mode switch { "Character" => "Character studio", "Model" => "Mesh tools", "Materials" => "Material tint", "Rig" => "Skeleton & pose", _ => "Animation clip" };
         switch (mode)
@@ -189,6 +190,7 @@ public partial class Editor
             }, true);
             B(sculpt, "Hips & legs", () => { Stop(); HipPanel(); });
         }
+        CreatorButtons();
         StudioLookPanel();
         if (!HasCharacter) { Section(Inspector, "Custom character"); Hint("Shape your figure in Sculpt. Pose it in Rig."); B(Inspector, "Open Sculpt", () => Switch("Sculpt"), true); return; }
         Section(Inspector, CharacterLabel + "   /   Proportions");
@@ -237,6 +239,8 @@ public partial class Editor
         }));
         if (rig.Expressions.Length > 0)
         {
+            // The one chosen last may have been one of the person's own, since removed.
+            if (!rig.Expressions.Contains(expression)) expression = rig.Expressions[0];
             Section(Inspector, "Facial expressions");
             var row = Row();
             foreach (string key in new[] { "Joy", "Angry", "Sorrow", "Fun" }) B(row, key, () => Change(() =>
@@ -440,7 +444,7 @@ public partial class Editor
         Choose(entries.Select(k => k.label), entries.First(k => k.id == material).label, v => { material = entries.First(k => k.label == v).id; Refresh(); });
         if (scene.Props.Find(p => p.Id == material) is { } held && scene.WhyLocked(held) is { } why) { Hint(why + " Unlock it in the scene list to change its colour."); return; }
         var part = rig.Parts.Find(p => p.Name == material);
-        string hex = scene.Colors.GetValueOrDefault(material, (part?.Color ?? 0x94B8EB).ToString("X6"));
+        string hex = scene.TintFor(material) ?? (part?.Color ?? 0x94B8EB).ToString("X6");
         Inspector.Children.Add(new Border { Height = 58, Background = Ink(hex), CornerRadius = new(6), Margin = new(2, 6, 2, 10) });
         void Set(string v)
         {
@@ -455,7 +459,7 @@ public partial class Editor
         {
             var btn = B(row, "", () => Set(c), false, "#" + c); btn.Background = Ink(c); btn.Width = 36; btn.Height = 32;
         }
-        B(Inspector, "Restore original", () => Change(() => scene.Colors.Remove(material)));
+        B(Inspector, "Restore original", () => Change(() => { if (!scene.Colors.Remove(material) && material == DrawnHairBuilder.Mark) scene.Colors.Remove("hair"); }));
         Hint("Textured surfaces keep their original pattern. White removes the tint.");
 
         if (scene.Props.FirstOrDefault(p => p.Id == material) is { } paintProp)
