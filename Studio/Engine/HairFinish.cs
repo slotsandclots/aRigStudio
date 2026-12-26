@@ -34,9 +34,9 @@ internal static class HairFinish
         public float Round = .42f;
     }
 
-    sealed class Builder(Rig rig, HairSpec spec, BodyMetrics m, bool band)
+    sealed class Builder(Rig rig, HairSpec spec, BodyMetrics m, bool band, DrawnHair? drawn)
     {
-        readonly MeshBuilder mb = new();
+        MeshBuilder mb = new();
         readonly Random rng = new(spec.Seed);
         readonly int head = m.BoneIdx("head");
         readonly V sc = m.SkullCenter;
@@ -69,13 +69,24 @@ internal static class HairFinish
                 (m.HipsY - .215f, open * .610f, spine - .186f, spine - .242f),
                 (MathF.Min(tipY, m.HipsY - .30f), open * .520f, spine - .180f, spine - .220f)
             ];
-            BuildBackChains();
             Cap();
-            BackHair();
-            SideLocks();
-            FringeLocks();
-            Ahoge();
+            Part(drawn?.HideBack == true, () => { BuildBackChains(); BackHair(); });
+            Part(drawn?.HideSides == true, SideLocks);
+            Part(drawn?.HideFringe == true, () => { FringeLocks(); Ahoge(); });
             return mb;
+        }
+
+        // Drawn hair can take the place of a part. The hidden part is still made, so that the others get the
+        // same random numbers, but it leaves nothing behind.
+        void Part(bool hidden, Action make)
+        {
+            if (!hidden) { make(); return; }
+            var (kept, bones, springs) = (mb, rig.Base.Count, rig.Springs.Count);
+            mb = new();
+            make();
+            mb = kept;
+            foreach (var bone in rig.Base.Skip(bones)) rig.Rest.Remove(bone.Name);
+            rig.Base.RemoveRange(bones, rig.Base.Count - bones); rig.Springs.RemoveRange(springs, rig.Springs.Count - springs);
         }
 
         // ---- the surface the hair lies on ----
@@ -809,7 +820,7 @@ internal static class HairFinish
         int tip = RecipeColor.Parse(spec.Tip, RecipeColor.Scale(main, .72f));
         int ring = RecipeColor.Parse(spec.HighlightColor, 0xFFFFFF), ring2 = RecipeColor.Parse(spec.HighlightSecondary, RecipeColor.Lerp(main, 0xFFFFFF, .4f));
         bool band = recipe.Accessories?.Any(a => a.Type.Equals("rabbitEars", StringComparison.OrdinalIgnoreCase)) == true;
-        var mesh = new Builder(rig, spec, m, band).Build();
+        var mesh = new Builder(rig, spec, m, band, recipe.DrawnHair).Build();
         rig.Parts.Add(mesh.ToSurface("hair", "Hair", 0xffffff, new MaterialStyle
         {
             Roughness = .42f, Specular = .10f, Anisotropy = Math.Clamp(spec.Anisotropy, 0, 1),

@@ -22,7 +22,7 @@ public partial class Editor : Window
     string FirstObject() => (scene.Props.Find(p => !Blocked(p)) ?? scene.Props.FirstOrDefault())?.Id ?? "";
     bool HasCharacter => scene.Model != "Empty" || scene.Recipe != null || rig.Base.Count > 0;
     string CharacterLabel => scene.Recipe != null ? Pretty(Path.GetFileNameWithoutExtension(scene.Recipe)) : scene.Model;
-    readonly Stack<string> undo = new(), redo = new();
+    readonly UndoSteps undo = new(60, 64_000_000), redo = new(60, 64_000_000);
     readonly DispatcherTimer autosave = new() { Interval = TimeSpan.FromSeconds(45) };
     readonly string recoveryFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "aRigStudio", "Recovery");
     string session = Guid.NewGuid().ToString("N");
@@ -67,13 +67,15 @@ public partial class Editor : Window
         View.SizeChanged += (_, _) => Draw();
         View.MouseDown += StartDrag; View.MouseMove += MoveDrag; View.MouseUp += EndDrag;
         View.MouseLeave += (_, _) => { View.Hover = null; View.InvalidateVisual(); };
-        View.LostMouseCapture += (_, _) => stroke = null;
+        View.LostMouseCapture += (_, _) => { stroke = null; EndToolStroke(last); };
+        Stylus.SetIsPressAndHoldEnabled(View, false);
         View.MouseWheel += (_, e) => { View.Zoom = Math.Clamp(View.Zoom * MathF.Pow(1.14f, e.Delta / 120f), .003f, 150); Draw(); };
         PreviewKeyDown += Shortcuts;
         Closing += (_, e) => { if (!check && !Leave()) e.Cancel = true; };
         autosave.Tick += (_, _) =>
         {
-            if (!dirty) return;
+            // The project is only whole again once a stroke has ended.
+            if (!dirty || toolStroke) return;
             try
             {
                 Directory.CreateDirectory(recoveryFolder);
@@ -119,23 +121,18 @@ public partial class Editor : Window
         if (!scene.Pending && !scene.AutoKey && scene.Keys.Count > 0)
             scene.BeforePose = scene.Values.Where(x => Scene.Animated(x.Key)).ToDictionary();
         undo.Push(scene.Pack());
-        if (undo.Count > 60 || undo.Sum(s => (long)s.Length) > 64_000_000)
-        {
-            long total = 0;
-            var keep = undo.Take(60).TakeWhile((s, i) => (total += s.Length) <= 64_000_000 || i == 0).Reverse().ToArray(); undo.Clear(); foreach (var item in keep) undo.Push(item);
-        }
         redo.Clear(); dirty = true; TitleBar();
     }
     void Change(Action edit) { Remember(); edit(); Refresh(); }
     bool ConfirmPaintClear(Prop p, string action) =>
         !p.HasPaintTexture ||
         MessageBox.Show(this, $"{action} will rebuild the mesh and clear the painted texture on \"{p.Name}\". Continue?", action, MessageBoxButton.YesNo) == MessageBoxResult.Yes;
-    void History(Stack<string> from, Stack<string> to)
+    void History(UndoSteps from, UndoSteps to)
     {
         if (from.Count == 0) return;
         Stop();
         var prev = Scene.Read(from.Peek());
-        var restored = prev.SameCharacter(scene) ? rig : prev.BuildRig(Path.GetDirectoryName(file));
+        var restored = prev.SameCharacter(scene) ? rig : HairEdit.Refit(rig, scene, prev) ?? prev.BuildRig(Path.GetDirectoryName(file));
         to.Push(scene.Pack()); from.Pop();
         rig = restored;
         // A copied pose holds positions measured from what each object was attached to.
@@ -238,6 +235,7 @@ public partial class Editor : Window
         scene = next; rig = nextRig; file = path; session = Guid.NewGuid().ToString("N"); copied = null;
         recording = null;
         designingFace = false;
+        CloseCreatorPanel();
         undo.Clear(); redo.Clear(); dirty = false; frame = scene.Playhead; selected = FirstObject();
         bone = "head"; material = rig.Parts.FirstOrDefault()?.Name ?? "hair";
         mode = HasCharacter ? "Character" : "Model";
@@ -366,6 +364,7 @@ public partial class Editor : Window
     void Switch(string next)
     {
         Stop();
+        CloseCreatorPanel();
         designingFace = false;
         portraitId = null;
         mode = next; InspectorScroll.ScrollToTop();

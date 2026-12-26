@@ -26,9 +26,12 @@ public sealed class Viewport : FrameworkElement
     public bool ShowRig, Mirror;
     public float Radius;
     public Point? Hover;
+    // The open creator tool draws its guides here, on top of the picture.
+    public Action<DrawingContext>? Overlay;
     public string Bone = "";
     public int Vertex = -1;
     public V SurfaceAt(Point p) => canvas.SurfaceAt((int)p.X, (int)p.Y);
+    public (V From, V Along) Ray(Point p) => canvas.Ray((float)p.X, (float)p.Y);
     public bool Visible(V world, float tolerance) => canvas.Visible(world, tolerance);
     public V Project(V world) => canvas.Project(world);
     public V Unproject(float x, float y) => canvas.Unproject(x, y);
@@ -57,6 +60,7 @@ public sealed class Viewport : FrameworkElement
         if (bitmap == null || rig == null || scene == null) return;
         dc.DrawImage(bitmap, new Rect(0, 0, ActualWidth, ActualHeight));
         joints.Clear(); points.Clear();
+        Overlay?.Invoke(dc);
         static Point Pt(V v) => new(v.X, v.Y);
         var mint = new SolidColorBrush(Color.FromRgb(100, 237, 210));
         var edge = new Pen(new SolidColorBrush(Color.FromRgb(25, 34, 46)), 1.5);

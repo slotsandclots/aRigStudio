@@ -31,6 +31,9 @@ public partial class Editor
 {
     partial void CheckClipEditing(Action<string> capture, Action<bool, string> require);
     partial void CheckObjectTree(Action<string> capture, Action<bool, string> require);
+    partial void CheckDrawHair(Action<string> capture, Action<bool, string> require);
+    partial void CheckPaintLayers(Action<string> capture, Action<bool, string> require);
+    partial void CheckExpressions(Action<string> capture, Action<bool, string> require);
     partial void CheckPropSettings(Action<string> capture, Action<bool, string> require);
     public void Check()
     {
@@ -238,6 +241,9 @@ public partial class Editor
         CheckClipEditing(Capture, Require);
         CheckObjectTree(Capture, Require);
         CheckPropSettings(Capture, Require);
+        CheckDrawHair(Capture, Require);
+        CheckPaintLayers(Capture, Require);
+        CheckExpressions(Capture, Require);
         LoadScene(new() { Model = "Empty" }, null);
         LoadRecipeCharacter("vesper");
         designingFace = true;

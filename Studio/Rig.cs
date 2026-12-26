@@ -250,7 +250,8 @@ public sealed partial class Rig
             if (group == "bottom" && !Scene.HasSkirt(Model)) continue;
             if (Parts.Find(p => p.Name == group) is not { } main) continue;
             var top = main.Original.Max(v => v.Y); var bottom = main.Original.Min(v => v.Y);
-            foreach (var part in Parts.Where(p => p.Name.StartsWith(group))) { part.Shape(s, top, bottom); shaped.Add(part); }
+            // Drawn hair has its own lengths, and has to stay where it was drawn.
+            foreach (var part in Parts.Where(p => p.Name.StartsWith(group) && !DrawnHairBuilder.Owns(p.Name))) { part.Shape(s, top, bottom); shaped.Add(part); }
         }
         // Chest, waist and hips reshape the body and everything worn on it together, so
         // clothes keep covering the skin. 1 leaves the character as made.
@@ -271,8 +272,13 @@ public sealed partial class Rig
             part.Swell(part.Seat, hips, low - (belly - low) * .25f, (belly - low) * 2.2f, axis, 1, 1, 1);
         }
     }
+    // Both run before posing, because they decide what there is to pose and draw.
+    partial void ApplyPaintLayers(Scene s);
+    partial void ApplyOwnExpressions(Scene s);
     public void Update(Scene s)
     {
+        ApplyOwnExpressions(s);
+        ApplyPaintLayers(s);
         Bones = [.. Base, .. s.Joints];
         World.Clear();
         var matrices = new M[Base.Count];
@@ -298,8 +304,9 @@ public sealed partial class Rig
         Style(s);
         foreach (var part in Parts)
         {
-            part.Tint = s.Colors.TryGetValue(part.Name, out var col) ? Convert.ToInt32(col, 16) : part.Color;
+            part.Tint = !IsPainted(part) && s.TintFor(part.Name) is { } col ? Convert.ToInt32(col, 16) : part.Color;
             part.Pose(matrices, face);
         }
+        ShowExpressionPreview(s, matrices);
     }
 }
