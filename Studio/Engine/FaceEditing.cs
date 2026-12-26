@@ -40,6 +40,8 @@ public sealed partial class Rig
     internal void ShapeDesignFace(FaceSpec face)
     {
         if (!Procedural) throw new InvalidOperationException("Select a recipe character first.");
+        // A head of its own has none of the shared face's points for these settings to move.
+        if (OwnTracking != null) return;
         ForgetOwnExpressions();
         neutralFace ??= Parts.Where(p => p.MaterialGroup == "Face" && p.Name is not ("face_eye_iris" or "face_eye_highlight"))
             .Select(p => new FaceSource(p)).ToArray();

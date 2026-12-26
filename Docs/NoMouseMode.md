@@ -202,7 +202,7 @@ Mix the built-in face shapes into something new, sculpt it further, and use it l
 | --- | --- |
 | `expression new Smirk` | Starts a blank expression. `expression new Smirk from MTH_Joy` starts from a built-in shape or another of yours, and `from current` starts from the face as it is set now. |
 | `expression mix Smirk MTH_Fun 0.8 left` | Sets how much of a built-in shape is in it, from -1 (the opposite) to 1. End with `left` or `right` for one side only. 0 takes it out. |
-| `expression shapes` | Lists the built-in shapes that do something on this face. The new male head has none, so sculpt there. |
+| `expression shapes` | Lists the built-in shapes that do something on this face.. |
 | `expression push Smirk leftMouthCorner 0.002 0.005 0 0.02` | Pulls a part of the face: where, then how far along x, y and z, then the brush radius, in metres. Instead of a named part you can give a spot as three numbers. |
 | `expression smooth Smirk leftCheek 0.03 80%` | Evens out the movement there. The radius comes first, then an optional strength. `inflate` and `deflate` puff out or draw in, and `erase` takes sculpting away again. |
 | `expression spots Smirk` | Lists the named parts of the face and where they are while that expression shows. |

@@ -370,7 +370,7 @@ public class OwnExpressionTests
     public void TheNewMaleHeadCanSmileByHand()
     {
         var s = Man();
-        Assert.False(s.Rig.HasShape("MTH_Fun"));
+        Assert.True(s.Rig.HasShape("MTH_Fun"));
         s.Run("expression new Smile"); s.Run("expression push Smile leftMouthCorner 0.004 0.005 -0.002 0.016 mirror"); s.Run("expression push Smile leftUpperLid 0 -0.005 0 0.03 mirror");
         // The drawn mouth and lashes lie on the skin and go with it, keeping their small gap.
         Assert.Contains(Moves(s.Rig, "face_mouth", "Smile"), v => v.Y > .003f);
