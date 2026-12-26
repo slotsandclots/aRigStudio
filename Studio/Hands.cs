@@ -12,6 +12,37 @@ public static class Hands
     // The thumb folds across the palm instead: each segment turns about its own axis (x, y, z per segment).
     static readonly float[] Thumb = [45, 35, 0, 0, 40, 0, 0, 45, 0];
 
+    // The new male hands (recipe setting maleHands) have longer thumbs and a wider spread, so they close by turns of their own.
+    // Per finger: the three bends, how far it leans in beside its neighbour and turns about its own length, and the middle
+    // joint's own small lean and turn. No two fingers bend quite alike, so one cannot look through the closed fist.
+    static readonly float[][] ManFinger = [[70.3f, 115.3f, 29.2f, 21.8f, -8.3f, 1.5f, -1.2f], [79.5f, 105, 53.4f, 3.8f, -8.2f, -7, 7.6f], [88.1f, 105.4f, 81.5f, -8.6f, 5.7f, -4.9f, -.9f], [99.3f, 103.2f, 76.7f, -19.2f, 11.9f, -13.9f, 4.4f]];
+    // A full curl of this thumb already lays its pad across the closed index and middle fingers.
+    static readonly float[] ManThumb = [24.9f, 23.9f, 6.2f, 25, 29.7f, -12.5f, 43.7f, 51.1f, -12.7f];
+    static bool Man(Rig rig) => rig.Parts.Any(p => p.Name == "skin_nails");
+    // How much broader this palm is for its length than the one the turns above were measured on (0 is the same).
+    static float Wider(Rig rig, bool left)
+    {
+        V At(string joint) => rig.Rest.GetValueOrDefault(Side(left) + joint);
+        float length = V.Distance(At("Hand"), At("MiddleProximal"));
+        return length < 1e-4f ? 0 : Math.Clamp(MathF.Abs(At("IndexProximal").Z - At("LittleProximal").Z) / length / .815f - 1, -.15f, .15f);
+    }
+    // The turns (x, y, z per segment) of one finger at a full curl.
+    static float[] Closed(Rig rig, bool left, string finger)
+    {
+        int f = Array.IndexOf(Fingers, finger) - 1;
+        if (!Man(rig)) return f < 0 ? Thumb : [0, 0, -Finger[0], 0, 0, -Finger[1], 0, 0, -Finger[2]];
+        float wider = Wider(rig, left);
+        if (f < 0)
+        {
+            float[] t = [.. ManThumb];
+            t[0] += 3.3f * wider; t[1] += 40.9f * wider; t[2] += 37 * wider;
+            for (int i = 3; i < 6; i++) t[i] *= 1 + .67f * wider;
+            return t;
+        }
+        float[] m = ManFinger[f];
+        return [m[3] + wider * (42 - 28 * f), m[4], -m[0], m[5], m[6], -m[1], 0, 0, -m[2]];
+    }
+
     public static string Side(bool left) => left ? "left" : "right";
     // The joints of one finger that this skeleton has, knuckle first.
     public static string[] Joints(Rig rig, bool left, string finger) =>
@@ -21,16 +52,18 @@ public static class Hands
     // Curls one finger: 0 is straight, 1 is fully closed. Replaces any earlier turn of its joints.
     // The thumb's first joint also swings across and under the palm; a grip sets that swing, and a
     // plain curl keeps whatever swing is there, so nudging the thumb does not undo a grip.
-    public static void Curl(Scene scene, Rig rig, bool left, string finger, float amount, float? across = null, float? under = null)
+    public static void Curl(Scene scene, Rig rig, bool left, string finger, float amount, float? across = null, float? under = null, float? roll = null)
     {
         amount = Math.Clamp(amount, 0, 1);
         int sign = left ? 1 : -1;
+        float[] full = Closed(rig, left, finger);
         string first = Side(left) + finger + Segments[0];
         if (finger == "Thumb" && rig.Bones.Any(b => b.Name == first))
         {
             float was = Amount(scene, rig, left, finger);
-            under ??= scene.Get($"r/{first}/x") - Thumb[0] * was;
-            across ??= sign * scene.Get($"r/{first}/y") - Thumb[1] * was;
+            under ??= scene.Get($"r/{first}/x") - full[0] * was;
+            across ??= sign * scene.Get($"r/{first}/y") - full[1] * was;
+            roll ??= sign * scene.Get($"r/{first}/z") - full[2] * was;
         }
         for (int i = 0; i < Segments.Length; i++)
         {
@@ -38,12 +71,8 @@ public static class Hands
             if (!rig.Bones.Any(b => b.Name == joint)) continue;
             foreach (char axis in "xyz") scene.Values.Remove($"r/{joint}/{axis}");
             // Turns about the up and forward axes change sign on the right hand; turns about the arm's own line do not.
-            float x = 0, y = 0, z = -Finger[i] * amount;
-            if (finger == "Thumb")
-            {
-                (x, y, z) = (Thumb[i * 3] * amount, Thumb[i * 3 + 1] * amount, Thumb[i * 3 + 2] * amount);
-                if (i == 0) { x += under ?? 0; y += across ?? 0; }
-            }
+            var (x, y, z) = (full[i * 3] * amount, full[i * 3 + 1] * amount, full[i * 3 + 2] * amount);
+            if (finger == "Thumb" && i == 0) { x += under ?? 0; y += across ?? 0; if (Man(rig)) z += roll ?? 0; }
             if (Math.Abs(x) > 1e-4f) scene.Values[$"r/{joint}/x"] = x;
             if (Math.Abs(y) > 1e-4f) scene.Values[$"r/{joint}/y"] = sign * y;
             if (Math.Abs(z) > 1e-4f) scene.Values[$"r/{joint}/z"] = sign * z;
@@ -54,12 +83,13 @@ public static class Hands
     {
         int sign = left ? 1 : -1;
         // The thumb is read from a later segment where there is one, because its first also swings across the palm.
+        float[] full = Closed(rig, left, finger);
         int[] order = finger == "Thumb" ? [1, 2, 0] : [0, 1, 2];
         foreach (int i in order)
         {
             string joint = Side(left) + finger + Segments[i];
             if (!rig.Bones.Any(b => b.Name == joint)) continue;
-            float turn = finger == "Thumb" ? sign * scene.Get($"r/{joint}/y") / Thumb[i * 3 + 1] : -sign * scene.Get($"r/{joint}/z") / Finger[i];
+            float turn = finger == "Thumb" ? sign * scene.Get($"r/{joint}/y") / full[i * 3 + 1] : sign * scene.Get($"r/{joint}/z") / full[i * 3 + 2];
             return Math.Clamp(turn, 0, 1);
         }
         return 0;
@@ -79,8 +109,17 @@ public static class Hands
             _ => null
         };
         if (shape == null) return false;
+        float roll = 0;
+        if (Man(rig)) (shape, roll) = grip.ToLowerInvariant() switch
+        {
+            "relaxed" => (([.3f, .27f, .3f, .34f, .38f], 6, 2), 0),
+            "fist" => (([1, 1, 1, 1, 1], 0, 0), 0),
+            // This thumb also rolls over to bring its pad round to the index finger's.
+            "pinch" => (([.28f, .453f, .34f, .36f, .4f], 39.2f, 63.6f), 59.6f),
+            _ => (shape, 0f)
+        };
         var (curl, across, under) = shape.Value;
-        for (int i = 0; i < Fingers.Length; i++) Curl(scene, rig, left, Fingers[i], curl[i], across, under);
+        for (int i = 0; i < Fingers.Length; i++) Curl(scene, rig, left, Fingers[i], curl[i], across, under, roll);
         return true;
     }
 

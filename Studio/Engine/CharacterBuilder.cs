@@ -22,6 +22,7 @@ public static class CharacterBuilder
             if (recipe.Face.MaleHead) MaleHead.Apply(rig, recipe.Body, recipe.Face);
             if (recipe.Body.MaleHands) MaleHands.Apply(rig, recipe.Body);
         }
+        else if (recipe.Face.FemaleHead) FemaleHead.Apply(rig, recipe.Body, recipe.Face);
         var metrics = BodyMetrics.Measure(rig);
 
         // Append damped soft-body bust bones (leftBust/rightBust) BEFORE garments so lifted bodysuits/corsets
@@ -38,6 +39,7 @@ public static class CharacterBuilder
         // Hair, clothes and accessories are measured on the skin as it is, so they stay exactly the same.
         if (recipe.Face.SmoothOutline && !MaleBody.Wanted(recipe.Body)) SkinRefine.Apply(rig, rig.Rest["neck"].Y - .01f, faceOnly: true);
 
+        if (recipe.Face.TidyFolds) FemaleHead.Tidy(rig);
         PopulateColliders(rig, metrics);
         rig.Procedural = true;
         rig.InitProceduralShares();
