@@ -41,6 +41,7 @@ public partial class Editor : Window
         Section(Library, "Start a scene");
         B(Library, "Create from scratch", StartFigure, true);
         AddPropMenu();
+        AddPlaceMenu();
         B(Library, "Celeste    /    Showcase", () => LoadRecipeCharacter("celeste"));
         B(Library, "Vesper    /    Showcase", () => LoadRecipeCharacter("vesper"));
         B(Library, "Nyx    /    Showcase", () => LoadRecipeCharacter("nyx"));
@@ -232,7 +233,7 @@ public partial class Editor : Window
         var nextRig = prebuilt ?? next.BuildRig(Path.GetDirectoryName(path));
         nextRig.Update(next);
         scene = next; rig = nextRig; file = path; session = Guid.NewGuid().ToString("N"); copied = null;
-        recording = null;
+        recording = null; ForgetMotion();
         designingFace = false;
         CloseCreatorPanel();
         undo.Clear(); redo.Clear(); dirty = false; frame = scene.Playhead; selected = FirstObject();

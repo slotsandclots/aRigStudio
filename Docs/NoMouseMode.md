@@ -277,6 +277,40 @@ A clip is one named animation, such as a walk or a wave. Each clip has its own k
 
 An object's place belongs to each clip, so moving it in one clip does not move it in the others. `physics` changes only the clip in use.
 
+### Outside animations
+
+Animations made in other programs can be fitted to any character with a skeleton, whatever its proportions. FBX (Mixamo, Unreal, Blender, Maya), GLB, glTF, VRMA and BVH files work. Each one becomes a new clip with a key on every frame, at 24 frames a second and up to 100 seconds long. Nothing else in the project changes, and `undo` takes it out again.
+
+| Instruction | What it does |
+| --- | --- |
+| `motion list walk.fbx` | Shows the animations in a file. |
+| `motion import walk.fbx` | Brings in the animation, if the file has just one. |
+| `motion import moves.glb take Run` | Brings in one of several. `take all` brings in every one, each as its own clip. |
+
+Any of these can follow `motion import`:
+
+| Setting | What it does |
+| --- | --- |
+| `as Slow walk` | Names the clip. |
+| `from 2 to 6.5` | Uses only that part, in seconds. |
+| `in-place` | Takes out the distance covered, so your game moves the character. |
+| `face-front` | Turns the whole movement so it starts facing forward. |
+| `loose-feet` | Leaves the feet where the legs put them. Otherwise each foot is held still while it stands on the ground. |
+| `joints names.txt` | Says which joint is which, for a skeleton that is not recognised. |
+
+Limbs point where the original's point, and the distance travelled is scaled to the character's legs. Fingers follow when both skeletons have them. Someone lying or sitting on the ground is moved so that their own body rests on it. A joint that was not found, such as a missing head, is named in the log. Hair and cape movement is separate: run `physics hair` or `physics cape` after bringing the animation in. Face movement in the file is not used.
+
+The common naming styles are recognised: Mixamo, Unreal, Unity, Rigify, 3ds Max Biped, Maya, Auto-Rig Pro, VRoid, Daz, Source and most motion capture. For anything else the message lists the joints it found, and a text file can match them, one on each line with our name first:
+
+```text
+leftUpperLeg = thigh_L
+leftLowerLeg = shin_L
+```
+
+For FBX, include the character when you export or download it (**With Skin** on Mixamo), because an FBX without one does not say how its skeleton stands at ease.
+
+Check the licence of any animation you did not make before you sell work that uses it. See [the example](examples/outside-animation.txt), which uses our own test movement.
+
 ### Objects in the scene
 
 Names can contain spaces. If two objects share a name, use the number from `object list`, as in `object delete number 2`. Leave the name out to use the object you last selected or added.
@@ -421,6 +455,7 @@ Changing the shape of a character after painting, such as its hair length in a d
 | `prop-settings` | Lists every prop recipe and what can be adjusted on each one. Works without Blender. |
 | `prop-settings bedside-table` | Shows how far each setting of that prop goes, or which choices it has, and an example line to build it. |
 | `build-prop bedside-table with width=0.7 drawers=3 as wide-table` | Builds the prop with those changes. Anything you leave out stays at its starting value. Choices go by name, such as `open=open` or `goods=potions`. A value the prop was not made for stops with a message saying what is allowed. |
+| `build-prop bedside-table for unreal` | The same prop with simple collision shapes in the GLB, so players in Unreal bump into it. Goes before or after `with` and `as`. |
 
 This needs Blender 4.2 or newer installed (tested with 5.2 LTS); see `Blender/README.md`. Without
 it, the instruction stops and says so, and everything else still works. `props/README.md`
@@ -432,6 +467,17 @@ in place of the face close-up. Blender draws the pictures in its realistic rende
 the stylized realistic look rather than the anime look.
 
 Not to be confused with `prop cube`, which adds a simple shape to the scene for modelling.
+
+### Places made in Blender
+
+| Instruction | What it does |
+| --- | --- |
+| `place-settings` | Lists every place recipe in the `places` folder. Works without Blender. |
+| `place-settings motel-room` | Shows how many pieces that place uses and what can be adjusted. |
+| `build-place motel-room` | Builds the room into a folder called `motel-room` next to the instruction file: the whole place, its separate pieces, a picture sheet and a layout file. The scene being edited is not changed. |
+| `build-place motel-room with width=5 for unreal as room-12` | The same with changes, with collision and a script that puts the place in an Unreal level, in a folder called `room-12`. "for unreal" is always read this way, so an output name can't end in those words. |
+
+`places/README.md` describes how to write a place. [places.txt](examples/places.txt) builds both examples.
 
 ## Not in the no-mouse mode yet
 

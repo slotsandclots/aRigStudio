@@ -125,7 +125,7 @@ public partial class Editor
             ShowInTaskbar = false, Content = panel
         };
         dialog.Resources.MergedDictionaries.Add(Resources);
-        var intro = Text(panel, "Adjust the object, then build it.");
+        var intro = Text(panel, "Adjust the settings, then build it.");
         DockPanel.SetDock(intro, Dock.Top);
         var actions = new DockPanel { Margin = new(0, 16, 0, 0), LastChildFill = false };
         DockPanel.SetDock(actions, Dock.Bottom);
@@ -162,11 +162,12 @@ public partial class Editor
             }
             var save = new SaveFileDialog
             {
-                Title = "Build " + name, Filter = "3D object (*.glb)|*.glb", DefaultExt = ".glb",
+                Title = "Build " + name, Filter = "3D object (*.glb)|*.glb|3D object for Unreal, with collision (*.glb)|*.glb", DefaultExt = ".glb",
                 FileName = Path.GetFileNameWithoutExtension(path) + ".glb"
             };
             if (save.ShowDialog(this) != true) return;
             string model = save.FileName;
+            bool unreal = save.FilterIndex == 2;
             if (!string.Equals(Path.GetExtension(model), ".glb", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Save the model with a .glb extension.");
             var sheet = Path.Combine(Path.GetDirectoryName(model)!, Path.GetFileNameWithoutExtension(model) + "-sheet.png");
@@ -175,21 +176,10 @@ public partial class Editor
             button.IsEnabled = false;
             button.Content = "Building object…";
             Say($"Building {name} in Blender. You can keep editing.");
-            await Task.Run(() => PropBuilder.Build(path, model, sheet, blender, AppContext.BaseDirectory, settings: values));
+            await Task.Run(() => PropBuilder.Build(path, model, sheet, blender, AppContext.BaseDirectory, settings: values, collision: unreal));
             if (!IsLoaded) return;
             Say($"Built {name} and its picture sheet.");
-            var picture = new System.Windows.Media.Imaging.BitmapImage();
-            picture.BeginInit();
-            picture.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-            picture.CreateOptions = System.Windows.Media.Imaging.BitmapCreateOptions.IgnoreImageCache;
-            picture.UriSource = new Uri(sheet);
-            picture.EndInit();
-            var panel = new DockPanel { Margin = new Thickness(12) };
-            var caption = Text(panel, "Saved " + model + "\n" + sheet);
-            DockPanel.SetDock(caption, Dock.Bottom);
-            panel.Children.Add(new Image { Source = picture, Stretch = Stretch.Uniform });
-            new Window { Title = name, Owner = this, Width = Math.Min(980, ActualWidth), Height = Math.Min(850, ActualHeight),
-                WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = Ink("171A23"), Content = panel }.Show();
+            ShowSheet(name, "Saved " + model + "\n" + sheet, sheet);
         }
         catch (Exception e)
         {

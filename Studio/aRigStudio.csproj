@@ -19,11 +19,17 @@
              Link="vendor/vroid-base-female/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
     <!-- Blender is installed separately; these are the GPL scripts aRigStudio hands it and the prop recipes. -->
-    <Content Include="../Blender/build_prop.py;../Blender/drape_cape.py;../Blender/COPYING.txt;../Blender/README.md"
+    <Content Include="../Blender/build_prop.py;../Blender/build_place.py;../Blender/collision.py;../Blender/drape_cape.py;../Blender/COPYING.txt;../Blender/README.md"
              Link="Blender/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
     <Content Include="../props/*.json;../props/README.md"
              Link="props/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
+    <Content Include="../places/*.json;../places/README.md"
+             Link="places/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
+    <Content Include="../Unreal/place_in_unreal.py"
+             Link="Unreal/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
   </ItemGroup>
 </Project>

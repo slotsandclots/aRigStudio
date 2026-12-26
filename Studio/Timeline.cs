@@ -178,6 +178,7 @@ public partial class Editor
     void AnimationPanel()
     {
         ClipPanel();
+        MotionPanel();
         if (FacialMotion.Available(rig))
         {
             FacialPanel();
