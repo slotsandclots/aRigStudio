@@ -77,7 +77,10 @@ static class MaleHands
         {
             float finger = 1; for (int f = 0; f < 5; f++) finger = MathF.Min(finger, Chain(f, p));
             float broad = Smooth(.0004f * K, .0040f * K, finger);
-            return broad <= 0 ? Facing(p) : Vector3.Normalize(Vector3.Lerp(Facing(p), Facing(p, .0085f * K), broad));
+            Vector3 n = broad <= 0 ? Facing(p) : Vector3.Normalize(Vector3.Lerp(Facing(p), Facing(p, .0085f * K), broad));
+            // The hollow of the palm, from beside the thumb up to the roots of the fingers, is lit as if it were nearly flat.
+            float knuckles = Fingers.Skip(1).Average(f => f.Joint[0].X), flat = Smooth(.15f, .60f, -n.Y) * Smooth(.022f * K, .006f * K, p.X - knuckles) * Smooth(0, .0035f * K, Chain(0, p)) * .94f;
+            return Vector3.Normalize(Vector3.Lerp(n, -Vector3.UnitY, flat));
         }
 
         public Vector3 Facing(Vector3 p, float e = .0016f)
