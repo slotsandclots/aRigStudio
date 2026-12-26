@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace Studio;
 
-public sealed class CharacterRecipe
+public sealed partial class CharacterRecipe
 {
     public string Name { get; set; } = "character";
     public string Base { get; set; } = "vroid-female";

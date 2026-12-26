@@ -44,6 +44,15 @@ public sealed class Painter
 
     public V Unproject(float x, float y) => V.TransformNormal(new V(x, -y, 0) / Unit, M.Transpose(camera));
 
+    // The line of sight through a pixel of the last picture, for tools that draw in the air.
+    public (V From, V Along) Ray(float x, float y)
+    {
+        V on = Center + Unproject(x - WidthPx * .5f, y - HeightPx * .5f), back = V.TransformNormal(V.UnitZ, M.Transpose(camera));
+        if (!perspectiveActive || camDistance <= 1e-4f) return (on + back * 20, -back);
+        V eye = Center + back * camDistance;
+        return (eye, V.Normalize(on - eye));
+    }
+
     public V SurfaceAt(int x, int y)
     {
         float z = depth[x + y * WidthPx];

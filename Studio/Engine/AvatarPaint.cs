@@ -80,7 +80,7 @@ public sealed class AvatarPaint(RenderSettings? render)
     // The part as a ball seen from the front, in light: its colour without shine, and the shine.
     (V[] Under, V[] Added) Ball(Surface part, Scene s, int size)
     {
-        int tint = s.Colors.TryGetValue(part.Name, out var hex) ? Convert.ToInt32(hex, 16) : part.Color;
+        int tint = s.TintFor(part.Name) is { } hex ? Convert.ToInt32(hex, 16) : part.Color;
         V albedo = AnimeShader.UnpackRgb(tint);
         if (part.Pixels is { Length: > 0 } pixels)
         {

@@ -1,0 +1,30 @@
+# Paint make-up, a face mark, hair tips and clothes in layers, then save, export and look.
+new Mira
+
+# Soft blush on both cheeks, in its own layer.
+layer add skin_face Blush
+layer dab skin_face Blush #E8607A front 0.05 1.475 size 0.045 brush soft opacity 0.45 mirror on
+layer blend skin_face Blush multiply
+
+# A small mark under one eye, drawn as two tapered lines.
+layer add skin_face Mark
+layer stroke skin_face Mark #3A4FC8 front 0.034 1.482 0.041 1.470 0.044 1.458 size 0.005 taper on
+layer stroke skin_face Mark #3A4FC8 front 0.046 1.482 0.050 1.473 0.052 1.465 size 0.004 taper on
+
+# Hair that fades to another colour at the tips.
+layer add hair Tips
+layer gradient hair Tips from clear to #58C8F0 top 1.45 bottom 1.2
+
+# A pattern on the skirt that lets the folds show through.
+layer add bottom Checks
+layer pattern bottom Checks checks #FFFFFF size 0.05 opacity 0.6
+layer blend bottom Checks overlay
+
+# The flat layout as lines, to paint over in another program.
+layer export skin_face guide mira-face-guide.png
+
+layer list
+picture face painted-mira-face.png
+sheet painted-mira.png
+save painted-mira.arig
+export painted-mira.glb

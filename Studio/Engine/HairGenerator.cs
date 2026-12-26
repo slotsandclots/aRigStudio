@@ -28,8 +28,14 @@ public static class HairGenerator
         bool isPonytail = spec.Style.Equals("ponytail", StringComparison.OrdinalIgnoreCase);
         bool isTwintails = spec.Style.Equals("twintails", StringComparison.OrdinalIgnoreCase);
 
+        // Drawn hair can take the place of a part. The hidden part is still made, so the others get the
+        // same random numbers, but it goes nowhere.
+        var drawn = recipe.DrawnHair;
+        bool noFringe = drawn?.HideFringe == true, noSides = drawn?.HideSides == true, noBack = drawn?.HideBack == true;
+        var spare = new MeshBuilder();
+
         // 1) Create smooth, well-placed Hair Bone Chains appended to rig.Base + register SpringChains
-        var chains = isPonytail
+        var chains = noBack ? [] : isPonytail
             ? BuildPonytailChains(rig, spec, m)
             : isTwintails
                 ? BuildTwintailChains(rig, spec, m)
@@ -40,13 +46,14 @@ public static class HairGenerator
         AddScalpCap(mainMb, m, headBone, spec);
 
         // The cap, fringe, and upper locks share the same skull measurements.
-        GenerateBangs(mainMb, spec, m, headBone, rng, isWolfBob);
+        GenerateBangs(noFringe ? spare : mainMb, spec, m, headBone, rng, isWolfBob);
 
         // Face-framing side locks (clearing ears cleanly)
-        GenerateSideLocks(rig, mainMb, spec, m, headBone, rng, isWolfBob, isPonytail || isTwintails);
+        if (!noSides) GenerateSideLocks(rig, mainMb, spec, m, headBone, rng, isWolfBob, isPonytail || isTwintails);
 
         // Main back hair / ponytail / voluminous arched twin-tails
-        if (isPonytail)
+        if (noBack) { }
+        else if (isPonytail)
             GeneratePonytail(rig, mainMb, spec, m, headBone, chains, rng);
         else if (isTwintails)
             GenerateTwintails(rig, mainMb, spec, m, headBone, chains, rng);
@@ -54,7 +61,7 @@ public static class HairGenerator
             GenerateBackLocks(mainMb, spec, m, headBone, chains, rng, isWolfBob, underLayer: false);
 
         // Leave the headband clear on twin tails.
-        if (!isTwintails)
+        if (!isTwintails && !noFringe)
             GenerateFlyaways(mainMb, spec, m, headBone, isWolfBob);
 
         var (mainTex, tw, th) = BuildHairTexture(512, 512, mainRgb, tipRgb, ringRgb, spec.Seed);
@@ -79,7 +86,7 @@ public static class HairGenerator
         rig.Parts.Add(mainSurf);
 
         // 3) Optional contrasting under-hair layer (e.g. Vesper electric-teal #2FB5B0 under-hair)
-        if (!string.IsNullOrWhiteSpace(spec.UnderColor) && spec.Back.UnderCount > 0)
+        if (!noBack && !string.IsNullOrWhiteSpace(spec.UnderColor) && spec.Back.UnderCount > 0)
         {
             int underRgb = RecipeColor.Parse(spec.UnderColor, 0x2FB5B0);
             int underTip = RecipeColor.Scale(underRgb, 0.85f);
@@ -190,7 +197,7 @@ public static class HairGenerator
         return chains;
     }
 
-    static float Smooth(float t)
+    internal static float Smooth(float t)
     {
         t = Math.Clamp(t, 0f, 1f);
         return t * t * (3f - 2f * t);
@@ -198,12 +205,12 @@ public static class HairGenerator
 
     // All crown layers use the same ellipsoid. Distances are offsets in metres
     // from the measured skull, with the cap inside the swept locks.
-    static float CapLift(HairSpec spec) => 0.006f + Math.Clamp(spec.Volume, 0.01f, 0.07f) * 0.085f;
+    internal static float CapLift(HairSpec spec) => 0.006f + Math.Clamp(spec.Volume, 0.01f, 0.07f) * 0.085f;
 
-    static V CrownPoint(BodyMetrics m, float lift, float phi, float az) =>
+    internal static V CrownPoint(BodyMetrics m, float lift, float phi, float az) =>
         SkullPoint(m.SkullCenter, m.SkullRx + lift, m.SkullRy + lift + 0.008f * (1f - Smooth(phi / 1.35f)), m.SkullRz + lift, phi, az);
 
-    static void AddScalpCap(MeshBuilder mb, BodyMetrics m, int headBone, HairSpec spec)
+    internal static void AddScalpCap(MeshBuilder mb, BodyMetrics m, int headBone, HairSpec spec)
     {
         float lift = CapLift(spec);
         const int rings = 16, segs = 48;
@@ -1131,7 +1138,7 @@ public static class HairGenerator
     static V SkullPoint(V center, float rx, float ry, float rz, float phi, float az) =>
         center + new V(MathF.Sin(phi) * MathF.Sin(az) * rx, MathF.Cos(phi) * ry, MathF.Sin(phi) * MathF.Cos(az) * rz);
 
-    static V[] SampleCatmullRom(V[] ctrl, int segs)
+    internal static V[] SampleCatmullRom(V[] ctrl, int segs)
     {
         int n = ctrl.Length;
         var pts = new V[segs + 1];
@@ -1154,7 +1161,7 @@ public static class HairGenerator
         return pts;
     }
 
-    static V PushOutsideSkull(V p, BodyMetrics m, float margin)
+    internal static V PushOutsideSkull(V p, BodyMetrics m, float margin)
     {
         V d = p - m.SkullCenter;
         float rx = m.SkullRx + margin, ry = m.SkullRy + margin, rz = m.SkullRz + margin;
@@ -1167,7 +1174,7 @@ public static class HairGenerator
         return p;
     }
 
-    static V PushOutsideBody(V p, BodyMetrics m, float margin)
+    internal static V PushOutsideBody(V p, BodyMetrics m, float margin)
     {
         if (p.Y < m.HipsY - 0.18f || p.Y > m.NeckY + 0.04f) return p;
 
@@ -1201,14 +1208,14 @@ public static class HairGenerator
         return p;
     }
 
-    static float WrapAngle(float a)
+    internal static float WrapAngle(float a)
     {
         while (a > MathF.PI) a -= MathF.Tau;
         while (a < -MathF.PI) a += MathF.Tau;
         return a;
     }
 
-    static (int[] pixels, int w, int h) BuildHairTexture(int w, int h, int baseRgb, int tipRgb, int ringRgb, int seed)
+    internal static (int[] pixels, int w, int h) BuildHairTexture(int w, int h, int baseRgb, int tipRgb, int ringRgb, int seed)
     {
         var pixels = new int[w * h];
         var rng = new Random(seed + 409);

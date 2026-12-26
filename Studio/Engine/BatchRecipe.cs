@@ -18,13 +18,15 @@ internal static class LegShape
     internal static Rig Refit(Scene scene, Rig current, CharacterRecipe design, Action remember)
     {
         var rebuilt = CharacterBuilder.Build(design);
-        rebuilt.Update(scene);
+        var places = HairEdit.Places(current);
         // Replace generated body colliders, keeping any additional project colliders.
         var extra = scene.Colliders?.Where(c => !current.Colliders.Any(old =>
             old.Bone == c.Bone && old.Offset == c.Offset && old.Radius == c.Radius)).ToArray();
         remember();
         scene.Design = design;
         scene.Colliders = [.. rebuilt.Colliders, .. extra ?? []];
+        HairEdit.Settle(scene, rebuilt, places);
+        rebuilt.Update(scene);
         return rebuilt;
     }
 }
