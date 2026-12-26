@@ -421,6 +421,7 @@ Changing the shape of a character after painting, such as its hair length in a d
 | `prop-settings` | Lists every prop recipe and what can be adjusted on each one. Works without Blender. |
 | `prop-settings bedside-table` | Shows how far each setting of that prop goes, or which choices it has, and an example line to build it. |
 | `build-prop bedside-table with width=0.7 drawers=3 as wide-table` | Builds the prop with those changes. Anything you leave out stays at its starting value. Choices go by name, such as `open=open` or `goods=potions`. A value the prop was not made for stops with a message saying what is allowed. |
+| `build-prop bedside-table for unreal` | The same prop with simple collision shapes in the GLB, so players in Unreal bump into it. Goes before or after `with` and `as`. |
 
 This needs Blender 4.2 or newer installed (tested with 5.2 LTS); see `Blender/README.md`. Without
 it, the instruction stops and says so, and everything else still works. `props/README.md`
@@ -432,6 +433,17 @@ in place of the face close-up. Blender draws the pictures in its realistic rende
 the stylized realistic look rather than the anime look.
 
 Not to be confused with `prop cube`, which adds a simple shape to the scene for modelling.
+
+### Places made in Blender
+
+| Instruction | What it does |
+| --- | --- |
+| `place-settings` | Lists every place recipe in the `places` folder. Works without Blender. |
+| `place-settings motel-room` | Shows how many pieces that place uses and what can be adjusted. |
+| `build-place motel-room` | Builds the room into a folder called `motel-room` next to the instruction file: the whole place, its separate pieces, a picture sheet and a layout file. The scene being edited is not changed. |
+| `build-place motel-room with width=5 for unreal as room-12` | The same with changes, with collision and a script that puts the place in an Unreal level, in a folder called `room-12`. "for unreal" is always read this way, so an output name can't end in those words. |
+
+`places/README.md` describes how to write a place. [places.txt](examples/places.txt) builds both examples.
 
 ## Not in the no-mouse mode yet
 

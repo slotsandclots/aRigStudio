@@ -50,8 +50,8 @@ public static class PropSettings
     static readonly string[] Counts = ["count", "sides", "bevelSegments"];
 
     internal static string Plain(double v) => v.ToString("0.####", CultureInfo.InvariantCulture);
-    static string? Text(JsonNode? node) => node is JsonValue v && v.TryGetValue(out string? s) ? s.Trim() : null;
-    static double? Number(JsonNode? node) =>
+    internal static string? Text(JsonNode? node) => node is JsonValue v && v.TryGetValue(out string? s) ? s.Trim() : null;
+    internal static double? Number(JsonNode? node) =>
         node is JsonValue v && v.GetValueKind() == JsonValueKind.Number && v.TryGetValue(out double d) && double.IsFinite(d) ? d : null;
 
     // The settings a recipe lists, checked, in its own order. Most recipes have none.
@@ -196,7 +196,7 @@ public static class PropSettings
                 else WorkOut(list[i], what, field, values);
     }
 
-    static double Formula(string text, string what, IReadOnlyDictionary<string, double> values)
+    internal static double Formula(string text, string what, IReadOnlyDictionary<string, double> values)
     {
         if (!text.StartsWith('=')) throw new InvalidDataException($"{what} is \"{text}\", but it should be a number, or a formula starting with =.");
         try

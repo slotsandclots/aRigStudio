@@ -13,6 +13,9 @@
 # It builds the prop described by the recipe, saves it as a GLB, and renders one picture per
 # view for aRigStudio to put on a turnaround sheet. A problem with the recipe is printed on a
 # line that starts with ARIG-ERROR so aRigStudio can show it in plain words.
+#
+# With --collision the GLB also gets simple collision shapes for Unreal (see collision.py).
+# build_place.py uses the functions here to build the pieces of a place.
 
 import argparse
 import json
@@ -684,8 +687,10 @@ def box_uvs(bm):
             loop[layer].uv = uv
 
 
-def build_prop(recipe):
+def build_prop(recipe, make=make_material):
     """The finished prop as one object, or two when it has see-through parts: solid, then glass.
+
+    make turns a name and its settings into a material; build_place.py shares them between pieces.
 
     Unreal's fast mesh format (Nanite) can't draw see-through surfaces. One pane of glass would make
     it swap the whole prop for a rough stand-in with mangled lettering, so glass is kept apart.
@@ -703,7 +708,7 @@ def build_prop(recipe):
     specs = recipe.get("materials") or {}
     if not isinstance(specs, dict):
         raise RecipeError('"materials" should be a group of named materials.')
-    materials = {key: make_material(key, value, newer) for key, value in specs.items()}
+    materials = {key: make(key, value, newer) for key, value in specs.items()}
     parts = recipe.get("parts")
     if not isinstance(parts, list) or not parts:
         raise RecipeError('The recipe needs a list of "parts".')
@@ -807,13 +812,19 @@ def setup_render(scene, width, height):
     engines = bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items.keys()
     engine = next(e for e in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT", "CYCLES") if e in engines)
     scene.render.engine = engine
+    # Without a graphics card (a build server, a cloud machine) full-quality pictures take minutes.
+    # ARIGSTUDIO_SAMPLES asks for quicker, rougher ones.
+    asked = os.environ.get("ARIGSTUDIO_SAMPLES", "").strip()
+    if asked and not (asked.isdecimal() and 1 <= int(asked) <= 4096):
+        raise RecipeError(f'ARIGSTUDIO_SAMPLES should be a whole number from 1 to 4096, not "{asked}". Fix that setting or remove it.')
+    samples = int(asked) if asked else 64
     if engine == "CYCLES":
-        scene.cycles.samples = 64
+        scene.cycles.samples = samples
         scene.cycles.use_denoising = True
     else:
-        scene.eevee.taa_render_samples = 64
+        scene.eevee.taa_render_samples = samples
         if hasattr(scene.eevee, "use_raytracing"):
-            scene.eevee.use_raytracing = True
+            scene.eevee.use_raytracing = not asked
     scene.render.resolution_x = width
     scene.render.resolution_y = height
     scene.render.resolution_percentage = 100
@@ -915,6 +926,7 @@ def main():
     parser.add_argument("--views")
     parser.add_argument("--report")
     parser.add_argument("--panel", nargs=2, type=int, default=[432, 686])
+    parser.add_argument("--collision", action="store_true")
     options = parser.parse_args(argv)
 
     if bpy.app.version < (4, 2, 0):
@@ -929,10 +941,22 @@ def main():
         bpy.data.objects.remove(obj)
     props, name = build_prop(recipe)
 
+    hulls = []
+    if options.collision:
+        here = os.path.dirname(os.path.abspath(__file__))
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        import collision
+        hulls = collision.add_collision(recipe, props)
+        say(f"added {len(hulls)} collision shapes")
+
     os.makedirs(os.path.dirname(os.path.abspath(options.glb)), exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=options.glb, export_format="GLB", export_yup=True,
                               export_apply=True, export_cameras=False, export_lights=False)
     say("saved " + options.glb)
+    if hulls:
+        # The pictures show the prop itself.
+        collision.remove_collision(hulls)
 
     engine, files, size = None, [], None
     if options.views:
@@ -959,14 +983,17 @@ def main():
         "size": [round(size.x, 4), round(size.z, 4), round(size.y, 4)],
         "views": [os.path.splitext(os.path.basename(f))[0] for f in files],
     }
+    if options.collision:
+        report["collision"] = len(hulls)
     if options.report:
         with open(options.report, "w", encoding="utf-8") as file:
             json.dump(report, file, indent=2)
     say("done")
 
 
-try:
-    main()
-except RecipeError as problem:
-    print("ARIG-ERROR: " + str(problem), flush=True)
-    sys.exit(3)
+if __name__ == "__main__":
+    try:
+        main()
+    except RecipeError as problem:
+        print("ARIG-ERROR: " + str(problem), flush=True)
+        sys.exit(3)
