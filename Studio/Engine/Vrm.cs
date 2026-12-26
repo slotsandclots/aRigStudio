@@ -106,7 +106,7 @@ public static partial class Export
                 }),
                 ["humanoid"] = VrmHumanoid(rig, Node),
                 ["firstPerson"] = VrmLook(meshes.Count, Node("head"), rig.Parts.Any(p => p.Name == "face_skin" && p.Style?.LargeIris == true)),
-                ["blendShapeMaster"] = new JsonObject { ["blendShapeGroups"] = VrmClips(names, face) },
+                ["blendShapeMaster"] = new JsonObject { ["blendShapeGroups"] = AddOwnClips(VrmClips(names, face), s, names, face) },
                 ["secondaryAnimation"] = VrmSprings(s, rig, Node),
                 ["materialProperties"] = VrmMaterials(g, rig, thin)
             }
@@ -281,7 +281,7 @@ public static partial class Export
         // Hair is lined in a dark shade of its own colour. A black line round pale hair looks cut
         // out, and shows as a black hole wherever the inside of the hair can be seen.
         float[] hairLine = [.22f, .16f, .26f, 1];
-        if (rig.Parts.Find(p => p.Name == "hair") is { Pixels: { Length: > 0 } pixels } strands)
+        if ((rig.Parts.Find(p => p.Name == "hair") ?? rig.Parts.Find(p => DrawnHairBuilder.Owns(p.Name))) is { Pixels: { Length: > 0 } pixels } strands)
             for (int k = 0; k < 3; k++) hairLine[k] = (float)pixels.Average(p => p >> (16 - 8 * k) & 255) / 255 * (strands.Style?.OutlineTone ?? .5f);
         var list = new JsonArray();
         int cutouts = 0, clear = 0;

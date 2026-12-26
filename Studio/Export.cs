@@ -73,6 +73,7 @@ public static partial class Export
 
         var s = Scene.Read(original.Pack());
         s.PrepareExport();
+        rig.MatchPaint(s);
         var g = rig.Source.DeepClone();
         var nodes = g["nodes"]!.AsArray();
         var roots = g["scenes"]![0]!["nodes"]!.AsArray();
@@ -82,6 +83,7 @@ public static partial class Export
         var accessors = g["accessors"]!.AsArray();
         using var bin = new MemoryStream();
         bin.Write(rig.Bin);
+        rig.WritePaint(g, bin);
         rig.Style(s);
         foreach (var part in rig.Parts.Where(p => p.Styled))
         {
@@ -135,7 +137,7 @@ public static partial class Export
             return accessors.Count - 1;
         }
         foreach (var mat in materials)
-            if (s.Colors.TryGetValue(mat!["name"]!.ToString(), out string? color))
+            if (s.TintFor(mat!["name"]!.ToString()) is { } color)
                 mat["pbrMetallicRoughness"]!["baseColorFactor"] = J(Linear(color));
         var ids = rig.Base.Select((b, i) => (b.Name, i)).ToDictionary(x => x.Name, x => x.i);
         void Add(string id, string name, string parent)
@@ -172,6 +174,7 @@ public static partial class Export
             Moves(i, "translation", Position);
             Moves(i, "rotation", Rotation);
         }
+        AddOwnTargets(g, rig, moves => Buffer(moves, "VEC3", 5126, 0, XYZ(moves.Aggregate(V.Min)), XYZ(moves.Aggregate(V.Max))));
         if (rig.Expressions.Length > 0)
         {
             var (morphMesh, morphNode) = FindMorphTargetMeshAndNode(g, rig.Base.Count);
@@ -259,6 +262,7 @@ public static partial class Export
     {
         var s = Scene.Read(original.Pack());
         s.PrepareExport();
+        rig.MatchPaint(s);
         rig.Style(s);
 
         var g = JsonNode.Parse("""{"asset":{"version":"2.0","generator":"aRigStudio"},"scene":0,"scenes":[{"nodes":[]}],"nodes":[],"materials":[],"meshes":[],"accessors":[],"bufferViews":[],"buffers":[{}]}""")!;
@@ -501,7 +505,7 @@ public static partial class Export
     {
         foreach (var part in parts)
         {
-            int tint = s.Colors.TryGetValue(part.Name, out var hex) ? Convert.ToInt32(hex, 16) : part.Color;
+            int tint = s.TintFor(part.Name) is { } hex ? Convert.ToInt32(hex, 16) : part.Color;
             var style = part.Style ?? MaterialStyle.DefaultFor(part.Name);
             float opacity = part.Alpha == "BLEND" ? Math.Clamp(style.Opacity, 0f, 1f) : 1f;
 
@@ -534,7 +538,7 @@ public static partial class Export
             }
             if (style.Emissive > 0.01f)
             {
-                var em = LinearRgb(tint, 1f);
+                var em = LinearRgb(rig.TintOf(s, part), 1f);
                 float e = Math.Clamp(style.Emissive, 0f, 1f);
                 matObj["emissiveFactor"] = J(new float[] { Math.Clamp(em[0] * e, 0f, 1f), Math.Clamp(em[1] * e, 0f, 1f), Math.Clamp(em[2] * e, 0f, 1f) });
             }
@@ -797,7 +801,7 @@ public static partial class Export
                 if (st.Emissive > emissive)
                 {
                     emissive = st.Emissive;
-                    emissiveRgb = s.Colors.TryGetValue(p.Name, out var hex) ? Convert.ToInt32(hex, 16) : p.Color;
+                    emissiveRgb = rig.TintOf(s, p);
                 }
                 if (st.Clearcoat > clearcoat) { clearcoat = st.Clearcoat; clearcoatRough = st.ClearcoatRoughness; }
                 if (st.Sheen > sheen) { sheen = st.Sheen; sheenColor = st.SheenColor; }
@@ -893,6 +897,7 @@ public static partial class Export
     static (int[] Pixels, int W, int H, Vector2[][] RemappedUvs, bool HasAlpha) PackGroupAtlas(Scene s, List<Surface> groupParts)
     {
         const int MaxTileDim = 512;
+        const int MaxPaintedTileDim = 1024;
         const int Gutter = 2;
 
         // Deduplicate source tiles across surfaces in the group.
@@ -903,7 +908,7 @@ public static partial class Export
         for (int i = 0; i < groupParts.Count; i++)
         {
             var p = groupParts[i];
-            int tint = s.Colors.TryGetValue(p.Name, out var hex) ? Convert.ToInt32(hex, 16) : p.Color;
+            int tint = s.TintFor(p.Name) is { } hex ? Convert.ToInt32(hex, 16) : p.Color;
             var style = p.Style ?? MaterialStyle.DefaultFor(p.Name);
             byte opacityByte = p.Alpha == "BLEND"
                 ? (byte)Math.Clamp((int)MathF.Round(style.Opacity * 255f), 0, 255)
@@ -916,7 +921,7 @@ public static partial class Export
                 int tw, th;
                 if (p.Pixels != null && p.W > 0 && p.H > 0)
                 {
-                    (tilePixels, tw, th) = PrepareTilePixels(p.Pixels, p.W, p.H, tint, opacityByte, p.Alpha == "OPAQUE", Math.Max(MaxTileDim, style.TextureSize));
+                    (tilePixels, tw, th) = PrepareTilePixels(p.Pixels, p.W, p.H, tint, opacityByte, p.Alpha == "OPAQUE", Math.Max(style.TextureSize, s.PaintOn(p.Name) == null ? MaxTileDim : MaxPaintedTileDim));
                 }
                 else
                 {
@@ -951,7 +956,9 @@ public static partial class Export
         // Shelf-pack tiles sorted by descending height into a compact atlas (<= 2048px wide).
         var order = Enumerable.Range(0, tiles.Count).OrderByDescending(i => tiles[i].H).ThenByDescending(i => tiles[i].W).ToArray();
         long totalArea = tiles.Sum(t => (long)(t.W + Gutter * 2) * (t.H + Gutter * 2));
-        int targetWidth = Math.Clamp((int)MathF.Ceiling(MathF.Sqrt(totalArea) * 1.15f), tiles.Max(t => t.W + Gutter * 2), 2048);
+        // One large picture with its edge can be a little wider than that by itself.
+        int widest = tiles.Max(t => t.W + Gutter * 2);
+        int targetWidth = Math.Clamp((int)MathF.Ceiling(MathF.Sqrt(totalArea) * 1.15f), widest, Math.Max(2048, widest));
 
         int curX = 0, curY = 0, rowH = 0, atlasW = 0;
         foreach (int idx in order)

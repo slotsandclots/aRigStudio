@@ -6,7 +6,7 @@ public sealed partial class Session
     partial void RunRigCommand(string[] w, string rest, ref bool handled)
     {
         string cmd = w[0].ToLowerInvariant();
-        if (cmd is "breathe" or "expression" or "visemes" or "voice")
+        if (cmd is "breathe" or "visemes" or "voice" || cmd == "expression" && !OwnExpressionWords(w))
         {
             float Strength(int index) => w.Length > index ? Within("Strength", w[index], .1f, 1) : 1;
             switch (cmd)

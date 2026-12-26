@@ -1,0 +1,18 @@
+# Replace a character's hairstyle with one drawn in groups, then change it.
+recipe celeste
+draw-hair start long
+draw-hair set Fringe length 17 part -20 parting 0.5
+# A coloured strand on each side of the face, drawn from root to tip.
+draw-hair group Streak mirror on color #E0567F width 2.6 joints 3
+draw-hair strand Streak 36,0.75,1.2 42,0.3,2 47,-0.4,2 46,-1.1,1.2
+# A curl that stands up from the crown.
+draw-hair group Curl width 1.8 curl 0.4 turns 1 joints 2
+draw-hair strand Curl 10,0.99 20,0.97,3 60,0.95,5 100,0.9,4.5
+turn head 0 18 6
+draw-hair settle
+draw-hair list
+picture face draw-hair-face.png
+sheet draw-hair-views.png
+draw-hair save all draw-hair.hair.json
+save draw-hair.arig
+export draw-hair.vrm by aRigStudio
