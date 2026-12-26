@@ -32,6 +32,7 @@ public static class FaceTracking
     // A name with nothing behind it is left out.
     public static (string[] Names, Dictionary<Surface, V[][]> Shapes) Build(Rig rig)
     {
+        if (rig.OwnTracking is { } own) return own();
         var faces = rig.Parts.Where(p => p.Morphs.Length == rig.Expressions.Length && p.Morphs.Length > 0).ToList();
         int open = Array.IndexOf(rig.Expressions, "MTH_A");
         if (faces.Count == 0 || open < 0) return ([], []);

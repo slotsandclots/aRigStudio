@@ -174,7 +174,7 @@ The quality target for proportions and finish is the main cast of Trails and of 
 **In place:**
 
 - Three plain male bodies in shorts, ready to dress: `base-male-slim`, `base-male-average` and `base-male-broad`. Build, muscle, shoulders and waist are adjustable.
-- A **new male head** (`"maleHead": true` under `face`) with its own skull, jaw, nose, eyes and ears, and **new male hands** (`"maleHands": true` under `body`) shaped on the finger joints, with nails. Both are off by default and no shipped character uses them yet.
+- A **new male head** (`"maleHead": true` under `face`) with its own skull, jaw, nose, eyes and ears, and **new male hands** (`"maleHands": true` under `body`) shaped on the finger joints, with nails. Both are off by default and no shipped character uses them yet. The head has a mouth that opens onto teeth and a tongue, blinks and winks, the five vowels, five moods and its own 52 face tracking shapes (Engine/MaleExpressions.cs). The hands close into a proper fist and pinch.
 - **Finishing options for women's faces and bodies**, also off by default: `curves` under `body` (hips and legs in one flowing line), `lidShadow` under `eyes` (the upper lid shades the eye) and `lipLine` under `face` (drawn lips).
 
 **Waiting for Noble:**
@@ -182,9 +182,9 @@ The quality target for proportions and finish is the main cast of Trails and of 
 - Whether the new male faces are the right direction.
 - Whether the four previews with different builds replace the current Celeste, Nyx, Lyra and Vesper. Until then those four stay exactly as they are.
 
-**Next, once the faces are approved:** expressions for the new male head (it cannot blink, smile or talk yet), then hair and clothes for the men.
+**Next, once the faces are approved:** sliders for the new male head, then hair and clothes for the men.
 
-**Still weak:** the three male faces are too alike; ears are simple; the thumb sticks out in the fist grip; a tiny shadow spot shows by the thumb in the open palm; shoulders and toes need more work in strong poses; the women's faces are too alike; Vesper's skirt lets her thighs through when she sits.
+**Still weak:** the men's ears are simple and their finger joints look boxy in a fist; shoulders and toes need more work in strong poses; the women's faces are too alike; Vesper's skirt lets her thighs through when she sits.
 
 ## What each teammate builds next
 
