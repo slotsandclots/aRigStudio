@@ -181,7 +181,8 @@ public partial class Editor
         {
             if (designingFace) { DesignFacePanel(scene.Design); return; }
             var sculpt = Row();
-            B(sculpt, "Sculpt face", () =>
+            if (scene.Design.Face.MaleHead) Hint("The new male head cannot be sculpted with sliders yet.");
+            else B(sculpt, "Sculpt face", () =>
             {
                 designingFace = true;
                 Inspect(); InspectorScroll.ScrollToTop(); FrameDesignFace(0);

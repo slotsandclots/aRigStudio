@@ -245,7 +245,7 @@ internal static class FaceFinish
     }
 
     /// <summary>The whites share a few pixels of plain paint. Give them a picture of their own, seen from the front, so a shadow on them has a clean edge.</summary>
-    static void Unwrap(Surface white)
+    internal static void Unwrap(Surface white)
     {
         var used = white.Indices.Distinct().ToArray();
         if (used.Length == 0 || white.Pixels is not { } old) return;
@@ -347,7 +347,7 @@ internal static class FaceFinish
 
     /// <summary>The tongue's points, told apart from the teeth by where they sit on the mouth's texture.</summary>
     public static bool IsTongue(Surface mouth, int vertex) => mouth.Uv[vertex] is { X: > .5f, Y: < .5f };
-    static bool IsLowerTooth(Surface mouth, int vertex) => mouth.Uv[vertex] is { X: < .4f, Y: > .25f and < .5f };
+    public static bool IsLowerTooth(Surface mouth, int vertex) => mouth.Uv[vertex] is { X: < .4f, Y: > .25f and < .5f };
 
     /// <summary>
     /// In the base face the tongue fills an open mouth and the ends of the lower teeth
@@ -384,7 +384,7 @@ internal static class FaceFinish
     /// The resting lips were brought together after the expressions were made, so an expression that
     /// presses them closer folds the skin over the drawn mouth and hides it. Move that strip as one piece.
     /// </summary>
-    public static void MeetLips(Rig rig)
+    public static void MeetLips(Rig rig, Func<string, bool>? only = null)
     {
         var skin = rig.Parts.Find(p => p.Name == "face_skin");
         var mouth = rig.Parts.Find(p => p.Name == "face_mouth");
@@ -395,6 +395,7 @@ internal static class FaceFinish
         float half = (ring.Max(p => p.X) - ring.Min(p => p.X)) / 2, mid = (ring.Max(p => p.X) + ring.Min(p => p.X)) / 2, seam = ring.Average(p => p.Y);
         for (int shape = 0; shape < skin.Morphs.Length; shape++)
         {
+            if (only != null && !only(rig.Expressions[shape])) continue;
             var moved = ring.Select(p => (p.X, Up: p.Y > seam, By: skin.Morphs[shape][points[p]])).ToArray();
             if (!moved.Any(m => m.Up) || moved.All(m => m.Up)) continue;
             float opens = moved.Where(m => m.Up).Average(m => m.By.Y) - moved.Where(m => !m.Up).Average(m => m.By.Y);
