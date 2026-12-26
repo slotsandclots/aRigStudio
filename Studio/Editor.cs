@@ -233,7 +233,7 @@ public partial class Editor : Window
         var nextRig = prebuilt ?? next.BuildRig(Path.GetDirectoryName(path));
         nextRig.Update(next);
         scene = next; rig = nextRig; file = path; session = Guid.NewGuid().ToString("N"); copied = null;
-        recording = null;
+        recording = null; ForgetMotion();
         designingFace = false;
         CloseCreatorPanel();
         undo.Clear(); redo.Clear(); dirty = false; frame = scene.Playhead; selected = FirstObject();

@@ -277,6 +277,40 @@ A clip is one named animation, such as a walk or a wave. Each clip has its own k
 
 An object's place belongs to each clip, so moving it in one clip does not move it in the others. `physics` changes only the clip in use.
 
+### Outside animations
+
+Animations made in other programs can be fitted to any character with a skeleton, whatever its proportions. FBX (Mixamo, Unreal, Blender, Maya), GLB, glTF, VRMA and BVH files work. Each one becomes a new clip with a key on every frame, at 24 frames a second and up to 100 seconds long. Nothing else in the project changes, and `undo` takes it out again.
+
+| Instruction | What it does |
+| --- | --- |
+| `motion list walk.fbx` | Shows the animations in a file. |
+| `motion import walk.fbx` | Brings in the animation, if the file has just one. |
+| `motion import moves.glb take Run` | Brings in one of several. `take all` brings in every one, each as its own clip. |
+
+Any of these can follow `motion import`:
+
+| Setting | What it does |
+| --- | --- |
+| `as Slow walk` | Names the clip. |
+| `from 2 to 6.5` | Uses only that part, in seconds. |
+| `in-place` | Takes out the distance covered, so your game moves the character. |
+| `face-front` | Turns the whole movement so it starts facing forward. |
+| `loose-feet` | Leaves the feet where the legs put them. Otherwise each foot is held still while it stands on the ground. |
+| `joints names.txt` | Says which joint is which, for a skeleton that is not recognised. |
+
+Limbs point where the original's point, and the distance travelled is scaled to the character's legs. Fingers follow when both skeletons have them. Someone lying or sitting on the ground is moved so that their own body rests on it. A joint that was not found, such as a missing head, is named in the log. Hair and cape movement is separate: run `physics hair` or `physics cape` after bringing the animation in. Face movement in the file is not used.
+
+The common naming styles are recognised: Mixamo, Unreal, Unity, Rigify, 3ds Max Biped, Maya, Auto-Rig Pro, VRoid, Daz, Source and most motion capture. For anything else the message lists the joints it found, and a text file can match them, one on each line with our name first:
+
+```text
+leftUpperLeg = thigh_L
+leftLowerLeg = shin_L
+```
+
+For FBX, include the character when you export or download it (**With Skin** on Mixamo), because an FBX without one does not say how its skeleton stands at ease.
+
+Check the licence of any animation you did not make before you sell work that uses it. See [the example](examples/outside-animation.txt), which uses our own test movement.
+
 ### Objects in the scene
 
 Names can contain spaces. If two objects share a name, use the number from `object list`, as in `object delete number 2`. Leave the name out to use the object you last selected or added.

@@ -16,7 +16,7 @@ if command -v python3 >/dev/null; then python3 Unreal/check_place.py; else echo 
 
 echo "== Running the no-mouse examples (pictures land in output/no-mouse)"
 rm -rf output/no-mouse && mkdir -p output/no-mouse
-cp Docs/examples/*.txt output/no-mouse/
+cp Docs/examples/*.txt Docs/examples/*.bvh output/no-mouse/
 dotnet build Cli/aRigStudio.Cli.csproj -c Release
 for file in output/no-mouse/*.txt; do
   # Props and places are built by Blender. Without it, the only acceptable failure is the plain
