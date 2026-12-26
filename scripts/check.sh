@@ -11,14 +11,17 @@ dotnet build Studio/aRigStudio.csproj -c Release -p:EnableWindowsTargeting=true
 echo "== Running engine tests"
 dotnet test Engine.Tests/aRigStudio.Engine.Tests.csproj -c Release
 
+echo "== Checking the Unreal placement script (without Unreal)"
+if command -v python3 >/dev/null; then python3 Unreal/check_place.py; else echo "Python is not installed here, so this was skipped."; fi
+
 echo "== Running the no-mouse examples (pictures land in output/no-mouse)"
 rm -rf output/no-mouse && mkdir -p output/no-mouse
 cp Docs/examples/*.txt Docs/examples/*.bvh output/no-mouse/
 dotnet build Cli/aRigStudio.Cli.csproj -c Release
 for file in output/no-mouse/*.txt; do
-  # Props are built by Blender. Without it, the only acceptable failure is the plain
+  # Props and places are built by Blender. Without it, the only acceptable failure is the plain
   # "not installed" message.
-  if grep -q '^build-prop' "$file"; then
+  if grep -Eq '^build-(prop|place)' "$file"; then
     if ! dotnet Cli/bin/Release/net10.0/aRigStudio.Cli.dll run "$file"; then
       grep -q 'Blender is not installed' "$file.log.txt"
       echo "Blender is not installed here, so $(basename "$file") was skipped."

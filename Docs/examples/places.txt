@@ -1,0 +1,5 @@
+# Builds both example places in Blender, each into a folder next to this file (places/README.md).
+place-settings motel-room
+build-place motel-room for unreal
+place-settings market-lane
+build-place market-lane for unreal

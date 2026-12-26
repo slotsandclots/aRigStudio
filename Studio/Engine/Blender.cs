@@ -68,6 +68,15 @@ public static class BlenderBridge
         CharacterRecipe.SearchRoots(baseDir).Select(root => Path.Combine(root, "Blender", name)).FirstOrDefault(File.Exists)
         ?? throw new FileNotFoundException($"Could not find Blender/{name}, which comes with aRigStudio. Reinstall aRigStudio or run it from its own folder.");
 
+    // Explains what went wrong when Blender did not finish the job it was given.
+    internal static void Expect(int code, List<string> lines, string report, string job)
+    {
+        string? problem = lines.FirstOrDefault(l => l.StartsWith("ARIG-ERROR: "))?["ARIG-ERROR: ".Length..];
+        if (problem != null) throw new InvalidOperationException($"Blender could not build the {job}: " + problem);
+        if (code != 0 || !File.Exists(report))
+            throw new InvalidOperationException($"Blender stopped (code {code}). Its last words: " + string.Join(" | ", lines.Where(l => l.Trim().Length > 0).TakeLast(6)));
+    }
+
     // Runs Blender with no window and returns its exit code and everything it printed.
     public static (int Code, List<string> Lines) Run(string blender, string script, IEnumerable<string> settings, TimeSpan timeout)
     {
@@ -139,14 +148,7 @@ public static class PropRecipe
     // Reads and checks a recipe. Its formulas are tried with every setting at its starting value.
     public static PropPlan Open(string json)
     {
-        JsonNode? root;
-        try { root = JsonNode.Parse(json, null, new JsonDocumentOptions { AllowDuplicateProperties = false }); }
-        catch (JsonException e) when (e.LineNumber == null || e.Message.Contains("uplicate"))
-        {
-            throw new InvalidDataException("The prop recipe gives the same field twice in one group. " + e.Message);
-        }
-        catch (JsonException e) { throw new InvalidDataException($"The prop recipe is not valid JSON (line {e.LineNumber + 1}). Look for a missing comma or bracket there."); }
-        if (root is not JsonObject recipe) throw new InvalidDataException("A prop recipe should be one group in { }.");
+        var recipe = Parse(json, "prop recipe");
         string format = Text(recipe["format"]) ?? Format;
         if (format != Format && format != NewFormat) throw new InvalidDataException($"This recipe is \"{format}\"; this aRigStudio reads \"{Format}\" and \"{NewFormat}\".");
         bool newer = format == NewFormat;
@@ -179,6 +181,19 @@ public static class PropRecipe
         return new(name, recipe, settings, true);
     }
 
+    // Reads the text of a recipe of any kind. Place recipes (PlaceRecipe.cs) use this too.
+    internal static JsonObject Parse(string json, string kind)
+    {
+        JsonNode? root;
+        try { root = JsonNode.Parse(json, null, new JsonDocumentOptions { AllowDuplicateProperties = false }); }
+        catch (JsonException e) when (e.LineNumber == null || e.Message.Contains("uplicate"))
+        {
+            throw new InvalidDataException($"The {kind} gives the same field twice in one group. " + e.Message);
+        }
+        catch (JsonException e) { throw new InvalidDataException($"The {kind} is not valid JSON (line {e.LineNumber + 1}). Look for a missing comma or bracket there."); }
+        return root as JsonObject ?? throw new InvalidDataException($"A {kind} should be one group in {{ }}.");
+    }
+
     static string? Text(JsonNode? node) => node is JsonValue v && v.TryGetValue(out string? s) ? s.Trim() : null;
 }
 
@@ -197,12 +212,13 @@ public static class PropBuilder
         ("front", "FRONT"), ("left", "LEFT SIDE"), ("back", "BACK"), ("right", "RIGHT SIDE"),
         ("above", "FROM ABOVE"), ("below", "FROM BELOW"), ("backthreequarter", "BACK THREE-QUARTER"), ("threequarter", "THREE-QUARTER")
     ];
-    const int Label = 34;
+    internal const int Label = 34;
 
     // Builds the prop in Blender, saves the GLB and a turnaround sheet, and returns Blender's report.
-    // Settings that are not named keep the recipe's own values.
+    // Settings that are not named keep the recipe's own values. With collision, the GLB also carries
+    // the simple solid shapes that Unreal uses to stop a player.
     public static PropReport Build(string recipePath, string glbPath, string sheetPath, string blender, string? baseDir = null, int panelHeight = 720,
-        IReadOnlyDictionary<string, double>? settings = null)
+        IReadOnlyDictionary<string, double>? settings = null, bool collision = false)
     {
         var plan = PropRecipe.Open(File.ReadAllText(recipePath));
         var values = PropSettings.Values(plan.Settings, settings);
@@ -221,12 +237,9 @@ public static class PropBuilder
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(glbPath))!);
             var (code, lines) = BlenderBridge.Run(blender, BlenderBridge.Script("build_prop.py", baseDir),
                 ["--recipe", recipePath, "--glb", Path.GetFullPath(glbPath), "--views", views, "--report", report,
-                 "--panel", pw.ToString(CultureInfo.InvariantCulture), (ph - Label).ToString(CultureInfo.InvariantCulture)],
+                 "--panel", pw.ToString(CultureInfo.InvariantCulture), (ph - Label).ToString(CultureInfo.InvariantCulture), .. collision ? ["--collision"] : Array.Empty<string>()],
                 TimeSpan.FromMinutes(10));
-            string? problem = lines.FirstOrDefault(l => l.StartsWith("ARIG-ERROR: "))?["ARIG-ERROR: ".Length..];
-            if (problem != null) throw new InvalidOperationException("Blender could not build the prop: " + problem);
-            if (code != 0 || !File.Exists(report))
-                throw new InvalidOperationException($"Blender stopped (code {code}). Its last words: " + string.Join(" | ", lines.Where(l => l.Trim().Length > 0).TakeLast(6)));
+            BlenderBridge.Expect(code, lines, report, "prop");
             var result = JsonSerializer.Deserialize<PropReport>(File.ReadAllText(report), new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
                 ?? throw new InvalidDataException("Blender's report was empty.");
             var (sheet, w, h) = Compose(Views.Select(v => Png.Read(File.ReadAllBytes(Path.Combine(views, v.Name + ".png")))).ToArray(), pw, ph);
@@ -275,7 +288,7 @@ public static class PropBuilder
         return (sheet, w, h);
     }
 
-    static int Mix(int under, int over, int alpha)
+    internal static int Mix(int under, int over, int alpha)
     {
         int Channel(int shift) => (((under >> shift) & 255) * (255 - alpha) + ((over >> shift) & 255) * alpha + 127) / 255;
         return Channel(16) << 16 | Channel(8) << 8 | Channel(0);
