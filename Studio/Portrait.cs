@@ -40,7 +40,7 @@ public sealed partial class Prop
     public FacePaint Paint { get; set; } = new();
     public List<V>? FaceAnchors { get; set; }
     public M FaceBasis { get; set; } = M.Identity;
-    V FaceOffset(FaceShape shape, V anchor) => V.TransformNormal(shape.Offset(anchor) * HeadUnit, FaceBasis);
+    internal V FaceOffset(FaceShape shape, V anchor) => V.TransformNormal(shape.Offset(anchor) * HeadUnit, FaceBasis);
     public void Detach(Rig rig)
     {
         if (Skin == null) return;
@@ -49,12 +49,17 @@ public sealed partial class Prop
             int nose = Enumerable.Range(0, Points.Count).MinBy(i => V.DistanceSquared(FaceAnchors[i], new V(0, -.056f, .14f)));
             FaceBasis *= rig.ForPoint(this, nose);
         }
-        Points = rig.Posed[Id].ToList();
+        // Not the drawn points: those hold the shape keys too, which stay and would then count twice.
+        var bend = Enumerable.Range(0, Points.Count).Select(i => rig.ForPoint(this, i)).ToArray();
+        Points = Points.Select((v, i) => V.Transform(v, bend[i])).ToList();
+        foreach (var key in ShapeKeys?.Values.Where(k => k.Length == bend.Length) ?? [])
+            for (int i = 0; i < key.Length; i++) key[i] = V.TransformNormal(key[i], bend[i]);
         Skin = null;
     }
     Surface? portraitSurface;
+    List<V>? portraitAnchors;
     (FacePaint, int) cachedPaint;
-    float HeadUnit => Blueprint is { } b ? b.Head * b.Scale : 1;
+    internal float HeadUnit => Blueprint is { } b ? b.Head * b.Scale : 1;
     public void InitializePortrait()
     {
         if (Portrait != null) return;
@@ -88,8 +93,10 @@ public sealed partial class Prop
     public Surface? PortraitSurface(int skinRgb)
     {
         if (FaceAnchors == null || !Paint.Visible) return null;
-        if (portraitSurface == null || portraitSurface.Uv.Length != Points.Count)
+        // Mirroring can put the same number of points in another order, so the count alone is not enough.
+        if (portraitSurface == null || portraitAnchors != FaceAnchors || portraitSurface.Uv.Length != Points.Count)
         {
+            portraitAnchors = FaceAnchors;
             portraitSurface = new Surface
             {
                 W = FacePaint.Size, H = FacePaint.Size, TwoSided = true, LinearClamp = true,

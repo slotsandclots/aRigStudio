@@ -338,62 +338,13 @@ public partial class Prop
             for (int s = 0; s < smoothPasses; s++) { SmoothStep(0.32f); SmoothStep(-0.33f); }
         }
 
-        // 7) Preserve 4-bone Skin weights & ShapeKeys by nearest-neighbor transfer from old points!
-        var oldPts = Points;
-        var oldSkin = Skin;
-        var oldShapeKeys = ShapeKeys;
+        // 7) Hand over everything the old surface carried, paint included.
+        var before = new SurfaceCarry(this);
         Points = newPts;
         Faces = newFaces;
         Smooth = true;
-        Partners = null;
-        Mask = null;
-        FaceAnchors = null;
-        Portrait = null;
-        ClearPaintTexture();
+        before.Give(this);
         Pairs();
-
-        if (oldSkin != null && oldSkin.Weights.Count == oldPts.Count)
-            TransferPropSkinWeights(oldPts, oldSkin, Points, oldSkin);
-
-        if (oldShapeKeys != null && oldShapeKeys.Count > 0)
-            TransferPropShapeKeys(oldPts, oldShapeKeys, Points);
-
-        SanitizeAfterTopologyChange();
-    }
-
-    void TransferPropShapeKeys(IReadOnlyList<V> srcPts, Dictionary<string, V[]> oldKeys, IReadOnlyList<V> dstPts)
-    {
-        var validKeys = oldKeys.Where(kv => kv.Value != null && kv.Value.Length == srcPts.Count).ToArray();
-        if (validKeys.Length == 0) { ShapeKeys = null; ActiveShapeKey = null; return; }
-
-        var next = new Dictionary<string, V[]>(validKeys.Length, StringComparer.Ordinal);
-        foreach (var (name, _) in validKeys) next[name] = new V[dstPts.Count];
-
-        for (int i = 0; i < dstPts.Count; i++)
-        {
-            V p = dstPts[i];
-            int b0 = 0, b1 = 0, b2 = 0;
-            float d0 = float.MaxValue, d1 = float.MaxValue, d2 = float.MaxValue;
-            for (int j = 0; j < srcPts.Count; j++)
-            {
-                float d2s = V.DistanceSquared(p, srcPts[j]);
-                if (d2s < d0) { d2 = d1; b2 = b1; d1 = d0; b1 = b0; d0 = d2s; b0 = j; }
-                else if (d2s < d1) { d2 = d1; b2 = b1; d1 = d2s; b1 = j; }
-                else if (d2s < d2) { d2 = d2s; b2 = j; }
-            }
-            float w0 = 1f / (MathF.Sqrt(d0) + 1e-4f);
-            float w1 = srcPts.Count > 1 ? 1f / (MathF.Sqrt(d1) + 1e-4f) : 0f;
-            float w2 = srcPts.Count > 2 ? 1f / (MathF.Sqrt(d2) + 1e-4f) : 0f;
-            float invSum = 1f / (w0 + w1 + w2);
-            foreach (var (name, srcArr) in validKeys)
-            {
-                V d = srcArr[b0] * w0;
-                if (w1 > 0f) d += srcArr[b1] * w1;
-                if (w2 > 0f) d += srcArr[b2] * w2;
-                next[name][i] = d * invSum;
-            }
-        }
-        ShapeKeys = next;
     }
 
     // T-junction-free local subdivision on a subset of faces (e.g. unmasked region or selected faces).
@@ -420,46 +371,11 @@ public partial class Prop
                 splitEdges.Add(EdgeKey(f[k], f[(k + 1) % f.Length]));
         }
 
-        var verts = new List<V>(Points);
-        var mask = Mask != null && Mask.Length == Points.Count ? new List<float>(Mask) : null;
-        var weights = Skin != null && Skin.Weights.Count == Points.Count ? new List<Influence>(Skin.Weights) : null;
-        var skLists = ShapeKeys != null && ShapeKeys.Count > 0
-            ? ShapeKeys.Where(kv => kv.Value != null && kv.Value.Length == Points.Count)
-                .ToDictionary(kv => kv.Key, kv => new List<V>(kv.Value), StringComparer.Ordinal)
-            : null;
-        bool carryUvs = FaceUvs != null && FaceUvs.Count == Faces.Count;
+        var carry = new MeshCarry(this);
+        bool carryUvs = carry.Uvs;
         var newFaceUvs = carryUvs ? new List<Vector2[]>(Faces.Count + count * 3) : null;
         var edgeMid = new Dictionary<(int, int), int>();
-
-        int AddInterpolated(IReadOnlyList<int> ids)
-        {
-            int idx = verts.Count;
-            V p = V.Zero;
-            float m = 0f;
-            float inv = 1f / ids.Count;
-            Dictionary<int, float>? mix = weights != null ? [] : null;
-            foreach (int id in ids)
-            {
-                p += verts[id] * inv;
-                if (mask != null) m += mask[id] * inv;
-                if (mix != null)
-                    foreach (var (j, w) in weights![id].ToMix())
-                        mix[j] = mix.GetValueOrDefault(j) + w * inv;
-            }
-            verts.Add(p);
-            mask?.Add(m);
-            weights?.Add(Influence.From(mix!));
-            if (skLists != null)
-            {
-                foreach (var list in skLists.Values)
-                {
-                    V d = V.Zero;
-                    foreach (int id in ids) d += list[id] * inv;
-                    list.Add(d);
-                }
-            }
-            return idx;
-        }
+        int AddInterpolated(IReadOnlyList<int> ids) => carry.Add(ids.Select(i => (i, 1f / ids.Count)).ToArray());
 
         int GetMid(int a, int b)
         {
@@ -540,18 +456,8 @@ public partial class Prop
             }
         }
 
-        Points = verts;
-        Faces = newFaces;
-        Mask = mask?.ToArray();
-        if (Skin != null && weights != null) Skin.Weights = weights;
-        if (skLists != null)
-            ShapeKeys = skLists.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray(), StringComparer.Ordinal);
-        if (newFaceUvs != null) FaceUvs = newFaceUvs;
-        Partners = null;
-        FaceAnchors = null;
-        Portrait = null;
+        carry.Finish(newFaces, newFaceUvs);
         Pairs();
-        SanitizeAfterTopologyChange();
         return count;
     }
 
@@ -568,36 +474,6 @@ public partial class Prop
             if (sum / f.Length < 0.5f) unmasked.Add(fi);
         }
         return SubdivideFaces(unmasked);
-    }
-
-    internal static void TransferPropSkinWeights(IReadOnlyList<V> srcPts, Skin srcSkin, IReadOnlyList<V> dstPts, Skin dstSkin)
-    {
-        var newWeights = new List<Influence>(dstPts.Count);
-        for (int i = 0; i < dstPts.Count; i++)
-        {
-            V p = dstPts[i];
-            int b0 = 0, b1 = 0, b2 = 0;
-            float d0 = float.MaxValue, d1 = float.MaxValue, d2 = float.MaxValue;
-            for (int j = 0; j < srcPts.Count; j++)
-            {
-                float d2s = V.DistanceSquared(p, srcPts[j]);
-                if (d2s < d0) { d2 = d1; b2 = b1; d1 = d0; b1 = b0; d0 = d2s; b0 = j; }
-                else if (d2s < d1) { d2 = d1; b2 = b1; d1 = d2s; b1 = j; }
-                else if (d2s < d2) { d2 = d2s; b2 = j; }
-            }
-            var mix = new Dictionary<int, float>(8);
-            void Accum(int idx, float distSq)
-            {
-                float w = 1f / (MathF.Sqrt(distSq) + 1e-4f);
-                foreach (var (joint, share) in srcSkin.Weights[idx].ToMix())
-                    mix[joint] = mix.GetValueOrDefault(joint) + share * w;
-            }
-            Accum(b0, d0);
-            if (srcPts.Count > 1) Accum(b1, d1);
-            if (srcPts.Count > 2) Accum(b2, d2);
-            newWeights.Add(Influence.From(mix));
-        }
-        dstSkin.Weights = newWeights;
     }
 
     static bool RayHitX(float ry, float rz, V a, V b, V c, out float hitX)
