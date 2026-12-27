@@ -282,6 +282,9 @@ public partial class Editor
         row = Row();
         B(row, "Orbit view", () => { reshape = false; Refresh(); }, !reshape);
         B(row, "Reshape mesh", () => { reshape = true; Refresh(); }, reshape);
+        row = Row();
+        B(row, "Select faces", () => { pickEdges = false; ClearFace(); Refresh(); }, !pickEdges);
+        B(row, "Select edges", () => { pickEdges = true; ClearFace(); Refresh(); }, pickEdges);
         Section(Inspector, "Object");
         Field(p.Name, v => Change(() => p.Name = v));
         row = Row();
@@ -293,7 +296,8 @@ public partial class Editor
         B(row, "Sculpt", () => Switch("Sculpt"));
         B(row, "Delete", () => DeleteObject(p));
         ObjectLinks(p);
-        if (View.Face >= 0 || View.SelectedFaces.Count > 0)
+        if (pickEdges) EdgePanel(p);
+        else if (View.Face >= 0 || View.SelectedFaces.Count > 0)
         {
             var selFaces = ActiveFaceSelection(p);
             string heading = selFaces.Count > 1
@@ -318,6 +322,7 @@ public partial class Editor
                 p.DeleteFaces(selFaces);
                 ClearFace();
             }));
+            MovePanel(p, selFaces);
             if (View.Vertex >= 0)
             {
                 int i = View.Vertex;
@@ -363,6 +368,7 @@ public partial class Editor
                 Say($"Shrinkwrapped {n} vertices onto character body (+4mm).");
             }), true);
 
+        ObjectTools(p);
         if (p.Skin != null)
         {
             Section(Inspector, "Skin binding");

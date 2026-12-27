@@ -71,11 +71,11 @@ public partial class Editor : Window
         Stylus.SetIsPressAndHoldEnabled(View, false);
         View.MouseWheel += (_, e) => { View.Zoom = Math.Clamp(View.Zoom * MathF.Pow(1.14f, e.Delta / 120f), .003f, 150); Draw(); };
         PreviewKeyDown += Shortcuts;
-        Closing += (_, e) => { if (!check && !Leave()) e.Cancel = true; };
+        Closing += (_, e) => { if (working || !check && !Leave()) e.Cancel = true; };
         autosave.Tick += (_, _) =>
         {
             // The project is only whole again once a stroke has ended.
-            if (!dirty || toolStroke) return;
+            if (!dirty || toolStroke || working) return;
             try
             {
                 Directory.CreateDirectory(recoveryFolder);
@@ -115,12 +115,18 @@ public partial class Editor : Window
         string name = file == null ? "Untitled" : Path.GetFileNameWithoutExtension(file);
         Project.Text = name + (dirty ? "  •" : ""); Title = Project.Text + "  —  aRigStudio";
     }
-    void Remember()
+    void Remember() => Note(Snapshot());
+    // The project as it stands, ready to be put back.
+    string Snapshot()
     {
         Stop();
         if (!scene.Pending && !scene.AutoKey && scene.Keys.Count > 0)
             scene.BeforePose = scene.Values.Where(x => Scene.Animated(x.Key)).ToDictionary();
-        undo.Push(scene.Pack());
+        return scene.Pack();
+    }
+    void Note(string before)
+    {
+        undo.Push(before);
         redo.Clear(); dirty = true; TitleBar();
     }
     void Change(Action edit) { Remember(); edit(); Refresh(); }
@@ -357,7 +363,7 @@ public partial class Editor : Window
         if (!rig.World.TryGetValue("head", out var head)) { Fit(); return; }
         View.Center = head.Translation + new V(0, .07f, 0); View.Zoom = 4.3f; View.Spin = View.Tilt = 0; Draw();
     }
-    void ClearFace() { View.Face = View.Vertex = -1; View.SelectedFaces.Clear(); }
+    void ClearFace() { View.Face = View.Vertex = -1; View.SelectedFaces.Clear(); View.SelectedEdges.Clear(); dragShares = null; }
     void Switch(string next)
     {
         Stop();

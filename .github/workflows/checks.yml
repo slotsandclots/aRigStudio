@@ -56,6 +56,7 @@ jobs:
       - run: mkdir -p output/blender && cp Docs/examples/places.txt Docs/examples/motel-ice-machine.txt output/blender/
       - run: dotnet run --project Cli/aRigStudio.Cli.csproj -c Release -- run output/blender/places.txt
       - run: dotnet run --project Cli/aRigStudio.Cli.csproj -c Release -- run output/blender/motel-ice-machine.txt
+      - run: dotnet test Engine.Tests/aRigStudio.Engine.Tests.csproj -c Release --filter "FullyQualifiedName~BlenderMesh"
       - run: python Unreal/check_place.py output/blender/motel-room output/blender/market-lane
       - name: Keep the places and sheets for review
         if: always()

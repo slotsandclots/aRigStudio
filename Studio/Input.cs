@@ -5,6 +5,8 @@ public partial class Editor
     Point start, last;
     bool moved, edit, whole, reshape, paintingWeights, paintingTexture;
     string draggedJoint = "";
+    // Which points a drag moves and how strongly, fixed when the drag starts.
+    Dictionary<int, float>? dragShares;
     bool weightPainting, texturePainting;
     string weightPaintMode = "Add", texturePaintMode = "Brush";
     float weightPaintStrength = 0.45f, weightPaintTarget = 1.0f, texturePaintStrength = 0.80f;
@@ -90,7 +92,8 @@ public partial class Editor
         {
             View.Vertex = View.PickVertex(start);
             var pick = View.Pick(start);
-            bool overSel = pick.id == selected && (pick.face == View.Face || View.SelectedFaces.Contains(pick.face));
+            bool overSel = pick.id == selected && (pickEdges ? View.PickEdge(start, Current, pick.face) is { } under && View.SelectedEdges.Contains(under)
+                : pick.face == View.Face || View.SelectedFaces.Contains(pick.face));
             edit = whole ? Current.Skin == null : reshape && (View.Vertex >= 0 || overSel);
         }
     }
@@ -143,15 +146,13 @@ public partial class Editor
                         scene.Values[k] = scene.Get(k) + delta[i];
                     }
                 }
-                else if (View.Face >= 0 || View.SelectedFaces.Count > 0)
+                else if (View.Face >= 0 || View.SelectedFaces.Count > 0 || View.SelectedEdges.Count > 0)
                 {
-                    var movedVerts = new HashSet<int>();
-                    foreach (int fi in ActiveFaceSelection(p))
-                        foreach (var j in p.Faces[fi])
-                            if (View.Vertex < 0 || View.Vertex == j) movedVerts.Add(j);
-                    foreach (var j in movedVerts)
+                    if (!moved) dragShares = null;
+                    dragShares ??= View.Vertex >= 0 ? p.SoftReach([View.Vertex], softReach) : ChosenPoints(p);
+                    foreach (var (j, share) in dragShares)
                     {
-                        if (TryMovePoint(rig.ForPoint(p, j), p.Points[j], delta, out var next)) p.Points[j] = next;
+                        if (TryMovePoint(rig.ForPoint(p, j), p.Points[j], delta * share, out var next)) p.ApplyVertexDelta(j, next - p.Points[j]);
                         else Say("This joint angle prevents a safe edit. Try a straighter pose.");
                     }
                 }
@@ -208,6 +209,18 @@ public partial class Editor
         var item = View.Pick(start);
         bool ctrlSel = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
         bool altLoop = Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
+        if (item.face >= 0 && mode == "Model" && pickEdges && scene.Props.Find(p => p.Id == item.id) is { } edged)
+        {
+            if (item.id != selected || !ctrlSel) ClearFace();
+            selected = item.id;
+            if (View.PickEdge(start, edged, item.face) is { } edge)
+            {
+                var picked = altLoop ? edged.EdgeLoop(edge.Item1, edge.Item2) : [edge];
+                if (ctrlSel && View.SelectedEdges.Contains(edge)) View.SelectedEdges.ExceptWith(picked); else View.SelectedEdges.UnionWith(picked);
+            }
+            Switch("Model");
+            return;
+        }
         if (item.face >= 0 && mode == "Model")
         {
             if (item.id != selected || (!ctrlSel && !altLoop)) ClearFace();

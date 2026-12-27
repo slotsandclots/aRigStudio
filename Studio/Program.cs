@@ -240,6 +240,7 @@ public partial class Editor
         CheckClay(Capture, Require);
         CheckClipEditing(Capture, Require);
         CheckObjectTree(Capture, Require);
+        CheckMeshTools(Capture, Require);
         CheckPropSettings(Capture, Require);
         CheckDrawHair(Capture, Require);
         CheckPaintLayers(Capture, Require);
