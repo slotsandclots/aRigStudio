@@ -322,6 +322,8 @@ def render_place(plan, placed, ground, folder, width, height):
     low, high = everything.min(axis=0), everything.max(axis=0)
     centre, reach = Vector((low + high) / 2), float(np.linalg.norm(high - low))
     ceilings = [o for piece, obj in placed if piece.role == "ceiling" for o in (obj, *obj.children)]
+    # How many floors are under each copy.
+    levels = [int(spec.get("level", 0)) for spec in plan["instances"]]
     glows = [(obj.matrix_world @ where, power * obj.matrix_world.to_scale().x ** 2, tint)
              for piece, obj in placed for where, power, tint in piece.lamps]
 
@@ -387,6 +389,14 @@ def render_place(plan, placed, ground, folder, width, height):
     distance = max((right + left) / 2 / tan_x, (top + bottom) / 2 / tan_y) * margin
     camera.matrix_world = Matrix.Translation(centre + turn @ Vector(((right - left) / 2, (top - bottom) / 2, distance))) @ turn.to_4x4()
     take("overview", None, centre)
+    # The floors above hide the lower ones, so the lowest three are also seen without them.
+    for level in range(min(3, max(levels, default=0))):
+        above = [o for (_, obj), at in zip(placed, levels) if at > level for o in (obj, *obj.children)]
+        for obj in above:
+            obj.hide_render = True
+        take(f"floor{level + 1}", None, centre)
+        for obj in above:
+            obj.hide_render = obj in ceilings
 
     # Straight down, with the front at the bottom of the picture.
     turn, local = fit((0, 1, 0), (0, 0, -1))
