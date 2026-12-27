@@ -201,6 +201,9 @@ public static class AnimeShader
 
     public static PreparedMaterial Prepare(Surface part) => new(ResolveStyle(part), part.Name);
 
+    // The painted face on the front of a figure's head.
+    public static MaterialStyle PortraitSkin => new() { Roughness = 0.72f, Specular = 0.05f, Rim = 0.28f, Sss = 0.55f, ShadowTint = 0xdfa6a8, ShadowShift = 0.08f };
+
     public static PreparedMaterial PrepareProp(string name) => new(MaterialStyle.DefaultFor(name), name);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

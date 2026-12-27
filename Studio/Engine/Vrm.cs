@@ -5,10 +5,13 @@ namespace Studio;
 // Who made the avatar and what its owner may do with it. VRM files carry this inside them.
 public sealed record VrmInfo(string Title, string Author, string Version = "1.0", string Contact = "");
 
+// Which kind of avatar file to write. See Vrm1.cs for what the newer one can do.
+public enum VrmVersion { Old, New }
+
 // VRM 0.x, the avatar file VTuber programs open. It is a GLB with one more block that says which
 // bone is which, which shapes are blinks, mouth sounds and moods, how hair and ears swing, and how
-// the anime shading looks. 0.x is chosen over 1.0 because VSeeFace opens only 0.x, and the others
-// open both. Three things differ from our own GLBs: the avatar faces -Z, it stands in a T-pose with
+// the anime shading looks. 0.x is what we write unless asked for 1.0, because VSeeFace opens only
+// 0.x. Vrm1.cs turns the finished block into the 1.0 one. Three things differ from our own GLBs: the avatar faces -Z, it stands in a T-pose with
 // unturned bones, and it holds no animation, because the performer's tracking moves it.
 public static partial class Export
 {
@@ -18,7 +21,7 @@ public static partial class Export
         "leftUpperLeg", "leftLowerLeg", "leftFoot", "rightUpperLeg", "rightLowerLeg", "rightFoot"
     ];
 
-    public static byte[] Vrm(Scene original, Rig rig, VrmInfo info)
+    public static byte[] Vrm(Scene original, Rig rig, VrmInfo info, VrmVersion version = VrmVersion.Old)
     {
         if (!rig.Procedural || VrmRequired.Any(b => rig.Base.All(j => j.Name != b)) || rig.Expressions.Length == 0)
             throw new InvalidOperationException("Avatar files (VRM) need a dressed character with a face and a full skeleton. Start from a recipe such as Celeste.");
@@ -52,7 +55,8 @@ public static partial class Export
         int jsonLength = BitConverter.ToInt32(glb, 12);
         var g = JsonNode.Parse(glb.AsSpan(20, jsonLength))!;
         var data = glb.AsSpan(28 + jsonLength).ToArray();
-        FaceBackwards(g, data);
+        bool backwards = version == VrmVersion.Old;   // VRM 1.0 faces +Z, as we do.
+        if (backwards) FaceBackwards(g, data);
         using var bin = new MemoryStream();
         bin.Write(data);
 
@@ -66,6 +70,7 @@ public static partial class Export
             part!["extras"] = new JsonObject { ["targetNames"] = J(names) };
 
         rig.Update(s);
+        var shut = LidsShut(rig);
         var portrait = Png.Write(Sheet.Picture(s, rig, "face", 512, 512), 512, 512);
         rig.Update(original);
         int Picture(string name, byte[] png)
@@ -85,33 +90,36 @@ public static partial class Export
         }
         int? thin = null;
         if (meshes[face]!["primitives"]!.AsArray().FirstOrDefault(p => g["materials"]![Rig.Index(p!["material"])]!["name"]!.ToString() is "Skin" or "Face_Skin") is { } bare &&
-            FemaleHead.OutlineMask(rig, Values(bare, "POSITION", 3), Values(bare, "TEXCOORD_0", 2)) is { } mask) thin = Picture("Outline_Width", mask);
+            FemaleHead.OutlineMask(rig, Values(bare, "POSITION", 3), backwards, Values(bare, "TEXCOORD_0", 2)) is { } mask) thin = Picture("Outline_Width", mask);
         int cover = Picture("Thumbnail", portrait);
 
         g["asset"]!.AsObject().Remove("extras");
         g.AsObject().Remove("extras");
-        g["extensionsUsed"] = J(new[] { "KHR_materials_unlit", "VRM" });
-        g["extensions"] = new JsonObject
+        // The block a 0.x file carries. A 1.0 file is made from it.
+        var old = new JsonObject
         {
-            ["VRM"] = new JsonObject
+            ["exporterVersion"] = "aRigStudio",
+            ["specVersion"] = "0.0",
+            // A sold avatar is for its buyer: it may be used to earn money, but not passed on.
+            ["meta"] = J(new
             {
-                ["exporterVersion"] = "aRigStudio",
-                ["specVersion"] = "0.0",
-                // A sold avatar is for its buyer: it may be used to earn money, but not passed on.
-                ["meta"] = J(new
-                {
-                    title = info.Title, version = info.Version, author = info.Author, contactInformation = info.Contact, reference = "",
-                    texture = cover,
-                    allowedUserName = "ExplicitlyLicensedPerson", violentUssageName = "Disallow", sexualUssageName = "Disallow", commercialUssageName = "Allow",
-                    otherPermissionUrl = "", licenseName = "Redistribution_Prohibited", otherLicenseUrl = ""
-                }),
-                ["humanoid"] = VrmHumanoid(rig, Node),
-                ["firstPerson"] = VrmLook(meshes.Count, Node("head"), rig.Parts.Any(p => p.Name == "face_skin" && p.Style?.LargeIris == true)),
-                ["blendShapeMaster"] = new JsonObject { ["blendShapeGroups"] = AddOwnClips(VrmClips(names, face), s, names, face) },
-                ["secondaryAnimation"] = VrmSprings(s, rig, Node),
-                ["materialProperties"] = VrmMaterials(g, rig, avatar, thin)
-            }
+                title = info.Title, version = info.Version, author = info.Author, contactInformation = info.Contact, reference = "",
+                texture = cover,
+                allowedUserName = "ExplicitlyLicensedPerson", violentUssageName = "Disallow", sexualUssageName = "Disallow", commercialUssageName = "Allow",
+                otherPermissionUrl = "", licenseName = "Redistribution_Prohibited", otherLicenseUrl = ""
+            }),
+            ["humanoid"] = VrmHumanoid(rig, Node),
+            ["firstPerson"] = VrmLook(meshes.Count, Node("head"), rig.Parts.Any(p => p.Name == "face_skin" && p.Style?.LargeIris == true)),
+            ["blendShapeMaster"] = new JsonObject { ["blendShapeGroups"] = AddOwnClips(VrmClips(names, face), s, names, face) },
+            ["secondaryAnimation"] = VrmSprings(s, rig, Node),
+            ["materialProperties"] = VrmMaterials(g, rig, avatar, thin)
         };
+        if (version == VrmVersion.New) WriteVrm1(g, old, info, shut);
+        else
+        {
+            g["extensionsUsed"] = J(new[] { "KHR_materials_unlit", "VRM" });
+            g["extensions"] = new JsonObject { ["VRM"] = old };
+        }
         return PackGlb(g, bin);
     }
 
@@ -275,6 +283,30 @@ public static partial class Export
         return new() { ["boneGroups"] = groups, ["colliderGroups"] = new JsonArray([.. colliders.Select(c => (JsonNode)c.Group)]) };
     }
 
+    // An attached object, coloured the way the editor draws it. A plain one has no texture, so its two
+    // colours go into the material as they are.
+    static void PaintPropForAvatar(JsonNode material, Prop p, int rgb, Surface? map, bool hair, bool portrait, AvatarPaint avatar, Func<Surface, int> texture)
+    {
+        string name = hair ? "hair" : portrait ? "skin_face" : p.Name;
+        var part = new Surface { Name = name, Color = map == null ? rgb : 0xffffff, Pixels = map?.Pixels, Style = portrait ? AnimeShader.PortraitSkin : MaterialStyle.DefaultFor(name) };
+        var extras = new JsonObject { ["object"] = true, ["hair"] = hair };
+        if (map == null)
+        {
+            material["pbrMetallicRoughness"]!["baseColorFactor"] = J(LinearRgb(avatar.Lit(part, [rgb])[0]));
+            int shade = avatar.Shaded(part, [rgb])[0];
+            extras["shadeColor"] = J(new[] { (shade >> 16 & 255) / 255f, (shade >> 8 & 255) / 255f, (shade & 255) / 255f, 1 });
+        }
+        else
+        {
+            int Painted(int[] pixels) => texture(new Surface { Name = name, Pixels = pixels, W = map.W, H = map.H });
+            material["pbrMetallicRoughness"]!["baseColorTexture"] = J(new { index = Painted(avatar.Lit(part, map.Pixels!)) });
+            extras["shadeTexture"] = Painted(avatar.Shaded(part, map.Pixels!));
+        }
+        // The scene is only asked for the tints of the character's own surfaces, which this is not.
+        extras["shineTexture"] = texture(new Surface { Name = name, Pixels = avatar.Shine(part, new Scene()), W = AvatarPaint.ShineSize, H = AvatarPaint.ShineSize });
+        material["extras"] = extras;
+    }
+
     // MToon, VRM's anime shading: a lit colour, a shadow colour with a soft step between them,
     // a reflection picture for shine, and a thin outline. AvatarPaint makes the colours and the
     // shine with the editor's own shader, so the avatar looks as it does in the editor. The plain
@@ -293,14 +325,18 @@ public static partial class Export
             string name = m!["name"]!.ToString();
             string alpha = m["alphaMode"]?.ToString() ?? "OPAQUE";
             bool twoSided = m["doubleSided"]?.GetValue<bool>() == true;
-            bool face = name.StartsWith("Face", StringComparison.Ordinal), glow = name.EndsWith("_Glow", StringComparison.Ordinal);
-            bool skin = name is "Skin" or "Face_Skin", hair = name.StartsWith("Hair", StringComparison.Ordinal);
+            // An object can have any name, so its name says nothing about what it is.
+            bool thing = m["extras"]!["object"] != null;
+            bool face = !thing && name.StartsWith("Face", StringComparison.Ordinal), glow = !thing && name.EndsWith("_Glow", StringComparison.Ordinal);
+            bool skin = !thing && name is "Skin" or "Face_Skin", hair = thing ? m["extras"]!["hair"]!.GetValue<bool>() : name.StartsWith("Hair", StringComparison.Ordinal);
             int mode = alpha == "MASK" ? 1 : alpha == "BLEND" ? 2 : 0;
             bool lined = mode != 2 && !glow && (!face || skin);
-            var texture = Rig.Index(m["pbrMetallicRoughness"]!["baseColorTexture"]!["index"]);
-            var tint = Rig.ArrayOf(m["pbrMetallicRoughness"]!["baseColorFactor"]);
+            int? texture = m["pbrMetallicRoughness"]!["baseColorTexture"] is { } main ? Rig.Index(main["index"]) : null;
+            // glTF keeps colours as light, MToon as they are stored in a picture.
+            float[] tint = [.. Rig.ArrayOf(m["pbrMetallicRoughness"]!["baseColorFactor"]).Select((c, k) => k == 3 ? c : c <= .0031308f ? 12.92f * c : 1.055f * MathF.Pow(c, 1 / 2.4f) - .055f)];
+            float[] shadeTint = m["extras"]!["shadeColor"] is { } plain ? Rig.ArrayOf(plain) : [1, 1, 1, 1];
             float opacity = m["extras"]?["materialStyle"]?["opacity"]?.GetValue<float>() ?? 1;
-            int shade = Rig.Index(m["extras"]!["shadeTexture"]!);
+            int? shade = m["extras"]!["shadeTexture"] is { } dark ? Rig.Index(dark) : null;
             int? shine = m["extras"]!["shineTexture"] is { } picture ? Rig.Index(picture) : null;
             var (shift, toony) = avatar.Step(skin, hair);
             var keywords = new JsonObject();
@@ -308,8 +344,10 @@ public static partial class Export
             if (mode == 2) keywords["_ALPHABLEND_ON"] = true;
             if (lined) { keywords["MTOON_OUTLINE_WIDTH_WORLD"] = true; keywords["MTOON_OUTLINE_COLOR_MIXED"] = true; }
             float glowing = glow ? .3f : 0;
-            var pictures = new Dictionary<string, int> { ["_MainTex"] = texture, ["_ShadeTexture"] = shade };
-            if (glow) pictures["_EmissionMap"] = texture;
+            var pictures = new Dictionary<string, int>();
+            if (texture is { } lit) pictures["_MainTex"] = lit;
+            if (shade is { } shaded) pictures["_ShadeTexture"] = shaded;
+            if (glow && texture is { } shining) pictures["_EmissionMap"] = shining;
             if (shine is { } reflection) pictures["_SphereAdd"] = reflection;
             list.Add(new JsonObject
             {
@@ -327,7 +365,7 @@ public static partial class Export
                 }),
                 ["vectorProperties"] = J(new Dictionary<string, float[]>
                 {
-                    ["_Color"] = [tint[0], tint[1], tint[2], mode == 2 ? Math.Min(tint[3], opacity) : 1], ["_ShadeColor"] = [1, 1, 1, 1],
+                    ["_Color"] = [tint[0], tint[1], tint[2], mode == 2 ? Math.Min(tint[3], opacity) : 1], ["_ShadeColor"] = shadeTint,
                     ["_MainTex"] = [0, 0, 1, 1], ["_ShadeTexture"] = [0, 0, 1, 1],
                     ["_RimColor"] = [0, 0, 0, 1],
                     ["_EmissionColor"] = [glowing, glowing, glowing, 1], ["_OutlineColor"] = skin ? [.45f, .2f, .2f, 1] : hair ? hairLine : [.22f, .16f, .26f, 1]

@@ -360,12 +360,12 @@ static class FemaleHead
     /// poke through as stray dark specks, so there is none round the eyes and the corners of the mouth. Points and picture places are
     /// those of the file, which faces the other way.
     /// </summary>
-    internal static byte[]? OutlineMask(Rig rig, ReadOnlySpan<float> points, ReadOnlySpan<float> uv)
+    internal static byte[]? OutlineMask(Rig rig, ReadOnlySpan<float> points, bool backwards, ReadOnlySpan<float> uv)
     {
         const int size = 512;
         if (rig.Parts.Find(p => p.Name == "face_skin") is not { Style.QuietFolds: true } skin) return null;
         var on = skin.Indices.Select(i => skin.Vertices[i]).ToHashSet();
-        V[] Shared(string name) => rig.Parts.Find(p => p.Name == name) is { } part ? part.Indices.Select(i => part.Vertices[i]).Where(on.Contains).Distinct().Select(v => new V(-v.X, v.Y, -v.Z)).ToArray() : [];
+        V[] Shared(string name) => rig.Parts.Find(p => p.Name == name) is { } part ? part.Indices.Select(i => part.Vertices[i]).Where(on.Contains).Distinct().Select(v => backwards ? new V(-v.X, v.Y, -v.Z) : v).ToArray() : [];
         V[] eyes = Shared("face_eye_white"), mouth = Shared("face_mouth").Where(v => MathF.Abs(v.X) > .005f).ToArray();
         var mask = new int[size * size]; Array.Fill(mask, -1);
         for (int i = 0; i * 3 + 2 < points.Length; i++)

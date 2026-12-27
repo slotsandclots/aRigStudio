@@ -287,17 +287,18 @@ public partial class Editor : Window
         {
             Title = "Export character: choose where it is going under \"Save as type\"",
             Filter = string.Join("|", ExportProfiles.All.Select(p => "For " + p.Label + " (*.glb)|*.glb")
-                .Append("For VTuber programs (*.vrm)|*.vrm")),
+                .Append("For VTuber programs (*.vrm)|*.vrm").Append("For VTuber programs that read VRM 1.0 (*.vrm)|*.vrm")),
             FilterIndex = exportProfile + 1,
             FileName = file == null ? CharacterLabel : Path.GetFileNameWithoutExtension(file)
         };
         if (d.ShowDialog() != true) return;
-        exportProfile = Math.Clamp(d.FilterIndex - 1, 0, ExportProfiles.All.Length);
-        if (exportProfile == ExportProfiles.All.Length)
+        exportProfile = Math.Clamp(d.FilterIndex - 1, 0, ExportProfiles.All.Length + 1);
+        if (exportProfile >= ExportProfiles.All.Length)
         {
             try
             {
-                Scene.Write(d.FileName, Export.Vrm(scene, rig, new VrmInfo(Path.GetFileNameWithoutExtension(d.FileName), "aRigStudio")));
+                var version = exportProfile == ExportProfiles.All.Length ? VrmVersion.Old : VrmVersion.New;
+                Scene.Write(d.FileName, Export.Vrm(scene, rig, new VrmInfo(Path.GetFileNameWithoutExtension(d.FileName), "aRigStudio"), version));
                 Say("Exported " + d.FileName + " for VTuber programs. It has eye, mouth and face tracking shapes and moving hair.");
             }
             catch (InvalidOperationException ex) { MessageBox.Show(this, ex.Message, "Could not export for VTuber programs"); }

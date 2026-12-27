@@ -21,7 +21,7 @@ public class FemaleHeadTests
         Assert.Equal(expected.Vertices, Part(rig, "face_skin").Vertices);
         Assert.Equal(expected.Pixels, Part(rig, "face_skin").Pixels);
         Assert.NotEqual(true, Part(rig, "face_skin").Style?.QuietFolds);
-        Assert.Null(FemaleHead.OutlineMask(rig, [], []));
+        Assert.Null(FemaleHead.OutlineMask(rig, [], true, []));
     }
 
     [Fact]
