@@ -40,7 +40,7 @@ public sealed partial class Prop
     public FacePaint Paint { get; set; } = new();
     public List<V>? FaceAnchors { get; set; }
     public M FaceBasis { get; set; } = M.Identity;
-    V FaceOffset(FaceShape shape, V anchor) => V.TransformNormal(shape.Offset(anchor) * HeadUnit, FaceBasis);
+    internal V FaceOffset(FaceShape shape, V anchor) => V.TransformNormal(shape.Offset(anchor) * HeadUnit, FaceBasis);
     public void Detach(Rig rig)
     {
         if (Skin == null) return;

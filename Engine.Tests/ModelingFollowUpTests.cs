@@ -121,36 +121,6 @@ public class ModelingFollowUpTests
             Assert.Equal(p.Faces[fi].Length, p.FaceUvs[fi].Length);
     }
 
-    [Theory]
-    [InlineData("remesh 0.06", "remesh 0.06 force")]
-    [InlineData("mirror-x", "mirror-x force")]
-    [InlineData("solidify 0.01", "solidify 0.01 force")]
-    public void PaintClearingBatchCommandsThrowWithoutForceAndLeavePropUnchanged(string withoutForce, string withForce)
-    {
-        var s = new Session();
-        s.Run("new Empty");
-        s.Run("prop cube");
-        s.Run("texpaint-init 128 #EEEEEE box");
-        var p = Assert.Single(s.Scene.Props);
-        int ptsBefore = p.Points.Count;
-        int facesBefore = p.Faces.Count;
-        string? pngBefore = p.PaintPng;
-
-        var ex = Assert.Throws<InvalidOperationException>(() => s.Run(withoutForce));
-        Assert.Contains("force", ex.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(ptsBefore, p.Points.Count);
-        Assert.Equal(facesBefore, p.Faces.Count);
-        Assert.True(p.HasPaintTexture);
-        Assert.Equal(pngBefore, p.PaintPng);
-
-        // Passing force succeeds and cleanly clears the paint texture
-        s.Run(withForce);
-        Assert.False(p.HasPaintTexture);
-        Assert.Null(p.FaceUvs);
-        Assert.Null(p.PaintPng);
-        Assert.Null(p.PaintPixels);
-    }
-
     [Fact]
     public void SculptMaskAndActiveShapeKeySurviveSaveReloadAndUndo()
     {

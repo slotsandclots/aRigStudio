@@ -312,16 +312,10 @@ public partial class Editor
             B(row, "Bevel", () => Change(() => { p.BevelFaces(selFaces, .20f, .012f); View.Vertex = -1; }));
             B(row, "Loop cut", () => Change(() => { int cuts = p.LoopCut(View.Face >= 0 ? View.Face : selFaces[0]); ClearFace(); Say($"Inserted loop cut across {cuts} quads."); }));
             B(row, "Subdivide sel", () => Change(() => { int s = p.SubdivideFaces(selFaces); ClearFace(); Say($"Locally subdivided {s} faces."); }));
-            B(row, "Flip", () => Change(() => { foreach (int fi in selFaces) Array.Reverse(p.Faces[fi]); }));
+            B(row, "Flip", () => Change(() => p.FlipFaces(selFaces)));
             if (p.Faces.Count > selFaces.Count) B(row, "Remove", () => Change(() =>
             {
-                bool hasUvs = p.FaceUvs != null && p.FaceUvs.Count == p.Faces.Count;
-                foreach (int fi in selFaces.OrderByDescending(i => i))
-                {
-                    p.Faces.RemoveAt(fi);
-                    if (hasUvs) p.FaceUvs!.RemoveAt(fi);
-                }
-                p.SanitizeAfterTopologyChange();
+                p.DeleteFaces(selFaces);
                 ClearFace();
             }));
             if (View.Vertex >= 0)
@@ -356,9 +350,9 @@ public partial class Editor
 
         Section(Inspector, "Modifiers & outfit modeling");
         var modRow = Row();
-        B(modRow, "Mirror X", () => { if (ConfirmPaintClear(p, "Mirror X")) Change(() => { p.MirrorX(); ClearFace(); Say($"Mirrored across X=0 ({p.Points.Count:N0} pts)."); }); });
-        B(modRow, "Solidify 8mm", () => { if (ConfirmPaintClear(p, "Solidify")) Change(() => { p.Solidify(0.008f); ClearFace(); Say($"Solidified double-sided shell ({p.Faces.Count:N0} faces)."); }); });
-        B(modRow, "Voxel remesh", () => { if (ConfirmPaintClear(p, "Voxel remesh")) Change(() => { p.VoxelRemesh(0.022f); ClearFace(); Say($"Voxel remeshed ({p.Points.Count:N0} pts, {p.Faces.Count:N0} quads)."); }); });
+        B(modRow, "Mirror X", () => Change(() => { p.MirrorX(); ClearFace(); Say($"Mirrored across X=0 ({p.Points.Count:N0} pts)."); }));
+        B(modRow, "Solidify 8mm", () => Change(() => { p.Solidify(0.008f); ClearFace(); Say($"Solidified double-sided shell ({p.Faces.Count:N0} faces)."); }));
+        B(modRow, "Voxel remesh", () => Change(() => { p.VoxelRemesh(0.022f); ClearFace(); Say($"Voxel remeshed ({p.Points.Count:N0} pts, {p.Faces.Count:N0} quads)."); }));
         if (rig.Parts.Count > 0)
             B(modRow, "Shrinkwrap to body", () => Change(() =>
             {
