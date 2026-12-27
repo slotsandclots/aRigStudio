@@ -58,7 +58,7 @@ public static partial class Export
         bool backwards = version == VrmVersion.Old;   // VRM 1.0 faces +Z, as we do.
         if (backwards)
         {
-            data = HangOnSwingingBones(g, data, SpringSolver.AllChains(s, rig).SelectMany(c => c.Bones).ToHashSet());
+            data = HangOnSwingingBones(g, data, SpringSolver.AllChains(s, rig).Select(c => c.Bones[0]));
             FaceBackwards(g, data);
         }
         using var bin = new MemoryStream();
@@ -130,62 +130,82 @@ public static partial class Export
     // 0.x swings everything below the first bone of a chain, so an object hung on hair would flap about
     // by itself. Such an object is tied to its bone the way skin is instead, and stands beside the
     // skeleton in the file. It moves with the bone exactly as before.
-    static byte[] HangOnSwingingBones(JsonNode g, byte[] data, HashSet<string> swinging)
+    static byte[] HangOnSwingingBones(JsonNode g, byte[] data, IEnumerable<string> firstBones)
     {
         var nodes = g["nodes"]!.AsArray(); var roots = g["scenes"]![0]!["nodes"]!.AsArray();
-        using var bin = new MemoryStream();
-        bin.Write(data);
+        var accessors = g["accessors"]!.AsArray(); var views = g["bufferViews"]!.AsArray();
+        using var added = new MemoryStream();
         int Store(ReadOnlySpan<byte> bytes, string type, int component, int count)
         {
-            while ((bin.Length & 3) != 0) bin.WriteByte(0);
-            g["accessors"]!.AsArray().Add(J(new { bufferView = g["bufferViews"]!.AsArray().Count, type, componentType = component, count }));
-            g["bufferViews"]!.AsArray().Add(J(new { buffer = 0, byteOffset = bin.Length, byteLength = bytes.Length }));
-            bin.Write(bytes);
-            return g["accessors"]!.AsArray().Count - 1;
+            accessors.Add(J(new { bufferView = views.Count, type, componentType = component, count }));
+            views.Add(J(new { buffer = 0, byteOffset = data.Length + added.Length, byteLength = bytes.Length }));
+            added.Write(bytes);
+            return accessors.Count - 1;
         }
-        M Local(JsonNode n)
+        Span<V> Points(JsonNode accessor)
         {
-            float[] t = Rig.ArrayOf(n["translation"]!), r = Rig.ArrayOf(n["rotation"]!), k = Rig.ArrayOf(n["scale"]!);
-            return M.CreateScale(k[0], k[1], k[2]) * M.CreateFromQuaternion(new(r[0], r[1], r[2], r[3])) * M.CreateTranslation(t[0], t[1], t[2]);
+            var a = accessors[Rig.Index(accessor)]!; var view = views[Rig.Index(a["bufferView"])]!;
+            return MemoryMarshal.Cast<byte, V>(data.AsSpan((view["byteOffset"]?.GetValue<int>() ?? 0) + (a["byteOffset"]?.GetValue<int>() ?? 0), Rig.Index(a["count"]) * 12));
         }
-        for (int bone = 0, count = nodes.Count; bone < count; bone++)
+        void Bounds(JsonNode accessor)
         {
-            if (nodes[bone]!["mesh"] != null || !swinging.Contains(nodes[bone]!["name"]!.ToString()) || nodes[bone]!["children"] is not JsonArray children) continue;
-            var hung = children.Select(c => Rig.Index(c)).Where(c => nodes[c]!["mesh"] != null).ToList();
-            if (hung.Count == 0) continue;
-            var kept = children.Select(c => Rig.Index(c)).Except(hung).ToList();
-            foreach (int top in hung) Free(top, M.Identity);
-            if (kept.Count > 0) nodes[bone]!["children"] = J(kept); else nodes[bone]!.AsObject().Remove("children");
+            V low = new(float.MaxValue), high = new(float.MinValue);
+            foreach (V v in Points(accessor)) { low = V.Min(low, v); high = V.Max(high, v); }
+            var a = accessors[Rig.Index(accessor)]!;
+            a["min"] = J(XYZ(low)); a["max"] = J(XYZ(high));
+        }
+        int[] Children(int i) => nodes[i]!["children"]?.AsArray().Select(c => Rig.Index(c)).ToArray() ?? [];
 
-            void Free(int i, M above)
-            {
-                var n = nodes[i]!.AsObject();
-                M place = Local(n) * above;
-                if (n["mesh"] == null)
-                {
-                    // A joint the person put on the object stays with the bone.
-                    M.Decompose(place, out V size, out var turn, out V at);
-                    n["translation"] = J(XYZ(at)); n["rotation"] = J(XYZW(turn)); n["scale"] = J(XYZ(size));
-                    kept.Add(i);
-                    return;
-                }
-                foreach (int below in n["children"]?.AsArray().Select(c => Rig.Index(c)).ToArray() ?? []) Free(below, place);
-                foreach (string moved in new[] { "children", "translation", "rotation", "scale" }) n.Remove(moved);
-                roots.Add(i);
-                if (n["skin"] != null) return;
-                foreach (var part in g["meshes"]![Rig.Index(n["mesh"])]!["primitives"]!.AsArray())
-                {
-                    int points = Rig.Index(g["accessors"]![Rig.Index(part!["attributes"]!["POSITION"])]!["count"]);
-                    var weights = new Vector4[points]; Array.Fill(weights, Vector4.UnitX);
-                    part["attributes"]!["JOINTS_0"] = Store(new byte[points * 8], "VEC4", 5123, points);
-                    part["attributes"]!["WEIGHTS_0"] = Store(MemoryMarshal.AsBytes(weights.AsSpan()), "VEC4", 5126, points);
-                }
-                n["skin"] = g["skins"]!.AsArray().Count;
-                g["skins"]!.AsArray().Add(J(new { joints = new[] { bone }, inverseBindMatrices = Store(MemoryMarshal.AsBytes(new[] { place }.AsSpan()), "MAT4", 5126, 1) }));
-            }
+        // Joints a person added below a chain swing along with it, so they count too.
+        var bones = new Queue<int>(firstBones.Distinct().Select(name => Enumerable.Range(0, nodes.Count).First(i => nodes[i]!["name"]?.ToString() == name)));
+        var seen = new HashSet<int>();
+        while (bones.TryDequeue(out int bone))
+        {
+            if (!seen.Add(bone)) continue;
+            var hung = Children(bone).Where(c => nodes[c]!["mesh"] != null).ToArray();
+            var kept = Children(bone).Except(hung).ToArray();
+            foreach (int next in kept) bones.Enqueue(next);
+            if (hung.Length == 0) continue;
+            foreach (int top in hung) Tie(top, M.Identity, bone);
+            if (kept.Length > 0) nodes[bone]!["children"] = J(kept); else nodes[bone]!.AsObject().Remove("children");
         }
-        while ((bin.Length & 3) != 0) bin.WriteByte(0);
-        return bin.ToArray();
+        return [.. data, .. added.ToArray()];
+
+        void Tie(int i, M above, int bone)
+        {
+            var n = nodes[i]!.AsObject();
+            float[] t = Rig.ArrayOf(n["translation"]!), r = Rig.ArrayOf(n["rotation"]!), k = Rig.ArrayOf(n["scale"]!);
+            M place = M.CreateScale(k[0], k[1], k[2]) * M.CreateFromQuaternion(new(r[0], r[1], r[2], r[3])) * M.CreateTranslation(t[0], t[1], t[2]) * above;
+            foreach (int below in Children(i)) Tie(below, place, bone);
+            foreach (string moved in new[] { "children", "translation", "rotation", "scale" }) n.Remove(moved);
+            roots.Add(i);
+            // The points move to where the object sits on the bone. Skinning would bend the normals of
+            // a squashed object if its size stayed in the matrix.
+            M.Invert(place, out var back);
+            M upright = M.Transpose(back);
+            V Turned(V normal) => V.Normalize(V.TransformNormal(normal, upright));
+            foreach (var part in g["meshes"]![Rig.Index(n["mesh"])]!["primitives"]!.AsArray())
+            {
+                var with = part!["attributes"]!;
+                var points = Points(with["POSITION"]!); var normals = Points(with["NORMAL"]!);
+                foreach (var target in part["targets"]?.AsArray() ?? [])
+                {
+                    foreach (ref V move in Points(target!["POSITION"]!)) move = V.TransformNormal(move, place);
+                    Bounds(target["POSITION"]!);
+                    if (target["NORMAL"] is not { } bent) continue;
+                    var bends = Points(bent);
+                    for (int v = 0; v < bends.Length; v++) bends[v] = Turned(normals[v] + bends[v]) - Turned(normals[v]);
+                }
+                foreach (ref V point in points) point = V.Transform(point, place);
+                foreach (ref V normal in normals) normal = Turned(normal);
+                Bounds(with["POSITION"]!);
+                var weights = new Vector4[points.Length]; Array.Fill(weights, Vector4.UnitX);
+                with["JOINTS_0"] = Store(new byte[points.Length * 8], "VEC4", 5123, points.Length);
+                with["WEIGHTS_0"] = Store(MemoryMarshal.AsBytes(weights.AsSpan()), "VEC4", 5126, points.Length);
+            }
+            n["skin"] = g["skins"]!.AsArray().Count;
+            g["skins"]!.AsArray().Add(J(new { joints = new[] { bone }, inverseBindMatrices = Store(MemoryMarshal.AsBytes(new[] { M.Identity }.AsSpan()), "MAT4", 5126, 1) }));
+        }
     }
 
     // Turns the whole file half way round, so what faced +Z faces -Z: x and z change sign everywhere.

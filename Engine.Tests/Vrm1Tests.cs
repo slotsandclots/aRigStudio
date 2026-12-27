@@ -49,6 +49,11 @@ public class Vrm1Tests
         string bone = s.Rig.Springs.First(c => c.Name.StartsWith("hair", StringComparison.Ordinal) && c.Bones.Length > 3).Bones[2];
         s.Run("object add cube as Bow at 0.1 1.2 -0.3"); s.Run("object attach Bow to " + bone);
         s.Run("object add cube as Bell at 0.1 1.1 -0.3"); s.Run("object attach Bell to Bow");
+        // A joint added by hand below the hair swings too, and so does what hangs on it.
+        s.Scene.Joints.Add(new("Extra", bone, new(0, -.05f, 0)));
+        s.Scene.Props.Add(Prop.Primitive("Sphere")); s.Scene.Props[^1].Name = "Charm"; s.Scene.Props[^1].Parent = "Extra";
+        // Squashed, so its normals only stay right if they are not simply scaled along.
+        s.Scene.Values["s/" + s.Scene.Props[^1].Id + "/y"] = .2f;
         s.Rig.Update(s.Scene);
         byte[] file = File(s, VrmVersion.Old);
         var g = Mesh.GltfJson(file);
@@ -56,16 +61,17 @@ public class Vrm1Tests
         var parents = new Dictionary<int, int>();
         for (int i = 0; i < nodes.Count; i++) foreach (var c in nodes[i]!["children"]?.AsArray() ?? []) parents[(int)c!] = i;
         int start = 28 + BitConverter.ToInt32(file, 12);
-        foreach (string name in new[] { "Bow", "Bell" })
+        foreach (string name in new[] { "Bow", "Bell", "Charm" })
         {
             int at = Named(g, name);
             Assert.False(parents.ContainsKey(at));
             var skin = g["skins"]![(int)nodes[at]!["skin"]!]!;
             int joint = Assert.Single(skin["joints"]!.AsArray().Select(j => (int)j!));
-            Assert.Equal(bone, nodes[joint]!["name"]!.ToString());
-            // Where the file puts the object's origin: its place on the bone, then up the skeleton.
-            int offset = start + (int)g["bufferViews"]![(int)g["accessors"]![(int)skin["inverseBindMatrices"]!]!["bufferView"]!]!["byteOffset"]!;
-            Vector3 place = new(BitConverter.ToSingle(file, offset + 48), BitConverter.ToSingle(file, offset + 52), BitConverter.ToSingle(file, offset + 56));
+            Assert.Equal(name == "Charm" ? "Extra" : bone, nodes[joint]!["name"]!.ToString());
+            // Where the file puts the object's middle: its place on the bone, then up the skeleton.
+            var box = g["accessors"]![(int)g["meshes"]![(int)nodes[at]!["mesh"]!]!["primitives"]![0]!["attributes"]!["POSITION"]!]!;
+            float Middle(int k) => ((float)box["min"]![k]! + (float)box["max"]![k]!) / 2;
+            Vector3 place = new(Middle(0), Middle(1), Middle(2));
             for (int n = joint; ; n = parents[n])
             {
                 var t = nodes[n]!["translation"]!.AsArray().Select(v => (float)v!).ToArray();
@@ -74,9 +80,27 @@ public class Vrm1Tests
             }
             // The bones in an avatar stand unturned, so the object keeps its distance from the resting bone.
             var kept = s.Scene.Props.Single(p => p.Name == name);
-            Vector3 want = s.Rig.Rest[bone];
+            Vector3 want = s.Rig.Rest[bone] + (name == "Charm" ? new Vector3(0, -.05f, 0) : default);
             for (var p = kept; p != null; p = s.Scene.Props.Find(q => q.Id == p.Parent)) want += s.Scene.Move(p.Id);
             Assert.True(Vector3.Distance(new(-want.X, want.Y, -want.Z), place) < 1e-3f, $"{name}: {place} instead of {want}");
+        }
+        // The squashed ball's normals stand square on its triangles.
+        var whole = g["meshes"]![(int)nodes[Named(g, "Charm")]!["mesh"]!]!["primitives"]![0]!;
+        var ball = whole["attributes"]!;
+        Vector3[] Read(string kind)
+        {
+            var a = g["accessors"]![(int)ball[kind]!]!; int at = start + (int)g["bufferViews"]![(int)a["bufferView"]!]!["byteOffset"]!;
+            return [.. Enumerable.Range(0, (int)a["count"]!).Select(i => new Vector3(BitConverter.ToSingle(file, at + 12 * i), BitConverter.ToSingle(file, at + 12 * i + 4), BitConverter.ToSingle(file, at + 12 * i + 8)))];
+        }
+        var order = g["accessors"]![(int)whole["indices"]!]!;
+        int from = start + (int)g["bufferViews"]![(int)order["bufferView"]!]!["byteOffset"]!;
+        Vector3[] points = Read("POSITION"), normals = Read("NORMAL");
+        for (int i = 0; i < (int)order["count"]!; i += 3)
+        {
+            int[] c = [.. Enumerable.Range(i, 3).Select(k => BitConverter.ToInt32(file, from + 4 * k))];
+            var across = Vector3.Cross(points[c[1]] - points[c[0]], points[c[2]] - points[c[0]]);
+            if (across.Length() < 1e-9f) continue;
+            Assert.All(c, k => Assert.True(Vector3.Dot(Vector3.Normalize(across), normals[k]) > .8f, $"{Vector3.Dot(Vector3.Normalize(across), normals[k])}"));
         }
         // In 1.0 only the listed joints swing, and the object is not one of them.
         var newer = Json(s, VrmVersion.New);
@@ -123,6 +147,20 @@ public class Vrm1Tests
             else if (n is JsonObject o) foreach (var (_, x) in o) Look(x);
         }
         Look(g["extensions"]);
+    }
+
+    [Fact]
+    public void AnOrdinaryExportMayHaveVrmInItsName()
+    {
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            string script = Path.Combine(folder, "go.txt");
+            System.IO.File.WriteAllText(script, "recipe nyx\nexport old.vrm copy.glb");
+            Assert.Equal(0, Session.RunAndReport(script, _ => { }));
+            Assert.True(System.IO.File.Exists(Path.Combine(folder, "old.vrm copy.glb")));
+        }
+        finally { Directory.Delete(folder, true); }
     }
 
     [Theory]

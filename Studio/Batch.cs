@@ -508,11 +508,11 @@ public sealed partial class Session
                 break;
             case "export":
                 Count(1, 99, "export my-character.glb   (or: export my-character.glb for unreal)");
-                if (Path.GetExtension(w[1]).Equals(".vrm", StringComparison.OrdinalIgnoreCase) || rest.Contains(".vrm ", StringComparison.OrdinalIgnoreCase) || rest.EndsWith(".vrm", StringComparison.OrdinalIgnoreCase))
+                // "1.0" right after the file name asks for the newer kind of avatar file, and
+                // everything after "by" is the author written inside it.
+                var written = System.Text.RegularExpressions.Regex.Match(rest, @"^(.*?\.vrm)(\s+1\.0)?(\s+by\s+(.+))?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (written.Success || Path.GetExtension(w[1]).Equals(".vrm", StringComparison.OrdinalIgnoreCase) && !rest.Contains(".glb", StringComparison.OrdinalIgnoreCase))
                 {
-                    // "1.0" right after the file name asks for the newer kind of avatar file, and
-                    // everything after "by" is the author written inside it.
-                    var written = System.Text.RegularExpressions.Regex.Match(rest, @"^(.*?\.vrm)(\s+1\.0)?(\s+by\s+(.+))?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                     if (!written.Success) throw Problem("Write it like this: export my-character.vrm   (or: export my-character.vrm by Studio Name, or: export my-character.vrm 1.0 by Studio Name)");
                     string avatar = written.Groups[1].Value, author = written.Groups[4].Success ? written.Groups[4].Value.Trim() : "aRigStudio";
                     bool newer = written.Groups[2].Success;
