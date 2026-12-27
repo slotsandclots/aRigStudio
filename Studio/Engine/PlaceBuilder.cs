@@ -54,8 +54,9 @@ public sealed record PlaceInstance(string Piece, string Name, V At, V Turn, floa
 public sealed record PlaceView(string Name, V At, V Look);
 
 // What Blender reports about a place it built.
-public sealed record PlaceReport(string Name, string Blender, PlacePieceReport[] Pieces, int Instances, long Triangles, float[] Size, string[]? Views);
-public sealed record PlacePieceReport(string Id, int Points, int Triangles, float[] Low, float[] High, int Collision, PlaceLod[]? Lods = null);
+public sealed record PlaceReport(string Name, string Blender, PlacePieceReport[] Pieces, int Instances, long Triangles, float[] Size, string[]? Views, string[]? Notes = null);
+// SeeThrough names those of its meshes that are glass.
+public sealed record PlacePieceReport(string Id, int Points, int Triangles, float[] Low, float[] High, int Collision, PlaceLod[]? Lods = null, string[]? SeeThrough = null);
 // A lighter version of a piece (Blender/lods.py). Error is how far, in metres, it is from the full one, and
 // Screen how tall the piece is on the screen, as a share of the screen's height, where it takes over.
 public sealed record PlaceLod(string File, int Triangles, double Error, double Screen);
@@ -623,6 +624,7 @@ public static class PlaceBuilder
                     ["low"] = new JsonArray([.. size.Low.Select(v => (JsonNode)v)]), ["high"] = new JsonArray([.. size.High.Select(v => (JsonNode)v)]),
                     ["collision"] = size.Collision
                 };
+                if (size.SeeThrough is { Length: > 0 } clear) piece["seeThrough"] = new JsonArray([.. clear.Select(m => (JsonNode)m)]);
                 if (size.Lods is { Length: > 0 } lods)
                     piece["lods"] = new JsonArray([.. lods.Select(l => new JsonObject { ["file"] = l.File, ["triangles"] = l.Triangles, ["error"] = l.Error, ["screen"] = l.Screen })]);
                 return piece;

@@ -25,7 +25,7 @@
 #   sails over counts as a fall here. There is no jumping, crouching or swimming.
 # - It heads straight for the next spot and slides along what it meets, in steps of 5 degrees. It never
 #   steers around things by itself: give the route a corner there.
-# - Unreal floats the capsule about 2 cm over the floor. Here it touches, and is 1 mm thinner.
+# - Unreal floats the capsule about 2 cm over the floor. Here it touches, is 2 cm taller, and 1 mm thinner.
 # - A step is measured to the point that is touched, as in Unreal, but it is taken in one small move.
 # - A drop of more than 1 m fails a route even if the player lands well: it is meant to be walked.
 # - Drawn surfaces are not solid. If Unreal loses the UCX_ shapes, place_in_unreal.py uses those instead.
@@ -45,6 +45,7 @@ import numpy as np
 RADIUS, HEIGHT, STEP, SLOPE = 0.34, 1.76, 0.45, 44.0   # Unreal's own player, in metres and degrees
 SKIN = 0.001        # the capsule is this much thinner, so things may touch it
 MOVE = 0.025        # one small move on the plan
+FLOAT = 0.02        # Unreal holds the capsule this far over the floor, so its head is that much higher
 DROP = 1.0          # a route may not go down more than this at once
 NEAR = 0.05         # how close to a spot counts as there, sideways, and in height on a level floor
 NEAR_ROUND = 0.15   # and in height on slopes and edges, where the round end rides higher
@@ -53,7 +54,7 @@ CELL = 1.0
 PATIENCE = 400      # this many small moves without getting any closer means stuck
 
 R = RADIUS - SKIN
-H = HEIGHT - SKIN
+H = HEIGHT + FLOAT - SKIN
 # The most that the floor rises in one move when it is a slope and not a step.
 CREEP = MOVE * math.tan(math.radians(SLOPE)) * 1.2
 WALKABLE = math.cos(math.radians(SLOPE)) - 1e-6
@@ -433,7 +434,7 @@ class Player:
         """Says how a solid is in the way of a player whose floor is at some height."""
         name, top, under = self.name(i, column), column.top[i] - floor, column.under[i] - floor
         if under > STEP + SKIN and max(top, 2 * under) > HEIGHT:
-            return f"{name} hangs too low: {under:.2f} m above the floor there, and a player is {HEIGHT} m tall"
+            return f"{name} hangs too low: {under:.2f} m above the floor there, and a player needs {HEIGHT + FLOAT:.2f}"
         if top > STEP + SKIN:
             return f"{name} is in the way: it reaches {top:.2f} m above the floor there, and a player steps up {STEP} m at most"
         return f"{name} is in the way"
@@ -576,15 +577,28 @@ def blocked(world, points):
     if why is None:
         # At any height: past a wall and onto lower ground is through it.
         return False, f"gets there, at {spot(player.x, player.y, player.z)}" + (f" after a fall of {player.fell:.2f} m." if player.fell > STEP else ".")
+    if why.startswith(("it falls", "it slides")):
+        # Nothing was in the way. In a finished level there may be ground there.
+        return False, f"nothing stopped it: {why}. If the place stands on level ground, give its height with --level."
     if why.startswith("it "):
-        return True, why + "."
-    return True, f"stops at {spot(player.x, player.y, player.z)}: {why}."
+        return True, f"{why} on this straight line."
+    return True, f"on this straight line it stops at {spot(player.x, player.y, player.z)}: {why}."
+
+
+def once(pairs):
+    """Refuses a name that is given twice, of which only the last would count."""
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise ValueError(f'"{key}" is in it twice. Put everything for it in one list.')
+        out[key] = value
+    return out
 
 
 def read_routes(path):
     try:
         with open(path, encoding="utf-8") as file:
-            routes = json.load(file)
+            routes = json.load(file, object_pairs_hook=once)
     except (OSError, ValueError) as problem:
         raise Unreadable(f"The routes in {path} can't be read: {problem}") from None
     if not isinstance(routes, dict) or routes.get("format") != ROUTES:
@@ -603,6 +617,8 @@ def read_routes(path):
             if not isinstance(one, dict) or set(one) != {"name", "route"}:
                 raise Unreadable(f'Each "{kind}" in {path} needs a "name" and a "route", and nothing else.')
             out.append((kind, one["name"], one["route"]))
+    if not out:
+        raise Unreadable(f"{path} has no routes in it, so there is nothing to check.")
     return routes.get("level"), out
 
 
@@ -775,7 +791,7 @@ def tests():
             assert blocked(place({"floor": floor, "wall": wall(-0.4, 0.4)}), points_of("2,0,2 > 2,0,-2", ""))[0] is True
 
         def lintels():
-            for height, words in ((1.80, None), (1.70, ["lintel", "hangs too low", "1.70 m"])):
+            for height, words in ((1.80, None), (1.77, ["lintel", "hangs too low", "needs 1.78"]), (1.70, ["lintel", "hangs too low", "1.70 m"])):
                 expect(place({"floor": floor, "lintel": [box((-5, height, -0.06), (5, 2.6, 0.06))]}), "0,0,2 > 0,0,-2", words)
             # Room to stand below and above, but not to step up under it.
             low = {"floor": floor, "step": [box((-5, 0, -5), (5, 0.4, 0))], "lintel": [box((-5, 1.9, 0.1), (5, 2.6, 0.5))]}
@@ -805,8 +821,8 @@ def tests():
         def stairwell():
             """A ramp through the noses of a stair, up through a hole in the floor above."""
             rise, run, slab = 2.8, 4.5, 0.2
-            # A capsule on a slope needs more room than its height: here 1.88 m straight up from the ramp.
-            for headroom, words in ((2.0, None), (1.9, None), (1.86, ["slab", "hangs too low"])):
+            # A capsule on a slope needs more room than its height: here 1.90 m straight up from the ramp.
+            for headroom, words in ((2.0, None), (1.92, None), (1.87, ["slab", "hangs too low"])):
                 # The hole starts where the slab's underside is this far above the ramp.
                 edge = -(rise - slab - headroom) / rise * run
                 ramp_shape = [[x, y, z] for x in (-0.5, 0.5) for y, z in ((0, 0), (0, -run), (rise, -run))]
@@ -827,6 +843,9 @@ def tests():
         def holes():
             slabs = [box((-5, -0.2, 0.5), (5, 0, 5)), box((-5, -0.2, -5), (5, 0, -0.5))]
             expect(place({"floor": slabs}), "0,0,2 > 0,0,-2", ["falls out", "nothing below"])
+            # Walking off an edge is not being stopped, and neither is sliding off to somewhere else.
+            good, how = blocked(place({"floor": slabs}), points_of("0,0,2 > 0,0,-2", ""))
+            assert not good and "nothing stopped it" in how and "--level" in how, how
             expect(place({"floor": slabs, "cellar": [box((-5, -3, -5), (5, -2.8, 5))]}), "0,0,2 > 0,0,-2", ["falls 2.80 m"])
 
         def sloped_ceiling():
@@ -836,7 +855,7 @@ def tests():
             expect(world, "0,0,2.5 > 0,0,-2", ["roof", "hangs too low"])
             # Down a ramp under a ceiling that follows it with 1 cm to spare.
             shape, end = ramp(35, 2)
-            slant = [[x, y + 1.76 / math.cos(math.radians(35)) + 0.01 + up, z] for x in (-1, 1) for y, z in ((0, 0), (2, end)) for up in (0, 0.2)]
+            slant = [[x, y + (HEIGHT + FLOAT) / math.cos(math.radians(35)) + 0.01 + up, z] for x in (-1, 1) for y, z in ((0, 0), (2, end)) for up in (0, 0.2)]
             world = place({"floor": floor, "ramp": [shape], "soffit": [slant]})
             expect(world, f"0,0.35,{end * 0.2} > 0,1.6,{end * 0.8} > 0,0.4,{end * 0.2}")
 
@@ -911,7 +930,7 @@ def tests():
         def routes_file():
             path = os.path.join(home, "routes.json")
             good = {"format": ROUTES, "level": 0, "walk": [{"name": "a", "route": "0,0,1 > 0,0,0"}], "stand": [{"name": "b", "route": "0,0,0"}]}
-            for change, words in (({}, None), ({"wakl": []}, "wakl"), ({"level": "low"}, "level"), ({"walk": ["0,0,1"]}, "name")):
+            for change, words in (({}, None), ({"wakl": []}, "wakl"), ({"level": "low"}, "level"), ({"walk": ["0,0,1"]}, "name"), ({"walk": [], "stand": []}, "no routes")):
                 with open(path, "w", encoding="utf-8") as file:
                     json.dump({**good, **change}, file)
                 try:
@@ -919,6 +938,15 @@ def tests():
                     assert words is None and level == 0 and [k for k, _, _ in listed] == ["walk", "stand"]
                 except Unreadable as problem:
                     assert words and words in str(problem), problem
+
+            with open(path, "w", encoding="utf-8") as file:
+                file.write(f'{{"format": "{ROUTES}", "walk": [], "walk": []}}')
+            try:
+                read_routes(path)
+            except Unreadable as problem:
+                assert '"walk" is in it twice' in str(problem), problem
+            else:
+                raise AssertionError("A list that is given twice was accepted.")
 
         def slides_back():
             """Trying a slope that is too steep from its middle ends, and doesn't go on for ever."""
@@ -969,6 +997,8 @@ def main():
     for path in options.routes:
         level, wanted = read_routes(path)
         batches.append((level if options.level is None else options.level, wanted))
+    if not any(wanted for _, wanted in batches):
+        raise Unreadable("Nothing was checked. Say what to try with --walk, --blocked, --stand or --routes.")
     world = World(options.folder)
     for problem in world.problems:
         print("FAIL  " + problem)

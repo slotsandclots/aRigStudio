@@ -64,6 +64,16 @@ public class PlaceLodTests : IDisposable
     }
 
     [Fact]
+    public void GlassMeshesAreNamedInTheLayout()
+    {
+        var plan = Plan("bowl", "wall");
+        var made = Build(plan, []);
+        var layout = PlaceBuilder.Layout(plan, made with { Pieces = [made.Pieces[0] with { SeeThrough = ["bowl"] }, made.Pieces[1]] }, id => id, []);
+        Assert.Equal("""["bowl"]""", layout["pieces"]![0]!["seeThrough"]!.ToJsonString());
+        Assert.False(layout["pieces"]![1]!.AsObject().ContainsKey("seeThrough"));
+    }
+
+    [Fact]
     public void ARebuildRemovesTheVersionsItNoLongerMakes()
     {
         var plan = Plan("cart");

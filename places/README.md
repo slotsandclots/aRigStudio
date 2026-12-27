@@ -51,6 +51,7 @@ yet**; the test steps are in `Docs/ImportTests.md`.
 `Unreal/check_walk.py` walks a pretend player through a place built `for unreal`, without Unreal. It
 uses only the finished files (`layout.json` and the collision in `pieces/`), so it finds a doorway that
 collision closes, a wall that lets players through, or a step that is too high. It needs Python with numpy.
+It comes with aRigStudio's source code, not with the installed app.
 
 ```
 python3 Unreal/check_walk.py room-12 --walk "0,0,1 > 1.4,0,-3.6" --blocked "0,0,0 > 4,0,0" --stand 0,0,0
@@ -69,7 +70,7 @@ Spots are `x,y,z` in the recipe's metres, at the feet. The player is Unreal's us
 1.76 m tall, steps up to 0.45 m, slopes up to 44 degrees), heads straight for each spot, and slides along
 what is in the way but doesn't look for a way around it, so give a route its corners. When something is
 wrong it says where the player got stuck or fell, and on which piece. A route checks only
-the spots it passes. The top of the script lists where it differs from Unreal's own player.
+the spots it passes. `--blocked` proves only that one straight line is closed, not the whole wall. The top of the script lists where it differs from Unreal's own player.
 
 ### Lighter versions for far away
 
@@ -104,7 +105,7 @@ place is still built, with the full version at every distance, and the Output Lo
 
 **With Nanite on**, which is how Unreal imports pieces, solid pieces ignore these versions: Nanite
 simplifies them by itself, and better. Leave it on where it runs. The lighter versions are for projects
-and platforms without Nanite, and for see-through pieces, which Nanite can't draw. In a project without
+and platforms without Nanite, and for see-through pieces, which Nanite can't draw; the script turns it off on those. In a project without
 Nanite, turn Nanite off on the pieces too, or Unreal shows a rough stand-in of its own up close.
 
 The ground gets none: it is one large piece you always stand on, so it never is far away. Builds without

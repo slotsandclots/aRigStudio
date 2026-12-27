@@ -244,6 +244,21 @@ def mesh_of(obj):
     return mesh
 
 
+@contextlib.contextmanager
+def tidy():
+    """Leaves nothing behind when something inside goes wrong. A part that Blender refuses has its half
+    of the work in the scene by then, and every file saved later would have it in it."""
+    objects, meshes = set(bpy.data.objects), set(bpy.data.meshes)
+    try:
+        yield
+    except BaseException:
+        for obj in set(bpy.data.objects) - objects:
+            bpy.data.objects.remove(obj)
+        for mesh in set(bpy.data.meshes) - meshes:
+            bpy.data.meshes.remove(mesh)
+        raise
+
+
 def plain(mesh):
     """Forgets which way the corners face for the light. That belongs to corners about to change."""
     if mesh.has_custom_normals:
@@ -330,7 +345,7 @@ class Part:
         for share in (0.9, 0.5, 0.25):
             spec = simpler(self.spec, tolerance * share)
             try:
-                with coarse_shapes(tolerance * share):
+                with tidy(), coarse_shapes(tolerance * share):
                     mesh = mesh_of(prop.build_part(spec, self.index, self.newer))
             except prop.RecipeError:
                 # A coarser curve can run into itself where the fine one did not.
@@ -368,7 +383,8 @@ class Part:
             polygon = self.crisp.polygons[side]
             weights = poly_3d_calc([self.crisp.vertices[v].co for v in polygon.vertices], where)
             found = sum((self.crisp.corner_normals[c].vector * w for c, w in zip(polygon.loop_indices, weights)), Vector())
-            return found.normalized() if found.dot(normal) > 0.5 * found.length else None
+            # The side itself has to face this way, not the light on it: at the tip of a cone that points up.
+            return found.normalized() if polygon.normal.dot(normal) > 0.5 and found.length > 1e-6 else None
 
         normals = [None] * len(mesh.loops)
         # Of the triangles that share a corner, the largest one speaks for it.
