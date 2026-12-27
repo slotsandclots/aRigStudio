@@ -9,7 +9,7 @@ public partial class Editor
     string outsideTake = "", motionFrom = "", motionTo = "";
     // Which of its joints is which, when the names are not recognised.
     (Dictionary<string, string> Names, string File)? motionJoints;
-    bool motionInPlace, motionFaceFront, motionLooseFeet, motionPart;
+    bool motionInPlace, motionFaceFront, motionLooseFeet, motionNoFace, motionPart;
 
     void MotionPanel()
     {
@@ -20,6 +20,7 @@ public partial class Editor
         Toggle("On the spot", motionInPlace, "Take out the distance covered, so your game moves the character", () => motionInPlace = !motionInPlace);
         Toggle("Face forward", motionFaceFront, "Turn the whole movement so it starts facing the front", () => motionFaceFront = !motionFaceFront);
         Toggle("Hold feet", !motionLooseFeet, "Keep each foot still while it is on the ground", () => motionLooseFeet = !motionLooseFeet);
+        Toggle("Bring in the face", !motionNoFace, "If the file moves the face, that comes in too. Otherwise the expression stays as it is now", () => motionNoFace = !motionNoFace);
         Toggle("Only a part", motionPart, "Open the file first, then say from which second to which", () => { motionPart = !motionPart; motionFrom = motionTo = ""; });
         if (outside is { } chosen)
         {
@@ -93,7 +94,7 @@ public partial class Editor
                 : throw new InvalidOperationException($"\"{text}\" is not a number of seconds.");
         var options = new MotionOptions
         {
-            InPlace = motionInPlace, FaceFront = motionFaceFront, LooseFeet = motionLooseFeet, All = all, Take = all ? null : outsideTake,
+            InPlace = motionInPlace, FaceFront = motionFaceFront, LooseFeet = motionLooseFeet, NoFace = motionNoFace, All = all, Take = all ? null : outsideTake,
             From = Second(motionFrom) ?? 0, To = Second(motionTo), Joints = motionJoints?.Names
         };
         // Many programs call every animation the same thing, so the file's name says more.

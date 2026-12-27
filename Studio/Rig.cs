@@ -281,22 +281,13 @@ public sealed partial class Rig
     {
         ApplyOwnExpressions(s);
         ApplyPaintLayers(s);
-        Bones = [.. Base, .. s.Joints];
-        World.Clear();
+        Stand(s);
         var matrices = new M[Base.Count];
-        for (int i = 0; i < Bones.Count; i++)
-        {
-            var b = Bones[i];
-            var mat = s.Local(b.Name, b.Offset) * Parent(b.Parent);
-            World.Add(b.Name, mat);
-            if (i < Base.Count) matrices[i] = Inverse[i] * mat;
-        }
+        for (int i = 0; i < Base.Count; i++) matrices[i] = Inverse[i] * World[Base[i].Name];
         Posed.Clear();
         var hidden = s.HiddenIds();
-        // An object can be attached to another one, whose place has to be known first.
         foreach (var p in s.Ordered())
         {
-            World.Add(p.Id, s.Local(p.Id, default) * Parent(p.Parent));
             // Hidden objects keep a place but no drawn points, so nothing measures or frames them.
             if (hidden.Contains(p.Id)) continue;
             var morphed = p.EvaluateShapeKeys(s, includeActivePreview: false);

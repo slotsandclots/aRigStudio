@@ -34,7 +34,7 @@ public static class Posing
             }
             V elbow = a + x * axis + V.Normalize(bend) * MathF.Sqrt(MathF.Max(0, l * l - x * x));
             Aim(scene, rig, upper, b, elbow);
-            rig.Update(scene);
+            rig.Stand(scene);
             target = a + d * axis;
         }
         Aim(scene, rig, middle, rig.World[name].Translation, target);
@@ -294,6 +294,8 @@ public sealed partial class Session
     partial void RunDrawHairCommand(string[] w, string rest, ref bool handled);
     partial void RunPaintLayerCommand(string[] w, string rest, ref bool handled);
     partial void RunExpressionCommand(string[] w, string rest, ref bool handled);
+    partial void RunStageCommand(string[] w, string rest, ref bool handled);
+    partial void RunHoldCommand(string[] w, string rest, ref bool handled);
     partial void DescribeClips();
     partial void DescribeObjects();
     void Load(Scene next)
@@ -537,7 +539,8 @@ public sealed partial class Session
             case "sheet":
                 Count(1, 99, "sheet my-character.png");
                 Rig.Update(Scene);
-                var (pixels, sw, sh) = Sheet.Turnaround(Scene, Rig);
+                var (everyone, stage) = OnStage();
+                var (pixels, sw, sh) = Sheet.Turnaround(everyone, stage);
                 Directory.CreateDirectory(Path.GetDirectoryName(PathOf(rest))!);
                 Scene.Write(PathOf(rest), Png.Write(pixels, sw, sh));
                 Say($"Turnaround sheet saved as {rest}: front, left side, back and right side on top; from above, from below, face and three-quarter underneath.");
@@ -560,7 +563,8 @@ public sealed partial class Session
                     ?? throw Problem($"Unknown view \"{w[1]}\". Use one of: {string.Join(", ", Sheet.Views.Select(v => v.Name))}, leftHand, rightHand.");
                 string file = string.Join(' ', w.Skip(2));
                 Directory.CreateDirectory(Path.GetDirectoryName(PathOf(file))!);
-                Scene.Write(PathOf(file), Png.Write(Sheet.Picture(Scene, Rig, view, 900, 1200), 900, 1200));
+                var (cast, together) = OnStage();
+                Scene.Write(PathOf(file), Png.Write(Sheet.Picture(cast, together, view, 900, 1200), 900, 1200));
                 Say($"Picture ({view}) saved as {file}");
                 break;
             case "island":
@@ -585,9 +589,11 @@ public sealed partial class Session
                     if (!handled) RunDrawHairCommand(w, rest, ref handled);
                     if (!handled) RunPaintLayerCommand(w, rest, ref handled);
                     if (!handled) RunExpressionCommand(w, rest, ref handled);
+                    if (!handled) RunStageCommand(w, rest, ref handled);
+                    if (!handled) RunHoldCommand(w, rest, ref handled);
                     if (handled) break;
                 }
-                throw Problem($"Unknown instruction \"{w[0]}\". Instructions: new, open, recipe, sculpt-face, figure, fit, shape, paint, hair, set, reset, color, face, gesture, face-study, smooth-motion, turn, raise, curl, grip, reach, pose, wave, frame, key, undo, save, export, sheet, picture, prop, island, build-prop, prop-settings, build-place, place-settings, motion, clip, ease, object, draw-hair, layer, expression, list.");
+                throw Problem($"Unknown instruction \"{w[0]}\". Instructions: new, open, recipe, sculpt-face, figure, fit, shape, paint, hair, set, reset, color, face, gesture, face-study, smooth-motion, turn, raise, curl, grip, reach, pose, wave, frame, key, undo, save, export, sheet, picture, prop, island, build-prop, prop-settings, build-place, place-settings, motion, clip, ease, time, hold, object, draw-hair, layer, expression, partner, film, list.");
         }
     }
     // Words are separated by spaces. A # starts a comment unless it begins a colour such as #7D3A2C.

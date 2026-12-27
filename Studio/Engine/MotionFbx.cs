@@ -229,6 +229,8 @@ internal static class MotionFbx
         public int[] Setting = [], Flags = [];
         public double[] Slopes = [];
 
+        // When it last changes. The keys after that only hold the same value.
+        public double Changes { get { int i = Time.Length - 1; while (i > 0 && Value[i] == Value[i - 1]) i--; return Time[i]; } }
         public double At(double t)
         {
             // The last key that has been reached. Two keys at one time are a jump, and the later one counts.
@@ -465,7 +467,7 @@ internal static class MotionFbx
         // Binary files write "Name, 0, 1, Class" and text files write "Class::Name".
         static string NameOf(Part part)
         {
-            string name = part.Text(1), kind = part.Name == "Model" ? "Model::" : "AnimStack::";
+            string name = part.Text(1), kind = part.Name switch { "Model" => "Model::", "Deformer" => "SubDeformer::", _ => "AnimStack::" };
             int mark = name.IndexOf("\0\u0001", StringComparison.Ordinal);
             return mark >= 0 ? name[..mark] : name.StartsWith(kind, StringComparison.Ordinal) ? name[kind.Length..] : name;
         }
@@ -658,7 +660,7 @@ internal static class MotionFbx
                 }
                 else if (Is(from, "AnimationCurve") && Is(to, "AnimationCurveNode"))
                 {
-                    int axis = property switch { "d|X" or "d|Weight" => 0, "d|Y" => 1, "d|Z" => 2, _ => -1 };
+                    int axis = property switch { "d|X" or "d|Weight" or "d|DeformPercent" => 0, "d|Y" => 1, "d|Z" => 2, _ => -1 };
                     if (axis < 0) continue;
                     if (!axes.TryGetValue(to, out var three)) axes[to] = three = new Curve?[3];
                     three[axis] ??= ReadCurve(from);
@@ -666,12 +668,19 @@ internal static class MotionFbx
             var byLayer = moved.Where(m => layerOf.ContainsKey(m.Node)).ToLookup(m => layerOf[m.Node]);
             var layersOf = layers.ToLookup(l => stackOf[l]);
 
+            // Face shapes, and how far each stands from rest when nothing moves it, in hundredths.
+            var shapes = objects.Where(o => o.Value.Name == "Deformer" && o.Value.Text(2) == "BlendShapeChannel").ToDictionary(o => o.Key, o => (Name: NameOf(o.Value),
+                Still: Checked(o.Value["DeformPercent"]?.Number(0) ?? Setting(o.Value, "DeformPercent") ?? 0, 0, 0)));
+            int faces = 0;
+            bool onlyFace = false;
+
             var takes = new List<MotionTake>();
             foreach (var (id, stack) in objects)
             {
                 if (stack.Name != "AnimationStack" || !layersOf.Contains(id)) continue;
                 if (takes.Count == MostTakes) throw new InvalidDataException("This file has too many animations.");
                 var tracks = new List<Track>?[joints.Length, 3];
+                var shown = new Dictionary<long, List<Track>>();
                 double first = double.MaxValue, last = double.MinValue;
                 bool bottom = true;
                 foreach (long layerId in layersOf[id])
@@ -691,6 +700,12 @@ internal static class MotionFbx
                         var three = axes.GetValueOrDefault(node);
                         if (target == layerId && property == "Weight") layer.Fade = three?[0];
                         int kind = property switch { "Lcl Translation" => 0, "Lcl Rotation" => 1, "Lcl Scaling" => 2, _ => -1 };
+                        if (property == "DeformPercent" && shapes.TryGetValue(target, out var shape))
+                        {
+                            if (!shown.TryGetValue(target, out var its)) shown[target] = its = [];
+                            if (its.Count == MostLayers) throw Damaged();
+                            its.Add(new Track(layer, three ?? new Curve?[3], Checked(Setting(objects[node], "d|DeformPercent") ?? shape.Still.X, 0, 0)));
+                        }
                         if (kind < 0 || !index.TryGetValue(target, out int joint)) continue;
                         three ??= new Curve?[3];
                         var usual = kind switch { 0 => joints[joint].Move, 1 => joints[joint].Turn, _ => joints[joint].Scale };
@@ -702,10 +717,24 @@ internal static class MotionFbx
                             if (curve != null) (first, last) = (Math.Min(first, curve.Time[0]), Math.Max(last, curve.Time[^1]));
                     }
                 }
-                if (last < first) continue; // Nothing in this one moves a joint.
+                var moving = shown.Where(s => s.Value.Any(t => t.Curves[0]?.Value.Any(v => v != 0) ?? t.Still.X != 0)).ToList();
+                if (last < first) { onlyFace |= moving.Count > 0; continue; } // Nothing in this one moves a joint.
                 double? from = Setting(stack, "LocalStart") / ticks, to = Setting(stack, "LocalStop") / ticks;
                 if (to - (from ?? 0) is > 0 and <= MotionFile.LongestTake) (first, last) = (from ?? 0, to!.Value);
                 double start = first, length = last - first;
+                // Where the file sets the length itself, the face stops there as well.
+                double stop = to - (from ?? 0) is > 0 and <= MotionFile.LongestTake ? length : MotionFile.LongestTake;
+                var face = new List<FaceTrack>();
+                foreach (var (channel, its) in moving)
+                {
+                    var (name, still) = shapes[channel];
+                    double ends = its.Max(t => t.Curves[0]?.Changes ?? 0) - start;
+                    face.Add(new(name, (float)Math.Clamp(ends, 0, stop), seconds => (float)(Mix(its, still, start + Math.Min(seconds, stop), false).X / 100)));
+                }
+                if (face.Count > 0)
+                    foreach (var (channel, (name, still)) in shapes)
+                        if (still.X != 0 && !shown.ContainsKey(channel)) face.Add(new(name, 0, _ => (float)(still.X / 100), false));
+                if ((faces += face.Count) > MotionFace.MostTracks) throw MotionFace.TooMany();
                 takes.Add(new MotionTake(NameOf(stack), (float)length, seconds =>
                 {
                     double t = start + (seconds > 0 ? Math.Min(seconds, length) : 0);
@@ -718,9 +747,9 @@ internal static class MotionFbx
                         placed[i] = posed[i].Placed();
                     }
                     return placed;
-                }));
+                }) { Face = [.. face] });
             }
-            return takes;
+            return takes.Count == 0 && onlyFace ? throw new InvalidDataException(MotionFace.OnlyFace) : takes;
         }
     }
 }

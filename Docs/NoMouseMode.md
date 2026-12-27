@@ -277,6 +277,32 @@ A clip is one named animation, such as a walk or a wave. Each clip has its own k
 
 An object's place belongs to each clip, so moving it in one clip does not move it in the others. `physics` changes only the clip in use.
 
+#### Joining, placing and timing clips
+
+| Instruction | What it does |
+| --- | --- |
+| `clip join Fight from Walk, Jab, Kick blend 6` | Makes a new clip from other ones, end to end. Each clip is turned and moved across the floor so the hips carry on from the clip before. Neighbours overlap by the blend, 6 frames if you leave it off; `blend 0` cuts straight over. The original clips stay as they are, and a clip can be used more than once. |
+| `clip join Fight from Walk, Jab as-placed` | The same, but every clip stays where it is. Use it after placing them yourself. |
+| `clip place 0 1.2 facing 180` | Moves and turns the whole clip in use so that it starts with the hips over that spot (x, then z, in metres) and facing that way: 0 is forward, 90 is the character's left. Leave off `facing` to keep the direction. Running it twice changes nothing more. A clip without keys moves the current pose. |
+| `time 24 to 40 at 30%` | Plays that part in slow motion, or faster, from 5% to 800%. Everything after it moves along and the clip changes length. |
+| `time 24 to 40 at 30% smooth` | Eases into the new speed and back out of it. The middle of the part plays at the speed you gave, so it takes a little less extra time than a sudden change. |
+| `time freeze 26 for 4` | Stays on frame 26 for 4 extra frames, as when a hit lands. |
+
+A joined clip uses the whole length of each clip, including any still frames after its last key, so shorten a clip with `clip length` first if it should carry on sooner. Height never changes, and feet can slide a little during a blend. Objects that are not attached to the character stay where their own clip put them. The joined clip and the part whose speed changed have a key on every frame; keys outside that part stay as you made them, unless an eased movement was cut in two.
+
+### Holding on
+
+`hold` keeps a hand or foot on something for part of a clip: a weapon in the other hand, a prop, the character's own body, or another fighter. The elbow or knee bends to get there, and a key is recorded on every frame it changes.
+
+| Instruction | What it does |
+| --- | --- |
+| `hold leftHand on Sword` | The hand keeps the place and turn it has on the sword at the first frame, for the whole clip. Pose it there first, for example with `reach`. |
+| `hold leftHand on hips from 12 to 30` | Only for that part. A joint's name works too. |
+| `hold leftFoot on here from 10 to 24` | Stays on one spot in the world. |
+| `hold rightHand on head of partner at 0 0.05 0.1 from 24 to 26 ease 4` | Puts the knuckles 5 cm above and 10 cm in front of the partner's head joint, so a punch lands. Load the other character with `partner` first. |
+
+`at` is measured in metres along the target's own directions (left, up, forward on a joint). With it the hand keeps facing the way the movement had it. For a foot, `at` places the ankle. `ease` is how many frames it takes to get there and to let go, from 0 to 48, normally 5. When an arm or leg is too short the log says by how much. The partner's project is only read, so if its animation changes, load it again and repeat the hold.
+
 ### Outside animations
 
 Animations made in other programs can be fitted to any character with a skeleton, whatever its proportions. FBX (Mixamo, Unreal, Blender, Maya), GLB, glTF, VRMA and BVH files work. Each one becomes a new clip with a key on every frame, at 24 frames a second and up to 100 seconds long. Nothing else in the project changes, and `undo` takes it out again.
@@ -296,9 +322,13 @@ Any of these can follow `motion import`:
 | `in-place` | Takes out the distance covered, so your game moves the character. |
 | `face-front` | Turns the whole movement so it starts facing forward. |
 | `loose-feet` | Leaves the feet where the legs put them. Otherwise each foot is held still while it stands on the ground. |
+| `loose-hands` | Leaves the hands where the arms put them. Otherwise hands that work close together, as on a two-handed weapon, keep their distance on arms of any length. |
+| `no-face` | Leaves out the face movement in the file and keeps the expression the character has now. |
 | `joints names.txt` | Says which joint is which, for a skeleton that is not recognised. |
 
-Limbs point where the original's point, and the distance travelled is scaled to the character's legs. Fingers follow when both skeletons have them. Someone lying or sitting on the ground is moved so that their own body rests on it. A joint that was not found, such as a missing head, is named in the log. Hair and cape movement is separate: run `physics hair` or `physics cape` after bringing the animation in. Face movement in the file is not used.
+Limbs point where the original's point, and the distance travelled is scaled to the character's legs. Fingers follow when both skeletons have them. Someone lying or sitting on the ground is moved so that their own body rests on it. A joint that was not found, such as a missing head, is named in the log. Hair and cape movement is separate: run `physics hair` or `physics cape` after bringing the animation in. If the file moves the face, that comes in too, for characters whose face has shapes that can move.
+
+Face movement can come from GLB, glTF, VRMA and FBX files. It is matched by name: our own shape names, the 52 ARKit face tracking shapes, the VRM expressions, your own expressions and the usual mouth shapes for speech. It takes the place of the character's current expression. Shapes that only move one side, such as a one-sided smile, move both sides at half strength, except for blinks and squints. The log says how much of the face came in and names what did not. Where the eyes look, puffed cheeks and a sideways jaw have no shape to go to. A file that only moves the face, with no body, cannot be brought in.
 
 The common naming styles are recognised: Mixamo, Unreal, Unity, Rigify, 3ds Max Biped, Maya, Auto-Rig Pro, VRoid, Daz, Source and most motion capture. For anything else the message lists the joints it found, and a text file can match them, one on each line with our name first:
 
@@ -433,6 +463,25 @@ A place is where you look from and two numbers in metres: `front`, `back`, `left
 Drawn hair (`hair_drawn`) is painted like the texture of one strand: the paint shows on every strand of that colour and stays when you change them. `layer unwrap hair_drawn on` lets you paint one place at a time instead, but then those layers fit only the strands as they are.
 
 Changing the shape of a character after painting, such as its hair length in a design, can rebuild a surface. If its layers no longer fit they are kept but not shown, and `layer list` says so. See [the example](examples/painted-layers.txt).
+
+### Two characters together
+
+A project holds one character. To see two at once, for a fight or a conversation, save each in its own project and open the other one as the partner.
+
+| Instruction | What it does |
+| --- | --- |
+| `partner rival.arig` | Shows that project's character next to the current one. It plays its clip with the same name as the current clip, or else the clip it was saved on. |
+| `partner rival.arig clip Fight` | The same, with a clip you choose. |
+| `partner` | Says which partner is loaded and lists its clips. |
+| `partner off` | Shows the current character alone again. |
+| `film frames/fight` | Writes the current clip as numbered pictures, `0000.png` and up, into that folder, with the partner. |
+| `film frames/fight from 0 to 72 view threequarter size 960 540 every 2` | The same with settings, each of which can be left out: the first and last frame, the view (any view except `face`), the size in pixels, and how many frames to step. |
+
+While a partner is loaded, `picture`, `render` and `sheet` show both characters at the current frame. The face and bust close-ups stay on the current character, and the hand close-ups and `study` show it alone. The partner stays loaded through `new`, `recipe` and `open`. It is never changed, saved or exported with this project, and `undo` does not affect it. After changing its project, run `partner` with its file again to see the change.
+
+Both characters share one space, so each stands where its own animation puts it. To face two characters toward each other one metre apart, save one after `turn root 0 -90 0` and `reach root 0.5 0 0`, and give the other `turn root 0 90 0` and `reach root -0.5 0 0`. A partner whose clip is shorter holds its last frame. Lighting, look and background come from the current project. `floor shadow` is drawn for one character and can look wrong under two; `cast-shadow on` works for both.
+
+A film has one still camera that fits everybody for the whole range. It can have up to 2400 pictures. Any video tool can join them: play them at 24 frames a second, or 24 divided by `every`. Many video formats need an even width and height. A new film replaces the numbered pictures of an earlier one in the same folder, and a folder that holds anything else is refused. Put the folder in quotes if its name contains one of the setting words, as in `film "from above" view above`.
 
 ### Save and look
 

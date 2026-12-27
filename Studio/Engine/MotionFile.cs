@@ -7,7 +7,12 @@ public readonly record struct Placed(Quaternion Turn, V Place);
 
 // One animation in the file. At gives every joint, in the same order as MotionFile.Joints,
 // at a time from 0 to Seconds.
-public sealed record MotionTake(string Name, float Seconds, Func<float, Placed[]> At);
+// Seconds is how long the body moves; At holds the last pose after that, for a face that goes on longer.
+public sealed record MotionTake(string Name, float Seconds, Func<float, Placed[]> At)
+{
+    // What the file does with the face in this animation. Shapes that stay at rest are left out.
+    public FaceTrack[] Face { get; init; } = [];
+}
 
 // An animation made in another program, before it is fitted to one of our characters.
 // Parents always come before their children; Parent is -1 at the top.

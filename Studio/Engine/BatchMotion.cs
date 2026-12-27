@@ -3,7 +3,7 @@ namespace Studio;
 // The "motion" instruction: brings in animations made in other programs.
 public sealed partial class Session
 {
-    const string MotionUsage = "Write it like this: motion import walk.fbx as Walk   (or: motion list walk.fbx; also: take Run, take all, from 1 to 4, in-place, face-front, loose-feet, joints names.txt)";
+    const string MotionUsage = "Write it like this: motion import walk.fbx as Walk   (or: motion list walk.fbx; also: take Run, take all, from 1 to 4, in-place, face-front, loose-feet, loose-hands, no-face, joints names.txt)";
 
     partial void RunMotionCommand(string[] w, string rest, ref bool handled)
     {
@@ -31,7 +31,7 @@ public sealed partial class Session
     }
     MotionOptions ReadMotionOptions(string[] w)
     {
-        static bool Word(string x) => Simple(x) is "as" or "take" or "from" or "to" or "inplace" or "facefront" or "loosefeet" or "joints";
+        static bool Word(string x) => Simple(x) is "as" or "take" or "from" or "to" or "inplace" or "facefront" or "loosefeet" or "loosehands" or "noface" or "joints";
         var options = new MotionOptions();
         for (int i = 0; i < w.Length;)
         {
@@ -53,6 +53,8 @@ public sealed partial class Session
                 "inplace" => options with { InPlace = true },
                 "facefront" => options with { FaceFront = true },
                 "loosefeet" => options with { LooseFeet = true },
+                "loosehands" => options with { LooseHands = true },
+                "noface" => options with { NoFace = true },
                 "joints" => options with { Joints = MotionNames.Spelled(PathOf(Text())) },
                 _ => throw Problem($"Unknown setting \"{w[i - 1]}\". " + MotionUsage)
             };
