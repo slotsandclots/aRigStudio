@@ -352,6 +352,16 @@ internal static class SkirtMotion
 
         internal void Advance(Pose from, Pose to)
         {
+            Place(from, from, 0);
+            var (back, hipsWere) = (fromHips, V.Transform(belt[0], hipSpace));
+            Place(to, to, 0);
+            // Nobody moves this far in one frame. It is a cut to another place, and the skirt goes along.
+            if (V.Distance(hipsWere, V.Transform(belt[0], hipSpace)) > .75f)
+            {
+                M along = back * hipSpace;
+                for (int i = 0; i < count; i++) (at[i], speed[i]) = (V.Transform(at[i], along), V.TransformNormal(speed[i], along));
+                from = to;
+            }
             // Short enough steps that no leg passes through the cloth between two of them.
             Place(from, to, 0); PlaceBody();
             var start = corner.ToArray();

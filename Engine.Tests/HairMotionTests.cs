@@ -286,4 +286,71 @@ public class HairMotionTests
         Assert.All(scene.Keys[120].Where(k => Swings(k.Key)), k => Assert.InRange(k.Value - scene.Keys[119][k.Key], -.2f, .2f));
         Assert.All(scene.Keys[120].Where(k => Swings(k.Key)), k => Assert.InRange(k.Value - scene.Keys[0][k.Key], -2f, 2f));
     }
+
+    [Fact]
+    public void HairThatTouchesTheBackDoesNotTwitch()
+    {
+        var editor = new Session();
+        editor.Run("recipe celeste");
+        editor.Run("showcase-anim");
+        editor.Run("physics hair flow");
+        var keys = editor.Scene.Keys;
+        int sudden = 0;
+        for (int frame = 2; frame <= editor.Scene.End; frame++)
+            foreach (string track in keys[0].Keys.Where(Swings))
+            {
+                float change = MathF.Abs(keys[frame][track] - 2 * keys[frame - 1][track] + keys[frame - 2][track]);
+                Assert.True(change < 22, $"{track} jumps {change} degrees at {frame}");
+                if (change > 10) sudden++;
+            }
+        Assert.InRange(sudden, 0, 25);
+    }
+
+    [Theory]
+    [InlineData("hips", .5f)]
+    [InlineData("head", 1.5f)]
+    public void AResizedCharacterKeepsItsStyleAtRest(string bone, float size)
+    {
+        var editor = new Session();
+        editor.Run("recipe celeste");
+        foreach (char axis in "xyz") editor.Scene.Values[$"s/{bone}/{axis}"] = size;
+        editor.Scene.End = 24;
+        editor.Scene.Key(0);
+        editor.Scene.Key(24);
+        editor.Run("physics bake");
+        Assert.All(editor.Scene.Keys[24].Where(k => Swings(k.Key)), k => Assert.InRange(k.Value, -2f, 2f));
+    }
+
+    [Theory]
+    [InlineData("celeste")]
+    [InlineData("vesper")] // Also has a tail and a skirt.
+    public void ACutToAnotherPlaceDoesNotFlingAnything(string name)
+    {
+        var editor = new Session();
+        editor.Run("recipe " + name);
+        var scene = editor.Scene;
+        scene.End = 30;
+        scene.Key(0);
+        scene.Key(10);
+        scene.Values["t/hips/x"] = 3;
+        scene.Key(11);
+        scene.Key(30);
+        editor.Run("physics bake");
+        Assert.All(scene.Keys.Values.SelectMany(k => k).Where(k => Swings(k.Key) || k.Key.StartsWith("r/skirt_")), k => Assert.InRange(k.Value, -2f, 2f));
+    }
+
+    [Fact]
+    public void ALoopingClipStillLoopsAfterBakingEverything()
+    {
+        var editor = new Session();
+        editor.Run("recipe vesper");
+        var scene = editor.Scene;
+        scene.End = 30;
+        scene.Key(0);
+        scene.Values["r/hips/y"] = 360;
+        scene.Key(30);
+        editor.Run("physics bake");
+        foreach (var (track, value) in scene.Keys[0])
+            if (track != "r/hips/y") Assert.InRange(scene.Keys[30][track] - value, -.1f, .1f);
+    }
 }

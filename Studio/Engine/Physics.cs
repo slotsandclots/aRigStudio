@@ -250,9 +250,9 @@ public static partial class SpringSolver
             Easing.Sample(baseKeys, baseEases, frame, baseTracks, sample.Values);
         }
 
-        // Only loop hair when the rest of the pose closes. Allow roundoff and full turns.
+        // Only loop when the rest of the pose closes. Allow roundoff and full turns.
         bool loop = false;
-        if (hairOnly)
+        if (baseKeys.Count > 1 && scene.End > 0)
         {
             var first = baseKeys.First().Value;
             var last = baseKeys.Last().Value;
@@ -275,7 +275,7 @@ public static partial class SpringSolver
         ApplyBasePoseAt(SampleFrame(start));
         rig.Style(sample);
         // Open clips start from rest.
-        var motion = new Movement(rig, allBones, states, scene.Colliders ?? [], Movement.Read(sample, allBones, springSet));
+        var motion = new Movement(rig, allBones, states, AllColliders(scene, rig), Movement.Read(sample, allBones, springSet));
         motion.Settle(Math.Clamp(warmupFrames, 0, 120));
 
         void Advance(int frame)

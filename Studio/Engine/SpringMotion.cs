@@ -20,6 +20,8 @@ public static partial class SpringSolver
         const int Steps = 2;
         // The furthest the body may push in one step. Deep hair is let out over a few, or it would fly off.
         const float Hardest = .03f;
+        // Nobody moves this far in one frame. It is a cut to another place, and the strands go along.
+        const float Cut = .75f;
 
         readonly List<Joint> bones;
         readonly int[] parents;
@@ -47,7 +49,7 @@ public static partial class SpringSolver
 
             // Hair is styled closer to the body than its own thickness in places, and starts inside the
             // head. Whatever it does at ease is allowed, so the body never pushes on a resting style.
-            var rest = new BodyPose([.. bones.Select(_ => Quaternion.Identity)], [.. bones.Select(b => b.Offset)], [.. bones.Select(_ => V.One)]);
+            var rest = first with { Turn = [.. bones.Select(_ => Quaternion.Identity)] };
             Place(rest, rest, 0);
             shell.Place(world);
             clearance = states.Select((s, i) => Along.SelectMany(share => Enumerable.Range(0, shell.Tubes).Select(tube =>
@@ -83,6 +85,18 @@ public static partial class SpringSolver
 
         internal void Advance(BodyPose next)
         {
+            Place(last, last, 0);
+            var was = anchor.Select(a => a < 0 ? M.Identity : world[a]).ToArray();
+            Place(next, next, 0);
+            bool cut = false;
+            for (int i = 0; i < states.Count; i++)
+            {
+                M now = anchor[i] < 0 ? M.Identity : world[anchor[i]];
+                if (V.Distance(was[i].Translation, now.Translation) < Cut || !M.Invert(was[i], out var back)) continue;
+                (tip[i], before[i]) = (V.Transform(tip[i], back * now), V.Transform(before[i], back * now));
+                cut = true;
+            }
+            if (cut) last = next;
             for (int step = 1; step <= Steps; step++)
             {
                 float t = (float)step / Steps;
@@ -240,19 +254,20 @@ public static partial class SpringSolver
     }
 
     // The body the strands lie on: the same tubes a simulated cape lands on, which bend with the skin.
-    // A character without a body of ours is covered by its spheres instead. Spheres a project adds always count.
+    // The character's spheres count as well. They pad the thighs, and are all there is without a body of ours.
     sealed class Shell
     {
         const float Reach = .05f;
         readonly V[] rest = [], restNormal = [], at = [], normal = [];
         readonly (int Joint, float Weight)[][] follow = [];
         readonly M[] inverse = [];
+        readonly (int A, int B, int C, int Tube)[] faces = [];
         readonly (int Joint, V Offset, float Radius)[] spheres;
         readonly V[] middle;
-        readonly int[] tube = [];
+        readonly int bodyTubes;
         readonly Dictionary<(int, int, int, int), List<int>> grid = [];
-        // Trunk and legs, each on its own: a lock may lie on the back and still not enter a raised leg.
-        internal int Tubes { get; }
+        // Trunk, legs and spheres, each on its own: a lock may lie on the back and still not enter a raised leg.
+        internal int Tubes => bodyTubes + spheres.Length;
 
         internal Shell(Rig rig, Dictionary<string, int> joints, List<SpringCollider> added)
         {
@@ -260,24 +275,27 @@ public static partial class SpringSolver
             if (body != null)
             {
                 rest = [.. body.Points];
-                restNormal = new V[rest.Length];
+                (restNormal, at, normal) = (new V[rest.Length], new V[rest.Length], new V[rest.Length]);
+                bodyTubes = body.Tubes.Count;
+                var list = new List<(int, int, int, int)>();
                 foreach (var f in body.Faces)
                 {
-                    V n = default;
-                    for (int k = 1; k + 1 < f.Length; k++) n += V.Cross(rest[f[k]] - rest[f[0]], rest[f[k + 1]] - rest[f[0]]);
+                    // The lids that close a tube lie inside the body and are nothing to land on.
+                    if (f.Length != 4) continue;
+                    V n = V.Cross(rest[f[2]] - rest[f[0]], rest[f[3]] - rest[f[1]]);
                     foreach (int v in f) restNormal[v] += n;
+                    int tube = body.Tubes.FindLastIndex(first => first <= f[0]);
+                    list.Add((f[0], f[1], f[2], tube));
+                    list.Add((f[0], f[2], f[3], tube));
                 }
+                faces = [.. list];
                 for (int i = 0; i < rest.Length; i++) restNormal[i] = restNormal[i].LengthSquared() > 1e-16f ? V.Normalize(restNormal[i]) : V.UnitY;
                 follow = Enumerable.Range(0, rest.Length).Select(i => Enumerable.Range(i * 4, 4).Where(k => body.Weights[k] > 0)
                     .Select(k => ((int)body.Bones[k], body.Weights[k])).ToArray()).ToArray();
                 inverse = rig.Inverse;
-                Tubes = body.Tubes.Count;
-                tube = [.. Enumerable.Range(0, rest.Length).Select(i => body.Tubes.FindLastIndex(first => first <= i))];
-                (at, normal) = (new V[rest.Length], new V[rest.Length]);
             }
-            spheres = (body == null ? rig.Colliders.Concat(added) : added).Where(c => c.Radius > 0 && joints.ContainsKey(c.Bone)).Select(c => (joints[c.Bone], c.Offset, c.Radius)).ToArray();
+            spheres = added.Where(c => c.Radius > 0 && joints.ContainsKey(c.Bone)).Select(c => (joints[c.Bone], c.Offset, c.Radius)).ToArray();
             middle = new V[spheres.Length];
-            if (spheres.Length > 0) Tubes++;
         }
 
         internal void Place(M[] world)
@@ -286,7 +304,6 @@ public static partial class SpringSolver
             if (rest.Length == 0) return;
             var skin = new M[inverse.Length];
             for (int i = 0; i < skin.Length; i++) skin[i] = inverse[i] * world[i];
-            grid.Clear();
             for (int i = 0; i < rest.Length; i++)
             {
                 V p = default, n = default;
@@ -297,10 +314,20 @@ public static partial class SpringSolver
                 }
                 at[i] = p;
                 normal[i] = n.LengthSquared() > 1e-12f ? V.Normalize(n) : V.UnitY;
-                var (x, y, z) = Cell(p);
-                var cell = (tube[i], x, y, z);
-                if (!grid.TryGetValue(cell, out var list)) grid[cell] = list = [];
-                list.Add(i);
+            }
+            grid.Clear();
+            for (int i = 0; i < faces.Length; i++)
+            {
+                var (a, b, c, tube) = faces[i];
+                var (x, y, z) = Cell(V.Min(at[a], V.Min(at[b], at[c])));
+                var (right, top, front) = Cell(V.Max(at[a], V.Max(at[b], at[c])));
+                for (int u = x; u <= right; u++)
+                    for (int v = y; v <= top; v++)
+                        for (int w = z; w <= front; w++)
+                        {
+                            if (!grid.TryGetValue((tube, u, v, w), out var list)) grid[(tube, u, v, w)] = list = [];
+                            list.Add(i);
+                        }
             }
         }
         static (int, int, int) Cell(V p) => ((int)MathF.Floor(p.X / Reach), (int)MathF.Floor(p.Y / Reach), (int)MathF.Floor(p.Z / Reach));
@@ -309,31 +336,52 @@ public static partial class SpringSolver
         internal bool Near(int which, V p, out V wall, out V away)
         {
             (wall, away) = (default, default);
-            float best = Reach;
-            if (spheres.Length > 0 && which == Tubes - 1)
+            if (which >= bodyTubes)
             {
-                for (int i = 0; i < spheres.Length; i++)
-                {
-                    V d = p - middle[i];
-                    float gap = d.Length() - spheres[i].Radius;
-                    if (gap >= best || d.LengthSquared() < 1e-10f) continue;
-                    away = V.Normalize(d);
-                    (best, wall) = (gap, middle[i] + away * spheres[i].Radius);
-                }
-                return best < Reach;
+                var (centre, radius) = (middle[which - bodyTubes], spheres[which - bodyTubes].Radius);
+                V d = p - centre;
+                if (d.Length() - radius >= Reach || d.LengthSquared() < 1e-10f) return false;
+                away = V.Normalize(d);
+                wall = centre + away * radius;
+                return true;
             }
             var (x, y, z) = Cell(p);
+            float best = Reach * Reach;
             int near = -1;
-            best *= best;
+            V share = default;
             for (int a = x - 1; a <= x + 1; a++)
                 for (int b = y - 1; b <= y + 1; b++)
                     for (int c = z - 1; c <= z + 1; c++)
                         if (grid.TryGetValue((which, a, b, c), out var list))
                             foreach (int i in list)
-                                if (V.DistanceSquared(p, at[i]) is var d && d < best) (best, near) = (d, i);
+                            {
+                                V mix = Closest(p, at[faces[i].A], at[faces[i].B], at[faces[i].C]);
+                                V q = Mix(at, i, mix);
+                                if (V.DistanceSquared(p, q) is var d && d < best) (best, near, share, wall) = (d, i, mix, q);
+                            }
             if (near < 0) return false;
-            (wall, away) = (at[near], normal[near]);
+            // Blended between the corners, so that the surface feels round and not faceted.
+            away = V.Normalize(Mix(normal, near, share));
             return true;
+        }
+
+        V Mix(V[] of, int face, V share) => of[faces[face].A] * share.X + of[faces[face].B] * share.Y + of[faces[face].C] * share.Z;
+
+        // The shares of a triangle's corners at the point of it nearest to p.
+        static V Closest(V p, V a, V b, V c)
+        {
+            V ab = b - a, ac = c - a, n = V.Cross(ab, ac);
+            float area = n.LengthSquared();
+            if (area > 1e-16f)
+            {
+                float v = V.Dot(V.Cross(p - a, ac), n) / area, w = V.Dot(V.Cross(ab, p - a), n) / area;
+                if (v >= 0 && w >= 0 && v + w <= 1) return new(1 - v - w, v, w);
+            }
+            float x = Edge(a, b), y = Edge(b, c), z = Edge(c, a);
+            float ofAb = V.DistanceSquared(p, V.Lerp(a, b, x)), ofBc = V.DistanceSquared(p, V.Lerp(b, c, y)), ofCa = V.DistanceSquared(p, V.Lerp(c, a, z));
+            return ofAb <= ofBc && ofAb <= ofCa ? new(1 - x, x, 0) : ofBc <= ofCa ? new(0, 1 - y, y) : new(z, 0, 1 - z);
+
+            float Edge(V from, V to) => (to - from).LengthSquared() is var l && l > 1e-16f ? Math.Clamp(V.Dot(p - from, to - from) / l, 0, 1) : 0;
         }
     }
 }
