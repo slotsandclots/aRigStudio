@@ -184,6 +184,29 @@ public class SkirtMotionTests
     }
 
     [Fact]
+    public void AShortSkirtIsNotBlownUpToTheWaistByAQuickCrouch()
+    {
+        var recipe = CharacterRecipe.Load(CharacterRecipe.FindPath("vesper", null));
+        recipe.Outfit!.Bottom!.Length = .17f;
+        var rig = CharacterBuilder.Build(recipe);
+        var scene = new Scene { Model = "Empty", Recipe = "vesper", End = 30 };
+        scene.Key(0);
+        scene.Values["t/hips/y"] = -.4f;
+        scene.Key(5); scene.Key(30);
+        SkirtMotion.Bake(scene, rig);
+        var skirt = rig.Parts.Single(p => p.Name == "outfit_skirt");
+        int hem = skirt.Vertices.Length / 11 * 10;
+        float Lift(int frame)
+        {
+            scene.Seek(frame); rig.Update(scene);
+            float down = scene.Get("t/hips/y");
+            return Enumerable.Range(hem, skirt.Vertices.Length - hem).Average(i => skirt.World[i].Y - down - skirt.Vertices[i].Y);
+        }
+        Assert.InRange(Enumerable.Range(0, 31).Max(Lift), .01f, .045f);
+        Assert.InRange(Lift(30), -.003f, .003f);
+    }
+
+    [Fact]
     public void OlderProjectsOpenAndExportsCarryTheJoints()
     {
         // A project saved before the skirt had joints says nothing about them; its character is built again.

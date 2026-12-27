@@ -11,6 +11,9 @@ internal static class SkirtMotion
     // The lining lies 4.5 mm inside the cloth and has to stay clear of the skin as well.
     // A turn that hardly moves the cloth, such as twisting a chain about itself, would otherwise linger.
     const float Fastest = 2.5f, Unwind = 4;
+    // How far cloth may swing by itself, as a share of its length: about 35 degrees. A leg can push it further.
+    // Going up counts for less than going out, or a short skirt would bare the seat in every crouch.
+    const float Swing = .6f, Lift = .33f;
     const float Clearance = .008f, Reach = .045f;
 
     internal static bool HasSkirt(Rig rig) =>
@@ -121,7 +124,7 @@ internal static class SkirtMotion
         readonly int count, columns;
         readonly V[] rest;
         readonly Pull[][] pulls;
-        readonly float[] authority, tension;
+        readonly float[] authority, tension, room, braced;
         readonly Hold[][] holds;           // For each free joint, chain by chain and top down.
         readonly V[] pivots;
         readonly Quaternion[] turns;       // Each free joint's whole turn since rest, seen from the hips.
@@ -169,7 +172,7 @@ internal static class SkirtMotion
             int segs = surface.Vertices.Length / (SkirtRing.Rows + 1) - 1, stride = segs > 60 ? 2 : 1;
             columns = segs / stride;
             count = columns * SkirtRing.Rows;
-            rest = new V[count]; pulls = new Pull[count][]; authority = new float[count]; tension = new float[count];
+            rest = new V[count]; pulls = new Pull[count][]; authority = new float[count]; tension = new float[count]; room = new float[count]; braced = new float[count];
             var lists = pivots.Select(_ => new List<Hold>()).ToArray();
             for (int r = 1; r <= SkirtRing.Rows; r++)
                 for (int c = 0; c < columns; c++)
@@ -188,8 +191,12 @@ internal static class SkirtMotion
                         else others.Add(new(slot[surface.Bones[k]], surface.Weights[k]));
                     }
                     pulls[i] = others.ToArray();
-                    // Held firmly at the waistband, loose at the hem.
-                    tension[i] = MathF.Tau * float.Lerp(3.2f, 1.35f, MathF.Sqrt((float)r / SkirtRing.Rows));
+                    // Held firmly at the waistband, loose at the hem. As with any pendulum, a short skirt swings
+                    // quicker and less far; left alone, it would fly up to the waist in every hop.
+                    float drop = V.Distance(rest[i], surface.Vertices[c * stride]);
+                    float length = V.Distance(surface.Vertices[SkirtRing.Rows * (segs + 1) + c * stride], surface.Vertices[c * stride]);
+                    tension[i] = MathF.Tau * float.Lerp(3.2f, 1.35f, MathF.Sqrt((float)r / SkirtRing.Rows)) * Math.Clamp(MathF.Sqrt(.3f / length), .8f, 1.6f);
+                    room[i] = drop * Swing;
                 }
             holds = lists.Select(l => l.ToArray()).ToArray();
 
@@ -384,6 +391,22 @@ internal static class SkirtMotion
             }
             for (int i = 0; i < count; i++) at[i] += shift[i];
 
+            for (int i = 0; i < count; i++)
+            {
+                V off = at[i] - home[i];
+                float far = off.Length();
+                if (far > room[i]) off *= room[i] / far;
+                off += down * MathF.Max(0, -V.Dot(off, down) - room[i] * Lift);
+                at[i] = V.Lerp(home[i] + off, at[i], braced[i]);
+            }
+            // Cloth lying on a raised leg, and what hangs from it, is held up rather than flying.
+            for (int i = 0; i < count; i++) braced[i] = touching[i] ? 1 : braced[i] * MathF.Exp(-12 * dt);
+            for (int i = 0; i < count; i++)
+            {
+                int row = i / columns * columns, column = i % columns;
+                braced[i] = MathF.Max(braced[i], .97f * MathF.Max(braced[row + (column + 1) % columns], braced[row + (column + columns - 1) % columns]));
+                if (i >= columns) braced[i] = MathF.Max(braced[i], .97f * braced[i - columns]);
+            }
             for (int j = 0; j < turns.Length; j++) turns[j] = Quaternion.Slerp(turns[j], Quaternion.Identity, 1 - MathF.Exp(-Unwind * dt));
             for (int pass = 0; pass < 3; pass++)
             {
