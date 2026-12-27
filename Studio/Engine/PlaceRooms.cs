@@ -7,6 +7,9 @@ namespace Studio;
 // A room's "size" is its inside. Walls stand outside that. The front and back walls take in the
 // corners and the left and right walls fit between them. Where a neighbour is skipped, the corner
 // belongs to the room next door that builds that wall, so walls and floors meet without overlapping.
+//
+// A room can stand on an earlier one ("on"): its floor slab then lies on the lower room's ceiling, or on
+// its walls when it has none. Slabs can have openings, from "holes" and from the stairs (PlaceStairs.cs).
 internal static class PlaceRooms
 {
     // The solid wall beside an opening, when there is room for it, and the narrowest strip worth a piece of its own.
@@ -17,6 +20,18 @@ internal static class PlaceRooms
 
     // A solid block of a module in its own frame, used to see what runs into a wall.
     public readonly record struct Block(V Low, V High);
+    // A rectangle seen from above, in the place's x and z.
+    public readonly record struct Area(double X0, double Z0, double X1, double Z1)
+    {
+        public bool Holds(double x, double z, double slack = 0) => x > X0 - slack && x < X1 + slack && z > Z0 - slack && z < Z1 + slack;
+        public bool Holds(Area o, double slack = 0) => o.X0 > X0 - slack && o.X1 < X1 + slack && o.Z0 > Z0 - slack && o.Z1 < Z1 + slack;
+        // What two of them share, or null when that is too thin to matter.
+        public Area? Shared(Area o)
+        {
+            var both = new Area(Math.Max(X0, o.X0), Math.Max(Z0, o.Z0), Math.Min(X1, o.X1), Math.Min(Z1, o.Z1));
+            return both.X1 - both.X0 > .01 && both.Z1 - both.Z0 > .01 ? both : null;
+        }
+    }
     // Kind is wall, door, window, floor or ceiling. Turn is about y.
     public sealed record Module(string Kind, string Material, string Title, string Label, string? Wall, JsonArray Parts, V At, float Turn, Block[] Solid)
     {
@@ -31,16 +46,80 @@ internal static class PlaceRooms
         public string[] Skip { get; init; } = [];
         public bool Walled { get; init; }
         public bool HasCeiling { get; init; }
+        // The room this one stands on, and how many are under it.
+        public Room? On { get; init; }
+        public int Level => On == null ? 0 : On.Level + 1;
+        public Slab? Floor { get; init; }
+        public Slab? Ceiling { get; init; }
+        public Area Inside => new(At.X - Width / 2, At.Z - Depth / 2, At.X + Width / 2, At.Z + Depth / 2);
+
+        // Cuts an opening through a slab.
+        public void Cut(Slab slab, Area hole)
+        {
+            slab.Holes.Add(hole);
+            Modules[Modules.FindIndex(m => m.Kind == slab.Kind)] = slab.Make($"{What} {slab.Kind}");
+        }
+    }
+
+    // A floor or ceiling and the openings in it. At is where its module goes and From how far above that it starts.
+    public sealed record Slab(string Kind, string Material, string Label, V At, double Wide, double Deep, double Thick, double From)
+    {
+        // As many boxes as collision keeps apart (collision.py), with a few to spare.
+        const int Most = 30;
+        public List<Area> Holes { get; } = [];
+        public double Bottom => At.Y + From;
+        public double Top => Bottom + Thick;
+        public bool Covers(double x, double z) =>
+            new Area(At.X - Wide / 2, At.Z - Deep / 2, At.X + Wide / 2, At.Z + Deep / 2).Holds(x, z) && !Holes.Any(h => h.Holds(x, z));
+
+        public Module Make(string what)
+        {
+            string title = $"{Capital(Kind)} {Cm(Wide)} x {Cm(Deep)} cm";
+            var parts = new JsonArray();
+            void Add(double x0, double x1, double z0, double z1) =>
+                parts.Add(Box(Capital(Kind), [Round(x1 - x0), Thick, Round(z1 - z0)], [Round((x0 + x1) / 2), Round(From + Thick / 2), Round((z0 + z1) / 2)], Material));
+            if (Holes.Count == 0) Add(-Wide / 2, Wide / 2, -Deep / 2, Deep / 2);
+            else
+            {
+                // With openings it is boxes side by side round them. Openings that touch or overlap would
+                // make a poor cut, and a box is what collision is made of anyway.
+                title += " with openings";
+                var holes = Holes.Select(h => new Area(Round(h.X0 - At.X), Round(h.Z0 - At.Z), Round(h.X1 - At.X), Round(h.Z1 - At.Z))).ToList();
+                double[] rows = [.. holes.SelectMany(h => new[] { h.Z0, h.Z1 }).Where(z => Math.Abs(z) < Deep / 2 - Same).Append(-Deep / 2).Append(Deep / 2).Order()];
+                var open = new List<Area>();
+                for (int i = 0; i + 1 < rows.Length; i++)
+                {
+                    double z0 = rows[i], z1 = rows[i + 1], x = -Wide / 2;
+                    if (z1 - z0 < Same) continue;
+                    var spans = new List<Area>();
+                    foreach (var h in holes.Where(h => h.Z0 < (z0 + z1) / 2 && h.Z1 > (z0 + z1) / 2).OrderBy(h => h.X0).Append(new(Wide / 2, 0, Wide / 2, 0)))
+                    {
+                        if (h.X0 - x > Same) spans.Add(new(x, z0, h.X0, z1));
+                        x = Math.Max(x, h.X1);
+                    }
+                    // The same strip as in the row before carries on.
+                    foreach (var done in open.Where(o => !spans.Any(s => s.X0 == o.X0 && s.X1 == o.X1))) Add(done.X0, done.X1, done.Z0, done.Z1);
+                    open = [.. spans.Select(s => open.Where(o => o.X0 == s.X0 && o.X1 == s.X1).Select(o => o with { Z1 = z1 }).FirstOrDefault(s))];
+                }
+                foreach (var done in open) Add(done.X0, done.X1, done.Z0, done.Z1);
+                if (parts.Count == 0) throw new InvalidDataException($"{what} is taken up entirely by its openings. Make them smaller, or leave out \"{Kind}\" if the room should be open there.");
+                if (parts.Count > Most) throw new InvalidDataException($"{what} has more openings than it can keep clear of collision. Use fewer, or split the room in two.");
+            }
+            return new(Kind, Material, title, Label, null, parts, At, 0, []);
+        }
     }
     sealed record Opening(string What, bool Door, double From, double To, double Bottom, double Top, string? Glass)
     {
         public double Middle => (From + To) / 2;
     }
 
-    public static Room Build(PlaceItem item, PlaceSource source, int number)
+    // `earlier` are the rooms before it in the list, which are the ones it can stand on.
+    public static Room Build(PlaceItem item, PlaceSource source, List<Room> earlier)
     {
-        string what = item.What, name = item.Word("name") ?? $"Room {number}";
-        V at = item.Point("at", V.Zero);
+        string what = item.What, name = item.Word("name") ?? $"Room {earlier.Count + 1}";
+        var below = item.Word("on") is { } under ? Find(under, $"{what} stands on", earlier, source) : null;
+        // Straight above the lower room unless it says otherwise.
+        V at = item.Point("at", below == null ? V.Zero : below.At with { Y = 0 });
         var size = item.Numbers("size", 2, .5, 200);
         double width = size[0], depth = size[1];
         double height = item.Number("height", .5, 50, 2.6), thick = item.Number("wall", .02, 2, .12), module = item.Number("module", .25, 50, 1);
@@ -48,6 +127,8 @@ internal static class PlaceRooms
         string? walls = Material("walls"), floor = Material("floor"), ceiling = Material("ceiling");
         if (walls == null && floor == null && ceiling == null)
             throw new InvalidDataException($"{what} has nothing to build. Give it a material for \"walls\", \"floor\" or \"ceiling\".");
+        if (below != null)
+            at.Y = (float)Round(below.At.Y + below.Height + (below.HasCeiling ? below.Thick : 0) + (floor != null ? thick : 0) + at.Y);
         var skip = item.WordList("skip");
         foreach (string wall in skip)
             if (!PlaceRecipe.Walls.Contains(wall)) throw new InvalidDataException($"{what} skip has \"{wall}\". Walls: {string.Join(", ", PlaceRecipe.Walls)}.");
@@ -66,14 +147,14 @@ internal static class PlaceRooms
         double Reach(string wall) => walls == null || skip.Contains(wall) ? 0 : thick;
         double x0 = -width / 2 - Reach("right"), x1 = width / 2 + Reach("left"), z0 = -depth / 2 - Reach("back"), z1 = depth / 2 + Reach("front");
 
-        void Slab(string kind, string material, double y, double from)
+        Slab? Lay(string kind, string? material, double y, double from)
         {
-            double w = Round(x1 - x0), d = Round(z1 - z0), t = Round(thick);
-            var parts = new JsonArray(Box(Capital(kind), [w, t, d], [0, Round(from + t / 2), 0], material));
-            modules.Add(new(kind, material, $"{Capital(kind)} {Cm(w)} x {Cm(d)} cm", $"{name} {kind}", null, parts,
-                at + Point((x0 + x1) / 2, y, (z0 + z1) / 2), 0, []));
+            if (material == null) return null;
+            var slab = new Slab(kind, material, $"{name} {kind}", at + Point((x0 + x1) / 2, y, (z0 + z1) / 2), Round(x1 - x0), Round(z1 - z0), Round(thick), from);
+            modules.Add(slab.Make($"{what} {kind}"));
+            return slab;
         }
-        if (floor != null) Slab("floor", floor, 0, -thick);
+        var bottom = Lay("floor", floor, 0, -thick);
         if (walls != null)
             foreach (string wall in PlaceRecipe.Walls.Except(skip))
             {
@@ -85,8 +166,19 @@ internal static class PlaceRooms
                 foreach (var made in Along(wall, from, to, openings[wall].OrderBy(o => o.From).ToList()))
                     modules.Add(made.Module with { At = at + (across ? Point(made.Along, 0, line) : Point(line, 0, made.Along)), Turn = across ? 0 : -90 });
             }
-        if (ceiling != null) Slab("ceiling", ceiling, height, 0);
-        return new(what, name, at, width, depth, height, thick, modules, floor != null) { Skip = walls == null ? [] : skip, Walled = walls != null, HasCeiling = ceiling != null };
+        var top = Lay("ceiling", ceiling, height, 0);
+        var room = new Room(what, name, at, width, depth, height, thick, modules, floor != null)
+            { Skip = walls == null ? [] : skip, Walled = walls != null, HasCeiling = ceiling != null, On = below, Floor = bottom, Ceiling = top };
+        foreach (var hole in source.Items(item.Spec, "holes"))
+        {
+            string kind = hole.OneOf("in", ["floor", "ceiling"]);
+            var slab = (kind == "floor" ? bottom : top) ?? throw new InvalidDataException($"{hole.What} is in the {kind}, but the room has no \"{kind}\" material, so none is built.");
+            double[] spot = hole.Numbers("at", 2, -200, 200, [0, 0]), wide = hole.Numbers("size", 2, .05, 200);
+            if (Math.Abs(spot[0]) + wide[0] / 2 > width / 2 + 1e-6 || Math.Abs(spot[1]) + wide[1] / 2 > depth / 2 + 1e-6)
+                throw new InvalidDataException($"{hole.What} reaches past the inside of the room, which goes {Plain(width / 2)} m each way from its middle along x and {Plain(depth / 2)} m along z. \"at\" is measured from the middle of the room.{Metres(wide.Max())}");
+            room.Cut(slab, new(at.X + spot[0] - wide[0] / 2, at.Z + spot[1] - wide[1] / 2, at.X + spot[0] + wide[0] / 2, at.Z + spot[1] + wide[1] / 2));
+        }
+        return room;
 
         // One wall from end to end: what stands around each opening, and plain modules between them.
         IEnumerable<(Module Module, double Along)> Along(string wall, double from, double to, List<Opening> gaps)
@@ -158,6 +250,18 @@ internal static class PlaceRooms
         }
     }
 
+    // A room by its name, for one that stands on it or stairs that lead to it.
+    public static Room Find(string name, string what, List<Room> rooms, PlaceSource source)
+    {
+        var found = rooms.Where(r => r.Name == name).ToList();
+        if (found.Count == 1) return found[0];
+        if (found.Count > 1) throw new InvalidDataException($"{what} room \"{name}\", but {found.Count} rooms have that name. Give each a name of its own.");
+        if (source.RoomsOff.Contains(name)) throw new InvalidDataException($"{what} room \"{name}\", which its \"when\" switches off at these settings. Give this one the same \"when\".");
+        throw new InvalidDataException(source.Items("rooms").Any(r => r.Word("name") == name)
+            ? $"{what} room \"{name}\", which does not come before it. List the lower room first."
+            : $"{what} room \"{name}\", but no room has that name." + (rooms.Count == 0 ? "" : $" Rooms: {string.Join(", ", rooms.Select(r => r.Name))}."));
+    }
+
     static Opening ReadOpening(PlaceItem spec, PlaceSource source, string wall, double inside, double height, List<Opening> others)
     {
         bool door = spec.OneOf("kind", ["door", "window"]) == "door";
@@ -182,7 +286,7 @@ internal static class PlaceRooms
     // 90 for a door is nearly always centimetres.
     static string Metres(double size) => size >= 20 ? $" Sizes are in metres, so {Plain(size)} cm is {Plain(size / 100)}." : "";
 
-    static JsonObject Box(string? name, double[] size, double[] at, string? material)
+    internal static JsonObject Box(string? name, double[] size, double[] at, string? material)
     {
         var box = new JsonObject();
         if (name != null) box["name"] = name;
@@ -194,10 +298,10 @@ internal static class PlaceRooms
     }
 
     // Hundredths of a millimetre, so modules that should be alike are not kept apart by rounding.
-    static double Round(double v) => Math.Round(v, 5) + 0.0;
+    internal static double Round(double v) => Math.Round(v, 5) + 0.0;
     static string Plain(double v) => v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
     // Titles become file and mesh names, which are better off without a decimal point.
-    static string Cm(double v) => Math.Round(v * 100).ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+    internal static string Cm(double v) => Math.Round(v * 100).ToString("0", System.Globalization.CultureInfo.InvariantCulture);
     static string Capital(string word) => char.ToUpperInvariant(word[0]) + word[1..];
     static V Point(double x, double y, double z) => new((float)Round(x), (float)Round(y), (float)Round(z));
 }
