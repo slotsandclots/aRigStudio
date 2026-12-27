@@ -84,4 +84,5 @@ Not yet run in a real VTuber program. The file has been opened in three-vrm, a b
 3. She should stand facing you with her arms following the program's own idle pose.
 4. Blink, talk and smile at the camera. Her eyes and mouth should follow. With an iPhone face tracker, turn on Perfect Sync (the name varies) and try raised brows, puffed cheeks and tongue out.
 5. Nod and turn your head. Hair should swing and stay outside the body.
-6. Hold her next to the editor's picture. The band of light on the hair should slide as she turns, and black leather and gold should look as they do in the editor.
+6. Export her again with **For VTuber programs that read VRM 1.0** and open that file in a program that reads VRM 1.0. Turn on the happy expression and blink: her eyes should stay in their smile. In the older kind of file a full blink on top of a full smile still breaks them, because that format has no way to hold the blink back. Face tracking that sends its own eye shapes (Perfect Sync) may skip this rule in some programs.
+7. Hold her next to the editor's picture. The band of light on the hair should slide as she turns, and black leather and gold should look as they do in the editor.

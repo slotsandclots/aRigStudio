@@ -56,7 +56,11 @@ public static partial class Export
         var g = JsonNode.Parse(glb.AsSpan(20, jsonLength))!;
         var data = glb.AsSpan(28 + jsonLength).ToArray();
         bool backwards = version == VrmVersion.Old;   // VRM 1.0 faces +Z, as we do.
-        if (backwards) FaceBackwards(g, data);
+        if (backwards)
+        {
+            data = HangOnSwingingBones(g, data, SpringSolver.AllChains(s, rig).SelectMany(c => c.Bones).ToHashSet());
+            FaceBackwards(g, data);
+        }
         using var bin = new MemoryStream();
         bin.Write(data);
 
@@ -121,6 +125,67 @@ public static partial class Export
             g["extensions"] = new JsonObject { ["VRM"] = old };
         }
         return PackGlb(g, bin);
+    }
+
+    // 0.x swings everything below the first bone of a chain, so an object hung on hair would flap about
+    // by itself. Such an object is tied to its bone the way skin is instead, and stands beside the
+    // skeleton in the file. It moves with the bone exactly as before.
+    static byte[] HangOnSwingingBones(JsonNode g, byte[] data, HashSet<string> swinging)
+    {
+        var nodes = g["nodes"]!.AsArray(); var roots = g["scenes"]![0]!["nodes"]!.AsArray();
+        using var bin = new MemoryStream();
+        bin.Write(data);
+        int Store(ReadOnlySpan<byte> bytes, string type, int component, int count)
+        {
+            while ((bin.Length & 3) != 0) bin.WriteByte(0);
+            g["accessors"]!.AsArray().Add(J(new { bufferView = g["bufferViews"]!.AsArray().Count, type, componentType = component, count }));
+            g["bufferViews"]!.AsArray().Add(J(new { buffer = 0, byteOffset = bin.Length, byteLength = bytes.Length }));
+            bin.Write(bytes);
+            return g["accessors"]!.AsArray().Count - 1;
+        }
+        M Local(JsonNode n)
+        {
+            float[] t = Rig.ArrayOf(n["translation"]!), r = Rig.ArrayOf(n["rotation"]!), k = Rig.ArrayOf(n["scale"]!);
+            return M.CreateScale(k[0], k[1], k[2]) * M.CreateFromQuaternion(new(r[0], r[1], r[2], r[3])) * M.CreateTranslation(t[0], t[1], t[2]);
+        }
+        for (int bone = 0, count = nodes.Count; bone < count; bone++)
+        {
+            if (nodes[bone]!["mesh"] != null || !swinging.Contains(nodes[bone]!["name"]!.ToString()) || nodes[bone]!["children"] is not JsonArray children) continue;
+            var hung = children.Select(c => Rig.Index(c)).Where(c => nodes[c]!["mesh"] != null).ToList();
+            if (hung.Count == 0) continue;
+            var kept = children.Select(c => Rig.Index(c)).Except(hung).ToList();
+            foreach (int top in hung) Free(top, M.Identity);
+            if (kept.Count > 0) nodes[bone]!["children"] = J(kept); else nodes[bone]!.AsObject().Remove("children");
+
+            void Free(int i, M above)
+            {
+                var n = nodes[i]!.AsObject();
+                M place = Local(n) * above;
+                if (n["mesh"] == null)
+                {
+                    // A joint the person put on the object stays with the bone.
+                    M.Decompose(place, out V size, out var turn, out V at);
+                    n["translation"] = J(XYZ(at)); n["rotation"] = J(XYZW(turn)); n["scale"] = J(XYZ(size));
+                    kept.Add(i);
+                    return;
+                }
+                foreach (int below in n["children"]?.AsArray().Select(c => Rig.Index(c)).ToArray() ?? []) Free(below, place);
+                foreach (string moved in new[] { "children", "translation", "rotation", "scale" }) n.Remove(moved);
+                roots.Add(i);
+                if (n["skin"] != null) return;
+                foreach (var part in g["meshes"]![Rig.Index(n["mesh"])]!["primitives"]!.AsArray())
+                {
+                    int points = Rig.Index(g["accessors"]![Rig.Index(part!["attributes"]!["POSITION"])]!["count"]);
+                    var weights = new Vector4[points]; Array.Fill(weights, Vector4.UnitX);
+                    part["attributes"]!["JOINTS_0"] = Store(new byte[points * 8], "VEC4", 5123, points);
+                    part["attributes"]!["WEIGHTS_0"] = Store(MemoryMarshal.AsBytes(weights.AsSpan()), "VEC4", 5126, points);
+                }
+                n["skin"] = g["skins"]!.AsArray().Count;
+                g["skins"]!.AsArray().Add(J(new { joints = new[] { bone }, inverseBindMatrices = Store(MemoryMarshal.AsBytes(new[] { place }.AsSpan()), "MAT4", 5126, 1) }));
+            }
+        }
+        while ((bin.Length & 3) != 0) bin.WriteByte(0);
+        return bin.ToArray();
     }
 
     // Turns the whole file half way round, so what faced +Z faces -Z: x and z change sign everywhere.
@@ -333,7 +398,7 @@ public static partial class Export
             bool lined = mode != 2 && !glow && (!face || skin);
             int? texture = m["pbrMetallicRoughness"]!["baseColorTexture"] is { } main ? Rig.Index(main["index"]) : null;
             // glTF keeps colours as light, MToon as they are stored in a picture.
-            float[] tint = [.. Rig.ArrayOf(m["pbrMetallicRoughness"]!["baseColorFactor"]).Select((c, k) => k == 3 ? c : c <= .0031308f ? 12.92f * c : 1.055f * MathF.Pow(c, 1 / 2.4f) - .055f)];
+            float[] tint = [.. Rig.ArrayOf(m["pbrMetallicRoughness"]!["baseColorFactor"]).Select((c, k) => k == 3 || c >= 1 ? c : c <= .0031308f ? 12.92f * c : 1.055f * MathF.Pow(c, 1 / 2.4f) - .055f)];
             float[] shadeTint = m["extras"]!["shadeColor"] is { } plain ? Rig.ArrayOf(plain) : [1, 1, 1, 1];
             float opacity = m["extras"]?["materialStyle"]?["opacity"]?.GetValue<float>() ?? 1;
             int? shade = m["extras"]!["shadeTexture"] is { } dark ? Rig.Index(dark) : null;

@@ -75,8 +75,10 @@ public static partial class Export
         };
     }
 
-    // From how far the lids are shut a blink on top would push them through the cheek.
-    const float LidsMostlyShut = .5f;
+    // From how far the lids are shut a blink on top would push them through the cheek. A smile reads
+    // about .6, because its lids meet higher up than a blink's; the other moods read .2 or less. A
+    // half-shut look stays below this: holding back its blink would leave the eyes always open.
+    const float LidsMostlyShut = .55f;
 
     static JsonNode NewExpressions(JsonArray clips, Func<int, int> nodeOfMesh, Func<IEnumerable<(int, float)>, float> shut)
     {
@@ -87,9 +89,10 @@ public static partial class Export
             var binds = clip["binds"]!.AsArray().Select(b => (Mesh: Rig.Index(b!["mesh"]), Shape: Rig.Index(b["index"]), Weight: Rig.Index(b["weight"]) / 100f)).ToList();
             var made = new JsonObject
             {
-                ["isBinary"] = false,
-                ["morphTargetBinds"] = J(binds.Select(b => new { node = nodeOfMesh(b.Mesh), index = b.Shape, weight = b.Weight }))
+                ["isBinary"] = false
             };
+            // 1.0 allows no empty lists anywhere: a list with nothing in it is left out.
+            if (binds.Count > 0) made["morphTargetBinds"] = J(binds.Select(b => new { node = nodeOfMesh(b.Mesh), index = b.Shape, weight = b.Weight }));
             bool standard = newNames.TryGetValue(name, out string? now);
             // Fades the blink out as the mood fades in, so that together they shut the eyes just once.
             // The tracking shapes and the blinks themselves are what gets held back, so they stay out.
@@ -167,19 +170,23 @@ public static partial class Export
             void Finish(List<int> joints)
             {
                 if (joints.Count < 2) return;
-                springs.Add(J(new
+                var spring = J(new
                 {
                     name = chain["comment"]!.ToString(),
                     joints = joints.Select(n => new
                     {
                         node = n, hitRadius = chain["hitRadius"]!.GetValue<float>(), stiffness = chain["stiffiness"]!.GetValue<float>(),
                         gravityPower = chain["gravityPower"]!.GetValue<float>(), gravityDir = new[] { 0, -1, 0 }, dragForce = chain["dragForce"]!.GetValue<float>()
-                    }),
-                    colliderGroups = chain["colliderGroups"]!.AsArray().Select(c => Rig.Index(c))
-                }));
+                    })
+                });
+                if (chain["colliderGroups"] is JsonArray { Count: > 0 } touching) spring["colliderGroups"] = J(touching.Select(c => Rig.Index(c)));
+                springs.Add(spring);
             }
         }
-        return new JsonObject { ["specVersion"] = "1.0", ["colliders"] = colliders, ["colliderGroups"] = groups, ["springs"] = springs };
+        var made = new JsonObject { ["specVersion"] = "1.0" };
+        foreach (var (name, list) in new[] { ("colliders", colliders), ("colliderGroups", groups), ("springs", springs) })
+            if (list.Count > 0) made[name] = list;
+        return made;
 
         int Tip(int node)
         {
