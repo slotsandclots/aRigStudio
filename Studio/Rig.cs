@@ -214,7 +214,8 @@ public sealed partial class Rig
     }
     float[] Share(Surface s, string[] joints)
     {
-        var counted = Base.Select(b => joints.Contains(b.Name)).ToArray();
+        // The skirt's joints took over a share of the hips, so they still count as the hips.
+        var counted = Base.Select(b => joints.Contains(SkirtRing.Owns(b.Name) ? "hips" : b.Name)).ToArray();
         var share = new float[s.Vertices.Length];
         for (int k = 0; k < s.Weights.Length; k++)
             if (s.Weights[k] != 0 && s.Bones[k] < counted.Length && counted[s.Bones[k]]) share[k / 4] += s.Weights[k];

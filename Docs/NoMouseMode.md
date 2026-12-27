@@ -240,6 +240,13 @@ For a showcase character with at least two poses, use `physics hair soft` or
 and records the character's motion at every frame. Use `undo` to return to
 your original keys. Try `recipe lyra`, `showcase-anim`, then `physics hair flow`.
 
+Use `physics skirt` to make a skirt swing behind the body, open in a spin and slide over the legs
+instead of letting them through. It needs a character with a skirt and at least two poses, records
+every frame, and changes nothing else in the clip. Standing still, the skirt goes back to its designed
+shape. Joints named `skirt_...` carry the movement; a part of the skirt you turned by hand keeps its
+pose. `physics bake` includes the skirt, and `physics clear` takes the movement out again. Try
+`recipe vesper`, `motion import fight-moves.bvh as Fight`, then `physics skirt`.
+
 | Instruction | What it does |
 | --- | --- |
 | `wave` | Loads the wave example, replacing the current animation. |
