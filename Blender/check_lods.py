@@ -72,6 +72,15 @@ CASES = [
                        box([0.5, 0.7, 0.4], [0, 0.45, 0], "red", bevel=0.005)], None),
     ("Pipes and holes", [{"shape": "sweep", "radius": 0.03, "bend": 0.2, "material": "metal", "path": [[-0.6, 0, 0], [-0.6, 1.2, 0], [0.6, 1.2, 0], [0.6, 0, 0]]},
                          box([1, 0.8, 0.04], [0, 0.6, 0], "red", bevel=0.004, cuts=[{"shape": "cylinder", "axis": "z", "radius": 0.15, "length": 1, "at": [0, 0.6, 0]}])], None),
+    # Some coarser attempts at the half ball are refused, and must leave nothing behind.
+    ("Half ball", [{"shape": "sphere", "radius": 0.2, "material": "red", "cuts": [{"shape": "box", "size": [2, 0.2, 2], "at": [0, 0.1, 0]}]},
+                   {"shape": "sphere", "radius": 0.2, "at": [2, 0, 0], "material": "red"}], None),
+    # Towards its tip, a cone is lit from ever more sides at once.
+    ("Pointed cones", [{"shape": "cone", "radius": 0.15, "length": 0.4, "at": [0, 0.2, 0], "material": "red", "repeat": {"count": 8, "step": [0.5, 0, 0]}}], None),
+    ("Rounded cone", [{"shape": "cone", "radius": 0.15, "length": 0.4, "at": [0, 0.2, 0], "material": "red", "bevel": 0.01, "repeat": {"count": 4, "step": [0.5, 0, 0]}}], None),
+    ("Bare knob", [{"shape": "sphere", "radius": 0.1, "sides": 48}], None),
+    ("Tiny bead", [{"shape": "sphere", "radius": 0.004, "sides": 48, "material": "red"}], None),
+    ("Loose letters", [{"shape": "text", "text": "GOODNIGHT", "size": 0.2, "depth": 0.004, "material": "red"}], None),
 ]
 
 
@@ -99,7 +108,7 @@ def read(path):
             corners = [Vector(flat[i:i + 3]) for i in range(0, len(flat), 3)]
             flat = values(primitive["attributes"]["NORMAL"], 3)
             facing = [Vector(flat[i:i + 3]) for i in range(0, len(flat), 3)]
-            looks.append((document["materials"][primitive["material"]]["name"] if "material" in primitive else None,
+            looks.append((document["materials"][primitive["material"]]["name"] if "material" in primitive else "no material",
                           [[corners[k] for k in index[i:i + 3]] for i in range(0, len(index), 3)],
                           [[facing[k] for k in index[i:i + 3]] for i in range(0, len(index), 3)]))
         out.append((mesh["name"], looks))
@@ -156,8 +165,11 @@ def compare(full, light, pixel):
     half = math.ceil(reach / pixel)
     near = [(i, j) for i in range(-fine, fine + 1) for j in range(-fine, fine + 1)]
     outline = colour = turned = shading = 0
+    # A sheet that is about a pixel thick altogether, such as loose lettering, may vanish seen from its edge.
+    thick, thin = min((high - low, i) for i, (low, high) in enumerate(zip(full.low, full.high)))
     alike = math.cos(math.radians(TURN))
     for way in DIRECTIONS:
+        edge_on = thick < 1.5 * pixel * fine and abs(way[thin]) < 0.1
         across = way.cross(Vector((0.13, 1, 0.21))).normalized()
         up = across.cross(way)
         # A little off centre, so rays do not run along the edges of a level, square shape.
@@ -169,15 +181,18 @@ def compare(full, light, pixel):
         for x, y in spots:
             (one, facing), (two, turn) = a[x, y], b[x, y]
             drawn += one is not None
-            back += two == "inside out" and one != two
+            # Letters have no sides, so a ray may slip in beside a stroke. Next to it, the front is still there.
+            back += two == "inside out" and one != two and not any(b.get((x + i, y + j), (None, None))[0] == one for i, j in near)
             if one == two:
                 if one and facing.dot(turn) < alike:
                     # Bright lines along rounded edges are a pixel wide and may go. Whole patches may not.
                     if not any((n := b.get((x + i, y + j), (None, None))[1]) is not None and facing.dot(n) >= alike for i, j in near):
                         relit.add((x, y))
                 continue
+            if two == "inside out":
+                continue
             if one is None or two is None:
-                lost += all((b if two is None else a).get((x + i, y + j), (None, None))[0] is None for i, j in near)
+                lost += not edge_on and all((b if two is None else a).get((x + i, y + j), (None, None))[0] is None for i, j in near)
             else:
                 other += all(b.get((x + i, y + j), (None, None))[0] != one for i, j in near) or all(a.get((x + i, y + j), (None, None))[0] != two for i, j in near)
         if drawn:
@@ -209,7 +224,8 @@ def check(full_path, entries, folder):
         if max(off, box_off) > entry["error"] + 2e-5:
             wrong.append(f"{name} is off by {off * 1000:.1f} mm and its outer box by {box_off * 1000:.1f}, but reports {entry['error'] * 1000:.1f}")
         pixel = 2 * radius / (entry["screen"] * lods.SCREEN)
-        if entry["error"] > pixel * lods.PIXELS * 1.02 or not 0 < entry["screen"] < before:
+        # The error is given in hundredths of a millimetre, rounded up, which a tiny piece notices.
+        if entry["error"] - 1e-5 > pixel * lods.PIXELS * 1.02 or not 0 < entry["screen"] < before:
             wrong.append(f"{name} takes over at {entry['screen']}, where its error is {entry['error'] / pixel:.2f} pixels")
         outline, colour, turned, shading = compare(full, light, pixel)
         if outline > 0.002:
@@ -244,6 +260,36 @@ def build(name, parts, folder):
     return os.path.join(pieces, called + ".glb"), made
 
 
+def check_trouble(folder):
+    """Whatever goes wrong with the lighter versions, the piece stays and nothing half-made does."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    ball = {"shape": "sphere", "radius": 0.3, "sides": 48, "material": "red"}
+    listed = [{"id": name, "recipe": {"format": build_prop.FORMAT_2, "name": name, "materials": {"red": RED}, "parts": [ball]}} for name in ("trouble", "fine")]
+    pieces, real = os.path.join(folder, "trouble"), lods.assemble
+    os.makedirs(pieces)
+    built = {s["id"]: build_place.build_piece(s, i, build_place.Materials(), pieces, True) for i, s in enumerate(listed)}
+
+    def breaks(parts, chosen, full, name):
+        made = real(parts, chosen, full, name)
+        if name == "trouble-lod2":
+            raise RuntimeError("tried on purpose")
+        return made
+    lods.assemble = breaks
+    try:
+        notes = build_place.add_lods(listed, built, pieces)
+    finally:
+        lods.assemble = real
+    wrong = []
+    if len(notes) != 1 or "tried on purpose" not in notes[0]:
+        wrong.append(f"says {notes}")
+    if bpy.data.objects or "lods" in built["trouble"].about or not built["fine"].about.get("lods"):
+        wrong.append("leaves something in the scene, or reports the wrong versions")
+    files = {f for f in os.listdir(pieces) if not f.startswith("fine")}
+    if files != {"trouble.glb"}:
+        wrong.append(f"leaves {sorted(files)}")
+    return wrong
+
+
 def main():
     given = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     failed, count, lines = 0, 0, []
@@ -254,6 +300,7 @@ def main():
         lines.append(f"{'WRONG' if wrong else 'ok   '} {name}: {told}" + "".join(f"\n      {w}" for w in wrong))
 
     with tempfile.TemporaryDirectory(prefix="arig-lods-") as folder:
+        note("An error on the way", check_trouble(folder), "the piece is still built")
         for name, parts, wanted in CASES:
             full, made = build(name, parts, folder)
             wrong, told = check(full, made, folder)

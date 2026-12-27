@@ -101,6 +101,10 @@ class Piece:
         low, high = recipe_box(self.points)
         self.about = {"id": name, "points": len(self.points), "triangles": self.triangles,
                       "low": [round(float(v), 4) for v in low], "high": [round(float(v), 4) for v in high], "collision": hulls}
+        # Unreal has to draw these another way (place_in_unreal.py).
+        clear = [mesh.name for mesh in meshes if any(m and m.surface_render_method == "BLENDED" for m in mesh.materials)]
+        if clear:
+            self.about["seeThrough"] = clear
 
 
 def lamps_of(meshes):
@@ -155,16 +159,35 @@ def build_piece(spec, index, materials, folder, unreal):
 def add_lods(listed, pieces, folder):
     """Saves the lighter versions of detailed pieces, once every full one is safely saved.
 
-    They work from the recipe and leave the scene as empty as they found it.
+    They work from the recipe and leave the scene as empty as they found it. A piece can do without them,
+    so nothing that goes wrong here stops the place. Returns what to tell about the ones that got none.
     """
-    import lods
-    taken = {GROUND, *pieces}
+    taken, notes = {GROUND, *pieces}, []
     for spec in listed:
-        piece = pieces[spec["id"]]
-        made = lods.add_lods(spec["recipe"], piece.meshes, piece.name, taken, lambda name: save_glb(os.path.join(folder, name + ".glb")))
+        piece, saved, made = pieces[spec["id"]], [], []
+
+        def save(name):
+            saved.append(os.path.join(folder, name + ".glb"))
+            save_glb(saved[-1])
+        try:
+            import lods
+            with lods.tidy():
+                made = lods.add_lods(spec["recipe"], piece.meshes, piece.name, taken, save)
+                if bpy.data.objects:
+                    raise RuntimeError("something was left in the scene")
+        except Exception as problem:  # Blender's own errors come in many kinds.
+            made = []
+            for path in saved:
+                if os.path.exists(path):
+                    os.remove(path)
+            for obj in list(bpy.data.objects):
+                bpy.data.objects.remove(obj)
+            notes.append(f'Piece "{piece.name}" got no lighter versions for far away ({" ".join(str(problem).split()) or type(problem).__name__}). The full one is fine.')
+            say(notes[-1])
         if made:
             piece.about["lods"] = made
             say(f"{piece.name}: {piece.triangles} triangles, then " + ", ".join(str(one["triangles"]) for one in made))
+    return notes
 
 
 def build_ground(spec, materials, folder):
@@ -471,8 +494,9 @@ def main():
             raise RecipeError(f'Two pieces are called "{piece.name}".')
         pieces[piece.name] = piece
         say(f"piece {i + 1} of {len(listed)}: {piece.name}")
+    notes = []
     if options.unreal:
-        add_lods(listed, pieces, folder)
+        notes = add_lods(listed, pieces, folder)
     ground = build_ground(plan["ground"], materials, folder) if plan.get("ground") else None
     placed = place_copies(plan, pieces)
     if not placed and not ground:
@@ -501,6 +525,8 @@ def main():
         "size": [round(float(v), 4) for v in size],
         "views": files,
     }
+    if notes:
+        report["notes"] = notes
     if options.report:
         with open(options.report, "w", encoding="utf-8") as file:
             json.dump(report, file, indent=2)

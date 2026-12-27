@@ -131,6 +131,11 @@ def turn_nanite_off(editor, mesh):
         editor.set_nanite_settings(mesh, nanite, True)
 
 
+def is_glass(piece, i):
+    """Whether one of a piece's meshes is see-through. The solid one comes first, when there is one."""
+    return i > 0 or piece.get("mesh") in piece.get("seeThrough", ())
+
+
 def use_surface_as_collision(unreal, editor, mesh):
     """Makes a mesh solid exactly where it is drawn. Right for ground; dearer than simple shapes."""
     # With Nanite on, Unreal would use a simplified copy of the surface, and feet would sink or hover.
@@ -201,9 +206,6 @@ def add_lods(unreal, editor, folder, piece, meshes, into):
                     raise RuntimeError(f"{lod['file']} arrived {off:.0f} cm larger or smaller")
             versions.append(made)
         for i, mesh in enumerate(meshes):
-            if i:
-                # Nanite can't draw see-through surfaces and would show a rough stand-in up close.
-                turn_nanite_off(editor, mesh)
             attach(editor, piece, mesh, [made[i] for made in versions])
     except Exception as problem:  # Unreal's own errors come in many kinds.
         full_only(editor, meshes)
@@ -259,6 +261,13 @@ def build(unreal, folder):
             if not made:
                 raise RuntimeError(f"Unreal imported nothing from {piece['file']}. Look in the Output Log for why.")
             meshes[piece["id"]] = made
+            for i, mesh in enumerate(made):
+                if is_glass(piece, i):
+                    # Nanite can't draw see-through surfaces and would show a rough stand-in up close.
+                    try:
+                        turn_nanite_off(editor, mesh)
+                    except Exception as problem:
+                        notes.append(f"turn Nanite off on {mesh.get_name()} by hand, because it is see-through ({problem}).")
             if lods_work:
                 # Importing over a mesh from an earlier run may leave that run's lighter versions on it.
                 full_only(editor, made)

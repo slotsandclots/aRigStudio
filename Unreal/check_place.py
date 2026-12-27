@@ -200,9 +200,11 @@ def pretend(layout, way, collision=True, broken=(), without=(), refuse=False, le
     return fake, level, assets
 
 
-def check_build(folder):
+def check_build(folder, uneven=False):
+    """uneven says that a piece looks different from the front and the side, so both ways can be told apart."""
     layout = place.read_layout(folder)
     seen_through = [p["id"] for p in layout["pieces"] if p.get("glass")]
+    all_glass = [p["id"] for p in layout["pieces"] if p.get("mesh") in p.get("seeThrough", ())]
     panes = sum(one["piece"] in seen_through for one in layout["instances"])
     for name, way in place.WAYS.items():
         fake, level, assets = pretend(layout, way)
@@ -214,13 +216,13 @@ def check_build(folder):
         assert someone_elses in level
         placed = {a.label: a for a in level[1:]}
         turned = [p for p in layout["pieces"] if place.way_off(way, [p], {p["id"]: place.box_of(place.WAYS["front along +Y"], p["low"], p["high"])}) > 1]
-        assert turned or name == "front along +Y", "The place needs a piece that is not the same both ways round."
+        assert turned or not uneven or name == "front along +Y", "The place needs a piece that is not the same both ways round."
         for one in layout["instances"]:
             assert max(abs(a - b) for a, b in zip(placed[one["name"]].at, place.place_of(way, one["at"]))) < 1e-6
         for path, mesh in assets.items():
             if mesh == "left over":
                 continue
-            assert mesh.nanite["enabled"] != path.endswith(("/ground", "_glass"))
+            assert mesh.nanite["enabled"] != (path.endswith(("/ground", "_glass")) or path.endswith(tuple("/" + key for key in all_glass)))
             assert (mesh.setup == {"collision_trace_flag": "surface"}) == path.endswith("/ground")
     # Without the simple shapes, each piece that should have some is solid where it is drawn.
     fake, _, assets = pretend(layout, way, collision=False)
@@ -303,7 +305,7 @@ def check_lods(folder):
 
 def sample(folder):
     os.makedirs(os.path.join(folder, "pieces"))
-    for name in ("box", "box-lod1", "box-lod2", "post", "post-lod1", "ground"):
+    for name in ("box", "box-lod1", "box-lod2", "post", "post-lod1", "bowl", "bowl-lod1", "pane", "ground"):
         open(os.path.join(folder, "pieces", name + ".glb"), "wb").close()
     half = math.sqrt(0.5)
     layout = {"format": place.FORMAT, "name": "Test yard",
@@ -311,7 +313,11 @@ def sample(folder):
                           "slots": ["wood", "iron", "red"], "glass": True,
                           "lods": [{"file": "pieces/box-lod1.glb", "triangles": 300, "error": 0.01, "screen": 0.21}, {"file": "pieces/box-lod2.glb", "triangles": 90, "error": 0.04, "screen": 0.05}]},
                          {"id": "post", "file": "pieces/post.glb", "mesh": "post", "low": [-0.1, 0, -0.1], "high": [0.1, 2, 0.1], "collision": 1,
-                          "lods": [{"file": "pieces/post-lod1.glb", "triangles": 60, "error": 0.02, "screen": 0.09}]}],
+                          "lods": [{"file": "pieces/post-lod1.glb", "triangles": 60, "error": 0.02, "screen": 0.09}]},
+                         # Nothing but glass, with a lighter version and without.
+                         {"id": "bowl", "file": "pieces/bowl.glb", "mesh": "bowl", "low": [-0.2, 0, -0.2], "high": [0.2, 0.2, 0.2], "collision": 1, "seeThrough": ["bowl"],
+                          "lods": [{"file": "pieces/bowl-lod1.glb", "triangles": 60, "error": 0.002, "screen": 0.2}]},
+                         {"id": "pane", "file": "pieces/pane.glb", "mesh": "pane", "low": [-0.5, 0, -0.1], "high": [0.5, 1, 0.1], "collision": 1, "seeThrough": ["pane"]}],
               "instances": [{"piece": "box", "name": "Box", "at": [1, 0, 2], "quaternion": [0, half, 0, half], "scale": 1},
                             {"piece": "box", "name": "Box 2", "at": [-3, 0.5, 2], "quaternion": [0, 0, 0, 1], "scale": 2},
                             {"piece": "post", "name": "Post", "at": [0, 0, 0], "quaternion": [0, 0, 0, 1], "scale": 1}],
@@ -320,11 +326,26 @@ def sample(folder):
         json.dump(layout, file)
 
 
+def level_layout(folder):
+    """Leaves only pieces that look the same both ways round."""
+    path = os.path.join(folder, "layout.json")
+    with open(path, encoding="utf-8") as file:
+        layout = json.load(file)
+    layout["pieces"] = [p for p in layout["pieces"] if p["id"] in ("post", "bowl")]
+    layout["instances"] = [one for one in layout["instances"] if one["piece"] in ("post", "bowl")]
+    with open(path, "w", encoding="utf-8") as file:
+        json.dump(layout, file)
+
+
 if __name__ == "__main__":
     check_turns()
     with tempfile.TemporaryDirectory() as made:
         sample(os.path.join(made, "yard"))
-        check_build(os.path.join(made, "yard"))
+        check_build(os.path.join(made, "yard"), uneven=True)
+        even = os.path.join(made, "even")
+        sample(even)
+        level_layout(even)
+        check_build(even)
         check_lods(os.path.join(made, "yard"))
     for given in sys.argv[1:]:
         check_build(os.path.abspath(given))

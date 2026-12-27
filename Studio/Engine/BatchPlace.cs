@@ -38,6 +38,7 @@ public sealed partial class Session
         foreach (string warning in plan.Warnings) Say("Check: " + warning);
 
         var made = PlaceBuilder.Build(plan, folder, blender, Folder, unreal);
+        foreach (string note in made.Notes ?? []) Say("Check: " + note);
         string size = string.Join(" x ", made.Size.Select(s => s.ToString("0.##", CultureInfo.InvariantCulture)));
         string changed = asked.Count == 0 ? "" : " with " + string.Join(", ", asked.Select(a => $"{a.Key} {PropSettings.Named(place.Settings, a.Key).Show(a.Value)}"));
         string stem = Path.GetFileName(folder);
