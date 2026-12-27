@@ -53,8 +53,9 @@ public sealed partial class Prop
         Skin = null;
     }
     Surface? portraitSurface;
+    List<V>? portraitAnchors;
     (FacePaint, int) cachedPaint;
-    float HeadUnit => Blueprint is { } b ? b.Head * b.Scale : 1;
+    internal float HeadUnit => Blueprint is { } b ? b.Head * b.Scale : 1;
     public void InitializePortrait()
     {
         if (Portrait != null) return;
@@ -88,8 +89,10 @@ public sealed partial class Prop
     public Surface? PortraitSurface(int skinRgb)
     {
         if (FaceAnchors == null || !Paint.Visible) return null;
-        if (portraitSurface == null || portraitSurface.Uv.Length != Points.Count)
+        // Mirroring can put the same number of points in another order, so the count alone is not enough.
+        if (portraitSurface == null || portraitAnchors != FaceAnchors || portraitSurface.Uv.Length != Points.Count)
         {
+            portraitAnchors = FaceAnchors;
             portraitSurface = new Surface
             {
                 W = FacePaint.Size, H = FacePaint.Size, TwoSided = true, LinearClamp = true,

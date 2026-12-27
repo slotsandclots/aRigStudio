@@ -154,4 +154,35 @@ public class KeepWorkTests
         Assert.Throws<InvalidOperationException>(() => p.DeleteFaces(Enumerable.Range(0, p.Faces.Count)));
         Assert.Equal(before, JsonSerializer.Serialize(p));
     }
+
+    [Fact]
+    public void ALoopCutLeavesNoCrackWhereItsRingEnds()
+    {
+        var p = Prop.Primitive("Sphere"); p.InitTexturePaint(64, Red, "box");
+        p.LoopCut(60, 0, .4f);
+        Mesh.AssertWatertight(p); Assert.True(p.HasPaintTexture);
+        // A ring that crosses itself.
+        p = Prop.Primitive("Cube"); p.LoopCut(0, 0, .3f); p.LoopCut(1, 1, .3f); Mesh.AssertWatertight(p);
+    }
+
+    [Fact]
+    public void ThePaintedFaceIsDrawnOnTheRightPointsAfterMirroring()
+    {
+        var p = new Figure().Create(); p.InitializePortrait();
+        p.PortraitSurface(0xF7CDBB); p.MirrorX();
+        var uv = p.PortraitSurface(0xF7CDBB)!.Uv;
+        for (int i = 0; i < p.Points.Count; i++)
+            Assert.Equal(Math.Clamp(.5f + p.FaceAnchors![i].X / .256f, 0, 1), uv[i].X, 5);
+    }
+
+    [Fact]
+    public void InsettingAVeryLargeSelectionStaysQuick()
+    {
+        var p = new Prop(); const int n = 150;
+        for (int y = 0; y <= n; y++) for (int x = 0; x <= n; x++) p.Points.Add(new(x * .01f, 0, y * .01f));
+        for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) { int a = y * (n + 1) + x; p.Faces.Add([a, a + n + 1, a + n + 2, a + 1]); }
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        p.ExtrudeFaces(Enumerable.Range(0, 20000), .1f, .2f);
+        Assert.True(clock.Elapsed.TotalSeconds < 5, $"Took {clock.Elapsed.TotalSeconds:0.0} s");
+    }
 }

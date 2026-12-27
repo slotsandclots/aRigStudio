@@ -560,4 +560,24 @@ public class ReshapeToolsTests
         s.Run("object show Box"); s.Scene.Props[1].Mask = Enumerable.Repeat(1f, 8).ToArray();
         Assert.Contains("mask", Refused(s, "faces move 0 1 0 on 1"));
     }
+
+    [Fact]
+    public void CleaningKeepsAHollowHollow()
+    {
+        var p = Prop.Primitive("Cube"); p.Solidify(.02f);
+        Assert.Equal(0, p.Look().Flipped);
+        string before = System.Text.Json.JsonSerializer.Serialize(p.Faces); p.CleanUp();
+        Assert.Equal(before, System.Text.Json.JsonSerializer.Serialize(p.Faces));
+        // A box that is inside out all by itself still gets turned.
+        p = Prop.Primitive("Cube"); p.FlipFaces(Enumerable.Range(0, 6)); Assert.Equal(6, p.CleanUp().Flipped);
+    }
+
+    [Fact]
+    public void MergingPointsKeepsTheEdgeOfAMask()
+    {
+        var p = Prop.Primitive("Plane"); p.SubdivideFaces([0]);
+        p.Mask = p.Points.Select((_, i) => i < 4 ? 0f : 1f).ToArray();
+        p.DissolveEdges(Enumerable.Range(0, 4).Select(i => (p.Faces[i][1], p.Faces[i][2])));
+        Assert.Contains(p.Mask!, m => m == 1);
+    }
 }

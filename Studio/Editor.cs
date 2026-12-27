@@ -71,7 +71,7 @@ public partial class Editor : Window
         Stylus.SetIsPressAndHoldEnabled(View, false);
         View.MouseWheel += (_, e) => { View.Zoom = Math.Clamp(View.Zoom * MathF.Pow(1.14f, e.Delta / 120f), .003f, 150); Draw(); };
         PreviewKeyDown += Shortcuts;
-        Closing += (_, e) => { if (working || !check && !Leave()) e.Cancel = true; };
+        Closing += (_, e) => { if (working) Say("Blender is still working. Close the window when it is done."); if (working || !check && !Leave()) e.Cancel = true; };
         autosave.Tick += (_, _) =>
         {
             // The project is only whole again once a stroke has ended.
@@ -330,6 +330,8 @@ public partial class Editor : Window
                 rig.Posed[clay.Id] = clay.EvaluateShapeKeys(scene, includeActivePreview: true).Select(v => V.Transform(v, wMat)).ToArray();
             }
         }
+        else if (mode == "Model" && !blocked && Current is { ActiveShapeKey.Length: > 0 } shaped && rig.Posed.ContainsKey(shaped.Id))
+            rig.Posed[shaped.Id] = shaped.EvaluateShapeKeys(scene, includeActivePreview: true).Select((v, i) => V.Transform(v, rig.ForPoint(shaped, i))).ToArray();
         View.Selected = mode == "Materials" ? material : selected;
         View.ShowRig = mode == "Rig"; View.Bone = bone; View.Render(scene, rig);
         queueStudy?.Invoke();
@@ -381,6 +383,7 @@ public partial class Editor : Window
         {
             "Rig" => "Drag a hand or foot to pose the limb. Drag empty space to orbit.",
             "Sculpt" => "Drag on the mesh to sculpt. Mirror X works across the object's local centre.",
+            "Model" when pickEdges => "Select edges to bevel, bridge or cut them. Shift + drag moves the selected object.",
             "Model" => "Select a face to extrude or inset it. Shift + drag moves the selected object.",
             "Materials" => "Select a surface to tint it. Pick white to remove a texture tint.",
             "Animate" => "Press I to record a pose. Drag a key to change its timing.",

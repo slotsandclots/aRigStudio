@@ -35,8 +35,9 @@ internal sealed class MeshCarry
     V Bend(V anchor) => mesh.Portrait == null ? default : mesh.FaceOffset(mesh.Portrait, anchor);
 
     // Adds a point that is a mix of others, old or already added. The shares should add up to 1.
-    // It lands on the mix of their places, or exactly at "at" when that is given.
-    public int Add(IReadOnlyList<(int Point, float Share)> mix, V? at = null)
+    // It lands on the mix of their places, or exactly at "at" when that is given. "newSurface" says that the
+    // point is not on the old surface there, so its spot on a figure's head moves along with it.
+    public int Add(IReadOnlyList<(int Point, float Share)> mix, V? at = null, bool newSurface = false)
     {
         V place = default, anchor = default;
         foreach (var (i, share) in mix)
@@ -45,7 +46,12 @@ internal sealed class MeshCarry
             place += (points[i] - (anchors != null ? Bend(anchors[i]) : default)) * share;
             if (anchors != null) anchor += anchors[i] * share;
         }
-        if (anchors != null) { place += Bend(anchor); anchors.Add(anchor); }
+        if (anchors != null)
+        {
+            place += Bend(anchor);
+            if (newSurface && at is { } to && M.Invert(mesh.FaceBasis, out var head)) anchor += V.TransformNormal(to - place, head) / mesh.HeadUnit;
+            anchors.Add(anchor);
+        }
         if (mask != null) mask.Add(Math.Clamp(mix.Sum(m => mask[m.Point] * m.Share), 0, 1));
         if (weights != null)
         {

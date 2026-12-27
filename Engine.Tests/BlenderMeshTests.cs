@@ -448,4 +448,34 @@ public class BlenderMeshTests : IDisposable
 
     [Fact]
     public void TheScriptShipsUnderTheGpl() => Assert.StartsWith("# SPDX-License-Identifier: GPL-3.0-or-later", File.ReadAllText(BlenderBridge.Script("edit_mesh.py")));
+
+    [Fact]
+    public void ACutLeavesNoDoubledPointsAndCleaningKeepsItsHollow()
+    {
+        if (Blender is not { } blender) return;
+        var (scene, rig, a, b) = Pair("Cube", "Sphere", new(R, R, R));
+        a.BevelEdges(a.SharpEdges(), .03f, 3); rig.Update(scene);
+        BlenderMesh.Cut(scene, rig, a, b, CutKind.Subtract, blender);
+        Assert.Equal((0, 0), (a.Look().Merged, a.Look().Removed)); Mesh.AssertWatertight(a);
+
+        (scene, rig, a, b) = Pair("Cube", "Sphere", scale: new V(.7f));
+        BlenderMesh.Cut(scene, rig, a, b, CutKind.Subtract, blender);
+        float volume = Volume(a); a.CleanUp(); Assert.Equal(volume, Volume(a), 6);
+    }
+
+    [Fact]
+    public void AFigureKeepsItsFaceAndHairStyleInACut()
+    {
+        if (Blender is not { } blender) return;
+        var (scene, rig, a, b) = Pair("Cube", "Sphere", new(0, 1.72f, 0), new V(.4f));
+        var figure = new Figure().Create(); figure.Name = "Figure"; figure.InitializePortrait(); figure.Hair = new();
+        scene.Props[0] = figure; scene.Colors[figure.Id] = "F7CDBB"; rig.Update(scene);
+        string before = scene.Pack();
+        Assert.Contains("face", Assert.Throws<InvalidOperationException>(() => BlenderMesh.Cut(scene, rig, b, figure, CutKind.Union, blender)).Message);
+        Assert.Contains("colour", Assert.Throws<InvalidOperationException>(() => BlenderMesh.Cut(scene, rig, figure, b, CutKind.Union, blender)).Message);
+        Assert.Equal(before, scene.Pack());
+        float hair = figure.BuildHair()!.Value.Mesh.Points.Max(v => v.Y);
+        BlenderMesh.Cut(scene, rig, figure, b, CutKind.Subtract, blender);
+        Assert.Equal(hair, figure.BuildHair()!.Value.Mesh.Points.Max(v => v.Y), 2);
+    }
 }

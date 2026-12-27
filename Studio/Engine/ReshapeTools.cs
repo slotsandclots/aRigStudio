@@ -213,6 +213,7 @@ public sealed partial class Prop
             // The same share leaves one joint as arrives at another, so half the sum is what differs.
             if (mix.Values.Sum(MathF.Abs) / 2 > .05f) return false;
         }
+        if (Mask?.Length == Points.Count && MathF.Abs(Mask[a] - Mask[b]) > .05f) return false;
         if (FaceAnchors?.Count == Points.Count && V.Distance(FaceAnchors[a], FaceAnchors[b]) > .01f + weld) return false;
         return ShapeKeys == null || ShapeKeys.Values.All(k => k.Length != Points.Count || V.Distance(k[a], k[b]) < weld);
     }
@@ -311,6 +312,7 @@ public sealed partial class Prop
     bool[] WrongWay(List<int[]> faces, Dictionary<(int, int), List<(int Face, bool Up)>> edges)
     {
         var turn = new bool[faces.Count]; var seen = new bool[faces.Count];
+        var closed = new List<(List<int> Part, bool Agreed, bool All)>();
         for (int first = 0; first < faces.Count; first++)
         {
             if (seen[first]) continue;
@@ -347,10 +349,41 @@ public sealed partial class Prop
                     }
                 }
                 if (Math.Abs(volume) > size * 1e-5) all = volume < 0;
+                closed.Add((part, !part.Any(i => turn[i]), all));
+                continue;
             }
             if (all) foreach (int i in part) turn[i] = !turn[i];
         }
+        foreach (var (part, agreed, all) in closed)
+        {
+            // The wall of a hollow looks inwards on purpose. Turning it round would fill the hollow.
+            if (!all || agreed && closed.Any(o => o.Part != part && Holds(faces, o.Part, Points[faces[part[0]][0]]))) continue;
+            foreach (int i in part) turn[i] = !turn[i];
+        }
         return turn;
+    }
+    // Whether a closed part goes all the way round a point: a line from there leaves it an odd number of times.
+    bool Holds(List<int[]> faces, List<int> part, V p)
+    {
+        V low = new(float.MaxValue), high = new(float.MinValue);
+        foreach (int i in part) foreach (int v in faces[i]) { low = V.Min(low, Points[v]); high = V.Max(high, Points[v]); }
+        if (V.Clamp(p, low, high) != p) return false;
+        // A crooked direction, so the line does not run along the edges of boxes.
+        V along = V.Normalize(new V(.5377f, .7071f, .4593f)); bool inside = false;
+        foreach (int i in part)
+        {
+            var f = faces[i];
+            for (int k = 2; k < f.Length; k++)
+            {
+                V a = Points[f[0]], u = Points[f[k - 1]] - a, v = Points[f[k]] - a, h = V.Cross(along, v);
+                double det = V.Dot(u, h); if (Math.Abs(det) < 1e-20) continue;
+                double s = V.Dot(p - a, h) / det; if (s < 0 || s >= 1) continue;
+                V q = V.Cross(p - a, u); double t = V.Dot(along, q) / det;
+                if (t < 0 || s + t >= 1) continue;
+                if (V.Dot(v, q) / det > 0) inside = !inside;
+            }
+        }
+        return inside;
     }
     static int Borders(IEnumerable<(int A, int B)> open)
     {
@@ -571,7 +604,7 @@ public sealed partial class Scene
             if (!M.Invert(rig.World[into.Id], out var inverse)) throw Refuse($"\"{into.Name}\" is squashed flat, so nothing can be joined to it. Give it a scale above 0 first.");
             place = rig.World[other.Id] * inverse;
         }
-        var moves = PlanDelete(rig, other);
+        var moves = PlanDelete(rig, other, "used up");
         var fresh = other.ShapeKeyNames().Except(into.ShapeKeyNames()).ToArray();
         into.Absorb(other, place, TintOf(into), TintOf(other));
         // Shapes that only the other one had keep their amounts. Shared ones follow this object's.

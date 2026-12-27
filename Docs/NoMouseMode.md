@@ -508,12 +508,12 @@ These need Blender, which aRigStudio starts without a window. Name objects as in
 | Instruction | What it does |
 | --- | --- |
 | `cut subtract Crate with Ball` | Cuts the shape of the ball out of the crate. The ball is then removed; end the line with `keep` to leave it in the scene. |
-| `cut union Crate with Ball` | Joins both into one closed object that keeps the crate's name and both objects' colours and paint. |
+| `cut union Crate with Ball` | Joins both into one closed object that keeps the crate's name and both objects' colours and paint. The second object's shape keys, joint weights and mask are left out. |
 | `cut intersect Crate with Ball` | Keeps only the part of the crate inside the ball. |
 | `simplify 50` | Leaves about 50 percent of the selected object's triangles. Lower keeps less, down to 2. |
 
-Objects are cut as they stand in the scene. The second object has to be closed, without holes in its surface. An open first object, such as a sheet or a piece of clothing, can be cut but not joined. Paint, mask, shape keys and joint weights are kept. If a cut fails, nothing changes and there is nothing to undo.
+Objects are cut as they stand in the scene. The second object has to be closed, without holes in its surface. An open first object, such as a sheet or a piece of clothing, can be cut but not fused. Paint, mask, shape keys and joint weights are kept. If a cut fails, nothing changes and there is nothing to undo.
 
 ## Not in the no-mouse mode yet
 
-Freehand sculpting, mesh editing and fitting arbitrary meshes to a skeleton still need the editor window.
+Freehand sculpting and fitting arbitrary meshes to a skeleton still need the editor window.

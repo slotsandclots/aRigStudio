@@ -375,6 +375,7 @@ internal sealed class EdgeDissolve(Prop mesh)
     }
     bool Even(int x, int p, int y, float t, float whole)
     {
+        if (mesh.Mask is { } mask && mask.Length == mesh.Points.Count && MathF.Abs(mask[p] - float.Lerp(mask[x], mask[y], t)) > .02f) return false;
         if (mesh.ShapeKeys?.Values.Any(k => k?.Length == mesh.Points.Count && V.Distance(k[p], V.Lerp(k[x], k[y], t)) > whole * .002f) == true) return false;
         if (mesh.Skin is not { } skin || skin.Weights.Count != mesh.Points.Count) return true;
         var mix = skin.Weights[p].ToMix();

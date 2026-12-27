@@ -28,20 +28,27 @@ public static class BlenderMesh
     static Runner With(string blender, string? baseDir)
     {
         string script = BlenderBridge.Script("edit_mesh.py", baseDir);
-        return settings => BlenderBridge.Run(blender, script, settings, TimeSpan.FromMinutes(10));
+        return settings => BlenderBridge.Run(blender, script, settings, TimeSpan.FromMinutes(3));
     }
 
     // Changes "target" in place using the shape of "tool". Both are read as they stand in the scene now.
     // The tool is not changed or removed.
     public static string Cut(Scene scene, Rig rig, Prop target, Prop tool, CutKind kind, string blender, string? baseDir = null) =>
         Cut(scene, rig, target, tool, kind, With(blender, baseDir));
+    // The same work with the change held back until "Apply", for a window that is drawing meanwhile.
+    public static (string Say, Action Apply) PlanCut(Scene scene, Rig rig, Prop target, Prop tool, CutKind kind, string blender, string? baseDir = null) =>
+        PlanCut(scene, rig, target, tool, kind, With(blender, baseDir));
+    public static (string Say, Action Apply) PlanSimplify(Prop target, float share, string blender, string? baseDir = null) => PlanSimplify(target, share, With(blender, baseDir));
+    static string Do((string Say, Action Apply) plan) { plan.Apply(); return plan.Say; }
+    internal static string Cut(Scene scene, Rig rig, Prop target, Prop tool, CutKind kind, Runner run) => Do(PlanCut(scene, rig, target, tool, kind, run));
+    internal static string Simplify(Prop target, float share, Runner run) => Do(PlanSimplify(target, share, run));
 
     // Leaves about "share" (0.02 to 1) of the triangles.
     public static string Simplify(Prop target, float share, string blender, string? baseDir = null) => Simplify(target, share, With(blender, baseDir));
 
     // ---- Simplify ----
 
-    internal static string Simplify(Prop target, float share, Runner run)
+    static (string, Action) PlanSimplify(Prop target, float share, Runner run)
     {
         if (!(share is >= .02f and <= 1)) throw Problem("Choose how much to keep, from 2 to 100 percent.");
         if (share > .9995f) throw Problem("Keeping 100 percent would change nothing. Choose a smaller share.");
@@ -57,16 +64,20 @@ public static class BlenderMesh
         draft.Faces = made.Faces.Select(f => Array.ConvertAll(f, i => place[i])).ToList();
         new SurfaceCarry(target).Give(draft);
         draft.Check();
-        Take(target, draft);
-        return $"Simplified \"{target.Name}\": {before:N0} triangles before, {Triangles(target.Faces):N0} after.";
+        return ($"Simplified \"{target.Name}\": {before:N0} triangles before, {Triangles(draft.Faces):N0} after.", () => Take(target, draft));
     }
 
     // ---- Cut ----
 
-    internal static string Cut(Scene scene, Rig rig, Prop target, Prop tool, CutKind kind, Runner run)
+    static (string, Action) PlanCut(Scene scene, Rig rig, Prop target, Prop tool, CutKind kind, Runner run)
     {
         if (target == tool || target.Id == tool.Id) throw Problem("Choose two different objects.");
         if (!rig.World.ContainsKey(target.Id) || !rig.World.ContainsKey(tool.Id)) rig.Update(scene);
+
+        if (kind == CutKind.Union && tool.Portrait != null)
+            throw Problem($"\"{tool.Name}\" has a face of its own, which would be lost. Choose it as the first object, or attach one to the other instead.");
+        if (kind == CutKind.Union && target.Portrait != null && LooksDiffer(scene, target, tool))
+            throw Problem($"\"{target.Name}\" has a painted face, so all of it can only have one other colour. Give both objects the same colour first, or attach one to the other instead.");
 
         // Both shapes in one space: the target's own, so its points are sent just as they are stored.
         // A bound target has no place of its own and is cut where its joints hold it.
@@ -84,18 +95,18 @@ public static class BlenderMesh
         if (seen.Points.Concat(knife.Points).Any(v => !(v.Length() < 1e5f))) throw Problem("These objects are too large or too far apart in scale to cut. Bring their scales closer together.");
 
         bool closed = Closed(target.Faces);
-        if (!Closed(tool.Faces)) throw Problem(NotClosed(tool) + " Only a closed shape has an inside to cut or join with.");
-        if (!closed && kind == CutKind.Union) throw Problem(NotClosed(target) + " Only closed shapes can be joined.");
+        if (!Closed(tool.Faces)) throw Problem(NotClosed(tool) + " Only a closed shape has an inside to cut or fuse with.");
+        if (!closed && kind == CutKind.Union) throw Problem(NotClosed(target) + " Only closed shapes can be fused. Join puts open ones in one object.");
         var (low, high) = (seen.Points.Aggregate(V.Min), seen.Points.Aggregate(V.Max));
         float size = V.Distance(low, high), gap = size * 1e-6f;
         V near = knife.Points.Aggregate(V.Min), far = knife.Points.Aggregate(V.Max);
-        string apart = $"\"{target.Name}\" and \"{tool.Name}\" don't touch, so there is nothing to {(kind == CutKind.Union ? "join" : kind == CutKind.Subtract ? "cut" : "keep")}. Move them so they overlap.";
+        string apart = $"\"{target.Name}\" and \"{tool.Name}\" don't touch, so there is nothing to {(kind == CutKind.Union ? "fuse" : kind == CutKind.Subtract ? "cut" : "keep")}. Move them so they overlap.";
         if (near.X > high.X + gap || near.Y > high.Y + gap || near.Z > high.Z + gap || far.X < low.X - gap || far.Y < low.Y - gap || far.Z < low.Z - gap) throw Problem(apart);
 
         // A mirrored object, or one modelled inside out, shows its inside to Blender. Turn it round for the cut.
         bool turned = closed && Inside(seen) < 0;
         if (Inside(knife) < 0) knife.FlipFaces(Enumerable.Range(0, knife.Faces.Count));
-        if (Math.Abs(Inside(knife)) < 1e-18 || closed && Math.Abs(Inside(seen)) < 1e-18) throw Problem("A flat object has no inside, so it can't be cut or joined. Give it some thickness first.");
+        if (Math.Abs(Inside(knife)) < 1e-18 || closed && Math.Abs(Inside(seen)) < 1e-18) throw Problem("A flat object has no inside, so it can't be cut or fused. Give it some thickness first.");
         var made = Ask(new(kind.ToString().ToLowerInvariant(), Send(seen.Points, turned ? seen.Faces.Select(f => f.Reverse().ToArray()) : seen.Faces),
             Send(knife.Points, knife.Faces), closed), run);
         if (made.From.Length != made.Faces.Length || made.From.Any(o => o < 0 || o >= seen.Faces.Count + knife.Faces.Count)) throw Problem("Blender's answer does not say where the new faces came from.");
@@ -115,7 +126,7 @@ public static class BlenderMesh
         double knifeWhole = Area(knife.Points, knife.Faces);
         bool toolWhole = Math.Abs(knifeWhole - Area(points, faces.Skip(split))) < knifeWhole * 1e-5;
         if (untouched && split == faces.Length)
-            throw Problem(kind == CutKind.Subtract ? apart : kind == CutKind.Union ? $"\"{tool.Name}\" is completely inside \"{target.Name}\", so joining them would change nothing."
+            throw Problem(kind == CutKind.Subtract ? apart : kind == CutKind.Union ? $"\"{tool.Name}\" is completely inside \"{target.Name}\", so fusing them would change nothing."
                 : $"\"{target.Name}\" is completely inside \"{tool.Name}\", so all of it would be kept.");
         if (kind == CutKind.Union && untouched && toolWhole) throw Problem(apart);
 
@@ -167,15 +178,33 @@ public static class BlenderMesh
         draft.Check();
         int before = target.Faces.Count;
         bool newlyPainted = blend && !target.HasPaintTexture;
-        Take(target, draft);
-        return kind switch
+        if (closed) draft = Tidied(target, draft);
+        return (kind switch
         {
             CutKind.Subtract => $"Cut \"{tool.Name}\" out of \"{target.Name}\"",
-            CutKind.Union => $"Joined \"{tool.Name}\" to \"{target.Name}\"",
+            CutKind.Union => $"Fused \"{tool.Name}\" with \"{target.Name}\"",
             _ => $"Kept only the part of \"{target.Name}\" inside \"{tool.Name}\""
-        } + $": {before:N0} faces before, {target.Faces.Count:N0} after." +
+        } + $": {before:N0} faces before, {draft.Faces.Count:N0} after." +
             (kind == CutKind.Subtract && untouched && toolWhole ? " The cut is a hollow inside it, so it can't be seen from outside." : "") +
-            (newlyPainted ? " Its colours are now a painted picture, so change them with the paint tools." : "");
+            (newlyPainted ? " Its colours are now a painted picture, so change them with the paint tools." : "") +
+            (kind == CutKind.Union && Left(tool) is { } lost ? $" The {lost} of \"{tool.Name}\" did not come along; Join keeps them." : ""), () => Take(target, draft));
+    }
+
+    // What the second object loses when both become one closed surface.
+    static string? Left(Prop tool)
+    {
+        var lost = new[] { tool.ShapeKeys?.Count > 0 ? "shape keys" : null, tool.Skin != null ? "joint weights" : null, tool.Mask?.Any(m => m > 0) == true ? "sculpt mask" : null }.OfType<string>().ToArray();
+        return lost.Length == 0 ? null : string.Join(" and ", lost);
+    }
+    // Two cutting lines can meet a hair apart and leave doubled points and slivers, which later edits
+    // trip over. Tidy those away, unless the object already had some of its own: those are not ours to touch.
+    static Prop Tidied(Prop target, Prop draft)
+    {
+        if (target.Look() is not { Merged: 0, Removed: 0, Flipped: 0 } || draft.Look() is { Merged: 0, Removed: 0 }) return draft;
+        var tidy = Draft(draft);
+        tidy.Points = [.. draft.Points]; tidy.Faces = [.. draft.Faces.Select(f => (int[])f.Clone())];
+        try { tidy.CleanUp(); } catch (InvalidOperationException) { return draft; }
+        return Closed(tidy.Faces) && tidy.Faces.Count > 0 ? tidy : draft;
     }
 
     static string NotClosed(Prop p) => Closed(p.Faces, false) ? $"Some faces of \"{p.Name}\" point inwards and others outwards. Flip the ones that are inside out first."
@@ -234,7 +263,7 @@ public static class BlenderMesh
                 place = V.Transform(place, back);
             }
             foreach (var (deltas, amount) in keys) foreach (var (i, share) in mix) place -= deltas[i] * (amount * share);
-            at[v] = carry.Add(mix, place);
+            at[v] = carry.Add(mix, place, home[v] < 0);
         }
         return (corner, at);
     }

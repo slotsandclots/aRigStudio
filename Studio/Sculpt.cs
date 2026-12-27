@@ -154,7 +154,7 @@ public partial class Editor
         B(maskRow, "Invert", () => Change(() => { p.InvertMask(); }));
         B(maskRow, "Blur", () => Change(() => { p.BlurMask(2); }));
         B(maskRow, "Grow", () => Change(() => { p.GrowMask(false); }));
-        B(maskRow, "Subdivide unmasked", () => Change(() => { p.SubdivideUnmasked(); ClearFace(); }));
+        B(maskRow, "Subdivide unmasked", () => Attempt(() => { p.SubdivideUnmasked(); ClearFace(); }));
 
         Section(Inspector, "Shape keys (morph targets)");
         var skHeadRow = Row();
@@ -186,10 +186,10 @@ public partial class Editor
 
         Section(Inspector, "Surface & Voxel Remesh");
         row = Row();
-        B(row, "Subdivide", () => Change(() => { p.Subdivide(); ClearFace(); }));
-        B(row, "Remesh 30mm", () => Change(() => { p.VoxelRemesh(0.030f); ClearFace(); Say($"Voxel remeshed ({p.Points.Count:N0} pts, {p.Faces.Count:N0} quads)."); }));
-        B(row, "Remesh 18mm", () => Change(() => { p.VoxelRemesh(0.018f); ClearFace(); Say($"Voxel remeshed ({p.Points.Count:N0} pts, {p.Faces.Count:N0} quads)."); }));
-        B(row, "Remesh 11mm", () => Change(() => { p.VoxelRemesh(0.011f); ClearFace(); Say($"Voxel remeshed ({p.Points.Count:N0} pts, {p.Faces.Count:N0} quads)."); }));
+        B(row, "Subdivide", () => Attempt(() => { p.Subdivide(); ClearFace(); }));
+        B(row, "Remesh 30mm", () => Attempt(() => { p.VoxelRemesh(0.030f); ClearFace(); Say($"Voxel remeshed ({p.Points.Count:N0} pts, {p.Faces.Count:N0} quads)."); }));
+        B(row, "Remesh 18mm", () => Attempt(() => { p.VoxelRemesh(0.018f); ClearFace(); Say($"Voxel remeshed ({p.Points.Count:N0} pts, {p.Faces.Count:N0} quads)."); }));
+        B(row, "Remesh 11mm", () => Attempt(() => { p.VoxelRemesh(0.011f); ClearFace(); Say($"Voxel remeshed ({p.Points.Count:N0} pts, {p.Faces.Count:N0} quads)."); }));
         B(row, p.Smooth ? "Smooth shading" : "Flat shading", () => Change(() => p.Smooth = !p.Smooth), p.Smooth);
         B(row, "Frame mesh", () => FocusMesh(p));
         B(row, "Tint", () => { material = p.Id; Switch("Materials"); });

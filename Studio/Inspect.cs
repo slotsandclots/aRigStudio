@@ -296,6 +296,7 @@ public partial class Editor
         B(row, "Sculpt", () => Switch("Sculpt"));
         B(row, "Delete", () => DeleteObject(p));
         ObjectLinks(p);
+        if (p.ActiveShapeKey is { Length: > 0 } editing) Hint($"Moving points changes the shape key \"{editing}\", shown here at full strength. Choose Basis in Sculpt to change the mesh itself.");
         if (pickEdges) EdgePanel(p);
         else if (View.Face >= 0 || View.SelectedFaces.Count > 0)
         {
@@ -311,13 +312,13 @@ public partial class Editor
             B(selRow, "Select all", () => { for (int fi = 0; fi < p.Faces.Count; fi++) View.SelectedFaces.Add(fi); if (View.Face < 0 && p.Faces.Count > 0) View.Face = 0; Refresh(); });
             B(selRow, "Clear", () => { ClearFace(); Refresh(); });
             row = Row();
-            B(row, "Extrude", () => Change(() => { p.ExtrudeFaces(selFaces, .075f); View.Vertex = -1; }), true);
-            B(row, "Inset", () => Change(() => { p.ExtrudeFaces(selFaces, 0f, .25f); View.Vertex = -1; }));
-            B(row, "Bevel", () => Change(() => { p.BevelFaces(selFaces, .20f, .012f); View.Vertex = -1; }));
-            B(row, "Loop cut", () => Change(() => { int cuts = p.LoopCut(View.Face >= 0 ? View.Face : selFaces[0]); ClearFace(); Say($"Inserted loop cut across {cuts} quads."); }));
-            B(row, "Subdivide sel", () => Change(() => { int s = p.SubdivideFaces(selFaces); ClearFace(); Say($"Locally subdivided {s} faces."); }));
+            B(row, "Extrude", () => Attempt(() => { p.ExtrudeFaces(selFaces, .075f); View.Vertex = -1; }), true);
+            B(row, "Inset", () => Attempt(() => { p.ExtrudeFaces(selFaces, 0f, .25f); View.Vertex = -1; }));
+            B(row, "Bevel", () => Attempt(() => { p.BevelFaces(selFaces, .20f, .012f); View.Vertex = -1; }));
+            B(row, "Loop cut", () => Attempt(() => { int cuts = p.LoopCut(View.Face >= 0 ? View.Face : selFaces[0]); ClearFace(); Say($"Inserted loop cut across {cuts} quads."); }));
+            B(row, "Subdivide sel", () => Attempt(() => { int s = p.SubdivideFaces(selFaces); ClearFace(); Say($"Locally subdivided {s} faces."); }));
             B(row, "Flip", () => Change(() => p.FlipFaces(selFaces)));
-            if (p.Faces.Count > selFaces.Count) B(row, "Remove", () => Change(() =>
+            if (p.Faces.Count > selFaces.Count) B(row, "Remove", () => Attempt(() =>
             {
                 p.DeleteFaces(selFaces);
                 ClearFace();
@@ -346,8 +347,10 @@ public partial class Editor
                 for (int k = 0; k < 3; k++)
                 {
                     int a = k;
-                    Slide("XYZ"[a].ToString(), "", Math.Min(-2, p.Points[i][a]), Math.Max(2, p.Points[i][a]), 0,
-                        v => { var pt = p.Points[i]; pt[a] = v; p.Points[i] = pt; }, p.Points[i][a]);
+                    // While a shape key is edited, the point is where that key puts it.
+                    float At() => p.Points[i][a] + (p.ActiveShapeKey is { Length: > 0 } key && p.ShapeKeys?.GetValueOrDefault(key) is { } moved ? moved[i][a] : 0);
+                    Slide("XYZ"[a].ToString(), "", Math.Min(-2, At()), Math.Max(2, At()), 0,
+                        v => { V by = default; by[a] = v - At(); p.ApplyVertexDelta(i, by); }, At());
                 }
             }
         }
@@ -355,9 +358,9 @@ public partial class Editor
 
         Section(Inspector, "Modifiers & outfit modeling");
         var modRow = Row();
-        B(modRow, "Mirror X", () => Change(() => { p.MirrorX(); ClearFace(); Say($"Mirrored across X=0 ({p.Points.Count:N0} pts)."); }));
-        B(modRow, "Solidify 8mm", () => Change(() => { p.Solidify(0.008f); ClearFace(); Say($"Solidified double-sided shell ({p.Faces.Count:N0} faces)."); }));
-        B(modRow, "Voxel remesh", () => Change(() => { p.VoxelRemesh(0.022f); ClearFace(); Say($"Voxel remeshed ({p.Points.Count:N0} pts, {p.Faces.Count:N0} quads)."); }));
+        B(modRow, "Mirror X", () => Attempt(() => { p.MirrorX(); ClearFace(); Say($"Mirrored across X=0 ({p.Points.Count:N0} pts)."); }));
+        B(modRow, "Solidify 8mm", () => Attempt(() => { p.Solidify(0.008f); ClearFace(); Say($"Solidified double-sided shell ({p.Faces.Count:N0} faces)."); }));
+        B(modRow, "Voxel remesh", () => Attempt(() => { p.VoxelRemesh(0.022f); ClearFace(); Say($"Voxel remeshed ({p.Points.Count:N0} pts, {p.Faces.Count:N0} quads)."); }));
         if (rig.Parts.Count > 0)
             B(modRow, "Shrinkwrap to body", () => Change(() =>
             {

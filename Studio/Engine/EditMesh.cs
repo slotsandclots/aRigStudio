@@ -114,14 +114,15 @@ public partial class Prop
             }
             normal = normal.LengthSquared() > 1e-10f ? V.Normalize(normal) : V.UnitY;
             foreach (int v in verts) centroid += Points[v] / verts.Count;
-            var middle = verts.Select(v => (v, 1f / verts.Count)).ToArray();
+            // One point in the middle of the region stands in for all of them. No face uses it, so it is dropped at the end.
+            int middle = pull > 0 ? carry.Add(verts.Select(v => (v, 1f / verts.Count)).ToArray()) : -1;
             var top = new Dictionary<int, int>(verts.Count);
             foreach (int v in verts)
             {
                 V to = V.Lerp(Points[v], centroid, pull) + normal * distance;
                 // An inset point sits inside the region, so it also takes on what lies there.
                 top[v] = pull <= 0 ? carry.Copy(v, to - Points[v])
-                    : carry.Add([(v, 1 - pull), .. middle.Select(m => (m.v, m.Item2 * pull))], to);
+                    : carry.Add([(v, 1 - pull), (middle, pull)], to);
             }
             foreach (int fi in region)
             {
@@ -209,6 +210,21 @@ public partial class Prop
             uvs[fi] = [u0, un, uf, u3];
             uvs.Add([un, u1, u2, uf]);
         }
+        // Where the ring ends at a face without four sides, or meets itself, the face next to the cut
+        // edge takes the new point too. Without it there would be a crack.
+        for (int fi = 0; fi < faces.Count; fi++)
+            for (int k = 0; k < faces[fi].Length; k++)
+            {
+                var f = faces[fi]; int n = (k + 1) % f.Length;
+                if (!split.TryGetValue(UnorderedEdge(f[k], f[n]), out int at)) continue;
+                faces[fi] = [.. f[..(k + 1)], at, .. f[(k + 1)..]];
+                if (uvs != null)
+                {
+                    float t = V.Distance(carry[f[k]], carry[at]) / MathF.Max(1e-12f, V.Distance(carry[f[k]], carry[f[n]]));
+                    uvs[fi] = [.. uvs[fi][..(k + 1)], Vector2.Lerp(uvs[fi][k], uvs[fi][n], t), .. uvs[fi][(k + 1)..]];
+                }
+                k++;
+            }
         carry.Finish(faces, uvs);
         return ring.Count;
     }

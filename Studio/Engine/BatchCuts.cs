@@ -28,7 +28,7 @@ public sealed partial class Session
         foreach (var p in new[] { target, tool })
             if (Scene.WhyHidden(p) is { } why) throw Problem(why + " Show it before cutting with it.");
         // Planned first, since taking the tool away can be refused because of what is attached to it.
-        var moves = keep ? [] : Scene.PlanDelete(Rig, tool);
+        var moves = keep ? [] : Scene.PlanDelete(Rig, tool, "used up");
         string blender = BlenderBridge.Find() ?? throw Problem(BlenderBridge.Missing.Replace("props can't be built yet", "objects can't be cut yet"));
         string before = Scene.Pack();
         string done = BlenderMesh.Cut(Scene, Rig, target, tool, kind, blender, Folder);

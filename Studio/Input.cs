@@ -91,7 +91,7 @@ public partial class Editor
         if (e.ChangedButton == MouseButton.Left && mode == "Model" && Current != null && !Blocked(Current))
         {
             View.Vertex = View.PickVertex(start);
-            var pick = View.Pick(start);
+            var pick = View.Pick(pickEdges ? View.Near(start) : start);
             bool overSel = pick.id == selected && (pickEdges ? View.PickEdge(start, Current, pick.face) is { } under && View.SelectedEdges.Contains(under)
                 : pick.face == View.Face || View.SelectedFaces.Contains(pick.face));
             edit = whole ? Current.Skin == null : reshape && (View.Vertex >= 0 || overSel);
@@ -133,7 +133,12 @@ public partial class Editor
         }
         else if (edit && Current is { } p)
         {
-            if (!moved) Remember();
+            if (!moved)
+            {
+                dragShares = whole ? null : View.Vertex >= 0 ? p.SoftReach([View.Vertex], LocalSoft(p)) : ChosenPoints(p);
+                if (dragShares?.Count == 0) { edit = false; moved = true; Say("The sculpt mask covers this, so it stays in place. Clear the mask in Sculpt."); return; }
+                Remember();
+            }
             V delta = View.Unproject(dx, dy);
             if (M.Invert(whole ? rig.Parent(p.Parent) : rig.World[p.Id], out var inv))
             {
@@ -146,10 +151,8 @@ public partial class Editor
                         scene.Values[k] = scene.Get(k) + delta[i];
                     }
                 }
-                else if (View.Face >= 0 || View.SelectedFaces.Count > 0 || View.SelectedEdges.Count > 0)
+                else if (dragShares != null)
                 {
-                    if (!moved) dragShares = null;
-                    dragShares ??= View.Vertex >= 0 ? p.SoftReach([View.Vertex], softReach) : ChosenPoints(p);
                     foreach (var (j, share) in dragShares)
                     {
                         if (TryMovePoint(rig.ForPoint(p, j), p.Points[j], delta * share, out var next)) p.ApplyVertexDelta(j, next - p.Points[j]);
@@ -206,7 +209,7 @@ public partial class Editor
         }
         if (mode == "Model" && View.Vertex >= 0) { Refresh(); return; }
         if (SayLocked(start)) return;
-        var item = View.Pick(start);
+        var item = View.Pick(mode == "Model" && pickEdges ? View.Near(start) : start);
         bool ctrlSel = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
         bool altLoop = Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
         if (item.face >= 0 && mode == "Model" && pickEdges && scene.Props.Find(p => p.Id == item.id) is { } edged)
@@ -244,6 +247,8 @@ public partial class Editor
             Switch("Model");
             return;
         }
+        // A click beside the object while adding edges is a miss, not a wish to start over.
+        if (mode == "Model" && pickEdges && ctrlSel) return;
         ClearFace();
         if (item.id == "") { Refresh(); return; }
         if (mode == "Materials") { material = item.id; Refresh(); }

@@ -46,6 +46,18 @@ public sealed class Viewport : FrameworkElement
     static float Distance(V v, Point p) => Vector2.DistanceSquared(new(v.X, v.Y), new((float)p.X, (float)p.Y));
     public string PickJoint(Point p) => joints.Where(j => Distance(j.screen, p) < 169).OrderBy(j => Distance(j.screen, p)).FirstOrDefault().name ?? "";
     public int PickVertex(Point p) => points.Where(j => Distance(j.screen, p) < 64).OrderBy(j => Distance(j.screen, p)).Select(j => j.id).FirstOrDefault(-1);
+    // The nearest spot with a surface under it, for clicks that just miss an edge on the outline.
+    public Point Near(Point p)
+    {
+        if (Pick(p).face >= 0) return p;
+        for (int r = 2; r <= 8; r += 2)
+            for (int k = 0; k < 16; k++)
+            {
+                var spot = p + new System.Windows.Vector(Math.Cos(k * Math.PI / 8), Math.Sin(k * Math.PI / 8)) * r;
+                if (Pick(spot).face >= 0) return spot;
+            }
+        return p;
+    }
     // The side of a face nearest to a spot on the screen.
     public (int, int)? PickEdge(Point p, Prop prop, int face)
     {
@@ -126,12 +138,17 @@ public sealed class Viewport : FrameworkElement
         {
             var front = new Pen(Brushes.Orange, 3); var behind = new Pen(new SolidColorBrush(Color.FromArgb(90, 255, 165, 0)), 1.5);
             front.Freeze(); behind.Freeze();
-            foreach (var (a, b) in SelectedEdges)
-            {
-                if (a >= ends.Length || b >= ends.Length) continue;
-                bool seen = canvas.InFront(Project((ends[a] + ends[b]) * .5f), 3 / Unit);
-                dc.DrawLine(seen ? front : behind, Pt(Project(ends[a])), Pt(Project(ends[b])));
-            }
+            // Thousands of edges can be chosen, so they are drawn as two shapes instead of one by one.
+            var near = new StreamGeometry(); var far = new StreamGeometry();
+            using (var one = near.Open()) using (var two = far.Open())
+                foreach (var (a, b) in SelectedEdges)
+                {
+                    if (a >= ends.Length || b >= ends.Length) continue;
+                    var to = canvas.InFront(Project((ends[a] + ends[b]) * .5f), 3 / Unit) ? one : two;
+                    to.BeginFigure(Pt(Project(ends[a])), false, false); to.LineTo(Pt(Project(ends[b])), true, false);
+                }
+            near.Freeze(); far.Freeze();
+            dc.DrawGeometry(null, behind, far); dc.DrawGeometry(null, front, near);
         }
         // A hidden object has no drawn points, so its corners are not marked either.
         if (scene.Props.FirstOrDefault(p => p.Id == Selected) is { } prop && Face >= 0 && Face < prop.Faces.Count && rig.Posed.TryGetValue(prop.Id, out var corners))

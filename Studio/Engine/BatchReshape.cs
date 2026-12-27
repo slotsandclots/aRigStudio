@@ -28,6 +28,8 @@ public sealed partial class Session
     {
         "x" => V.UnitX, "y" => V.UnitY, "z" => V.UnitZ, _ => throw Problem($"\"{word}\" is not a direction to turn around. Use x, y or z.")
     };
+    // One object has one kind of shading, so joining a smooth and a flat one changes the second.
+    internal static string Shading(Prop into, Prop other) => into.Smooth == other.Smooth ? "" : $" All of it now has the {(into.Smooth ? "smooth" : "flat")} shading of \"{into.Name}\".";
     static string Many(int n, string one) => n == 1 ? "1 " + one : $"{n} {one}s";
 
     partial void RunReshapeCommand(string[] w, string rest, ref bool handled)
@@ -142,10 +144,10 @@ public sealed partial class Session
                     NeedUnlocked(p);
                     if (Scene.WhyHidden(p) is { } why) throw Problem(why + " Show it before joining it.");
                 }
-                string name = other.Name;
+                string name = other.Name, shading = Shading(into, other);
                 Reshaped(() => { Scene.Join(Rig, into, other); return 0; });
                 Pick(into);
-                Say($"Joined \"{name}\" into \"{into.Name}\" ({Many(into.Points.Count, "point")}, {Many(into.Faces.Count, "face")}). Mesh edits now target it.");
+                Say($"Joined \"{name}\" into \"{into.Name}\" ({Many(into.Points.Count, "point")}, {Many(into.Faces.Count, "face")}). Mesh edits now target it." + shading);
                 break;
             }
             case "repeat":

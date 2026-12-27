@@ -32,15 +32,23 @@ public partial class Editor
         require(Math.Abs(Current!.Points.Max(v => v.Y) - .28f) < 1e-4f, "Move a face outward");
         capture("mesh-faces");
         int steps = undo.Count;
-        try { Attempt(() => Current!.BridgeFaces([1])); require(false, "One face was bridged"); } catch (InvalidOperationException) { }
-        require(undo.Count == steps, "A refused change left an undo step");
+        bool refused = false;
+        try { Attempt(() => Current!.BridgeFaces([1])); } catch (InvalidOperationException) { refused = true; }
+        require(refused && undo.Count == steps, "A refused change left an undo step");
         Pick(1); Press("Separate");
         require(scene.Props.Count == 2 && Current!.Faces.Count == 1, "Separate");
         selected = scene.Props[0].Id; ClearFace(); Refresh(); Press("Join");
         require(scene.Props.Count == 1 && Current!.Faces.Count == 6, "Join");
         Press("Clean up"); require(Current!.Points.Count == 8 && Current.Look().Holes == 0, "Clean up after joining");
-        repeats = 3; Press("In a ring"); require(scene.Props.Count == 4, "Repeat");
+        repeats = 3;
+        Change(() => scene.Put(Current!, new(.5f, 0, 0))); Press("In a ring");
+        require(scene.Props.Count == 4 && scene.Props.Select(x => { var at = rig.World[x.Id].Translation; return (MathF.Round(at.X, 2), MathF.Round(at.Z, 2)); }).Distinct().Count() == 4, "Repeat in a ring");
         History(undo, redo); require(scene.Props.Count == 1, "Undo repeat");
+        // Distances are real ones, whatever the object's scale.
+        Change(() => { foreach (char a in "xyz") scene.Values["s/" + Current!.Id + "/" + a] = 2; });
+        Press("Select faces"); Pick(Enumerable.Range(0, 6).First(i => Current!.Normal(i).Y > .9f)); along = 'n'; nudge = .1f;
+        float top = rig.Posed[selected].Max(v => v.Y); Press("Move +");
+        require(Math.Abs(rig.Posed[selected].Max(v => v.Y) - top - .1f) < 1e-4f, "Move a scaled object");
         pickEdges = false; LoadScene(new() { Model = "Empty" }, null);
     }
 }

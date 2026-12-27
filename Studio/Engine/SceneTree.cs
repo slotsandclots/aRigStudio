@@ -250,7 +250,7 @@ public sealed partial class Scene
     }
 
     // Objects attached to a deleted one move up to whatever it was attached to, and stay in place.
-    internal List<Placement> PlanDelete(Rig rig, Prop p)
+    internal List<Placement> PlanDelete(Rig rig, Prop p, string done = "deleted")
     {
         NeedUnlocked(p);
         var moves = new List<Placement>();
@@ -258,7 +258,7 @@ public sealed partial class Scene
         {
             if (child.Skin != null) { moves.Add(new(child, "", GroupOf(p)?.Id, default, default, V.One)); continue; }
             try { moves.Add(Place(rig, child, p.Parent)); }
-            catch (InvalidOperationException e) { throw Refuse($"\"{p.Name}\" was not deleted, because \"{child.Name}\" is attached to it. {e.Message}"); }
+            catch (InvalidOperationException e) { throw Refuse($"\"{p.Name}\" was not {done}, because \"{child.Name}\" is attached to it. {e.Message}"); }
         }
         return moves;
     }

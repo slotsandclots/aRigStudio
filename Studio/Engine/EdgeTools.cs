@@ -8,9 +8,18 @@ public sealed partial class Prop
     // The loop an edge belongs to, in walking order. Inside the mesh it runs straight on through points
     // where four edges meet. From an edge on the border it follows the whole border.
     // Two points that share no edge give an empty list.
-    public List<(int, int)> EdgeLoop(int a, int b)
+    public List<(int, int)> EdgeLoop(int a, int b) => EdgeLoop(new EdgeMap(this), a, b);
+    // Every loop that these edges are part of, each followed once.
+    public HashSet<(int, int)> EdgeLoops(IEnumerable<(int, int)> edges)
     {
-        var map = new EdgeMap(this);
+        var map = new EdgeMap(this); var all = new HashSet<(int, int)>();
+        foreach (var (a, b) in edges) if (!all.Contains(UnorderedEdge(a, b))) all.UnionWith(EdgeLoop(map, a, b));
+        return all;
+    }
+    // True when the edge is on the rim of a hole or the border of a sheet.
+    public bool OnBorder(int a, int b) => Faces.Sum(f => Enumerable.Range(0, f.Length).Count(k => UnorderedEdge(f[k], f[(k + 1) % f.Length]) == UnorderedEdge(a, b))) == 1;
+    List<(int, int)> EdgeLoop(EdgeMap map, int a, int b)
+    {
         int uses = map.Uses(a, b);
         if (uses == 0) return [];
         if (uses > 2) return [UnorderedEdge(a, b)];
