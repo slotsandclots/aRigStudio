@@ -7,10 +7,11 @@ import math
 import sys
 
 import bpy
+import numpy as np
 from mathutils import Quaternion
 
 
-WARMUP = 24
+WARMUP = 24  # frames at 24 fps
 
 
 def read_motion(data):
@@ -20,8 +21,15 @@ def read_motion(data):
         raise ValueError("The cape needs at least two columns and two rows.")
     if not all(math.isfinite(d) and d > 0 for d in (width, length)):
         raise ValueError("Choose a positive width and length for the cape.")
+    steps = data.get("steps", 1)
+    if type(steps) is not int or not 1 <= steps <= 16:
+        raise ValueError("Use 1 to 16 steps per frame.")
+    # Without steps the frames are the whole path.
+    path = data["path"] if steps > 1 else data["frames"]
+    if len(path) != (len(data["frames"]) - 1) * steps + 1:
+        raise ValueError("The path needs one back position per step.")
     poses = []
-    for frame in data["frames"]:
+    for frame in path:
         if len(frame) != 7 or not all(map(math.isfinite, frame)):
             raise ValueError("Each back position needs three coordinates and four rotation numbers.")
         x, y, z, qx, qy, qz, qw = frame
@@ -35,7 +43,32 @@ def read_motion(data):
         poses.append(((x, -z, y), q))
     if not poses:
         raise ValueError("The cape needs at least one back position.")
-    return width, length, cols, rows, poses
+    body = read_body(data["body"], len(poses)) if data.get("body") else None
+    return width, length, cols, rows, steps, poses, body
+
+
+def read_body(data, count):
+    """Returns the faces, a function giving the body's points at one move, and how many moves lead in."""
+    points = np.array(data["points"], float)
+    joints, weights = np.array(data["joints"]), np.array(data["weights"], float)
+    lead, faces = data["lead"], data["faces"]
+    moves = np.array(data["moves"], float)
+    if (points.ndim != 2 or points.shape[1] != 3 or moves.ndim != 2 or moves.shape[1] % 12
+            or joints.shape != (len(points), 4) or weights.shape != joints.shape
+            or type(lead) is not int or lead < 0 or len(moves) != lead + count):
+        raise ValueError("The body needs four joints for each point and one move per step.")
+    if not (np.isfinite(points).all() and np.isfinite(weights).all() and np.isfinite(moves).all()):
+        raise ValueError("The body has a position that is not a number.")
+    moves = moves.reshape(len(moves), -1, 4, 3)
+    if joints.min() < 0 or joints.max() >= moves.shape[1] or any(not 0 <= i < len(points) for f in faces for i in f):
+        raise ValueError("The body refers to a joint or point that is not there.")
+    points = np.column_stack((points, np.ones(len(points))))
+
+    def posed(index):
+        x, y, z = np.einsum("pk,pi,pkij->jp", weights, points, moves[index][joints])
+        return np.column_stack((x, -z, y))
+
+    return faces, posed, lead
 
 
 def mesh_object(parent, name, points, faces):
@@ -90,7 +123,7 @@ def make_cape(parent, width, length, cols, rows, end):
     cloth = cape.modifiers.new("Drape", "CLOTH")
     settings = cloth.settings
     settings.vertex_group_mass = pins.name
-    settings.quality = 10
+    settings.quality = 30
     settings.mass = .06
     settings.air_damping = 2
     settings.tension_stiffness = 35
@@ -99,16 +132,20 @@ def make_cape(parent, width, length, cols, rows, end):
     settings.bending_stiffness = .25
     cloth.collision_settings.use_collision = True
     cloth.collision_settings.distance_min = .004
-    cloth.collision_settings.collision_quality = 4
+    cloth.collision_settings.collision_quality = 16
+    # An arm sweeping into the cape presses it against the back. Without a limit on each push,
+    # points caught between them are shot out and drag the fabric to several times its length.
+    cloth.collision_settings.impulse_clamp = .004
     cloth.point_cache.frame_start = 1
     cloth.point_cache.frame_end = end
     return cape
 
 
-def simulate(width, length, cols, rows, poses):
+def simulate(width, length, cols, rows, steps, poses, body):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
-    scene.render.fps = 24
+    # Each step is a whole Blender frame, because Blender reads moving shapes once a frame.
+    scene.render.fps = 24 * steps
     scene.gravity = (0, 0, -9.81)
     scene.frame_end = WARMUP + len(poses)
     anchor = bpy.data.objects.new("Upper back", None)
@@ -120,15 +157,34 @@ def simulate(width, length, cols, rows, poses):
         anchor.rotation_quaternion = rotation
         anchor.keyframe_insert("location", frame=frame)
         anchor.keyframe_insert("rotation_quaternion", frame=frame)
+    # The oval gives the fabric its resting shape. The body, when there is one, does the moving.
     torso(anchor, width, length)
+    skin = None
+    if body:
+        faces, posed, lead = body
+        skin = mesh_object(None, "Body", posed(0).tolist(), faces)
+        skin.modifiers.new("Body", "COLLISION")
+        skin.collision.thickness_outer = .004
     cape = make_cape(anchor, width, length, cols, rows, scene.frame_end)
+    # Cloth counts frames, not seconds, so it is slowed by the extra frames or it would fall that
+    # much faster. The warmup has no fast motion to follow and needs no steps.
+    settings = cape.modifiers["Drape"].settings
+    for frame, speed in ((1, 1), (WARMUP, 1), (WARMUP + 1, 1 / steps)):
+        settings.time_scale = speed
+        settings.keyframe_insert("time_scale", frame=frame)
     seam = [[v.co.x, 0, 0] for v in cape.data.vertices[:cols]]
     samples = []
     # Cloth integrates in world space. Its evaluated vertices are already
     # relative to the moving object, which shares the back's transform.
     for frame in range(1, scene.frame_end + 1):
+        if skin:
+            # Moved before the frame changes, so the cloth sees where each point came from.
+            # The lead-in runs at the start of the warmup, and the rest of it lets the fabric settle.
+            index = min(frame - 1, lead) if frame <= WARMUP else lead + frame - WARMUP - 1
+            skin.data.vertices.foreach_set("co", posed(index).ravel())
+            skin.data.update()
         scene.frame_set(frame)
-        if frame <= WARMUP:
+        if frame <= WARMUP or (frame - WARMUP - 1) % steps:
             continue
         evaluated = cape.evaluated_get(bpy.context.evaluated_depsgraph_get())
         points = seam.copy()
