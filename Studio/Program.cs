@@ -242,6 +242,7 @@ public partial class Editor
         CheckClipEditing(Capture, Require);
         CheckFight(Capture, Require);
         CheckObjectTree(Capture, Require);
+        CheckMeshTools(Capture, Require);
         CheckPropSettings(Capture, Require);
         CheckDrawHair(Capture, Require);
         CheckPaintLayers(Capture, Require);

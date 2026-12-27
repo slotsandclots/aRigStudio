@@ -30,14 +30,12 @@ public sealed partial class Session
                 handled = true;
                 return;
             }
+            // "force" used to be needed when an object was painted. Paint is kept now; the word still works.
             case "remesh":
             {
                 var p = NeedProp("remesh");
-                bool force = w.Skip(1).Any(a => Same(a, "force"));
                 string? sizeArg = w.Skip(1).FirstOrDefault(a => !Same(a, "force"));
                 float voxel = sizeArg != null ? Number(sizeArg) : 0.022f;
-                if (p.HasPaintTexture && !force)
-                    throw Problem($"\"{p.Name}\" has a painted texture that remesh will clear. Run \"remesh {(sizeArg ?? "0.022")} force\" to clear the painting and continue.");
                 Remember();
                 p.VoxelRemesh(voxel);
                 Rig.Update(Scene);
@@ -99,9 +97,6 @@ public sealed partial class Session
             case "mirror-x":
             {
                 var p = NeedProp("mirror-x");
-                bool force = w.Skip(1).Any(a => Same(a, "force"));
-                if (p.HasPaintTexture && !force)
-                    throw Problem($"\"{p.Name}\" has a painted texture that mirror-x will clear. Run \"mirror-x force\" to clear the painting and continue.");
                 Remember();
                 p.MirrorX();
                 Rig.Update(Scene);
@@ -112,11 +107,8 @@ public sealed partial class Session
             case "solidify":
             {
                 var p = NeedProp("solidify");
-                bool force = w.Skip(1).Any(a => Same(a, "force"));
                 string? thickArg = w.Skip(1).FirstOrDefault(a => !Same(a, "force"));
                 float thickness = thickArg != null ? Number(thickArg) : 0.008f;
-                if (p.HasPaintTexture && !force)
-                    throw Problem($"\"{p.Name}\" has a painted texture that solidify will clear. Run \"solidify {(thickArg ?? "0.008")} force\" to clear the painting and continue.");
                 Remember();
                 p.Solidify(thickness);
                 Rig.Update(Scene);

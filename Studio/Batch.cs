@@ -304,6 +304,9 @@ public sealed partial class Session
     partial void RunRecipeCommand(string[] w, string rest, ref bool handled);
     partial void RunRigCommand(string[] w, string rest, ref bool handled);
     partial void RunModelingCommand(string[] w, string rest, ref bool handled);
+    partial void RunEdgeCommand(string[] w, string rest, ref bool handled);
+    partial void RunCutCommand(string[] w, string rest, ref bool handled);
+    partial void RunReshapeCommand(string[] w, string rest, ref bool handled);
     partial void RunPropCommand(string[] w, string rest, ref bool handled);
     partial void RunMotionCommand(string[] w, string rest, ref bool handled);
     partial void RunPlaceCommand(string[] w, string rest, ref bool handled);
@@ -599,6 +602,9 @@ public sealed partial class Session
                     if (!handled) RunRecipeCommand(w, rest, ref handled);
                     if (!handled) RunRigCommand(w, rest, ref handled);
                     if (!handled) RunModelingCommand(w, rest, ref handled);
+                    if (!handled) RunEdgeCommand(w, rest, ref handled);
+                    if (!handled) RunCutCommand(w, rest, ref handled);
+                    if (!handled) RunReshapeCommand(w, rest, ref handled);
                     if (!handled) RunPropCommand(w, rest, ref handled);
                     if (!handled) RunMotionCommand(w, rest, ref handled);
                     if (!handled) RunPlaceCommand(w, rest, ref handled);
@@ -611,7 +617,7 @@ public sealed partial class Session
                     if (!handled) RunHoldCommand(w, rest, ref handled);
                     if (handled) break;
                 }
-                throw Problem($"Unknown instruction \"{w[0]}\". Instructions: new, open, recipe, sculpt-face, figure, fit, shape, paint, hair, set, reset, color, face, gesture, face-study, smooth-motion, turn, raise, curl, grip, reach, pose, wave, frame, key, undo, save, export, sheet, picture, prop, island, build-prop, prop-settings, build-place, place-settings, motion, clip, ease, time, hold, object, draw-hair, layer, expression, partner, film, list.");
+                throw Problem($"Unknown instruction \"{w[0]}\". Instructions: new, open, recipe, sculpt-face, figure, fit, shape, paint, hair, set, reset, color, face, gesture, face-study, smooth-motion, turn, raise, curl, grip, reach, pose, wave, frame, key, undo, save, export, sheet, picture, prop, island, build-prop, prop-settings, build-place, place-settings, motion, clip, ease, time, hold, object, edge, cut, simplify, faces, mesh, draw-hair, layer, expression, partner, film, list.");
         }
     }
     // Words are separated by spaces. A # starts a comment unless it begins a colour such as #7D3A2C.

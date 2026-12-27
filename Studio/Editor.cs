@@ -71,11 +71,11 @@ public partial class Editor : Window
         Stylus.SetIsPressAndHoldEnabled(View, false);
         View.MouseWheel += (_, e) => { View.Zoom = Math.Clamp(View.Zoom * MathF.Pow(1.14f, e.Delta / 120f), .003f, 150); Draw(); };
         PreviewKeyDown += Shortcuts;
-        Closing += (_, e) => { if (!check && !Leave()) e.Cancel = true; };
+        Closing += (_, e) => { if (working) Say("Blender is still working. Close the window when it is done."); if (working || !check && !Leave()) e.Cancel = true; };
         autosave.Tick += (_, _) =>
         {
             // The project is only whole again once a stroke has ended.
-            if (!dirty || toolStroke) return;
+            if (!dirty || toolStroke || working) return;
             try
             {
                 Directory.CreateDirectory(recoveryFolder);
@@ -115,18 +115,21 @@ public partial class Editor : Window
         string name = file == null ? "Untitled" : Path.GetFileNameWithoutExtension(file);
         Project.Text = name + (dirty ? "  •" : ""); Title = Project.Text + "  —  aRigStudio";
     }
-    void Remember()
+    void Remember() => Note(Snapshot());
+    // The project as it stands, ready to be put back.
+    string Snapshot()
     {
         Stop();
         if (!scene.Pending && !scene.AutoKey && scene.Keys.Count > 0)
             scene.BeforePose = scene.Values.Where(x => Scene.Animated(x.Key)).ToDictionary();
-        undo.Push(scene.Pack());
+        return scene.Pack();
+    }
+    void Note(string before)
+    {
+        undo.Push(before);
         redo.Clear(); dirty = true; TitleBar();
     }
     void Change(Action edit) { Remember(); edit(); Refresh(); }
-    bool ConfirmPaintClear(Prop p, string action) =>
-        !p.HasPaintTexture ||
-        MessageBox.Show(this, $"{action} will rebuild the mesh and clear the painted texture on \"{p.Name}\". Continue?", action, MessageBoxButton.YesNo) == MessageBoxResult.Yes;
     void History(UndoSteps from, UndoSteps to)
     {
         if (from.Count == 0) return;
@@ -327,6 +330,8 @@ public partial class Editor : Window
                 rig.Posed[clay.Id] = clay.EvaluateShapeKeys(scene, includeActivePreview: true).Select(v => V.Transform(v, wMat)).ToArray();
             }
         }
+        else if (mode == "Model" && !blocked && Current is { ActiveShapeKey.Length: > 0 } shaped && rig.Posed.ContainsKey(shaped.Id))
+            rig.Posed[shaped.Id] = shaped.EvaluateShapeKeys(scene, includeActivePreview: true).Select((v, i) => V.Transform(v, rig.ForPoint(shaped, i))).ToArray();
         View.Selected = mode == "Materials" ? material : selected;
         View.ShowRig = mode == "Rig"; View.Bone = bone;
         var (shown, stage) = OnStage(); View.Render(shown, stage);
@@ -361,7 +366,7 @@ public partial class Editor : Window
         if (!rig.World.TryGetValue("head", out var head)) { Fit(); return; }
         View.Center = head.Translation + new V(0, .07f, 0); View.Zoom = 4.3f; View.Spin = View.Tilt = 0; Draw();
     }
-    void ClearFace() { View.Face = View.Vertex = -1; View.SelectedFaces.Clear(); }
+    void ClearFace() { View.Face = View.Vertex = -1; View.SelectedFaces.Clear(); View.SelectedEdges.Clear(); dragShares = null; }
     void Switch(string next)
     {
         Stop();
@@ -379,6 +384,7 @@ public partial class Editor : Window
         {
             "Rig" => "Drag a hand or foot to pose the limb. Drag empty space to orbit.",
             "Sculpt" => "Drag on the mesh to sculpt. Mirror X works across the object's local centre.",
+            "Model" when pickEdges => "Select edges to bevel, bridge or cut them. Shift + drag moves the selected object.",
             "Model" => "Select a face to extrude or inset it. Shift + drag moves the selected object.",
             "Materials" => "Select a surface to tint it. Pick white to remove a texture tint.",
             "Animate" => "Press I to record a pose. Drag a key to change its timing.",
