@@ -63,7 +63,7 @@ error that lists the fields it could have been.
 ```
 
 `settings`, formulas and `when` work as they do in props (`props/README.md`), and `materials` have the
-same fields. `when` can go on any piece, room, opening, path, placed item, scatter or view.
+same fields. `when` can go on any piece, room, opening, hole, stair, path, placed item, scatter or view.
 
 ### Pieces
 
@@ -80,6 +80,8 @@ parts of a "prop 2" recipe, using this place's materials and settings).
 | `walls`, `floor`, `ceiling` | The material of each. Leave one out and it isn't built. |
 | `module` | How wide each plain wall piece is (1). Smaller pieces are reused more; larger ones make fewer objects. |
 | `skip` | Walls to leave out, such as `["left"]`, when the room next door already has that wall. |
+| `on` | The name of an earlier room to stand on. See "Floors above each other". |
+| `holes` | Openings in the `floor` or `ceiling`: see there too. |
 | `openings` | Doors and windows: `wall`, `kind` (`door` or `window`), `width`, `height`, and `at`, which is how far along the wall from its middle. Windows also take `sill` (height above the floor, 0.9) and `glass` (a material). |
 
 Walls are `front` (+Z), `back` (-Z), `left` (+X) and `right` (-X), as on a character: left is the
@@ -92,6 +94,59 @@ rooms are open to each other.
 
 With `ground`, lift rooms a little so grass doesn't come through the floor: put the room's `at` at a
 height of 0.05, give the things inside it the same height, and put a `flat` area under it.
+
+### Floors above each other
+
+```json
+"rooms": [
+  { "name": "Hall", "size": [5, 7], "walls": "plaster", "floor": "wood", "ceiling": "plaster" },
+  { "name": "Upstairs", "on": "Hall", "size": [5, 7], "walls": "plaster", "floor": "wood", "ceiling": "plaster" } ]
+```
+
+`on` stands a room on one listed before it. Its floor lies exactly on the lower room's ceiling, or on its
+walls when it has no ceiling. A room without a `floor` uses the ceiling below as its floor. You don't work
+out any height, except for things under `place`, whose heights still count from the bottom of the place: an
+upper floor is at the lower room's `height` plus the thickness of the ceiling and the floor. With the
+starting sizes that is 2.84.
+
+Without `at` the room is straight above the lower one. With it, the first and last numbers are its spot
+in the place, as for any room, and the middle one lifts it further (0 for none).
+
+Upper rooms can stand next to each other like lower ones. Each stands on the room under it, so give
+those the same `height`, or their floors won't be level.
+
+`holes` cuts openings in a slab, for a hatch or a gallery:
+`"holes": [ { "in": "floor", "at": [1, -0.5], "size": [1.2, 2] } ]`. `at` is measured from the middle of the
+room, and the hole has to stay inside its walls. The ceiling below is a slab of its own and needs the same hole.
+Stairs cut their own.
+
+The picture sheet shows the top floor in the overview and the plan, and the floors under it one by
+one below, up to three.
+
+### Stairs
+
+```json
+"stairs": [ { "name": "Main stairs", "at": [-1.9, 0, 2.4], "from": "Hall", "to": "Upstairs",
+    "material": "wood", "rail": "metal", "guard": "metal" } ]
+```
+
+| Field | Meaning |
+| --- | --- |
+| `at` | The middle of the front of the first step. |
+| `turn` | At 0 the first step faces the front (+Z) and the stairs climb toward the back. At 90 they climb toward -X, at 180 toward the front, at 270 toward +X. |
+| `from`, `to` | The rooms they join. The height comes from the two floors, so leave the middle number of `at` at 0, and the openings in the floor and the ceiling are cut for you, with 2 m free over the steps. Leave out `from` to start at the height in `at`, such as from the ground outside. |
+| `height` | Instead of `to`: how far they climb, such as up to a stage. They can then be turned any way, and cut nothing. |
+| `width`, `tread` | How wide they are (1) and how deep each step is (0.28). |
+| `steps` | How many, counting the step onto the upper floor. Worked out unless given, about 0.17 m each. |
+| `landing` | `left` or `right` for a quarter turn, `back` for a half turn, as you climb. A half turn comes back on your left. Without it they go straight up. |
+| `material`, `under` | What they are made of, and `solid` (filled to the floor) or `open` underneath. |
+| `rail`, `guard` | Materials for plain handrails on both sides, and for a plain railing round the opening upstairs. Neither is built unless given. The railing leaves out the side where you come out and any side along a wall. |
+
+A straight stair is one `tread` long for each step but the last: 4.5 m for the usual 2.6 m room. Leave
+0.8 m free at both ends. With a landing it is about half as long plus the `width`.
+
+In a game, players walk on a smooth, invisible ramp through the front edges of the steps, so the view
+doesn't shake. It starts one `tread` in front of the first step. Stairs of 44 degrees or steeper are refused, because players would slide down.
 
 ### Ground
 
@@ -120,6 +175,8 @@ ground there.
 | `scale`, `turn` | A number or a range such as `[0.8, 1.3]`; degrees, or `"any"`. |
 | `maxSlope`, `offPaths` | Steepest ground in degrees, and `true` to keep off paths. |
 
+Scattered things land on the ground, or at height 0 without any, never on an upper floor. Use `place` upstairs.
+
 Paths that cross or meet are brought to one height. Two that run side by side at different heights need
 room for a bank between them, so keep them further apart than their widths and `blend` together.
 
@@ -135,15 +192,18 @@ Up to four pictures from inside: `name`, `at` (where the eye is, 1.6 m up for a 
 `place-settings NAME` and `build-place` mention, without stopping:
 
 - rooms that run into each other, build the same wall twice, or leave a hole beside a skipped wall;
-- doors that are blocked, open onto a wall, too small for most players, or have a step higher than 0.45 m;
+- doors that are blocked, open onto a wall, too small for most players, or have a step higher than 0.45 m,
+  and upstairs doors that open onto a drop;
+- rooms that run into the one below, and stairs that are too narrow, too low overhead, blocked at an
+  end, outside their room, or don't meet a floor;
 - pieces that float, are buried, stand on a steep slope, or run into walls or each other. It compares
   outer boxes, so a chair pushed under a table is mentioned too;
 - paths steeper than 40 degrees.
 
 ## Limits
 
-200 different pieces, 5000 copies, and 300 by 300 squares of ground. There are no roofs, stairs,
-floors above each other, or distance versions (LODs) yet.
+200 different pieces, 5000 copies, and 300 by 300 squares of ground. Stairs are straight or have one landing:
+there are no spirals, and rooms are never turned. There are no roofs or distance versions (LODs) yet.
 
 ## Places here
 
