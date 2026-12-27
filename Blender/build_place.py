@@ -302,10 +302,12 @@ def render_place(plan, placed, ground, folder, width, height):
     clouds = [moved(piece.points, obj.matrix_world) for piece, obj in placed]
     if ground:
         clouds.append(ground[0].points)
-    everything = np.concatenate(clouds)
+    # Roofs are off in the pictures from outside, so those don't leave room for them.
+    kept = [c for (piece, _), c in zip(placed, clouds) if piece.role != "roof"] + clouds[len(placed):]
+    everything = np.concatenate(kept or clouds)
     low, high = everything.min(axis=0), everything.max(axis=0)
     centre, reach = Vector((low + high) / 2), float(np.linalg.norm(high - low))
-    ceilings = [o for piece, obj in placed if piece.role == "ceiling" for o in (obj, *obj.children)]
+    lids = [o for piece, obj in placed if kept and piece.role in ("ceiling", "roof") for o in (obj, *obj.children)]
     glows = [(obj.matrix_world @ where, power * obj.matrix_world.to_scale().x ** 2, tint)
              for piece, obj in placed for where, power, tint in piece.lamps]
 
@@ -355,12 +357,12 @@ def render_place(plan, placed, ground, folder, width, height):
         return turn, (everything - np.array(centre)) @ np.array(turn, dtype=np.float64)
 
     # Seen from outside, with the lids off.
-    for obj in ceilings:
+    for obj in lids:
         obj.hide_render = True
     margin, half = 1.06, 18.0 / 50.0
     tan_x, tan_y = (half, half / aspect) if aspect >= 1 else (half * aspect, half)
     # Rooms are looked into from higher up, so the near walls hide less.
-    tilt = 0.85 if ceilings else 0.55
+    tilt = 0.85 if lids else 0.55
     turn, local = fit((math.sin(0.6) * math.cos(tilt), math.sin(tilt), math.cos(0.6) * math.cos(tilt)), (0, 1, 0))
     data.lens = 50
     data.clip_start = 0.05
@@ -380,8 +382,8 @@ def render_place(plan, placed, ground, folder, width, height):
     camera.matrix_world = Matrix.Translation(centre + Vector((0, 0, reach + 1))) @ turn.to_4x4()
     take("plan", None, centre)
 
-    # From where a person might stand, with the ceilings back on and the sky showing.
-    for obj in ceilings:
+    # From where a person might stand, with the ceilings and roofs back on and the sky showing.
+    for obj in lids:
         obj.hide_render = False
     scene.render.film_transparent = False
     data.type = "PERSP"

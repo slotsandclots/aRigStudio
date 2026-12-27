@@ -63,7 +63,7 @@ error that lists the fields it could have been.
 ```
 
 `settings`, formulas and `when` work as they do in props (`props/README.md`), and `materials` have the
-same fields. `when` can go on any piece, room, opening, path, placed item, scatter or view.
+same fields. `when` can go on any piece, room, roof, opening, path, placed item, scatter or view.
 
 ### Pieces
 
@@ -92,6 +92,43 @@ rooms are open to each other.
 
 With `ground`, lift rooms a little so grass doesn't come through the floor: put the room's `at` at a
 height of 0.05, give the things inside it the same height, and put a `flat` area under it.
+
+### Roofs
+
+`roofs` is a list beside `rooms`. A roof covers rooms, or stands on its own as a shelter:
+
+```json
+"roofs": [
+  { "kind": "gable", "over": ["Bedroom", "Bathroom"], "pitch": 35, "material": "tiles", "gable": "plaster" },
+  { "kind": "shed", "at": [6, 2.4, 0], "size": [3, 2], "low": "front", "material": "wood" }
+]
+```
+
+| Field | Meaning |
+| --- | --- |
+| `kind` | `flat`, `shed` (one slope), `gable` (two slopes that meet in a ridge) or `hip` (a slope on all four sides). |
+| `material` | What the roof is made of. |
+| `over` | Names of the rooms it covers. The roof goes over the box round their outside walls and rests on the tallest one's ceiling, or on its wall tops if it has no ceiling. |
+| `at`, `size` | Instead of `over`, for an open shelter: the middle and the width and depth of the box it covers. The height in `at` is the underside at the edge of that box, so posts 2.4 m high just inside it go with 2.4. |
+| `pitch` | How steep it is, in degrees: 5 to 75 for a gable or hip roof (30), 1 to 60 for a shed roof (12). A flat roof has none. |
+| `overhang` | How far it reaches past the box on every side (0.3). On a slope the overhang also hangs lower than the wall top. |
+| `thick` | Thickness (0.12). |
+| `ridge` | `x` or `z`, the way the ridge runs. The longer side unless given. On a hip roof it can only be the longer side. |
+| `low` | The low side of a shed roof: `front` (unless given), `back`, `left` or `right`. |
+| `gable` | A material for the walls between the wall tops and the roof: the two ends of a gable roof, or the high side and both ends of a shed roof. Left out, they stay open. |
+| `name`, `when` | As on other items. |
+
+Name every room that a roof covers. If a room can be switched off with `when`, make two roofs, one with
+that room and one without, and give each its own `when`.
+
+Against a taller room that runs along a whole side, a roof stops at that room's wall instead of sticking
+through it. For a lean-to, let the taller room build the wall they share, `skip` it in the low room, and
+point the shed roof's `low` side away from it.
+
+The overview and the plan leave roofs off, like ceilings; the views show them. In Unreal, roofs are solid
+and the space under them is open. Players can walk on them up to about 44 degrees and slide off steeper ones.
+A scatter keeps off a roofed building, but goes under a shelter when that is at least 2 m high and the
+pieces fit below it.
 
 ### Ground
 
@@ -138,12 +175,15 @@ Up to four pictures from inside: `name`, `at` (where the eye is, 1.6 m up for a 
 - doors that are blocked, open onto a wall, too small for most players, or have a step higher than 0.45 m;
 - pieces that float, are buried, stand on a steep slope, or run into walls or each other. It compares
   outer boxes, so a chair pushed under a table is mentioned too;
+- roofs with a room poking through them, with a gap above a lower room, that run through each other, that
+  nothing holds up, or whose eaves hang too low in front of a door;
 - paths steeper than 40 degrees.
 
 ## Limits
 
-200 different pieces, 5000 copies, and 300 by 300 squares of ground. There are no roofs, stairs,
-floors above each other, or distance versions (LODs) yet.
+200 different pieces, 5000 copies, and 300 by 300 squares of ground. A roof can be up to
+200 m long and 100 m high, and covers a rectangle: give an L-shaped building one for each wing. There are
+no stairs, floors above each other, or distance versions (LODs) yet.
 
 ## Places here
 

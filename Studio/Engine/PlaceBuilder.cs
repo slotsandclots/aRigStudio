@@ -108,6 +108,14 @@ public static class PlaceBuilder
                 warnings.Add($"{room.What}: the ground comes up to or through its floor and will show there. Raise the room a little with \"at\", or lower the ground there with a \"flat\".");
         }
 
+        var roofs = new List<PlaceRoofs.Roof>();
+        foreach (var item in source.Items("roofs"))
+        {
+            var roof = PlaceRoofs.Build(item, source, rooms);
+            roofs.Add(roof);
+            Add(library.Shared(roof.Id, Prop(roof.Title, roof.Parts, materials), "roof", roof.What).Id, roof.Name, roof.At, new(0, roof.Turn, 0), 1, roof.What);
+        }
+
         // Where every hand-placed copy stands, to see what it runs into.
         var solids = new List<Standing>();
         foreach (var item in source.Items("place"))
@@ -147,7 +155,7 @@ public static class PlaceBuilder
                     [.. parts.Select(p => Solid.Of(p.Low, p.High, spot, turn, scale))], onGround));
             }
         }
-        PlaceChecks.Look(rooms, solids, ground, warnings);
+        PlaceChecks.Look(rooms, roofs, solids, ground, warnings);
 
         // Each scatter keeps clear of the rooms, of what was placed by hand and of the scatters before it.
         // It also leaves room to walk through each door.
@@ -159,7 +167,8 @@ public static class PlaceBuilder
             if (names.Length == 0) throw new InvalidDataException($"{item.What} needs \"pieces\", a list of the pieces to spread out, like [\"bush\", \"rock\"].");
             foreach (string name in names) Find(name, item.What);
             var keys = names.Distinct().ToList();
-            var taken = rooms.SelectMany(room => Taken(room, item)).Concat(doorways).Concat(placed).ToList();
+            var taken = rooms.SelectMany(room => Taken(room, item)).Concat(doorways).Concat(placed)
+                .Concat(roofs.Count == 0 ? [] : PlaceRoofs.Taken(roofs, item, ground, keys.Max(k => named[k].High.Y) * Largest(item))).ToList();
             var spots = PlaceScatter.Fill((JsonObject)item.Spec.DeepClone(), item.What, [.. keys.Select(k => (k, named[k].Low, named[k].High))], ground, taken,
                 keys.ToDictionary(k => k, k => PropBounds.Feet(named[k].Recipe)));
             if (PropSettings.Number(item.Spec["count"]) is { } wanted && spots.Count < wanted)
@@ -369,6 +378,10 @@ public static class PlaceBuilder
             return Solid.Of(low, high, m.At, new(0, m.Turn, 0), 1).Footprint;
         });
     }
+
+    // The largest scale a scatter may give a piece. PlaceScatter explains one it can't use.
+    static float Largest(PlaceItem scatter) =>
+        (float)(PropSettings.Number(scatter.Spec["scale"] is JsonArray { Count: > 0 } range ? range[^1] : scatter.Spec["scale"]) ?? 1);
 
     static float Highest(Ground ground, PlaceRooms.Room room)
     {
