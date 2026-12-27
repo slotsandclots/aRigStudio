@@ -161,6 +161,25 @@ public class ContactTests : IDisposable
         Assert.True(step < sword + .12f, $"The elbow jumps {step * 100:0} cm in a frame; the arm it follows moves {sword * 100:0} cm.");
     }
 
+    [Theory, InlineData("Mira"), InlineData("nyx"), InlineData("base-male-broad")]
+    public void AHangingHandGoesOverheadWithoutFoldingThroughTheShoulder(string who)
+    {
+        var s = Start(who, "clip length 48", "key 0", "key 48", "hold leftHand on head at 0 0.25 0 from 12 to 30 ease 5");
+        float nearest = float.MaxValue;
+        for (int f = 0; f <= 48; f++) { Seek(s, f); nearest = Math.Min(nearest, V.Distance(s.Rig.World["leftUpperArm"].Translation, s.Rig.World["leftHand"].Translation)); }
+        Assert.True(nearest > .15f, $"The wrist comes within {nearest * 100:0} cm of the shoulder.");
+        Assert.InRange(Bending(s, "leftHand").Step, 0, .2f);
+    }
+
+    [Fact]
+    public void ReachingAgainLeavesTheKneeAlone()
+    {
+        var s = Start("Mira", "reach leftFoot 0.1 0.9 0.6");
+        V knee = s.Rig.World["leftLowerLeg"].Translation;
+        for (int i = 0; i < 50; i++) s.Run("reach leftFoot 0.1 0.9 0.6");
+        Assert.InRange(V.Distance(knee, s.Rig.World["leftLowerLeg"].Translation), 0, .01f);
+    }
+
     [Theory]
     [InlineData("hold head on Long sword"), InlineData("hold leftHand on leftLowerArm"), InlineData("hold rightHand on Long sword")]
     [InlineData("hold leftHand on Nothing"), InlineData("hold leftHand on head of partner"), InlineData("hold leftHand on hips from 20 to 10")]

@@ -140,8 +140,7 @@ public sealed partial class Session
         float speed = Number(w[5]);
         NeedRecordedPose();
         int length = ClipMoves.Retime(Scene, Rig, start, end, speed, smooth, Remember);
-        Say(length == end - start && speed != 1 ? $"Frames {start} to {end} are too few for that speed to make a difference, so nothing moved."
-            : $"Frames {start} to {end} now play at {w[5]}{(smooth ? ", easing in and out," : "")} and take {Count(length, "frame")}. The clip is {Seconds(Scene.End)}.");
+        Say($"Frames {start} to {end} now play at {w[5]}{(smooth ? ", easing in and out," : "")} and take {Count(length, "frame")}. The clip is {Seconds(Scene.End)}.");
     }
     void RunEase(string[] w)
     {

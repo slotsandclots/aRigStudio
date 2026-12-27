@@ -181,8 +181,7 @@ public partial class Editor
         int length = ClipMoves.Retime(scene, rig, start, end, percent / 100, speedSmooth, Remember);
         // The frames typed before belong to the old timing.
         speedFrom = speedTo = "";
-        return length == end - start ? $"Frames {start} to {end} take as long as before at that speed, so nothing moved."
-            : $"Frames {start} to {end} now take {length} frames. The clip is {scene.End} frames long.";
+        return $"Frames {start} to {end} now take {length} frames. The clip is {scene.End} frames long.";
     });
     void FreezeHere() => Fight(() =>
     {

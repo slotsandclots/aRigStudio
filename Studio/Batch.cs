@@ -50,7 +50,10 @@ public static class Posing
         if (V.DistanceSquared(a, c) < 1e-10f) return default;
         V was = V.Normalize(c - a);
         V front = V.Transform(upper.EndsWith("Leg", StringComparison.Ordinal) ? V.UnitZ : -V.UnitZ, Turns.Of(rig.World[upper]));
-        V bend = b - a + front * (.05f * V.Distance(a, b));
+        V bend = b - a - was * V.Dot(b - a, was);
+        // A limb that is clearly bent needs no help, or every further reach would turn it a little more.
+        float size = V.Distance(a, b);
+        bend += front * Math.Max(0, .1f * size - bend.Length());
         bend = V.Transform(bend - was * V.Dot(bend, was), SpringSolver.FromToRotation(was, axis));
         return bend - axis * V.Dot(bend, axis);
     }

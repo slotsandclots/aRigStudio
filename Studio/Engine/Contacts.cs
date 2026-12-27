@@ -104,6 +104,18 @@ internal static class Contacts
             return place + V.Transform(grip.At ?? held, turn) - (grip.At == null ? default : Tip());
         }
 
+        // On its way to the hold the limb swings round the shoulder or hip. In a straight line, a
+        // hanging hand going overhead would pass through the shoulder and fold the arm right up.
+        static V Toward(V a, V from, V to, float share)
+        {
+            if (share >= 1) return to;
+            V one = from - a, two = to - a;
+            float near = one.Length(), far = two.Length();
+            if (Math.Min(near, far) < 1e-4f) return V.Lerp(from, to, share);
+            var turn = Quaternion.Slerp(Quaternion.Identity, SpringSolver.FromToRotation(one / near, two / far), share);
+            return a + V.Transform(one / near, turn) * float.Lerp(near, far, share);
+        }
+
         // Each frame on its own can say something quite different about where the elbow points than
         // the one before, for instance when the arm folds right over. So all of them are asked
         // first, and the elbow is then taken round no faster than an arm can swing.
@@ -119,7 +131,7 @@ internal static class Contacts
             Easing.Sample(scene.Keys, scene.Eases, start + i, tracks, pose);
             Pose(pose);
             V a = bare.World[upper].Translation, b = bare.World[middle].Translation, c = bare.World[grip.Limb].Translation;
-            V to = V.Lerp(c, Goal(start + i), Share(start + i)) - a;
+            V to = Toward(a, c, Goal(start + i), Share(start + i)) - a;
             V axis = to.LengthSquared() > 1e-8f ? V.Normalize(to) : i > 0 ? line : V.Normalize(c - a);
             V bend = Posing.Bend(bare, upper, a, b, c, axis);
             // The direction carried along from the frame before, and how far round from it this one is.
@@ -161,7 +173,7 @@ internal static class Contacts
             // lengths and the knuckles are measured again after each try.
             for (int tries = 0; tries < 8; tries++)
             {
-                V to = V.Lerp(was, Goal(frame), share) - a;
+                V to = Toward(a, was, Goal(frame), share) - a;
                 float up = V.Distance(a, bare.World[middle].Translation), low = V.Distance(bare.World[middle].Translation, bare.World[grip.Limb].Translation);
                 if (to.LengthSquared() < 1e-8f || Math.Min(up, low) < 1e-4f) return;
                 V axis = V.Normalize(to);
@@ -174,7 +186,7 @@ internal static class Contacts
                 bare.Stand(stand);
                 Turns.Write(stand.Values, "r/", grip.Limb, Turns.Angles(Quaternion.Inverse(Turns.Of(bare.World[middle])) * aim, null));
                 bare.Stand(stand);
-                if (V.Distance(bare.World[grip.Limb].Translation, V.Lerp(was, Goal(frame), share)) < 1e-4f) break;
+                if (V.Distance(bare.World[grip.Limb].Translation, Toward(a, was, Goal(frame), share)) < 1e-4f) break;
             }
             foreach (string joint in new[] { upper, middle, grip.Limb })
                 Turns.Write(pose, "r/", joint, before[joint] = Turns.Angles(stand.Rotation(joint), before[joint]));
