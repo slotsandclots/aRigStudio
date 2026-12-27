@@ -82,7 +82,7 @@ as a liquid a little smaller than its bottle, and it shows through.
 | First line | When |
 | --- | --- |
 | `"format": "aRigStudio prop 1"` | Boxes, cylinders and text with plain numbers. Older recipes stay as they are and build exactly as before. |
-| `"format": "aRigStudio prop 2"` | Anything that uses a sphere, cone, spin or sweep, settings, formulas or `when`. |
+| `"format": "aRigStudio prop 2"` | Anything that uses a sphere, cone, spin, sweep or hull, settings, formulas or `when`. |
 
 If a recipe uses something newer without saying "prop 2", aRigStudio tells you which part and what
 to change. In a "prop 2" recipe every part also has to come out as a closed solid. If a cut
@@ -102,8 +102,9 @@ Every part has a `shape`, a `material` from the list above, and `at` (its centre
 | `cone` | `radius` (bottom), `topRadius` (0, a point, unless given), `length`, `axis`, `sides`. With `"sides": 4` it is a tapered square post; `radius` then reaches to the corners, and `"turn": [0, 45, 0]` faces a flat side forward. |
 | `spin` | `profile`: a side outline spun around the middle, for bottles, bowls and lamps. See below. |
 | `sweep` | `path`: a round or rectangular bar that follows a line, for pipes, handles, cables and rails. See below. |
+| `hull` | `points`: a list of at least four `[x, y, z]` corners, measured from `at`. It is the solid you get by stretching a skin tight round them: wedges, ramps, gables and sloping slabs. It never curves inwards; a point inside the others does nothing. |
 
-The last four need "prop 2".
+The last five need "prop 2".
 
 **Spin.** Each `profile` point is `[distance from the middle, height]`. Go up the outside; for a
 bowl, carry on over the rim and down the inside. A first or last point that is not at distance 0 is
@@ -139,7 +140,8 @@ Any part can also have:
 | --- | --- |
 | `repeat` | `{"count": 8, "step": [0, -0.024, 0]}` makes that many copies, each one step further. Good for louvers and slats. |
 | `mirror` | `"x"` adds a copy on the other side (left and right), `"z"` front and back, `"xz"` all four corners. |
-| `cuts` | A list of shapes carved out of the part, for recesses, slots and holes: boxes and cylinders, and in "prop 2" also spheres, cones, spins and sweeps. Each cut takes `at`, `turn`, `repeat` and `mirror` too. |
+| `cuts` | A list of shapes carved out of the part, for recesses, slots and holes: boxes and cylinders, and in "prop 2" also spheres, cones, spins, sweeps and hulls. Each cut takes `at`, `turn`, `repeat` and `mirror` too. |
+| `collision` | Only matters with `for unreal`. `"none"` leaves the part out of what players bump into. `"only"` is the opposite: solid but never drawn, such as the smooth ramp that carries feet up a stair. |
 | `bevelSegments` | How smooth a bevel is, 1 to 12 (3 unless given). |
 | `when` | "Prop 2" only. A formula; the part (or cut) is built only when it comes to more than zero. |
 

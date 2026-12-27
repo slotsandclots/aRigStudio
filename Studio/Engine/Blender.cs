@@ -116,7 +116,7 @@ public static class BlenderBridge
 public static class PropRecipe
 {
     public const string Format = "aRigStudio prop 1", NewFormat = "aRigStudio prop 2";
-    public static readonly string[] Shapes = ["box", "cylinder", "text"], NewShapes = ["sphere", "cone", "spin", "sweep"];
+    public static readonly string[] Shapes = ["box", "cylinder", "text"], NewShapes = ["sphere", "cone", "spin", "sweep", "hull"];
 
     public static string FindPath(string nameOrPath, string? baseDir = null)
     {

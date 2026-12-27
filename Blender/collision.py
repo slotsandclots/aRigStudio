@@ -472,7 +472,8 @@ def hulls_for(recipe, meshes=()):
     glowing = {name for name, look in (recipe.get("materials") or {}).items() if look.get("glow", 0) > 0}
     found, openings = [], []
     for spec in recipe["parts"]:
-        if spec["shape"] == "text":
+        # A recipe can leave a part out here, or list one that is only ever felt.
+        if spec["shape"] == "text" or spec.get("collision") == "none":
             continue
         cuts = [c for cut in spec.get("cuts", []) for c in cutters(cut)]
         if spec["shape"] == "spin" and spec.get("loop", False):

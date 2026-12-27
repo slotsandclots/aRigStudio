@@ -31,7 +31,7 @@ public static class PlaceRecipe
         ["view"] = ["name", "at", "look", "when"],
     };
     // What a part of an inline piece may have, whatever its shape, and what each shape adds.
-    static readonly string[] PartFields = ["name", "shape", "material", "at", "turn", "bevel", "bevelSegments", "repeat", "mirror", "cuts", "when", "note", "about"];
+    static readonly string[] PartFields = ["name", "shape", "material", "at", "turn", "bevel", "bevelSegments", "repeat", "mirror", "cuts", "collision", "when", "note", "about"];
     static readonly string[] CutFields = ["name", "shape", "at", "turn", "repeat", "mirror", "when", "note", "about"];
     static readonly Dictionary<string, string[]> ShapeFields = new()
     {
@@ -42,6 +42,7 @@ public static class PlaceRecipe
         ["cone"] = ["radius", "topRadius", "length", "axis", "sides"],
         ["spin"] = ["profile", "smooth", "loop", "axis", "sides"],
         ["sweep"] = ["path", "radius", "size", "smooth", "loop", "bend", "sides"],
+        ["hull"] = ["points"],
     };
     // Fields that hold words, which are never read as formulas.
     static readonly string[] Words = ["format", "name", "about", "color", "recipe", "piece", "pieces", "walls", "floor", "ceiling", "skip", "kind", "glass", "material"];

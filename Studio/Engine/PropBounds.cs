@@ -20,11 +20,12 @@ public static class PropBounds
         {
             string what = PropSettings.PartName(parts[i], i);
             if (parts[i] is not JsonObject part) throw new InvalidDataException($"{what} should be a group in {{ }}.");
+            if (Unseen(part)) continue;
             var (a, b) = Part(part, what);
             low = V.Min(low, a);
             high = V.Max(high, b);
         }
-        return (low, high);
+        return low.X <= high.X ? (low, high) : throw new InvalidDataException("Every part has \"collision\": \"only\", so there is nothing to see.");
     }
 
     // The box round what a prop stands on: the parts that reach down to within a few centimetres of
@@ -39,7 +40,10 @@ public static class PropBounds
 
     // A box round each part.
     public static List<(V Low, V High)> Parts(JsonObject resolvedRecipe) =>
-        [.. ((JsonArray)resolvedRecipe["parts"]!).Select((p, i) => Part((JsonObject)p!, PropSettings.PartName(p, i)))];
+        [.. ((JsonArray)resolvedRecipe["parts"]!).Where(p => !Unseen((JsonObject)p!)).Select((p, i) => Part((JsonObject)p!, PropSettings.PartName(p, i)))];
+
+    // A part that is only felt, like the ramp under a stair, is not part of how big the prop looks.
+    static bool Unseen(JsonObject part) => Word(part["collision"]) == "only";
 
     static (V, V) Part(JsonObject part, string what)
     {
@@ -104,6 +108,7 @@ public static class PropBounds
                 return Lathe([.. profile.Select(p => ((double)p.X, (double)p.Y))], Sides(part, profile.Max(p => p.X) * 900, what), part, what);
             }
             case "sweep": return Sweep(part, what);
+            case "hull": return Points(part["points"], 3, 4, $"{what} points");
             case "text": return Letters(part, what);
             case var other: throw new InvalidDataException($"{what} has shape \"{other}\". Shapes: {string.Join(", ", PropRecipe.Shapes.Concat(PropRecipe.NewShapes))}.");
         }
