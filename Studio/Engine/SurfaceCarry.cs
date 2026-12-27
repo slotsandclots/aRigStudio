@@ -176,7 +176,7 @@ internal sealed class SurfaceCarry
         (to.PaintPixels, to.PaintWidth, to.PaintHeight, to.PaintBaseColor) = (pixels, w, h, old.PaintBaseColor);
         to.SyncPaintPng();
     }
-    static int Sample(int[] from, int w, int h, Vector2 uv)
+    internal static int Sample(int[] from, int w, int h, Vector2 uv)
     {
         float x = Math.Clamp(uv.X, 0, 1) * (w - 1), y = Math.Clamp(uv.Y, 0, 1) * (h - 1);
         int x0 = (int)x, y0 = (int)y, x1 = Math.Min(w - 1, x0 + 1), y1 = Math.Min(h - 1, y0 + 1);
