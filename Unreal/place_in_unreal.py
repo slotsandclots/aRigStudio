@@ -5,7 +5,8 @@
 # open the level the place should go in, choose Tools > Execute Python Script and pick that copy.
 #
 # It imports each piece once, with its collision, into /Game/aRigStudio/<place>, then stands copies
-# of them in the open level. Running it again after a rebuild replaces what it placed before and
+# of them in the open level. Detailed pieces come with lighter versions, which become the LODs of their
+# mesh: Unreal shows those from far away where Nanite is off or can't draw the piece. Running it again after a rebuild replaces what it placed before and
 # nothing else. Unreal's own Import Into Level can also read the whole-place file, but it leaves
 # collision out, so players would walk through everything.
 #
@@ -19,6 +20,10 @@ import re
 FORMAT = "aRigStudio place layout 1"
 # How far, in centimetres, an imported piece may be from the size the layout gives.
 CLOSE = 2.0
+# What the lighter versions need from Unreal. Without one of these the place is built without them.
+LOD_TOOLS = ("get_lod_count", "remove_lods", "set_lod_from_static_mesh", "set_lod_screen_sizes")
+# They are imported here, copied into their pieces and deleted again. No piece's own folder starts with "_".
+PARTS = "_lighter_versions"
 
 # The ways a glTF file's directions (Y up, front +Z, right-handed) can arrive in Unreal (Z up,
 # left-handed). Each row says what one Unreal axis is made of. Importers have differed on which way
@@ -65,6 +70,16 @@ def pick_way(pieces, boxes):
     return min(((name, way_off(way, pieces, boxes)) for name, way in WAYS.items()), key=lambda found: round(found[1], 1))
 
 
+def screen_sizes(piece, radius):
+    """Unreal's screen sizes for a mesh of a piece, whose ball reaches this far in centimetres.
+
+    The layout counts the whole piece, as a ball round its outer box. Unreal counts each mesh by
+    itself, so the see-through half needs numbers of its own to change at the same distance.
+    """
+    whole = 50.0 * math.dist(piece["low"], piece["high"])
+    return [1.0] + [lod["screen"] * radius / whole for lod in piece["lods"]]
+
+
 def asset_name(text):
     return re.sub(r"[^A-Za-z0-9_]+", "_", text).strip("_") or "Place"
 
@@ -109,16 +124,109 @@ def bounds_of(meshes):
     return low, high
 
 
-def use_surface_as_collision(unreal, editor, mesh):
-    """Makes a mesh solid exactly where it is drawn. Right for ground; dearer than simple shapes."""
-    # With Nanite on, Unreal would use a simplified copy of the surface, and feet would sink or hover.
+def turn_nanite_off(editor, mesh):
     nanite = editor.get_nanite_settings(mesh)
     if nanite.get_editor_property("enabled"):
         nanite.set_editor_property("enabled", False)
         editor.set_nanite_settings(mesh, nanite, True)
+
+
+def use_surface_as_collision(unreal, editor, mesh):
+    """Makes a mesh solid exactly where it is drawn. Right for ground; dearer than simple shapes."""
+    # With Nanite on, Unreal would use a simplified copy of the surface, and feet would sink or hover.
+    turn_nanite_off(editor, mesh)
     setup = mesh.get_editor_property("body_setup")
     setup.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
     mesh.modify()
+
+
+def slot_names(mesh):
+    return [str(slot.get_editor_property("material_slot_name")) for slot in mesh.get_editor_property("static_materials")]
+
+
+def borrow_materials(mesh, light):
+    """Gives a lighter version the materials of the full mesh. Returns which slot of the full mesh each
+    of its slots stands for.
+
+    Each file brings its own copies of the materials. Unreal only joins slots whose material is the very
+    same one, and would add the copies as extra slots otherwise.
+    """
+    ours, theirs = slot_names(mesh), slot_names(light)
+    if all(name in ours for name in theirs):
+        match = [ours.index(name) for name in theirs]
+    elif len(ours) == len(theirs):
+        # The files list their materials in the same order.
+        match = list(range(len(ours)))
+    else:
+        raise RuntimeError("its materials don't match the full version's")
+    for i, slot in enumerate(match):
+        light.set_material(i, mesh.get_material(slot))
+    return match
+
+
+def attach(editor, piece, mesh, versions):
+    """Makes the lighter versions of a mesh its LODs. The collision stays that of the full mesh."""
+    for i, light in enumerate(versions, 1):
+        match = borrow_materials(mesh, light)
+        if editor.set_lod_from_static_mesh(mesh, i, light, 0, True) != i:
+            raise RuntimeError("Unreal did not accept it")
+        # Look again whether every part of it kept the right material, where this Unreal can tell.
+        if hasattr(editor, "get_lod_material_slot") and hasattr(editor, "set_lod_material_slot"):
+            for section in range(light.get_num_sections(0)):
+                wanted = editor.get_lod_material_slot(light, 0, section)
+                if 0 <= wanted < len(match) and editor.get_lod_material_slot(mesh, i, section) != match[wanted]:
+                    editor.set_lod_material_slot(mesh, match[wanted], i, section)
+    if editor.get_lod_count(mesh) != len(versions) + 1:
+        raise RuntimeError("Unreal did not keep it")
+    if not editor.set_lod_screen_sizes(mesh, screen_sizes(piece, mesh.get_bounds().sphere_radius)):
+        raise RuntimeError("Unreal did not take the distances")
+
+
+def add_lods(unreal, editor, folder, piece, meshes, into):
+    """Imports a piece's lighter versions and attaches them. Returns why it could not, or None.
+
+    A piece without them only costs speed, so nothing that goes wrong here may stop the place.
+    """
+    clear_parts(unreal, into)  # A run that was stopped may have left some.
+    try:
+        versions = []
+        for lod in piece["lods"]:
+            path = os.path.join(folder, lod["file"])
+            made = import_file(unreal, path, f"{into}/{asset_name(os.path.basename(path)[:-4])}") if os.path.isfile(path) else []
+            if len(made) != len(meshes):
+                raise RuntimeError(f"{lod['file']} did not import as it should")
+            for full, light in zip(meshes, made):
+                off = max(abs(a - b) for one, two in zip(bounds_of([full]), bounds_of([light])) for a, b in zip(one, two))
+                if off > CLOSE + 100 * lod["error"]:
+                    raise RuntimeError(f"{lod['file']} arrived {off:.0f} cm larger or smaller")
+            versions.append(made)
+        for i, mesh in enumerate(meshes):
+            if i:
+                # Nanite can't draw see-through surfaces and would show a rough stand-in up close.
+                turn_nanite_off(editor, mesh)
+            attach(editor, piece, mesh, [made[i] for made in versions])
+    except Exception as problem:  # Unreal's own errors come in many kinds.
+        full_only(editor, meshes)
+        return str(problem) or type(problem).__name__
+    return None
+
+
+def full_only(editor, meshes):
+    for mesh in meshes:
+        try:
+            if editor.get_lod_count(mesh) > 1:
+                editor.remove_lods(mesh)
+        except Exception:
+            pass  # It keeps what it has, which still shows.
+
+
+def clear_parts(unreal, into):
+    """Deletes the imported lighter versions. Their pieces hold copies, so nothing refers to them."""
+    library = unreal.EditorAssetLibrary
+    try:
+        return not library.does_directory_exist(into) or library.delete_directory(into)
+    except Exception:
+        return False
 
 
 def build(unreal, folder):
@@ -130,7 +238,12 @@ def build(unreal, folder):
     editor = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
     actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     pieces, ground = layout["pieces"], layout.get("ground")
-    notes, meshes = [], {}
+    notes, meshes, plain, left_over = [], {}, {}, False
+    parts = f"{home}/{PARTS}"
+    detailed = [piece["id"] for piece in pieces if piece.get("lods")]
+    lods_work = all(hasattr(editor, name) for name in LOD_TOOLS)
+    if detailed and not lods_work:
+        notes.append("this Unreal can't attach the lighter versions for far away, so every piece shows its full version at any distance.")
 
     with unreal.ScopedSlowTask(len(pieces) + len(layout["instances"]) + 1, f"Placing {layout['name']}") as progress:
         progress.make_dialog(True)
@@ -146,9 +259,21 @@ def build(unreal, folder):
             if not made:
                 raise RuntimeError(f"Unreal imported nothing from {piece['file']}. Look in the Output Log for why.")
             meshes[piece["id"]] = made
+            if lods_work:
+                # Importing over a mesh from an earlier run may leave that run's lighter versions on it.
+                full_only(editor, made)
+                if piece.get("lods"):
+                    problem = add_lods(unreal, editor, folder, piece, made, parts)
+                    left_over = not clear_parts(unreal, parts)
+                    if problem:
+                        plain[piece["id"]] = problem
             if piece["collision"] and not editor.get_simple_collision_count(made[0]) + editor.get_convex_collision_count(made[0]):
                 use_surface_as_collision(unreal, editor, made[0])
                 notes.append(f"{piece['id']} arrived without its collision shapes, so its own surface is used instead.")
+        if plain:
+            notes.append(f"{', '.join(plain)} got no lighter versions for far away, so the full one shows at any distance ({next(iter(plain.values()))}).")
+        if left_over:
+            notes.append(f"the folder {parts} is left over from importing. You can delete it.")
         step("Importing the ground")
         land = import_file(unreal, os.path.join(folder, ground["file"]), f"{home}/ground") if ground else []
         if ground and not land:

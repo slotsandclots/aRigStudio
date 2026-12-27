@@ -57,9 +57,26 @@ class Task(types.SimpleNamespace):
 
 
 class Mesh:
-    def __init__(self, name, box, hulls):
+    """slots holds [name, material], and each LOD is a list with the slot that each section uses."""
+
+    def __init__(self, name, box, hulls, slots=("paint",)):
         self.name, self.box, self.hulls, self.setup = name, box, hulls, {}
         self.nanite = Settings(enabled=True)
+        # Every file brings its own copies of the materials, so no two are the same one.
+        self.slots = [[slot, types.SimpleNamespace(slot=slot, file=name)] for slot in slots]
+        self.lods, self.screens = [list(range(len(slots)))], [1.0]
+
+    def get_material(self, i):
+        return self.slots[i][1]
+
+    def set_material(self, i, material):
+        self.slots[i][1] = material
+
+    def get_num_sections(self, lod):
+        return len(self.lods[lod])
+
+    def get_bounds(self):
+        return types.SimpleNamespace(sphere_radius=math.dist(*self.box) / 2)
 
     def get_name(self):
         return self.name
@@ -68,6 +85,8 @@ class Mesh:
         return types.SimpleNamespace(**{k: types.SimpleNamespace(x=v[0], y=v[1], z=v[2]) for k, v in zip(("min", "max"), self.box)})
 
     def get_editor_property(self, name):
+        if name == "static_materials":
+            return [Settings(material_slot_name=slot, material_interface=material) for slot, material in self.slots]
         assert name == "body_setup"
         return types.SimpleNamespace(set_editor_property=self.setup.__setitem__)
 
@@ -86,10 +105,15 @@ class Actor:
         return tag in self.tags
 
 
-def pretend(layout, way, collision=True):
-    """A stand-in for the unreal module whose importer turns files the given way."""
-    assets, level = {}, []
-    boxes = {p["file"]: place.box_of(way, p["low"], p["high"]) for p in layout["pieces"]}
+def pretend(layout, way, collision=True, broken=(), without=(), refuse=False, leave=False):
+    """A stand-in for the unreal module whose importer turns files the given way.
+
+    broken lists files that import nothing, and without the functions this Unreal does not have.
+    With refuse it turns every LOD down, and with leave it can't delete folders.
+    """
+    assets, level, warned = {}, [], []
+    boxes = {file: place.box_of(way, p["low"], p["high"]) for p in layout["pieces"] for file in [p["file"], *(lod["file"] for lod in p.get("lods", []))]}
+    slots = {file: p.get("slots", ["paint"]) for p in layout["pieces"] for file in [p["file"], *(lod["file"] for lod in p.get("lods", []))]}
 
     def run(tasks):
         for task in tasks:
@@ -98,10 +122,24 @@ def pretend(layout, way, collision=True):
             name = os.path.basename(file)[:-4]
             hulls = next((p["collision"] for p in layout["pieces"] if p["file"] == file), 0) if collision else 0
             path = f"{task.destination_path}/{name}"
-            task.imported_object_paths = [path]
-            # A glass half that an earlier version of the piece had and this one doesn't.
-            assets[path + "_glass"] = "left over"
-            assets[path] = Mesh(name, boxes.get(file, ((0, 0, 0), (1, 1, 1))), hulls)
+            task.imported_object_paths = []
+            if file in broken:
+                continue
+            old = assets.get(path)
+            for half in ("", "_glass"):
+                if half and not any(p.get("glass") and name.startswith(p["id"]) for p in layout["pieces"]):
+                    # A glass half that an earlier version of the piece had and this one doesn't.
+                    assets[path + half] = "left over"
+                    continue
+                # The pane is thinner than the piece, so Unreal gives it a smaller ball.
+                low, high = boxes.get(file, ((0, 0, 0), (1, 1, 1)))
+                mesh = Mesh(name + half, (low, tuple((a + b) / 2 for a, b in zip(low, high))) if half else (low, high), 0 if half else hulls,
+                            ["glass"] if half else slots.get(file, ["paint"]))
+                task.imported_object_paths.append(path + half)
+                if half == "" and old is not None:
+                    # Imported over itself, a mesh keeps the LODs it had.
+                    mesh.lods, mesh.screens = mesh.lods + old.lods[1:], old.screens
+                assets[path + half] = mesh
 
     class Progress:
         def __enter__(self):
@@ -114,29 +152,65 @@ def pretend(layout, way, collision=True):
         level.append(Actor(mesh, at, turn))
         return level[-1]
 
-    editor = types.SimpleNamespace(get_simple_collision_count=lambda m: 0, get_convex_collision_count=lambda m: m.hulls,
+    def set_lod(mesh, index, light, source, reuse):
+        """As the documentation tells it: joins slots with the very same material, and adds the others."""
+        if refuse:
+            return -1
+        assert index == len(mesh.lods) and source == 0 and reuse
+        sections = []
+        for slot in light.lods[0]:
+            material = light.slots[slot][1]
+            match = next((i for i, (_, one) in enumerate(mesh.slots) if one is material), None)
+            if match is None:
+                match = len(mesh.slots)
+                mesh.slots.append([light.slots[slot][0], material])
+            sections.append(match)
+        mesh.lods.append(sections)
+        return index
+
+    def set_screens(mesh, sizes):
+        assert len(sizes) == len(mesh.lods) and all(a > b > 0 for a, b in zip(sizes, sizes[1:])), sizes
+        mesh.screens = sizes
+        return True
+
+    def delete(folder):
+        assert folder.endswith("/" + place.PARTS)
+        if not leave:
+            for path in [p for p in assets if p.startswith(folder + "/")]:
+                del assets[path]
+        return not leave
+
+    lods = dict(get_lod_count=lambda m: len(m.lods), remove_lods=lambda m: m.lods.__delitem__(slice(1, None)) or True,
+                set_lod_from_static_mesh=set_lod, set_lod_screen_sizes=set_screens,
+                get_lod_material_slot=lambda m, lod, section: m.lods[lod][section],
+                set_lod_material_slot=lambda m, slot, lod, section: m.lods[lod].__setitem__(section, slot))
+    editor = types.SimpleNamespace(**{k: v for k, v in lods.items() if k not in without}, get_simple_collision_count=lambda m: 0, get_convex_collision_count=lambda m: m.hulls,
                                    get_nanite_settings=lambda m: Settings(m.nanite), set_nanite_settings=lambda m, s, apply: setattr(m, "nanite", s))
     actors = types.SimpleNamespace(get_all_level_actors=lambda: list(level), destroy_actor=level.remove, spawn_actor_from_object=spawn)
     fake = types.SimpleNamespace(
         AssetImportTask=Task, StaticMesh=Mesh, StaticMeshEditorSubsystem=editor, EditorActorSubsystem=actors,
         get_editor_subsystem=lambda kind: kind, ScopedSlowTask=lambda n, what: Progress(), ScopedEditorTransaction=lambda what: contextlib.nullcontext(),
         AssetToolsHelpers=types.SimpleNamespace(get_asset_tools=lambda: types.SimpleNamespace(import_asset_tasks=run)),
-        EditorAssetLibrary=types.SimpleNamespace(load_asset=assets.get,
+        EditorAssetLibrary=types.SimpleNamespace(load_asset=assets.get, delete_directory=delete,
+                                                 does_directory_exist=lambda folder: any(p.startswith(folder + "/") for p in assets),
                                                  save_directory=lambda *_, **__: None),
         CollisionTraceFlag=types.SimpleNamespace(CTF_USE_COMPLEX_AS_SIMPLE="surface"),
-        Vector=lambda *v: v, Quat=lambda *q: types.SimpleNamespace(rotator=lambda: q), log=print, log_warning=print)
+        Vector=lambda *v: v, Quat=lambda *q: types.SimpleNamespace(rotator=lambda: q), log=print, log_warning=warned.append)
+    fake.warned = warned
     return fake, level, assets
 
 
 def check_build(folder):
     layout = place.read_layout(folder)
+    seen_through = [p["id"] for p in layout["pieces"] if p.get("glass")]
+    panes = sum(one["piece"] in seen_through for one in layout["instances"])
     for name, way in place.WAYS.items():
         fake, level, assets = pretend(layout, way)
         someone_elses = Actor(None, (0, 0, 0), None)
         level.append(someone_elses)
         for _ in range(2):  # The second run replaces the first.
             place.build(fake, folder)
-            assert len(level) == 1 + len(layout["instances"]) + bool(layout.get("ground")), len(level)
+            assert len(level) == 1 + len(layout["instances"]) + panes + bool(layout.get("ground")), len(level)
         assert someone_elses in level
         placed = {a.label: a for a in level[1:]}
         turned = [p for p in layout["pieces"] if place.way_off(way, [p], {p["id"]: place.box_of(place.WAYS["front along +Y"], p["low"], p["high"])}) > 1]
@@ -146,12 +220,12 @@ def check_build(folder):
         for path, mesh in assets.items():
             if mesh == "left over":
                 continue
-            assert mesh.nanite["enabled"] != path.endswith("/ground")
+            assert mesh.nanite["enabled"] != path.endswith(("/ground", "_glass"))
             assert (mesh.setup == {"collision_trace_flag": "surface"}) == path.endswith("/ground")
     # Without the simple shapes, each piece that should have some is solid where it is drawn.
     fake, _, assets = pretend(layout, way, collision=False)
     place.build(fake, folder)
-    assert all(m.setup for m in assets.values() if m != "left over")
+    assert all(m.setup for path, m in assets.items() if m != "left over" and not path.endswith("_glass"))
     # Pieces of the wrong size stop it before the level changes.
     broken = json.loads(json.dumps(layout))
     for piece in broken["pieces"]:
@@ -165,14 +239,79 @@ def check_build(folder):
         raise AssertionError("A place at the wrong size was accepted.")
 
 
+def check_lods(folder):
+    layout = place.read_layout(folder)
+    way = place.WAYS["front along +Y"]
+    detailed = [p for p in layout["pieces"] if p.get("lods")]
+    if not detailed:
+        return
+
+    def full(assets, piece):
+        path = next(p for p in assets if p.endswith("/" + piece["id"]))
+        return [mesh for mesh in (assets[path], assets.get(path + "_glass", "left over")) if mesh != "left over"]
+
+    fake, level, assets = pretend(layout, way)
+    for _ in range(2):  # Again over the first: neither doubled nor left behind.
+        place.build(fake, folder)
+        assert not fake.warned, fake.warned
+        assert not any(place.PARTS in path for path in assets), "The imported lighter versions were left in the project."
+        for piece in layout["pieces"]:
+            lods, meshes = piece.get("lods", []), full(assets, piece)
+            distances = []
+            for mesh in meshes:
+                assert len(mesh.lods) == 1 + len(lods)
+                # Every section of every version has a material of the full mesh, the one with its own name.
+                assert all(material.file == mesh.name and material.slot == slot for slot, material in mesh.slots)
+                assert all(sections == mesh.lods[0] for sections in mesh.lods)
+                if lods:
+                    distances.append([mesh.get_bounds().sphere_radius / size for size in mesh.screens[1:]])
+            # Both halves change at the same distance.
+            assert all(math.isclose(a, b) for one in distances for a, b in zip(one, distances[0]))
+            assert meshes[0].hulls == piece["collision"] and not meshes[0].setup
+    placed = len(level)
+
+    # A rebuild that drops a level, or all of them, takes them off again.
+    fewer = json.loads(json.dumps(layout))
+    for piece in fewer["pieces"]:
+        piece.pop("lods", None)
+    reading, place.read_layout = place.read_layout, lambda _: fewer
+    try:
+        place.build(fake, folder)
+    finally:
+        place.read_layout = reading
+    assert all(len(mesh.lods) == 1 for piece in layout["pieces"] for mesh in full(assets, piece))
+
+    # Whatever goes wrong with them, the place is built with the full versions and says so once.
+    last = detailed[-1]["lods"][-1]["file"]
+    for trouble, hurt in (({"broken": [last]}, detailed[-1:]), ({"refuse": True}, detailed), ({"without": ["set_lod_from_static_mesh"]}, detailed)):
+        fake, level, assets = pretend(layout, way, **trouble)
+        place.build(fake, folder)
+        assert len(level) == placed and len(fake.warned) == 1 and "far away" in fake.warned[0], fake.warned
+        assert "without" in trouble or all(p["id"] in fake.warned[0] for p in hurt)
+        for piece in detailed:
+            assert all(len(mesh.lods) == (1 if piece in hurt else 1 + len(piece["lods"])) for mesh in full(assets, piece))
+        assert not any(place.PARTS in path for path in assets)
+    # Without the two functions that only check, it still works.
+    fake, _, assets = pretend(layout, way, without=["get_lod_material_slot", "set_lod_material_slot"])
+    place.build(fake, folder)
+    assert not fake.warned and all(len(full(assets, p)[0].lods) == 1 + len(p["lods"]) for p in detailed)
+    # A folder that can't be deleted is mentioned.
+    fake, _, _ = pretend(layout, way, leave=True)
+    place.build(fake, folder)
+    assert len(fake.warned) == 1 and place.PARTS in fake.warned[0]
+
+
 def sample(folder):
     os.makedirs(os.path.join(folder, "pieces"))
-    for name in ("box", "post", "ground"):
+    for name in ("box", "box-lod1", "box-lod2", "post", "post-lod1", "ground"):
         open(os.path.join(folder, "pieces", name + ".glb"), "wb").close()
     half = math.sqrt(0.5)
     layout = {"format": place.FORMAT, "name": "Test yard",
-              "pieces": [{"id": "box", "file": "pieces/box.glb", "mesh": "box", "low": [-1, 0, -0.2], "high": [1, 1, 0.5], "collision": 1},
-                         {"id": "post", "file": "pieces/post.glb", "mesh": "post", "low": [-0.1, 0, -0.1], "high": [0.1, 2, 0.1], "collision": 1}],
+              "pieces": [{"id": "box", "file": "pieces/box.glb", "mesh": "box", "low": [-1, 0, -0.2], "high": [1, 1, 0.5], "collision": 1,
+                          "slots": ["wood", "iron", "red"], "glass": True,
+                          "lods": [{"file": "pieces/box-lod1.glb", "triangles": 300, "error": 0.01, "screen": 0.21}, {"file": "pieces/box-lod2.glb", "triangles": 90, "error": 0.04, "screen": 0.05}]},
+                         {"id": "post", "file": "pieces/post.glb", "mesh": "post", "low": [-0.1, 0, -0.1], "high": [0.1, 2, 0.1], "collision": 1,
+                          "lods": [{"file": "pieces/post-lod1.glb", "triangles": 60, "error": 0.02, "screen": 0.09}]}],
               "instances": [{"piece": "box", "name": "Box", "at": [1, 0, 2], "quaternion": [0, half, 0, half], "scale": 1},
                             {"piece": "box", "name": "Box 2", "at": [-3, 0.5, 2], "quaternion": [0, 0, 0, 1], "scale": 2},
                             {"piece": "post", "name": "Post", "at": [0, 0, 0], "quaternion": [0, 0, 0, 1], "scale": 1}],
@@ -186,6 +325,8 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as made:
         sample(os.path.join(made, "yard"))
         check_build(os.path.join(made, "yard"))
+        check_lods(os.path.join(made, "yard"))
     for given in sys.argv[1:]:
         check_build(os.path.abspath(given))
+        check_lods(os.path.abspath(given))
     print("place_in_unreal.py places everything where the layout says.")

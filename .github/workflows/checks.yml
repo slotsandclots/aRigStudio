@@ -57,6 +57,7 @@ jobs:
       - run: dotnet run --project Cli/aRigStudio.Cli.csproj -c Release -- run output/blender/places.txt
       - run: dotnet run --project Cli/aRigStudio.Cli.csproj -c Release -- run output/blender/motel-ice-machine.txt
       - run: python Unreal/check_place.py output/blender/motel-room output/blender/market-lane
+      - run: python Blender/blender_from_pip.py --background --python-exit-code 3 --python Blender/check_lods.py -- output/blender/motel-room output/blender/market-lane
       - name: Keep the places and sheets for review
         if: always()
         uses: actions/upload-artifact@v4

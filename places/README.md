@@ -19,7 +19,8 @@ a folder called `room-12` next to the instruction file. A recipe of your own wor
 | --- | --- |
 | `room-12.glb` | The whole place in one file, for looking at and for engines other than Unreal. |
 | `pieces/` | Each different piece once, as its own GLB. With `for unreal` they carry collision. |
-| `layout.json` | Where every copy of every piece stands. |
+| `pieces/<piece>-lod1.glb`, `-lod2`, `-lod3` | Only with `for unreal`: lighter versions of detailed pieces for far away. See below. |
+| `layout.json` | Where every copy of every piece stands, and which lighter versions it has. |
 | `room-12-sheet.png` | Pictures: an overview, a plan from above, and up to four views from inside. |
 | `place_in_unreal.py` | Only with `for unreal`: puts the pieces together in an Unreal level. See below. |
 
@@ -40,9 +41,51 @@ so players walk through walls. Use the script instead:
 
 It imports the pieces into `/Game/aRigStudio/<place>` and stands copies of them in the level, in a
 folder of the same name in the Outliner. Run it again after a rebuild: it replaces the copies it made
-before, including any you moved by hand, and touches nothing else. In a World Partition level, load the
+before, including any you moved by hand, and touches nothing else, though Unreal may forget what you
+could undo. In a World Partition level, load the
 whole area first, since copies that aren't loaded can't be found and would be left behind. **This has not been run in Unreal
 yet**; the test steps are in `Docs/ImportTests.md`.
+
+### Lighter versions for far away
+
+A lantern with 11,000 triangles is wasted on a lantern that is forty pixels high. With `for unreal`,
+each piece of 500 triangles or more also comes in one to three lighter versions (LODs). Below that,
+drawing the piece at all costs more than its triangles do, so plain walls, windows and floors get none.
+The full version is exactly the same as without them.
+
+A lighter version is built from the recipe again: round parts with fewer sides, no rounded edges where
+they can't be seen, flat lettering, and no parts narrower than half a pixel. What is still heavy is then
+thinned out. It keeps its materials in the same order and its see-through half apart, has no collision
+of its own, and is left out when it doesn't save at least 40% of the triangles of the one before it.
+
+| Piece | Full | Lighter |
+| --- | --- | --- |
+| Lantern post | 11,496 | 1,876, then 1,064 |
+| Potion stall | 35,780 | 3,576, then 1,830 |
+| Wishing well | 43,760 | 11,324, then 5,124 |
+| Luggage cart | 17,474 | 1,872 |
+
+Each one is measured against the full version. It takes over where its largest difference is one pixel
+on a 1080p screen, so nothing should visibly change. `layout.json` lists them under the piece as `lods`:
+
+| Field | Meaning |
+| --- | --- |
+| `file`, `triangles` | The file, and how many triangles it has. |
+| `error` | How far, in metres, its surface is from the full one at most. A part that was left out counts with twice its width. |
+| `screen` | How tall the piece is on the screen when this version takes over, as a share of the screen's height (0 to 1). The piece counts as a ball around its outer box. |
+
+`place_in_unreal.py` attaches them to their piece. If your Unreal can't, or one doesn't import, the
+place is still built, with the full version at every distance, and the Output Log says so.
+
+**With Nanite on**, which is how Unreal imports pieces, solid pieces ignore these versions: Nanite
+simplifies them by itself, and better. Leave it on where it runs. The lighter versions are for projects
+and platforms without Nanite, and for see-through pieces, which Nanite can't draw. In a project without
+Nanite, turn Nanite off on the pieces too, or Unreal shows a rough stand-in of its own up close.
+
+The ground gets none: it is one large piece you always stand on, so it never is far away. Builds without
+`for unreal` get none either, since nothing would attach them, and Godot and newer versions of Unity can
+make their own. To use these files in another engine, build with `for unreal` and set them up by hand
+from `layout.json`. The whole-place file always has the full versions only.
 
 ## The recipe
 
@@ -142,8 +185,9 @@ Up to four pictures from inside: `name`, `at` (where the eye is, 1.6 m up for a 
 
 ## Limits
 
-200 different pieces, 5000 copies, and 300 by 300 squares of ground. There are no roofs, stairs,
-floors above each other, or distance versions (LODs) yet.
+200 different pieces, 5000 copies, and 300 by 300 squares of ground. There are no roofs, stairs
+or floors above each other yet. A piece has at most three lighter versions for far away, and only with
+`for unreal`; the ground has none.
 
 ## Places here
 
