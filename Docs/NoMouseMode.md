@@ -479,6 +479,19 @@ Not to be confused with `prop cube`, which adds a simple shape to the scene for 
 
 `places/README.md` describes how to write a place. [places.txt](examples/places.txt) builds both examples.
 
+### Cut, join and simplify objects
+
+These need Blender, which aRigStudio starts without a window. Name objects as in the `object` instructions.
+
+| Instruction | What it does |
+| --- | --- |
+| `cut subtract Crate with Ball` | Cuts the shape of the ball out of the crate. The ball is then removed; end the line with `keep` to leave it in the scene. |
+| `cut union Crate with Ball` | Joins both into one closed object that keeps the crate's name and both objects' colours and paint. |
+| `cut intersect Crate with Ball` | Keeps only the part of the crate inside the ball. |
+| `simplify 50` | Leaves about 50 percent of the selected object's triangles. Lower keeps less, down to 2. |
+
+Objects are cut as they stand in the scene. The second object has to be closed, without holes in its surface. An open first object, such as a sheet or a piece of clothing, can be cut but not joined. Paint, mask, shape keys and joint weights are kept. If a cut fails, nothing changes and there is nothing to undo.
+
 ## Not in the no-mouse mode yet
 
 Freehand sculpting, mesh editing and fitting arbitrary meshes to a skeleton still need the editor window.
