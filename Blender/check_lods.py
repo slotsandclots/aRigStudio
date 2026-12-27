@@ -52,7 +52,7 @@ CASES = [
     ("Wall with window", [box([1.8, 2.6, 0.12], [0, 1.3, 0], cuts=[box([1.2, 1.1, 0.3], [0, 1.45, 0], None)]),
                           box([1.2, 1.1, 0.01], [0, 1.45, 0], "glass")], 0),
     ("Rounded chest", [box([1, 0.6, 0.6], [0, 0.3, 0], bevel=0.02, bevelSegments=6),
-                       {"shape": "cylinder", "axis": "x", "radius": 0.3, "length": 1, "at": [0, 0.6, 0], "material": "red", "bevel": 0.01},
+                       {"shape": "cylinder", "axis": "x", "radius": 0.29, "length": 0.98, "at": [0, 0.6, 0], "material": "red", "bevel": 0.01},
                        box([0.05, 0.05, 0.02], [0.3, 0.45, 0.31], "metal", mirror="x", bevel=0.004)], None),
     # The label lies 1 mm in front of the jar, and must not sink into it.
     ("Jar with label", [{"shape": "spin", "smooth": True, "sides": 64, "material": "wood",

@@ -107,13 +107,26 @@ def samples_of(mesh, spacing, most=3000, corners=True):
     return out
 
 
-def farthest(samples, tree, enough=math.inf):
-    """The largest distance from some points to a surface. Stops early once past enough."""
-    worst = 0.0
+def farthest(samples, own, other, spacing, enough=math.inf):
+    """The largest distance from one surface to another, from samples of the first. Stops early once past
+    enough. The worst place is seldom exactly on a sample, so it looks on around the worst few."""
+    found = []
     for point, _ in samples:
-        worst = max(worst, tree.find_nearest(point)[3])
-        if worst > enough:
-            break
+        off = other.find_nearest(point)[3]
+        if off > enough:
+            return off
+        found.append((off, point))
+    worst, chance = 0.0, random.Random(7)
+    for off, point in sorted(found, key=lambda f: -f[0])[:12]:
+        reach = spacing
+        for _ in range(40):
+            near = own.find_nearest(point + Vector([chance.uniform(-reach, reach) for _ in range(3)]))[0]
+            further = other.find_nearest(near)[3]
+            if further > off:
+                off, point = further, near
+            else:
+                reach *= 0.85
+        worst = max(worst, off)
     return worst
 
 
@@ -287,8 +300,9 @@ class Part:
     def error(self, mesh, tolerance):
         """The largest distance between a lighter shape and the full one, looking from each to the other."""
         spacing = tolerance / 2
-        there = farthest(samples_of(self.mesh, spacing), tree_of(mesh), tolerance)
-        return there if there > tolerance else max(there, farthest(samples_of(mesh, spacing), self.tree, tolerance))
+        tree = tree_of(mesh)
+        there = farthest(samples_of(self.mesh, spacing), self.tree, tree, spacing, tolerance)
+        return there if there > tolerance else max(there, farthest(samples_of(mesh, spacing), tree, self.tree, spacing, tolerance))
 
     def lighter(self, tolerance):
         """The lightest shape within a distance of the full one, and how far off it really is."""
@@ -468,7 +482,7 @@ def level(parts, tolerance, before):
             small.append(i)
     kept = joined_tree([None if i in small else mesh for i, mesh in enumerate(chosen)])[0]
     for i in small:
-        off = farthest(samples_of(parts[i].mesh, tolerance / 2), kept, tolerance)
+        off = farthest(samples_of(parts[i].mesh, tolerance / 2), parts[i].tree, kept, tolerance / 2, tolerance)
         if off <= tolerance:
             chosen[i], errors[i] = None, max(off, parts[i].width / SPECK)
     return list(zip(chosen, errors))

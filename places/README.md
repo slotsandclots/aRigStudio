@@ -62,7 +62,7 @@ of its own, and is left out when it doesn't save at least 40% of the triangles o
 | --- | --- | --- |
 | Lantern post | 11,496 | 1,876, then 1,064 |
 | Potion stall | 35,780 | 3,576, then 1,830 |
-| Wishing well | 43,760 | 11,324, then 5,124 |
+| Wishing well | 43,760 | 11,324, then 5,292 |
 | Luggage cart | 17,474 | 1,872 |
 
 Each one is measured against the full version. It takes over where its largest difference is one pixel
