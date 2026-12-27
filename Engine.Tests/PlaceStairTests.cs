@@ -47,6 +47,30 @@ public sealed class PlaceStairTests : IDisposable
 
     // ---------------------------------------------------------------- floors above each other
 
+    [Fact]
+    public void AThingCanCountItsHeightFromAnUpperFloor()
+    {
+        string On(string more) => $$"""{ "piece": "crate", "name": "C", "at": [2, 0.1, 1], {{more}} }""";
+        var plan = Plan(House, place: On("\"on\": \"Up\""));
+        Assert.Equal(2.94f, plan.Instances.Single(i => i.Name == "C").At.Y, .001f);
+        Assert.Contains("\"Attic\", but no room built", Assert.Throws<InvalidDataException>(() => Plan(House, place: On("\"on\": \"Attic\""))).Message);
+        Assert.Contains("both \"on\" and \"onGround\"", Assert.Throws<InvalidDataException>(() => Plan(House, place: On("\"on\": \"Up\", \"onGround\": true"))).Message);
+    }
+
+    [Fact]
+    public void APartCanBeOnlySeenOrOnlyFelt()
+    {
+        var plan = PlaceBuilder.Plan(PlaceRecipe.Open("""
+            { "format": "aRigStudio place 1", "name": "Ramp", "materials": { "wood": { "color": "#8A6A52" } },
+              "pieces": { "ramp": { "parts": [ { "shape": "box", "size": [1, 0.2, 1], "at": [0, 0.1, 0], "material": "wood", "collision": "none" },
+                { "shape": "hull", "points": [[0, 0, 0], [1, 0, 0], [0, 0, 3], [0, 2, 0]], "collision": "only" } ] } },
+              "place": [ { "piece": "ramp", "at": [0, 0, 0] } ] }
+            """));
+        // What is only felt does not count towards the size.
+        Assert.Equal(new V(.5f, .2f, .5f), plan.Pieces.Single().High);
+        Assert.Equal("only", (string?)plan.Pieces.Single().Recipe["parts"]![1]!["collision"]);
+    }
+
     [Theory]
     [InlineData(true, true, 2.84)]
     [InlineData(false, true, 2.72)]

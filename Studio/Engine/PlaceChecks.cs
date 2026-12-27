@@ -16,26 +16,28 @@ internal static class PlaceChecks
     // Bounds that overlap by less than this may just be touching, or a leg on a thick rug.
     const float Clash = .05f;
     // What a player in most games needs: room to pass, and steps low enough to walk up.
-    const float Passage = .8f, NarrowDoor = .75f, LowDoor = 1.9f, HighStep = .45f;
+    const float Passage = .8f, NarrowDoor = .75f, HighStep = .45f;
+    internal const float LowDoor = 1.9f;
     const double SteepPath = 40;
 
-    public static void Look(List<PlaceRooms.Room> rooms, List<PlaceStairs.Stair> stairs, List<Standing> placed, Ground? ground, List<string> warnings)
+    public static void Look(List<PlaceRooms.Room> rooms, List<PlaceStairs.Stair> stairs, List<PlaceRoofs.Roof> roofs, List<Standing> placed, Ground? ground, List<string> warnings)
     {
         var told = Rooms(rooms, warnings);
-        Doorways(rooms, stairs, placed, ground, told, warnings);
-        Stairs(rooms, stairs, placed, ground, warnings);
+        Doorways(rooms, stairs, roofs, placed, ground, told, warnings);
+        Stairs(rooms, stairs, roofs, placed, ground, warnings);
+        PlaceRoofs.Look(roofs, rooms, placed, warnings);
         Clashes(rooms, stairs, placed, warnings);
-        Footing(rooms, stairs, placed, ground, warnings);
+        Footing(rooms, stairs, roofs, placed, ground, warnings);
         if (ground?.SteepestPath() is { } steep && steep.Degrees > SteepPath)
             warnings.Add($"Ground: a path is {Math.Round(steep.Degrees)} degrees steep near [{Show(steep.X)}, {Show(steep.Z)}], and players can't walk up much more than 40. Use lower \"hills\", a larger \"hillSize\", a wider \"blend\", or another route.");
     }
 
-    static string Show(float v) => v.ToString("0.##", CultureInfo.InvariantCulture);
+    internal static string Show(float v) => v.ToString("0.##", CultureInfo.InvariantCulture);
     // "Room 2" in the middle of a sentence.
-    static string Inner(string what) => what[..1].ToLowerInvariant() + what[1..];
+    internal static string Inner(string what) => what[..1].ToLowerInvariant() + what[1..];
 
     // Adds up to `most` of one kind of hint, then only how many more there are.
-    static void Tell(List<string> warnings, List<string> found, string more, int most = 5)
+    internal static void Tell(List<string> warnings, List<string> found, string more, int most = 5)
     {
         warnings.AddRange(found.Take(most));
         if (found.Count > most) warnings.Add($"{found.Count - most} more {more} like these are not listed.");
@@ -74,7 +76,7 @@ internal static class PlaceChecks
         [.. room.Modules.Where(m => m.Gap != null).Select(m => (m, Box.Of(m, m.Gap!.Value)))];
     static Box Inside(PlaceRooms.Room r) =>
         new(r.At - new V((float)r.Width / 2, 0, (float)r.Depth / 2), r.At + new V((float)r.Width / 2, (float)r.Height, (float)r.Depth / 2));
-    static string Opening(PlaceRooms.Room room, PlaceRooms.Module m) => $"the {m.Kind} in the {m.Wall} wall of {Inner(room.What)}";
+    internal static string Opening(PlaceRooms.Room room, PlaceRooms.Module m) => $"the {m.Kind} in the {m.Wall} wall of {Inner(room.What)}";
 
     // Returns the pairs it has something to say about.
     static HashSet<(PlaceRooms.Room, PlaceRooms.Room)> Rooms(List<PlaceRooms.Room> rooms, List<string> warnings)
@@ -187,7 +189,7 @@ internal static class PlaceChecks
         let gap = m.Gap!.Value
         select (room, m, Solid.Of(gap.Low + new V(.03f, .1f, -Passage), gap.High + new V(-.03f, -.03f, Passage), m.At, new(0, m.Turn, 0), 1));
 
-    static void Doorways(List<PlaceRooms.Room> rooms, List<PlaceStairs.Stair> stairs, List<Standing> placed, Ground? ground, HashSet<(PlaceRooms.Room, PlaceRooms.Room)> told, List<string> warnings)
+    static void Doorways(List<PlaceRooms.Room> rooms, List<PlaceStairs.Stair> stairs, List<PlaceRoofs.Roof> roofs, List<Standing> placed, Ground? ground, HashSet<(PlaceRooms.Room, PlaceRooms.Room)> told, List<string> warnings)
     {
         var found = new List<string>();
         var walls = rooms.Select(Solids).ToList();
@@ -217,7 +219,7 @@ internal static class PlaceChecks
                     found.Add($"{stair.What} are in the way of {door}. Move them at least {Show(Passage)} m from the door.");
             }
             // The floor half a metre from the door on either side.
-            var levels = new[] { -1, 1 }.Select(side => Under(rooms, stairs, ground, way.Centre + way.Z * side * (float)(room.Thick / 2 + .5), true)?.Height).ToArray();
+            var levels = new[] { -1, 1 }.Select(side => Under(rooms, stairs, roofs, ground, way.Centre + way.Z * side * (float)(room.Thick / 2 + .5), true)?.Height).ToArray();
             float floor = room.At.Y;
             if (room.Level > 0 && levels.Any(l => l == null || l < floor - HighStep))
                 found.Add($"{start} opens onto {(levels.Any(l => l == null) ? "a drop with nothing below" : $"a drop of {Show(levels.Max(l => floor - l!.Value))} m")}. Put a room or stairs there, make it a window, or move it.");
@@ -229,7 +231,7 @@ internal static class PlaceChecks
 
     // What there is to stand on at a point: the highest floor, roof, step or ground that is not above it, or
     // the lowest one if they all are.
-    static (float Height, bool Ground)? Under(List<PlaceRooms.Room> rooms, List<PlaceStairs.Stair> stairs, Ground? ground, V p, bool walking = false)
+    static (float Height, bool Ground)? Under(List<PlaceRooms.Room> rooms, List<PlaceStairs.Stair> stairs, List<PlaceRoofs.Roof> roofs, Ground? ground, V p, bool walking = false)
     {
         (float Height, bool Ground)? under = null, over = null;
         void Try(float height, bool land)
@@ -244,6 +246,9 @@ internal static class PlaceChecks
             if (room.HasCeiling && !Open(room.Ceiling)) Try(room.At.Y + (float)(room.Height + room.Thick), false);
         }
         foreach (var stair in stairs) if (stair.Feet(p, walking) is { } step) Try(step, false);
+        // A roof only counts for what is on it: things under a shelter are not sunk into anything.
+        foreach (var roof in roofs)
+            if (roof.Covers(p.X, p.Z) && roof.Top(p.X, p.Z) is var top && top <= p.Y) Try(top, false);
         if (ground?.Contains(p.X, p.Z) == true) Try(ground.HeightAt(p.X, p.Z), true);
         return under ?? over;
 
@@ -252,7 +257,7 @@ internal static class PlaceChecks
 
     // ---------------------------------------------------------------- stairs
 
-    static void Stairs(List<PlaceRooms.Room> rooms, List<PlaceStairs.Stair> stairs, List<Standing> placed, Ground? ground, List<string> warnings)
+    static void Stairs(List<PlaceRooms.Room> rooms, List<PlaceStairs.Stair> stairs, List<PlaceRoofs.Roof> roofs, List<Standing> placed, Ground? ground, List<string> warnings)
     {
         var found = new List<string>();
         var walls = rooms.SelectMany(r => r.Modules.SelectMany(m => m.Solid.Select(b => (Name: $"the {m.Wall} wall of {Inner(r.What)}", Body: Solid.Of(b.Low, b.High, m.At, new(0, m.Turn, 0), 1))))).ToList();
@@ -299,7 +304,7 @@ internal static class PlaceChecks
             var last = stair.Flights[^1];
             var others = stairs.Where(s => s != stair).ToList();
             float? Floor(V p) => placed.SelectMany(t => t.Parts).Where(b => b.Y.Y > .999f && MathF.Abs(b.Centre.Y + b.Half.Y - p.Y) < .1f && MathF.Abs(V.Dot(p - b.Centre, b.X)) < b.Half.X && MathF.Abs(V.Dot(p - b.Centre, b.Z)) < b.Half.Z)
-                .Select(b => (float?)(b.Centre.Y + b.Half.Y)).FirstOrDefault() ?? Under(rooms, others, ground, p + new V(0, .2f, 0), true)?.Height;
+                .Select(b => (float?)(b.Centre.Y + b.Half.Y)).FirstOrDefault() ?? Under(rooms, others, roofs, ground, p + new V(0, .2f, 0), true)?.Height;
             float up = stair.At.Y + (float)stair.Height;
             var beyond = Floor(stair.Place(last.Spot(last.Length + .3, 0, stair.Height)));
             if (beyond is not { } end) found.Add($"{what} end in the air at a height of {Show(up)}. Lead them \"to\" a room, or put a floor there.");
@@ -315,10 +320,10 @@ internal static class PlaceChecks
 
     static List<Solid> Solids(PlaceRooms.Room room) => [.. room.Modules.SelectMany(m => m.Solid.Select(b => Solid.Of(b.Low, b.High, m.At, new(0, m.Turn, 0), 1)))];
     // How far a box reaches from its middle in one direction.
-    static float Reach(Solid s, V way) => MathF.Abs(V.Dot(s.X, way)) * s.Half.X + MathF.Abs(V.Dot(s.Y, way)) * s.Half.Y + MathF.Abs(V.Dot(s.Z, way)) * s.Half.Z;
+    internal static float Reach(Solid s, V way) => MathF.Abs(V.Dot(s.X, way)) * s.Half.X + MathF.Abs(V.Dot(s.Y, way)) * s.Half.Y + MathF.Abs(V.Dot(s.Z, way)) * s.Half.Z;
     static bool Near(Solid a, Solid b) => V.DistanceSquared(a.Centre, b.Centre) < MathF.Pow(a.Radius + b.Radius, 2);
 
-    static void Footing(List<PlaceRooms.Room> rooms, List<PlaceStairs.Stair> stairs, List<Standing> placed, Ground? ground, List<string> warnings)
+    static void Footing(List<PlaceRooms.Room> rooms, List<PlaceStairs.Stair> stairs, List<PlaceRoofs.Roof> roofs, List<Standing> placed, Ground? ground, List<string> warnings)
     {
         // Room for a piece that is let into the floor a little, such as a lamp post's base.
         const float Sunk = .3f, Above = .1f;
@@ -337,7 +342,7 @@ internal static class PlaceChecks
                 for (int k = 0; k <= 4; k++)
                 {
                     V p = feet.Centre + feet.X * feet.Half.X * .98f * (i / 2f - 1) + feet.Z * feet.Half.Z * .98f * (k / 2f - 1);
-                    if (Under(thing.OnGround ? [] : rooms, thing.OnGround ? [] : stairs, ground, p with { Y = bottom + Sunk }) is not { } under) continue;
+                    if (Under(thing.OnGround ? [] : rooms, thing.OnGround ? [] : stairs, thing.OnGround ? [] : roofs, ground, p with { Y = bottom + Sunk }) is not { } under) continue;
                     if (under.Height > high) land = under.Ground;
                     (low, high) = (MathF.Min(low, under.Height), MathF.Max(high, under.Height));
                 }
@@ -377,11 +382,11 @@ internal static class PlaceChecks
         Tell(warnings, [.. slopes, .. said.OrderBy(s => s.Key).Select(s => s.Value)], "pieces off the ground");
 
         static Solid Grown(Solid s) => s with { Half = s.Half + new V(.06f) };
-        // On a wall or hung from a ceiling.
+        // On a wall, hung from a ceiling, or on, under or through a roof.
         bool Fixed(Standing thing)
         {
             var grown = Grown(thing.Body);
-            return walls.Any(w => Near(w, grown) && w.Overlap(grown) > 0) ||
+            return walls.Any(w => Near(w, grown) && w.Overlap(grown) > 0) || roofs.Any(r => r.Meets(grown, 0)) ||
                 rooms.Any(r => MathF.Abs(r.At.Y + (float)r.Height - thing.Body.Centre.Y - Reach(thing.Body, V.UnitY)) < .1f && Inside(r).Holds(thing.Body.Centre));
         }
     }

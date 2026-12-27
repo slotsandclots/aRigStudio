@@ -133,6 +133,14 @@ public static class PlaceBuilder
         }
         int LevelAt(V p) => rooms.Where(r => r.Level > 0 && p.Y > r.At.Y - .3f && r.Inside.Holds(p.X, p.Z)).Select(r => r.Level).DefaultIfEmpty().Max();
 
+        var roofs = new List<PlaceRoofs.Roof>();
+        foreach (var item in source.Items("roofs"))
+        {
+            var roof = PlaceRoofs.Build(item, source, rooms);
+            roofs.Add(roof);
+            Add(library.Shared(roof.Id, Prop(roof.Title, roof.Parts, materials), "roof", roof.What).Id, roof.Name, roof.At, new(0, roof.Turn, 0), 1, roof.What);
+        }
+
         // Where every hand-placed copy stands, to see what it runs into.
         var solids = new List<Standing>();
         foreach (var item in source.Items("place"))
@@ -143,6 +151,12 @@ public static class PlaceBuilder
             V at = item.Point("at"), turn = item.Spec["turn"] is JsonArray ? item.Point("turn") : new(0, (float)item.Number("turn", -10000, 10000, 0), 0), step = default;
             float scale = (float)item.Number("scale", .01, 100, 1);
             bool onGround = item.Flag("onGround");
+            if (item.Word("on") is { } floor)
+            {
+                if (onGround) throw new InvalidDataException($"{item.What} has both \"on\" and \"onGround\". Use one of them.");
+                var under = rooms.Find(r => r.Name == floor) ?? throw new InvalidDataException($"{item.What} is on \"{floor}\", but no room built at these settings has that name.");
+                at.Y += under.At.Y;
+            }
             var feet = PropBounds.Feet(piece.Recipe);
             var parts = PropBounds.Parts(piece.Recipe);
             if (onGround && ground == null) throw new InvalidDataException($"{item.What} has \"onGround\", but the place has no \"ground\".");
@@ -172,7 +186,7 @@ public static class PlaceBuilder
                     [.. parts.Select(p => Solid.Of(p.Low, p.High, spot, turn, scale))], onGround));
             }
         }
-        PlaceChecks.Look(rooms, stairs, solids, ground, warnings);
+        PlaceChecks.Look(rooms, stairs, roofs, solids, ground, warnings);
 
         // Each scatter keeps clear of the rooms, of what was placed by hand and of the scatters before it.
         // It also leaves room to walk through each door and to get on the stairs. What stands upstairs is
@@ -186,7 +200,8 @@ public static class PlaceBuilder
             if (names.Length == 0) throw new InvalidDataException($"{item.What} needs \"pieces\", a list of the pieces to spread out, like [\"bush\", \"rock\"].");
             foreach (string name in names) Find(name, item.What);
             var keys = names.Distinct().ToList();
-            var taken = rooms.Where(room => room.On == null).SelectMany(room => Taken(room, item)).Concat(doorways).Concat(placed).ToList();
+            var taken = rooms.Where(room => room.On == null).SelectMany(room => Taken(room, item)).Concat(doorways).Concat(placed)
+                .Concat(roofs.Count == 0 ? [] : PlaceRoofs.Taken(roofs, item, ground, keys.Max(k => named[k].High.Y) * Largest(item))).ToList();
             var spots = PlaceScatter.Fill((JsonObject)item.Spec.DeepClone(), item.What, [.. keys.Select(k => (k, named[k].Low, named[k].High))], ground, taken,
                 keys.ToDictionary(k => k, k => PropBounds.Feet(named[k].Recipe)));
             if (PropSettings.Number(item.Spec["count"]) is { } wanted && spots.Count < wanted)
@@ -396,6 +411,10 @@ public static class PlaceBuilder
             return Solid.Of(low, high, m.At, new(0, m.Turn, 0), 1).Footprint;
         });
     }
+
+    // The largest scale a scatter may give a piece. PlaceScatter explains one it can't use.
+    static float Largest(PlaceItem scatter) =>
+        (float)(PropSettings.Number(scatter.Spec["scale"] is JsonArray { Count: > 0 } range ? range[^1] : scatter.Spec["scale"]) ?? 1);
 
     static float Highest(Ground ground, PlaceRooms.Room room)
     {

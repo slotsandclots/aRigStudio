@@ -651,6 +651,7 @@ public class PlaceTests : IDisposable
     // fits and nothing runs into anything else.
     [Theory]
     [InlineData("motel-room")]
+    [InlineData("two-storey-house")]
     [InlineData("market-lane")]
     public void ThePlacesThatShipWorkAcrossTheirSettings(string name)
     {

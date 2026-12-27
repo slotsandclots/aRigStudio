@@ -45,7 +45,7 @@ public static class PropSettings
 {
     static readonly string[] Functions = ["min", "max", "round"];
     // Fields that hold words. A sign may well say "=", so these are never read as formulas.
-    static readonly string[] Words = ["name", "shape", "text", "material", "axis", "mirror", "color", "note", "about"];
+    static readonly string[] Words = ["name", "shape", "text", "material", "axis", "mirror", "collision", "color", "note", "about"];
     // Fields that count things, where 2.5 would quietly lose its half.
     static readonly string[] Counts = ["count", "sides", "bevelSegments"];
 

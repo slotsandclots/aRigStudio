@@ -56,6 +56,7 @@ Not tried in Unreal yet. The cloud checks the script's arithmetic against a stan
 8. Turn **Nanite** off on that mesh, apply, and check that its collision is unchanged (Show > Simple Collision). In the level, set the view to **Level of Detail Coloration > Mesh LOD Coloration** and walk away from a lantern: the colour should change at about 10 and 56 metres (at a 90 degree field of view). Back in the normal view, walk the same way again: you should not see it change shape, colour or shading.
 9. Turn Nanite on again. The lantern should look the same at every distance and Unreal should pick the detail by itself.
 10. Run the script a second time and open `lantern` again. It should still have 3 LODs, not 5.
+11. **Stairs, floors and roofs:** in the two-storey house, press Play and walk in at the front door, up the stairs and across the upper floor, then down again. You should glide up without catching on a step or on the edge at the top, not bump your head, and not get through the railing. Go outside and check that the roof has no gaps where it meets the walls.
 
 ## Unity test
 

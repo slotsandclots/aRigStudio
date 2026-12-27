@@ -17,17 +17,18 @@ public static class PlaceRecipe
     // The fields each kind of item may have.
     static readonly Dictionary<string, string[]> Fields = new()
     {
-        ["place"] = ["format", "name", "about", "settings", "materials", "pieces", "rooms", "stairs", "ground", "place", "scatter", "views"],
+        ["place"] = ["format", "name", "about", "settings", "materials", "pieces", "rooms", "stairs", "roofs", "ground", "place", "scatter", "views"],
         ["material"] = ["color", "metal", "rough", "glow", "clear"],
         ["piece"] = ["recipe", "with", "parts", "when"],
         ["room"] = ["name", "on", "at", "size", "height", "wall", "module", "walls", "floor", "ceiling", "openings", "holes", "skip", "when"],
         ["opening"] = ["wall", "kind", "at", "width", "height", "sill", "glass", "when"],
         ["hole"] = ["in", "at", "size", "when"],
         ["stairs"] = ["name", "at", "turn", "width", "from", "to", "height", "steps", "tread", "landing", "material", "under", "rail", "guard", "when"],
+        ["roof"] = ["name", "over", "at", "size", "kind", "pitch", "overhang", "thick", "ridge", "low", "material", "gable", "when"],
         ["ground"] = ["size", "at", "step", "material", "hills", "hillSize", "seed", "flat", "paths", "when"],
         ["flat"] = ["at", "size", "height", "blend", "when"],
         ["path"] = ["points", "width", "material", "blend", "when"],
-        ["item"] = ["piece", "name", "at", "turn", "scale", "onGround", "repeat", "when"],
+        ["item"] = ["piece", "name", "on", "at", "turn", "scale", "onGround", "repeat", "when"],
         ["repeat"] = ["count", "step"],
         ["scatter"] = ["name", "pieces", "count", "seed", "at", "size", "spacing", "scale", "turn", "avoid", "maxSlope", "offPaths", "when"],
         ["view"] = ["name", "at", "look", "when"],
@@ -48,7 +49,7 @@ public static class PlaceRecipe
     };
     // Fields that hold words, which are never read as formulas.
     static readonly string[] Words = ["format", "name", "about", "color", "recipe", "piece", "pieces", "walls", "floor", "ceiling", "skip", "kind", "glass", "material",
-        "on", "in", "from", "to", "landing", "under", "rail", "guard"];
+        "on", "in", "from", "to", "landing", "under", "rail", "guard", "over", "ridge", "low", "gable"];
 
     public static string FindPath(string nameOrPath, string? baseDir = null)
     {
@@ -106,6 +107,7 @@ public static class PlaceRecipe
             Each(room, "holes", what, (owner, i, _) => $"{owner} hole {i + 1}", "hole");
         });
         Each(plain, "stairs", "", (_, i, item) => Named("Stairs", item, i), "stairs");
+        Each(plain, "roofs", "", (_, i, item) => Named("Roof", item, i), "roof");
         if (plain.ContainsKey("ground"))
         {
             if (!Item(plain["ground"], "ground", "Ground")) plain.Remove("ground");
@@ -170,7 +172,8 @@ public static class PlaceRecipe
             {
                 if (list[i] is not JsonObject item) throw new InvalidDataException($"{field} item {i + 1} should be a group in {{ }}.");
                 string what = label(ownerName, i, item);
-                if (!Item(item, kind, what)) continue;
+                // A roof can name a room, so say when one is only switched off.
+                if (!Item(item, kind, what)) { if (kind == "room") off.Add(what); continue; }
                 then?.Invoke(item, what);
                 keep.Add(item);
             }
