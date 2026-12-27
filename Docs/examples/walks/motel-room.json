@@ -1,0 +1,25 @@
+{
+  "format": "aRigStudio walk routes 1",
+  "about": "For places/motel-room.json with its usual settings: python3 Unreal/check_walk.py FOLDER --routes this-file. The room is stood on level ground at the underside of its floor, so the way out through the front door leads somewhere.",
+  "level": -0.12,
+  "walk": [
+    { "name": "In and out of the front door", "route": "1.2,-0.12,5 > 1.2,0,1.5 > 1.2,-0.12,5" },
+    { "name": "Into the bathroom, across it and back", "route": "1.2,0,1 > 1.4,0,-1.8 > 1.4,0,-3.6 > -1.2,0,-3.7 > 1.4,0,-3.6 > 1.4,0,-1.8" },
+    { "name": "Past the bedside tables", "route": "0.4,0,2 > -1.1,0,2 > -1.1,0,-1.9" },
+    { "name": "Between the bedside tables", "route": "-0.8,0,-0.8 > -1.6,0,-0.8" }
+  ],
+  "blocked": [
+    { "name": "Through the front wall", "route": "0.3,0,1.5 > 0.3,0,4" },
+    { "name": "Through the front window", "route": "-0.8,0,1.5 > -0.8,0,4" },
+    { "name": "Through the left wall", "route": "1,0,0 > 4,0,0" },
+    { "name": "Through the right wall", "route": "-1,0,-0.8 > -4,0,-0.8" },
+    { "name": "Through the shared wall", "route": "-1,0,-1 > -1,0,-3.7" },
+    { "name": "Through the bathroom window", "route": "-0.9,0,-3.7 > -0.9,0,-6" },
+    { "name": "Onto a bedside table", "route": "-0.8,0,0.3 > -1.76,0.6,0.3" },
+    { "name": "Through the luggage cart", "route": "0.2,0,1 > 0.2,0,-1.95" }
+  ],
+  "stand": [
+    { "name": "In the bedroom", "route": "0,0,0" },
+    { "name": "In the bathroom", "route": "0,0,-3.7" }
+  ]
+}

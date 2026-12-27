@@ -1,0 +1,19 @@
+{
+  "format": "aRigStudio walk routes 1",
+  "about": "For places/market-lane.json with its usual settings: python3 Unreal/check_walk.py FOLDER --routes this-file. A stone or a lantern that a new seed puts on a route stops the player, so change the route then.",
+  "walk": [
+    { "name": "Along the lane", "route": "-20,-0.74,1 > -10,0,0 > 10,0,0 > 20,-0.96,-1.8" },
+    { "name": "Up the hill and back down", "route": "-9,0,0 > -9,1.06,7.5 > -4,1.98,8 > -9,1.06,7.5 > -9,0,0" },
+    { "name": "Between the stalls and around the well", "route": "2.5,0,-1 > 2.5,0,-6.5 > 7.5,0,-6.5 > 7.5,0,0" }
+  ],
+  "blocked": [
+    { "name": "Up the steep side of the hill", "route": "-6,0.3,3.5 > -6,1.96,7.5" },
+    { "name": "Through the fruit stall", "route": "-5,0,-1 > -5,0,-6.5" },
+    { "name": "Through the potion stall", "route": "0,0,-1 > 0,0,-6.5" },
+    { "name": "Into the well", "route": "5.5,0,-1 > 5.5,0,-4.6" },
+    { "name": "Through a lantern", "route": "-2.25,0,1 > -2.25,0,2.6" }
+  ],
+  "stand": [
+    { "name": "On the lane", "route": "0,0,0" }
+  ]
+}

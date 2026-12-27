@@ -44,6 +44,31 @@ before, including any you moved by hand, and touches nothing else. In a World Pa
 whole area first, since copies that aren't loaded can't be found and would be left behind. **This has not been run in Unreal
 yet**; the test steps are in `Docs/ImportTests.md`.
 
+### Walking through it
+
+`Unreal/check_walk.py` walks a pretend player through a place built `for unreal`, without Unreal. It
+uses only the finished files (`layout.json` and the collision in `pieces/`), so it finds a doorway that
+collision closes, a wall that lets players through, or a step that is too high. It needs Python with numpy.
+
+```
+python3 Unreal/check_walk.py room-12 --walk "0,0,1 > 1.4,0,-3.6" --blocked "0,0,0 > 4,0,0" --stand 0,0,0
+python3 Unreal/check_walk.py room-12 --routes Docs/examples/walks/motel-room.json
+```
+
+| Setting | Meaning |
+| --- | --- |
+| `--walk "a > b > c"` | A player who starts at `a` must get to each spot in turn, at the height given. |
+| `--blocked "a > b"` | A player who starts at `a` and heads for `b` must not get there, at any height. |
+| `--stand a` | There must be something to stand on, with room for a player. |
+| `--routes FILE` | The same, kept in a file with a name for each. `Docs/examples/walks` has one for both places here. |
+| `--level -0.12` | As if the place stood on level ground at this height. A room without `ground` has nothing outside its door otherwise. |
+
+Spots are `x,y,z` in the recipe's metres, at the feet. The player is Unreal's usual one (0.34 m radius,
+1.76 m tall, steps up to 0.45 m, slopes up to 44 degrees), heads straight for each spot, and slides along
+what is in the way but doesn't look for a way around it, so give a route its corners. When something is
+wrong it says where the player got stuck or fell, and on which piece. A route checks only
+the spots it passes. The top of the script lists where it differs from Unreal's own player.
+
 ## The recipe
 
 Metres, Y up, and the front faces +Z, as in props. Every field is checked, and a misspelt one is an
