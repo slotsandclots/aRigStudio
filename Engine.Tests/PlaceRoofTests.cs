@@ -249,6 +249,72 @@ public sealed class PlaceRoofTests
 
     // ---------------------------------------------------------------- in Blender
 
+    // ---------------------------------------------------------------- beside and on top of stacked floors
+
+    const string Two = """{ "name": "A", "size": [4, 4], "walls": "plaster", "floor": "plaster", "ceiling": "plaster" }, { "name": "B", "on": "A", "size": [4, 4], "walls": "plaster", "floor": "plaster", "ceiling": "plaster" }""";
+
+    // The least and most any slab of a roof reaches along x or z, in the place.
+    static (float Low, float High) Reach(PlacePlan plan, V way)
+    {
+        var roof = plan.Instances.Single(i => plan.Pieces.Single(p => p.Id == i.Piece).Role == "roof");
+        var q = PlaceBuilder.Turned(roof.Turn);
+        var along = plan.Pieces.Single(p => p.Id == roof.Piece).Recipe["parts"]!.AsArray().SelectMany(p => p!["points"]!.AsArray())
+            .Select(p => V.Dot(roof.At + V.Transform(new((float)(double)p![0]!, (float)(double)p[1]!, (float)(double)p[2]!), q), way)).ToList();
+        return (along.Min(), along.Max());
+    }
+
+    [Fact]
+    public void ALeanToStopsAtTheWallOfAHouseWithTwoFloors()
+    {
+        var plan = Plan("""{ "kind": "shed", "over": ["L"], "low": "left", "material": "slate" }""",
+            Two + """, { "name": "L", "at": [3.12, 0, 0], "size": [2, 4], "height": 2.2, "skip": ["right"], "walls": "plaster", "floor": "plaster", "ceiling": "plaster" }""");
+        // The outside of the house's left wall.
+        Assert.True(Reach(plan, V.UnitX).Low > 2.1f - .01f, Reach(plan, V.UnitX).ToString());
+        Assert.Empty(Said(plan));
+    }
+
+    [Fact]
+    public void APorchRoofLevelWithTheUpperFloorStopsAtTheWall()
+    {
+        const string porch = """{ "kind": "flat", "at": [0, 2.72, 3.12], "size": [2.4, 2], "material": "slate" }""";
+        var plan = Plan(porch, Two);
+        Assert.Equal(2.12f, Reach(plan, V.UnitZ).Low, .001f);
+        Assert.Empty(Said(plan));
+        // Where it can't stop at the wall, the floor it runs into is mentioned.
+        Assert.Contains(Said(Plan(porch.Replace("3.12", "2.9"), Two)), w => w.Contains("Room \"B\" pokes through roof 1"));
+    }
+
+    [Fact]
+    public void ThickerWallsDownstairsDoNotWidenTheRoof()
+    {
+        var plan = Plan("""{ "kind": "gable", "over": ["A", "B"], "overhang": 0, "gable": "plaster", "material": "slate" }""", Two.Replace("\"name\": \"A\"", "\"name\": \"A\", \"wall\": 0.3"));
+        Assert.Equal((-2.12f, 2.12f), Reach(plan, V.UnitX));
+        Assert.Empty(Said(plan));
+    }
+
+    [Fact]
+    public void ATerraceInTheSamePlaceAsARoofIsMentioned() =>
+        Assert.Contains(Said(Plan(Over("flat"), Room("A", more: """ "ceiling": "plaster" """) + """, { "name": "T", "on": "A", "size": [4, 3], "floor": "plaster" }""")),
+            w => w.Contains("The floor of room \"T\" runs through roof 1"));
+
+    [Fact]
+    public void ARoofCanNameARoomTheWayOtherThingsDo()
+    {
+        const string plain = """{ "size": [4, 3], "walls": "plaster" }""";
+        Assert.Single(Plan(Over("flat", rooms: "\"Room 1\""), plain).Pieces, p => p.Role == "roof");
+        string Placed(string rooms, string name) => Assert.Throws<InvalidDataException>(() => Plan("", rooms, $$"""{ "piece": "crate", "on": "{{name}}", "at": [0, 0, 0] }""")).Message;
+        Assert.Contains("2 rooms have that name", Placed(Room("A") + "," + Room("A", "9, 0, 0"), "A"));
+        Assert.Contains("\"when\" switches off", Placed(Room("A") + "," + Room("B", "9, 0, 0", more: "\"when\": 0"), "B"));
+    }
+
+    [Fact]
+    public void AWallBesideAStackedHouseCarriesOnBetweenItsFloors()
+    {
+        string house = Two + """, { "name": "H", "at": [4.12, 0, 0], "size": [4, 4], "height": HIGH, "skip": ["right"], "walls": "plaster", "floor": "plaster" }""";
+        Assert.Empty(Said(Plan("", house.Replace("HIGH", "5.44"))));
+        Assert.Contains(Said(Plan("", house.Replace("HIGH", "7"))), w => w.Contains("leaves a gap above it"));
+    }
+
     // The collision shapes in a piece's file, as flat sides in the piece's own frame.
     static List<(V, float)[]> Collision(string file)
     {

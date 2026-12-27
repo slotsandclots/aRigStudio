@@ -74,6 +74,8 @@ internal static class PlaceRoofs
         double Past(string side) => !r.Walled || r.Skip.Contains(side) ? 0 : r.Thick;
         return (r.At.X - r.Width / 2 - Past("right"), r.At.X + r.Width / 2 + Past("left"), r.At.Z - r.Depth / 2 - Past("back"), r.At.Z + r.Depth / 2 + Past("front"));
     }
+    // The underside of its floor, or where its walls start when it has none.
+    static double Bottom(PlaceRooms.Room r) => r.At.Y - (r.HasFloor ? r.Thick : 0);
     static double Top(PlaceRooms.Room r) => r.At.Y + r.Height + (r.HasCeiling ? r.Thick : 0);
     // A room that is only a floor has nothing for a roof to rest on or run into.
     static bool Stands(PlaceRooms.Room r) => r.Walled || r.HasCeiling;
@@ -84,16 +86,13 @@ internal static class PlaceRoofs
         if (names.Length == 0) throw new InvalidDataException($"{item.What} has an empty \"over\". List the names of the rooms it covers, like [\"Bedroom\"], or give it \"at\" and \"size\" instead.");
         return [.. names.Distinct().Select(name =>
         {
-            // The way PlaceRecipe labels a room that has a name.
-            string label = $"Room \"{name}\"";
-            var found = rooms.Where(r => r.What == label).ToList();
+            var found = rooms.Where(r => r.Name == name).ToList();
             if (found.Count > 1) throw new InvalidDataException($"{item.What} is over room \"{name}\", but {found.Count} rooms are called that. Give each its own name.");
             if (found.Count == 1) return found[0];
-            if (source.SwitchedOff.Contains(label))
+            if (source.RoomsOff.Contains(name))
                 throw new InvalidDataException($"{item.What} is over room \"{name}\", which its \"when\" switches off at these settings. Use two roofs, one that lists the room and one that does not, and give each a \"when\" so only one is built.");
-            var known = rooms.Where(r => r.What == $"Room \"{r.Name}\"").Select(r => r.Name).ToList();
             throw new InvalidDataException($"{item.What} is over room \"{name}\", but the recipe has no room with that name. " +
-                (known.Count > 0 ? $"Rooms: {string.Join(", ", known)}." : "Give the room a \"name\" first."));
+                (rooms.Count > 0 ? $"Rooms: {string.Join(", ", rooms.Select(r => r.Name))}." : "It has no rooms at all; give the roof \"at\" and \"size\" instead."));
         })];
     }
 
@@ -117,10 +116,12 @@ internal static class PlaceRoofs
         if (item.Has("over"))
         {
             over = Find(item, source, rooms);
-            var boxes = over.Select(Outside).ToList();
+            // A lower floor may have thicker walls than the one on top of it, which is the one that holds the roof.
+            var holding = over.Where(r => !Beneath(r, over)).ToList();
+            var boxes = holding.Select(Outside).ToList();
             (x0, x1, z0, z1) = (boxes.Min(b => b.X0), boxes.Max(b => b.X1), boxes.Min(b => b.Z0), boxes.Max(b => b.Z1));
             bottom = over.Max(Top);
-            wall = over.Min(r => r.Thick);
+            wall = holding.Min(r => r.Thick);
         }
         else
         {
@@ -161,7 +162,8 @@ internal static class PlaceRoofs
     }
 
     // Where a taller room next door has a wall all along a side, the roof ends at that wall instead of
-    // sticking through it. Shortens those overhangs and says which sides touch such a wall.
+    // sticking through it. Shortens those overhangs and says which sides touch such a wall. Rooms on
+    // top of each other make one wall together, floors and ceilings included.
     static bool[] Trim(Roof roof, List<PlaceRooms.Room> rooms)
     {
         var against = new bool[4];
@@ -171,15 +173,22 @@ internal static class PlaceRoofs
             // The highest the slabs get along this side's edge.
             var edge = Around[i] switch { "front" => (roof.X0, roof.X1, roof.Z1, roof.Z1), "back" => (roof.X0, roof.X1, roof.Z0, roof.Z0), "left" => (roof.X1, roof.X1, roof.Z0, roof.Z1), _ => (roof.X0, roof.X0, roof.Z0, roof.Z1) };
             double high = new[] { roof.Top(edge.Item1, edge.Item3), roof.Top(edge.Item2, edge.Item4), roof.Top((edge.Item1 + edge.Item2) / 2, (edge.Item3 + edge.Item4) / 2) }.Max();
-            foreach (var room in rooms.Where(r => r.Walled && !roof.Over.Contains(r) && r.At.Y < roof.Base && Top(r) > high - Touch && !r.Skip.Contains(Around[(i + 2) % 4])))
+            var wall = new List<(double Low, double High, double Gap)>();
+            foreach (var room in rooms.Where(r => r.Walled && !roof.Over.Contains(r) && !r.Skip.Contains(Around[(i + 2) % 4])))
             {
                 var o = Outside(room);
                 double gap = Around[i] switch { "front" => o.Z0 - roof.Z1, "back" => roof.Z0 - o.Z1, "left" => o.X0 - roof.X1, _ => roof.X0 - o.X1 };
                 bool whole = across ? o.X0 < roof.X0 + .2 && o.X1 > roof.X1 - .2 : o.Z0 < roof.Z0 + .2 && o.Z1 > roof.Z1 - .2;
-                if (!whole || gap < -Touch || gap > roof.Overhang[i] + 1e-6) continue;
-                roof.Overhang[i] = Math.Max(0, gap);
-                against[i] |= gap < Touch;
+                if (whole && gap > -Touch && gap < roof.Overhang[i] + 1e-6) wall.Add((Bottom(room), Top(room), gap));
             }
+            // From the wall tops upward, one storey after another.
+            double reached = roof.Base;
+            var used = new List<double>();
+            foreach (var (low, top, gap) in wall.OrderBy(w => w.Low))
+                if (low < reached + Touch && top > reached + 1e-6) { reached = top; used.Add(gap); }
+            if (used.Count == 0 || reached < high - Touch) continue;
+            roof.Overhang[i] = Math.Max(0, used.Min());
+            against[i] = used.Max() < Touch;
         }
         return against;
     }
@@ -256,14 +265,20 @@ internal static class PlaceRoofs
         for (int i = 0; i < roofs.Count; i++)
         {
             var roof = roofs[i];
-            foreach (var room in roof.Over.Where(r => r.Walled && Top(r) < roof.Base - Touch && Bare(r, roof.Over)))
+            foreach (var room in roof.Over.Where(r => r.Walled && Top(r) < roof.Base - Touch && !Beneath(r, roof.Over) && Bare(r, roof.Over)))
                 found.Add($"{roof.What} rests on the tallest room it covers, so there is a gap of {PlaceChecks.Show((float)(roof.Base - Top(room)))} m above {PlaceChecks.Inner(room.What)}. Give its rooms the same height and all of them a ceiling or none, or give that room its own roof.");
             foreach (var room in rooms.Where(r => Stands(r) && !roof.Over.Contains(r)))
             {
                 var o = Outside(room);
-                V low = new((float)o.X0 + Touch, room.At.Y + Touch, (float)o.Z0 + Touch), high = new((float)o.X1 - Touch, (float)Top(room) - Touch, (float)o.Z1 - Touch);
+                V low = new((float)o.X0 + Touch, (float)Bottom(room) + Touch, (float)o.Z0 + Touch), high = new((float)o.X1 - Touch, (float)Top(room) - Touch, (float)o.Z1 - Touch);
                 if (roof.Meets(low, high, 0))
                     found.Add($"{room.What} pokes through {PlaceChecks.Inner(roof.What)}. Raise the roof, make its \"overhang\" or \"size\" smaller, or put the room in its \"over\" list.");
+            }
+            foreach (var room in rooms.Where(r => !Stands(r) && r.HasFloor && !roof.Over.Contains(r)))
+            {
+                var o = Outside(room);
+                if (roof.Meets(new((float)o.X0 + Touch, (float)Bottom(room) + Touch, (float)o.Z0 + Touch), new((float)o.X1 - Touch, room.At.Y - Touch, (float)o.Z1 - Touch), 0))
+                    found.Add($"The floor of {PlaceChecks.Inner(room.What)} runs through {PlaceChecks.Inner(roof.What)}. A room with a ceiling needs no roof under a floor, so leave one of the two out.");
             }
             for (int k = i + 1; k < roofs.Count; k++)
                 if (Cross(roof, roofs[k]))
@@ -283,6 +298,14 @@ internal static class PlaceRoofs
             }
         }
         PlaceChecks.Tell(warnings, found, "problems with roofs");
+    }
+
+    // Whether another covered room stands over all of a room, apart from walls that stick out further.
+    static bool Beneath(PlaceRooms.Room room, PlaceRooms.Room[] over)
+    {
+        var i = room.Inside;
+        return over.Any(r => r != room && Top(r) > Top(room) + Touch && r.At.Y > Top(room) - Touch && Outside(r) is var o &&
+            i.X0 > o.X0 - Touch && i.X1 < o.X1 + Touch && i.Z0 > o.Z0 - Touch && i.Z1 < o.Z1 + Touch);
     }
 
     // Whether any of a room has no taller covered room above it. On stacked floors only the top one meets the roof.

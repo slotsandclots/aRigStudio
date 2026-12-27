@@ -18,6 +18,8 @@ internal static class PlaceChecks
     // What a player in most games needs: room to pass, and steps low enough to walk up.
     const float Passage = .8f, NarrowDoor = .75f, HighStep = .45f;
     internal const float LowDoor = 1.9f;
+    // A railing is only five centimetres thick, so less than Clash already means it is in the way.
+    const float Rail = .02f;
     const double SteepPath = 40;
 
     public static void Look(List<PlaceRooms.Room> rooms, List<PlaceStairs.Stair> stairs, List<PlaceRoofs.Roof> roofs, List<Standing> placed, Ground? ground, List<string> warnings)
@@ -126,6 +128,9 @@ internal static class PlaceChecks
                 {
                     if (k == i || V.DistanceSquared(room.At, rooms[k].At) > MathF.Pow(Reach(room) + Reach(rooms[k]), 2)) continue;
                     fill.AddRange(walls[k].Concat(gaps[k].Select(g => g.Hole)).Where(b => b.Shared(slab) > .01f));
+                    // Between two storeys next door, their floor and ceiling carry the wall on.
+                    if (rooms[k].Walled) fill.AddRange(new[] { rooms[k].Floor, rooms[k].Ceiling }.OfType<PlaceRooms.Slab>()
+                        .Select(s => new Box(new((float)(s.At.X - s.Wide / 2), (float)s.Bottom, (float)(s.At.Z - s.Deep / 2)), new((float)(s.At.X + s.Wide / 2), (float)s.Top, (float)(s.At.Z + s.Deep / 2)))).Where(b => b.Shared(slab) > .01f));
                     if ((!rooms[k].Walled || rooms[k].Skip.Contains(Opposite(side))) && inside[k].Shared(beyond) > .01f) fill.Add(inside[k]);
                 }
                 // Between the edges of those the answer can't change, so one look at each rectangle is enough.
@@ -217,10 +222,14 @@ internal static class PlaceChecks
                 float sill = room.At.Y + gap.Low.Y + HighStep;
                 if (walk.Foot.Overlap(way) == 0 && walk.Top.Overlap(way) == 0 && stair.Blocks().Any(b => b.Centre.Y + b.Half.Y > sill && Near(b, way) && b.Overlap(way) > Clash))
                     found.Add($"{stair.What} are in the way of {door}. Move them at least {Show(Passage)} m from the door.");
+                else if (stair.Railings.Any(b => Near(b, way) && b.Overlap(way) > Rail))
+                    found.Add($"The railing of {Inner(stair.What)} is in the way of {door}. Move the stairs or the door, or leave out \"guard\".");
             }
             // The floor half a metre from the door on either side.
-            var levels = new[] { -1, 1 }.Select(side => Under(rooms, stairs, roofs, ground, way.Centre + way.Z * side * (float)(room.Thick / 2 + .5), true)?.Height).ToArray();
             float floor = room.At.Y;
+            var levels = new[] { -1, 1 }.Select(side => Under(rooms, stairs, roofs, ground, way.Centre + way.Z * side * (float)(room.Thick / 2 + .5), true))
+                // An upper floor that sticks out over the door is overhead, not a step.
+                .Select(l => l is { Ground: false } high && high.Height > floor + LowDoor ? null : l?.Height).ToArray();
             if (room.Level > 0 && levels.Any(l => l == null || l < floor - HighStep))
                 found.Add($"{start} opens onto {(levels.Any(l => l == null) ? "a drop with nothing below" : $"a drop of {Show(levels.Max(l => floor - l!.Value))} m")}. Put a room or stairs there, make it a window, or move it.");
             else if (levels is [{ } one, { } two] && MathF.Abs(one - two) > HighStep)
@@ -271,10 +280,14 @@ internal static class PlaceChecks
             // Walls and other stairs in the way of the steps, or of someone getting on or off.
             var (foot, steps, top) = stair.Way(Passage);
             var blocks = stair.Blocks();
-            string? Hit(IEnumerable<Solid> mine) => mine.SelectMany(a => walls.Concat(stairs.Where(s => s != stair).SelectMany(s => s.Blocks().Select(b => (Name: Inner(s.What), Body: b))))
-                .Where(w => Near(w.Body, a) && w.Body.Overlap(a) > Clash).Select(w => w.Name)).FirstOrDefault();
+            string? Hit(IEnumerable<Solid> mine) => mine.SelectMany(a => walls.Concat(stairs.Where(s => s != stair).SelectMany(s => s.Blocks().Select(b => (Name: Inner(s.What), Body: b))
+                    .Concat(s.Railings.Select(b => (Name: $"the railing of {Inner(s.What)}", Body: b)))))
+                .Where(w => Near(w.Body, a) && w.Body.Overlap(a) > (w.Name.StartsWith("the railing") ? Rail : Clash)).Select(w => w.Name)).FirstOrDefault();
             string? through = Hit(blocks.Concat(steps));
-            if (through != null) found.Add($"{what} run into {through}. Move them, turn them, or use a \"landing\" to make them shorter.");
+            // Solid stairs fill the stairwell under them, so ones above others only fit when they are open.
+            bool filled = stairs.Any(s => s != stair && Inner(s.What) == through && MathF.Abs(s.At.Y - stair.At.Y) > .1f && !(s.At.Y > stair.At.Y ? s : stair).Open);
+            if (through != null) found.Add($"{what} run into {through}. " + (filled ? "To stand one above the other, give the upper ones \"under\": \"open\". Otherwise move or turn them."
+                : "Move them, turn them, or use a \"landing\" to make them shorter."));
             else
             {
                 if (Hit([foot]) is { } atFoot) found.Add($"{what}: {atFoot} is right in front of the first step. Leave at least {Show(Passage)} m free there.");
@@ -299,6 +312,15 @@ internal static class PlaceChecks
                             low = (Math.Max(0, slab.Bottom - p.Y), $"the {slab.Kind} of {Inner(room.What)}");
             if (low is { } tight)
                 found.Add($"{what} leave only {Show((float)tight.Room)} m of headroom under {tight.Name}. Players need about {Show(LowDoor)}: cut an opening there with \"holes\", or move them.");
+            // Just past the last step counts too: that is where someone comes out under a slope.
+            (double Room, string Name)? under = null;
+            var last2 = stair.Flights[^1];
+            foreach (V p in stair.Walk().Append(stair.Place(last2.Spot(last2.Length + .3, 0, stair.Height))))
+                foreach (var roof in roofs)
+                    if (roof.Covers(p.X, p.Z) && roof.Top(p.X, p.Z) > p.Y + .05 && roof.Under(p.X, p.Z) - p.Y < Math.Min(under?.Room ?? 9, LowDoor))
+                        under = (Math.Max(0, roof.Under(p.X, p.Z) - p.Y), Inner(roof.What));
+            if (under is { } slope)
+                found.Add($"{what} leave only {Show((float)slope.Room)} m of headroom under {slope.Name}. Players need about {Show(LowDoor)}, and a roof can't have openings: move the stairs, or raise the roof.");
 
             // Both ends have to meet something to walk on.
             var last = stair.Flights[^1];
@@ -399,7 +421,7 @@ internal static class PlaceChecks
     {
         var walls = rooms.SelectMany(room => room.Modules.SelectMany(m => m.Solid.Select(b =>
             (Name: $"the {m.Wall} wall of {room.What[..1].ToLowerInvariant()}{room.What[1..]}", Body: Solid.Of(b.Low, b.High, m.At, new(0, m.Turn, 0), 1)))))
-            .Concat(stairs.SelectMany(s => s.Blocks().Select(b => (Name: Inner(s.What), Body: b)))).ToList();
+            .Concat(stairs.SelectMany(s => s.Blocks().Select(b => (Name: Inner(s.What), Body: b)).Concat(s.Railings.Select(b => (Name: $"the railing of {Inner(s.What)}", Body: b))))).ToList();
         int found = 0;
         var said = new HashSet<string>();
         void Report(string first, string second, float by)

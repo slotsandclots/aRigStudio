@@ -206,10 +206,11 @@ one below, up to three.
 | `steps` | How many, counting the step onto the upper floor. Worked out unless given, about 0.17 m each. |
 | `landing` | `left` or `right` for a quarter turn, `back` for a half turn, as you climb. A half turn comes back on your left. Without it they go straight up. |
 | `material`, `under` | What they are made of, and `solid` (filled to the floor) or `open` underneath. |
-| `rail`, `guard` | Materials for plain handrails on both sides, and for a plain railing round the opening upstairs. Neither is built unless given. The railing leaves out the side where you come out and any side along a wall. |
+| `rail`, `guard` | Materials for plain handrails on both sides, and for a plain railing round the opening upstairs. Neither is built unless given. The railing leaves out the side where you come out and any side along a wall. It also leaves room for other stairs that climb over the opening. |
 
 A straight stair is one `tread` long for each step but the last: 4.5 m for the usual 2.6 m room. Leave
 0.8 m free at both ends. With a landing it is about half as long plus the `width`.
+In a stairwell with one above the other, give the upper ones `"under": "open"`, or they fill the space over the lower ones.
 
 In a game, players walk on a smooth, invisible ramp through the front edges of the steps, so the view
 doesn't shake. It starts one `tread` in front of the first step. Stairs of 44 degrees or steeper are refused, because players would slide down.
@@ -239,7 +240,7 @@ doesn't shake. It starts one `tread` in front of the first step. Stairs of 44 de
 | `gable` | A material for the walls between the wall tops and the roof: the two ends of a gable roof, or the high side and both ends of a shed roof. Left out, they stay open. |
 | `name`, `when` | As on other items. |
 
-Name every room that a roof covers. If a room can be switched off with `when`, make two roofs, one with
+Name every room that a roof covers. With floors above each other, only the top one holds the roof. If a room can be switched off with `when`, make two roofs, one with
 that room and one without, and give each its own `when`.
 
 Against a taller room that runs along a whole side, a roof stops at that room's wall instead of sticking
@@ -247,7 +248,8 @@ through it. For a lean-to, let the taller room build the wall they share, `skip`
 point the shed roof's `low` side away from it.
 
 The overview and the plan leave roofs off, like ceilings; the views show them. In Unreal, roofs are solid
-and the space under them is open. Players can walk on them up to about 44 degrees and slide off steeper ones.
+and the space under them is open. They can't have openings, so stairs lead
+up to a flat roof only from outside. Players can walk on them up to about 44 degrees and slide off steeper ones.
 A scatter keeps off a roofed building, but goes under a shelter when that is at least 2 m high and the
 pieces fit below it.
 

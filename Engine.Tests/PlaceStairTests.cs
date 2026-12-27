@@ -53,8 +53,72 @@ public sealed class PlaceStairTests : IDisposable
         string On(string more) => $$"""{ "piece": "crate", "name": "C", "at": [2, 0.1, 1], {{more}} }""";
         var plan = Plan(House, place: On("\"on\": \"Up\""));
         Assert.Equal(2.94f, plan.Instances.Single(i => i.Name == "C").At.Y, .001f);
-        Assert.Contains("\"Attic\", but no room built", Assert.Throws<InvalidDataException>(() => Plan(House, place: On("\"on\": \"Attic\""))).Message);
+        Assert.Contains("\"Attic\", but no room has that name", Assert.Throws<InvalidDataException>(() => Plan(House, place: On("\"on\": \"Attic\""))).Message);
         Assert.Contains("both \"on\" and \"onGround\"", Assert.Throws<InvalidDataException>(() => Plan(House, place: On("\"on\": \"Up\", \"onGround\": true"))).Message);
+    }
+
+    static string Three(string stairs) => """
+        { "format": "aRigStudio place 1", "name": "Tower", "materials": { "m": { "color": "#8A6A52" } },
+          "rooms": [ { "name": "A", "size": [6, 8], "walls": "m", "floor": "m", "ceiling": "m" }, { "name": "B", "on": "A", "size": [6, 8], "walls": "m", "floor": "m", "ceiling": "m" },
+            { "name": "C", "on": "B", "size": [6, 8], "walls": "m", "floor": "m", "ceiling": "m" } ],
+          "stairs": [ { "from": "A", "to": "B", REST }, { "from": "B", "to": "C", REST } ] }
+        """.Replace("REST", "\"material\": \"m\", \"guard\": \"m\", " + stairs);
+
+    [Theory]
+    [InlineData("\"under\": \"open\", \"at\": [-2.4, 0, 2.8]")]
+    [InlineData("\"under\": \"open\", \"at\": [1, 0, 1], \"landing\": \"back\"")]
+    public void ARailingLeavesTheNextStairsUpFree(string stairs)
+    {
+        var plan = PlaceBuilder.Plan(PlaceRecipe.Open(Three(stairs)));
+        Assert.Empty(plan.Warnings);
+        var made = plan.Instances.Where(i => i.Piece.StartsWith("stairs")).ToList();
+        Assert.Equal(2, made.Count);
+        var barriers = plan.Pieces.Single(p => p.Id == made[0].Piece).Recipe["parts"]!.AsArray().Where(p => (string?)p!["name"] == "Barrier").ToList();
+        // Something is left of it at the sides, and nothing where the second stairs go up: their first
+        // flight runs right over the first one's.
+        Assert.NotEmpty(barriers);
+        Assert.DoesNotContain(barriers, b =>
+        {
+            V at = Read(b!["at"]!), half = Read(b["size"]!) / 2;
+            return at.X - half.X < .3f && at.X + half.X > -.3f && at.Z + half.Z > -1.2f && at.Z - half.Z < .8f;
+        });
+    }
+
+    [Fact]
+    public void SolidStairsOverOthersAreToldToBeOpen() =>
+        Assert.Contains(PlaceBuilder.Plan(PlaceRecipe.Open(Three("\"at\": [-2.4, 0, 2.8]"))).Warnings, w => w.Contains("give the upper ones \"under\": \"open\""));
+
+    [Fact]
+    public void ARailingInTheWayIsMentioned()
+    {
+        const string guard = "\"guard\": \"metal\"";
+        string table = """{ "piece": "crate", "name": "C", "on": "Up", "at": [0.55, 0, -0.5] }""";
+        Assert.Contains(Plan(House, Stairs(guard), table).Warnings, w => w.Contains("\"C\" runs") && w.Contains("the railing of stairs \"Main\""));
+        Assert.Empty(Plan(House, Stairs(""), table.Replace("0.55", "0.8")).Warnings);
+        // Between the stairs and the wall there is too little room to get through a door.
+        string house = Room("Down") + "," + Room("Up", "\"on\": \"Down\", " + Slabs + ", \"openings\": [ { \"wall\": \"left\", \"kind\": \"door\", \"at\": 0, \"width\": 1, \"height\": 2.1 } ]");
+        Assert.Contains(Plan(house, Stairs(guard, "2.5, 0, 2")).Warnings, w => w.Contains("The railing of stairs \"Main\" is in the way of the door in the left wall"));
+        Assert.DoesNotContain(Plan(house, Stairs(guard)).Warnings, w => w.Contains("railing"));
+    }
+
+    [Fact]
+    public void ARoofTooLowOverTheStairsIsMentioned()
+    {
+        const string flat = "\"roofs\": [ { \"kind\": \"flat\", \"over\": [\"Down\"], \"material\": \"wood\" } ]";
+        const string up = "{ \"from\": \"Down\", \"height\": 2.72, \"at\": [0, 0, 2], \"material\": \"wood\" }";
+        Assert.Contains(Plan(Room("Down", "\"floor\": \"wood\""), up, extra: flat).Warnings, w => w.Contains("m of headroom under roof 1") && w.Contains("can't have openings"));
+        // Outside stairs up to the edge of the same roof are fine.
+        Assert.DoesNotContain(Plan(Room("Down", "\"floor\": \"wood\""), up.Replace("\"from\": \"Down\", ", "").Replace("[0, 0, 2]", "[0, 0, 8.12]"), extra: flat).Warnings, w => w.Contains("headroom"));
+        // A slope over the place where the stairs come out.
+        const string gable = "\"roofs\": [ { \"kind\": \"gable\", \"over\": [\"Up\"], \"pitch\": 40, \"material\": \"wood\" } ]";
+        Assert.Contains(Plan(Room("Down") + "," + Upper("\"floor\": \"wood\", \"height\": 0.5"), Stairs("", "-2.9, 0, 2"), extra: gable).Warnings, w => w.Contains("headroom under roof 1"));
+    }
+
+    [Fact]
+    public void AnUpperFloorThatSticksOutOverADoorIsNotAStep()
+    {
+        string down = Room("Down", Slabs + ", \"openings\": [ { \"wall\": \"front\", \"kind\": \"door\", \"width\": 1, \"height\": 2.1 } ]");
+        Assert.Empty(Plan(down + "," + Upper().Replace("[7, 7]", "[7, 9]")).Warnings);
     }
 
     [Fact]
@@ -152,8 +216,8 @@ public sealed class PlaceStairTests : IDisposable
     // ---------------------------------------------------------------- stairs
 
     [Theory]
-    [InlineData("\"height\": 2", "has both \"to\" and \"height\"")]
-    [InlineData("\"steps\": 8", "climbs 2.84 m at 51.74 degrees, and players can't walk up 44 or more. Give it at least 11 \"steps\", or a \"tread\" of 0.37 m or deeper")]
+    [InlineData("\"height\": 2", "have both \"to\" and \"height\"")]
+    [InlineData("\"steps\": 8", "climb 2.84 m at 51.74 degrees, and players can't walk up 44 or more. Give it at least 11 \"steps\", or a \"tread\" of 0.37 m or deeper")]
     [InlineData("\"steps\": 16.5", "has to be a whole number")]
     [InlineData("\"turn\": 30", "turn them by 0, 90, 180 or 270")]
     [InlineData("\"landing\": \"up\"", "landing can be left, right, back")]
@@ -166,10 +230,10 @@ public sealed class PlaceStairTests : IDisposable
     public void StairsNeedTwoFloorsOrAHeight()
     {
         static string Of(string fields) => $$"""{ "at": [0, 0, 1.5], {{fields}} }""";
-        Assert.Contains("Stairs 1 needs a \"material\"", Refused(House, Of("\"height\": 1")));
-        Assert.Contains("needs either \"to\"", Refused(House, Of("\"from\": \"Down\", \"material\": \"wood\"")));
+        Assert.Contains("Stairs 1 need a \"material\"", Refused(House, Of("\"height\": 1")));
+        Assert.Contains("need either \"to\"", Refused(House, Of("\"from\": \"Down\", \"material\": \"wood\"")));
         Assert.Contains("only stairs with \"to\" cut one", Refused(House, Of("\"height\": 1, \"guard\": \"wood\", \"material\": \"wood\"")));
-        Assert.Contains("Stairs 1 leads to room \"Attic\", but no room has that name. Rooms: Down, Up.", Refused(House, Of("\"to\": \"Attic\", \"material\": \"wood\"")));
+        Assert.Contains("Stairs 1 lead to room \"Attic\", but no room has that name. Rooms: Down, Up.", Refused(House, Of("\"to\": \"Attic\", \"material\": \"wood\"")));
         Assert.Contains("whose floor is lower. Stairs lead up", Refused(House, Of("\"from\": \"Up\", \"to\": \"Down\", \"material\": \"wood\"")));
         Assert.Contains("\"from\" already sets the height", Refused(House, """{ "at": [0, 1, 0], "from": "Down", "to": "Up", "material": "wood" }"""));
         Assert.Contains("no floor to arrive on", Refused(Room("Down", "\"floor\": \"wood\"") + "," + Upper("\"ceiling\": \"wood\""), Stairs("")));

@@ -154,8 +154,7 @@ public static class PlaceBuilder
             if (item.Word("on") is { } floor)
             {
                 if (onGround) throw new InvalidDataException($"{item.What} has both \"on\" and \"onGround\". Use one of them.");
-                var under = rooms.Find(r => r.Name == floor) ?? throw new InvalidDataException($"{item.What} is on \"{floor}\", but no room built at these settings has that name.");
-                at.Y += under.At.Y;
+                at.Y += PlaceRooms.Find(floor, $"{item.What} stands on", rooms, source).At.Y;
             }
             var feet = PropBounds.Feet(piece.Recipe);
             var parts = PropBounds.Parts(piece.Recipe);

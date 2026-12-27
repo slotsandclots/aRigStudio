@@ -49,13 +49,15 @@ internal static class PlaceStairs
         // What was cut in the upper floor, and whether "guard" asked for a railing round it.
         public List<Area> Openings { get; } = [];
         public bool Guard { get; init; }
+        // That railing as boxes, to see what it runs into.
+        public List<Solid> Railings { get; } = [];
         // How far down from its walking line an open flight is solid.
         public double Depth => Flights[0].Rise + Thin + Under;
         public double Thin => Math.Min(Board, Flights[0].Rise / 2);
 
         public V Place(V p) => At + V.Transform(p, PlaceBuilder.Turned(new(0, Turn, 0)));
         public V Local(V p) => V.Transform(p - At, Quaternion.Inverse(PlaceBuilder.Turned(new(0, Turn, 0))));
-        Solid Stand(Area a, double y0, double y1) =>
+        public Solid Stand(Area a, double y0, double y1) =>
             Solid.Of(new((float)a.X0, (float)y0, (float)a.Z0), new((float)a.X1, (float)y1, (float)a.Z1), At, new(0, Turn, 0), 1);
         double Half => Width / 2;
 
@@ -107,6 +109,25 @@ internal static class PlaceStairs
                     foreach (double v in new[] { .1, .5, .9 }) yield return Place(new((float)(a.X0 + (a.X1 - a.X0) * u), (float)LandingAt, (float)(a.Z0 + (a.Z1 - a.Z0) * v)));
         }
 
+        // Whether something standing between two heights at a point would be in the way of a player on
+        // the stairs or in front of their first step, or run through the steps.
+        public bool Crosses(V p, double low, double high)
+        {
+            V l = Local(p);
+            bool Hits(double feet, double solid) => high > At.Y + feet - solid + .01 && low < At.Y + feet + 1.8;
+            double solid = Open ? Depth : 0;
+            if (Landing?.Holds(l.X, l.Z, -.01) == true && Hits(LandingAt, Open ? solid : LandingAt)) return true;
+            foreach (var f in Flights)
+            {
+                var (s, q) = f.Along(l.X, l.Z);
+                double start = f == Flights[0] ? -.8 : 0;
+                if (Math.Abs(q) > Half - .001 || s < start || s > f.Length + (f == Flights[^1] ? .8 : 0)) continue;
+                double feet = s < 0 ? f.Base : s > f.Length ? f.Top : f.Line(s);
+                if (Hits(feet, s < 0 || s > f.Length ? 0 : Open ? solid : feet)) return true;
+            }
+            return false;
+        }
+
         // The floor it takes up, with room to get on it.
         public IEnumerable<Footprint> Footprints() => Flights.Select((f, i) => f.Area(i == 0 ? -.8 : 0, f.Length, -Half, Half)).Concat(Landing is { } a ? [a] : Array.Empty<Area>()).Select(a => Stand(a, 0, 1).Footprint);
 
@@ -121,31 +142,29 @@ internal static class PlaceStairs
     // Reads the stairs and cuts their openings in the rooms.
     public static List<Stair> Read(PlaceSource source, List<PlaceRooms.Room> rooms)
     {
-        var made = new List<Stair>();
-        foreach (var item in source.Items("stairs"))
-        {
-            var (stair, rail, guard) = Read(item, source, rooms, made.Count + 1);
-            Open(stair);
-            Build(stair, rail, guard);
-            made.Add(stair);
-        }
-        return made;
+        var made = new List<(Stair Stair, string? Rail, string? Guard)>();
+        foreach (var item in source.Items("stairs")) made.Add(Read(item, source, rooms, made.Count + 1));
+        foreach (var one in made) Open(one.Stair);
+        // A railing makes way for the other stairs, so all of them have to be known first.
+        List<Stair> all = [.. made.Select(m => m.Stair)];
+        foreach (var (stair, rail, guard) in made) Build(stair, rail, guard, all);
+        return all;
     }
 
     static (Stair Stair, string? Rail, string? Guard) Read(PlaceItem item, PlaceSource source, List<PlaceRooms.Room> rooms, int number)
     {
         string what = item.What;
         string? Material(string key) => item.Word(key) is { } used ? source.Material(used, $"{what} {key}") : null;
-        string material = Material("material") ?? throw new InvalidDataException($"{what} needs a \"material\", one of the names under \"materials\".");
+        string material = Material("material") ?? throw new InvalidDataException($"{what} need a \"material\", one of the names under \"materials\".");
         string? rail = Material("rail"), guard = Material("guard");
-        var from = item.Word("from") is { } start ? PlaceRooms.Find(start, $"{what} starts in", rooms, source) : null;
-        var to = item.Word("to") is { } end ? PlaceRooms.Find(end, $"{what} leads to", rooms, source) : null;
+        var from = item.Word("from") is { } start ? PlaceRooms.Find(start, $"{what} start in", rooms, source) : null;
+        var to = item.Word("to") is { } end ? PlaceRooms.Find(end, $"{what} lead to", rooms, source) : null;
         V at = item.Point("at");
         float turn = (float)item.Number("turn", -10000, 10000, 0);
         double width = item.Number("width", .3, 20, 1);
-        if (to != null && item.Has("height")) throw new InvalidDataException($"{what} has both \"to\" and \"height\". The height is worked out when \"to\" names a room, so leave out one of them.");
-        if (to == null && !item.Has("height")) throw new InvalidDataException($"{what} needs either \"to\", the name of the room it leads up to, or \"height\", how far it climbs in metres.");
-        if (from is { HasFloor: false } && !Floored(from)) throw new InvalidDataException($"{what} starts in {Inner(from.What)}, which has no floor to stand on. Give that room a \"floor\".");
+        if (to != null && item.Has("height")) throw new InvalidDataException($"{what} have both \"to\" and \"height\". The height is worked out when \"to\" names a room, so leave out one of them.");
+        if (to == null && !item.Has("height")) throw new InvalidDataException($"{what} need either \"to\", the name of the room it leads up to, or \"height\", how far it climbs in metres.");
+        if (from is { HasFloor: false } && !Floored(from)) throw new InvalidDataException($"{what} start in {Inner(from.What)}, which has no floor to stand on. Give that room a \"floor\".");
         if (from != null)
         {
             if (at.Y != 0 && MathF.Abs(at.Y - from.At.Y) > .01f)
@@ -155,18 +174,18 @@ internal static class PlaceStairs
         double height;
         if (to != null)
         {
-            if (!to.HasFloor && !Floored(to)) throw new InvalidDataException($"{what} leads to {Inner(to.What)}, which has no floor to arrive on. Give that room a \"floor\".");
+            if (!to.HasFloor && !Floored(to)) throw new InvalidDataException($"{what} lead to {Inner(to.What)}, which has no floor to arrive on. Give that room a \"floor\".");
             height = PlaceRooms.Round(to.At.Y - at.Y);
             if (height < .1)
-                throw new InvalidDataException(from == null ? $"{what} starts at a height of {Plain(at.Y)}, but the floor of {Inner(to.What)} is at {Plain(to.At.Y)}. Stairs lead up, so start lower."
-                    : $"{what} leads from {Inner(from.What)} to {Inner(to.What)}, whose floor is {(height < -.1 ? "lower" : "at the same height")}. Stairs lead up: \"from\" is the lower room and \"to\" the upper one.");
+                throw new InvalidDataException(from == null ? $"{what} start at a height of {Plain(at.Y)}, but the floor of {Inner(to.What)} is at {Plain(to.At.Y)}. Stairs lead up, so start lower."
+                    : $"{what} lead from {Inner(from.What)} to {Inner(to.What)}, whose floor is {(height < -.1 ? "lower" : "at the same height")}. Stairs lead up: \"from\" is the lower room and \"to\" the upper one.");
             if (Math.Abs(turn / 90 - Math.Round(turn / 90)) > 1e-4)
-                throw new InvalidDataException($"{what} is turned {Plain(turn)} degrees. Stairs that lead \"to\" a room cut a square opening in its floor, so turn them by 0, 90, 180 or 270.");
+                throw new InvalidDataException($"{what} are turned {Plain(turn)} degrees. Stairs that lead \"to\" a room cut a square opening in its floor, so turn them by 0, 90, 180 or 270.");
         }
         else
         {
             height = item.Number("height", .1, 50);
-            if (guard != null) throw new InvalidDataException($"{what} has \"guard\", a railing round the opening upstairs, but only stairs with \"to\" cut one. Leave it out, or name the room the stairs lead to.");
+            if (guard != null) throw new InvalidDataException($"{what} have \"guard\", a railing round the opening upstairs, but only stairs with \"to\" cut one. Leave it out, or name the room the stairs lead to.");
         }
 
         string? landing = item.Has("landing") ? item.OneOf("landing", ["left", "right", "back"]) : null;
@@ -185,7 +204,7 @@ internal static class PlaceStairs
         {
             double limit = Math.Tan((Steepest - .1) * Math.PI / 180);
             int needed = (int)Math.Ceiling(height / (tread * limit));
-            throw new InvalidDataException($"{what} climbs {Plain(height)} m at {Plain(slope)} degrees, and players can't walk up {Plain(Steepest)} or more. " +
+            throw new InvalidDataException($"{what} climb {Plain(height)} m at {Plain(slope)} degrees, and players can't walk up {Plain(Steepest)} or more. " +
                 $"Give it {(needed > 200 ? "" : $"at least {needed} \"steps\", or ")}a \"tread\" of {Plain(Math.Ceiling(rise / limit * 100) / 100)} m or deeper.");
         }
 
@@ -243,7 +262,7 @@ internal static class PlaceStairs
 
     // ---------------------------------------------------------------- what it is made of
 
-    static void Build(Stair stair, string? rail, string? guard)
+    static void Build(Stair stair, string? rail, string? guard, List<Stair> all)
     {
         double half = stair.Width / 2, thin = stair.Thin, depth = stair.Depth;
         string material = stair.Material;
@@ -334,7 +353,39 @@ internal static class PlaceStairs
             }
         }
         if (guard != null)
-            foreach (var line in Edges(stair)) Bar(line, stair.Height, true, Railing, guard);
+            foreach (var line in Edges(stair).SelectMany(line => Clear(line, stair, all)))
+            {
+                Bar(line, stair.Height, true, Railing, guard);
+                stair.Railings.Add(stair.Stand(new(line.X0 - .025, line.Z0 - .025, line.X1 + .025, line.Z1 + .025), stair.Height, stair.Height + Railing));
+            }
+    }
+
+    // The parts of a railing that leave the other stairs free, such as the next ones up in a stairwell,
+    // which often climb right over the opening.
+    static IEnumerable<Area> Clear(Area line, Stair stair, List<Stair> all)
+    {
+        const double step = .01, least = .1;
+        double dx = line.X1 - line.X0, dz = line.Z1 - line.Z0, length = dx + dz, floor = stair.At.Y + stair.Height;
+        int count = Math.Max(1, (int)Math.Ceiling(length / step));
+        var others = all.Where(s => s != stair).ToList();
+        bool Free(int i)
+        {
+            double t = (i + .5) / count;
+            V p = stair.Place(new((float)(line.X0 + dx * t), 0, (float)(line.Z0 + dz * t)));
+            return !others.Any(s => s.Crosses(p, floor, floor + Railing));
+        }
+        int from = 0;
+        for (int i = 0; i <= count; i++)
+        {
+            if (i < count && Free(i)) continue;
+            if (from == 0 && i == count) yield return line;
+            else if ((i - from) * length / count >= least)
+            {
+                double a = (double)from / count, b = (double)i / count;
+                yield return new(PlaceRooms.Round(line.X0 + dx * a), PlaceRooms.Round(line.Z0 + dz * a), PlaceRooms.Round(line.X0 + dx * b), PlaceRooms.Round(line.Z0 + dz * b));
+            }
+            from = i + 1;
+        }
     }
 
     // The lines a railing upstairs follows, in the stairs' own frame: round the opening a little way in
