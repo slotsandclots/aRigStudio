@@ -60,6 +60,7 @@ jobs:
       - run: python Unreal/check_walk.py
       - run: python Unreal/check_walk.py output/blender/motel-room --routes Docs/examples/walks/motel-room.json
       - run: python Unreal/check_walk.py output/blender/market-lane --routes Docs/examples/walks/market-lane.json
+      - run: python Blender/blender_from_pip.py --background --python-exit-code 3 --python Blender/check_lods.py -- output/blender/motel-room output/blender/market-lane
       - name: Keep the places and sheets for review
         if: always()
         uses: actions/upload-artifact@v4

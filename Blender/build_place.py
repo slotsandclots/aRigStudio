@@ -12,7 +12,8 @@
 # The plan is what aRigStudio makes of a place recipe: a list of pieces, each an ordinary prop
 # recipe with plain numbers, where every copy of them stands, and the ground as a grid of heights.
 # This builds each piece once, places linked copies of it, and saves the whole place as one GLB
-# plus one GLB per piece. With --unreal the piece files also carry collision (see collision.py).
+# plus one GLB per piece. With --unreal the piece files also carry collision (see collision.py),
+# and detailed pieces get lighter versions for far away (see lods.py).
 # A problem is printed on a line that starts with ARIG-ERROR, as in build_prop.py.
 
 import argparse
@@ -149,6 +150,21 @@ def build_piece(spec, index, materials, folder, unreal):
     for obj in props:
         bpy.data.objects.remove(obj)
     return Piece(name, meshes, len(hulls), spec.get("role", ""))
+
+
+def add_lods(listed, pieces, folder):
+    """Saves the lighter versions of detailed pieces, once every full one is safely saved.
+
+    They work from the recipe and leave the scene as empty as they found it.
+    """
+    import lods
+    taken = {GROUND, *pieces}
+    for spec in listed:
+        piece = pieces[spec["id"]]
+        made = lods.add_lods(spec["recipe"], piece.meshes, piece.name, taken, lambda name: save_glb(os.path.join(folder, name + ".glb")))
+        if made:
+            piece.about["lods"] = made
+            say(f"{piece.name}: {piece.triangles} triangles, then " + ", ".join(str(one["triangles"]) for one in made))
 
 
 def build_ground(spec, materials, folder):
@@ -443,6 +459,8 @@ def main():
             raise RecipeError(f'Two pieces are called "{piece.name}".')
         pieces[piece.name] = piece
         say(f"piece {i + 1} of {len(listed)}: {piece.name}")
+    if options.unreal:
+        add_lods(listed, pieces, folder)
     ground = build_ground(plan["ground"], materials, folder) if plan.get("ground") else None
     placed = place_copies(plan, pieces)
     if not placed and not ground:
