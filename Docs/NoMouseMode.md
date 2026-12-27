@@ -239,6 +239,9 @@ For a showcase character with at least two poses, use `physics hair soft` or
 `physics hair flow` to animate the hair. It replaces existing hair rotations
 and records the character's motion at every frame. Use `undo` to return to
 your original keys. Try `recipe lyra`, `showcase-anim`, then `physics hair flow`.
+Hair follows the real arc of a fast turn or kick, lies on the moving trunk and legs whichever way the
+character faces, and returns to its designed style when the body stops. `physics bake` does the same for
+ears, tails and wings as well.
 
 Use `physics skirt` to make a skirt swing behind the body, open in a spin and slide over the legs
 instead of letting them through. It needs a character with a skirt and at least two poses, records
@@ -401,7 +404,7 @@ Lengths are in centimetres, angles in degrees and everything else is a share, mo
 - Bounce: `joints` (0 to 8, 0 is stiff), `stiffness`, `drag`, `gravity`, `held` (the part at the root that stays still, or `auto`), `together` (the group swings as one).
 - Groups made from settings: `count`, `layers`, `center`, `spread`, `hairline`, `length`, `vary`, `level`, `flow`, `part`, `parting`, `clump`, `clump-size`, `arch`, `random`, `seed`.
 
-Drawn hair swings with `physics hair flow` and in VRM files. It is pushed clear of the body and clothes in the rest pose. In other poses long hair can still go through an arm or a skirt.
+Drawn hair swings with `physics hair flow` and in VRM files. It is pushed clear of the body and clothes in the rest pose. While it swings it also stays off the moving trunk and legs. It can still go through an arm, a raised hand or a skirt.
 
 ### Paint layers
 

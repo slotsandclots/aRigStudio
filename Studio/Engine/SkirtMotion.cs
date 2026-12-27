@@ -8,12 +8,12 @@ namespace Studio;
 internal static class SkirtMotion
 {
     const float Gravity = 9.81f;
-    // The lining lies 4.5 mm inside the cloth and has to stay clear of the skin as well.
     // A turn that hardly moves the cloth, such as twisting a chain about itself, would otherwise linger.
     const float Fastest = 2.5f, Unwind = 4;
     // How far cloth may swing by itself, as a share of its length: about 35 degrees. A leg can push it further.
     // Going up counts for less than going out, or a short skirt would bare the seat in every crouch.
     const float Swing = .6f, Lift = .33f;
+    // The lining lies 4.5 mm inside the cloth and has to stay clear of the skin as well.
     const float Clearance = .008f, Reach = .045f;
 
     internal static bool HasSkirt(Rig rig) =>

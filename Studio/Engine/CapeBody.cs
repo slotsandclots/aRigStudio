@@ -11,13 +11,15 @@ internal sealed class CapeBody
     public readonly List<ushort> Bones = [];
     public readonly List<float> Weights = [];
     public readonly List<int[]> Faces = [];
+    // Where each tube's points begin.
+    public readonly List<int> Tubes = [];
 
     static readonly string[] Close = ["skin", "top", "jacket", "bodysuit", "corset", "shorts", "underwear", "sleeves", "gloves", "socks", "stockings", "tights"];
     // Things that stand or hang away from the body would hold the cape off it.
     static readonly string[] Loose = ["hair", "skirt", "acc_", "trim", "lace", "lacing", "halter", "hardware", "grommets", "strap", "shoe"];
     static bool Worn(Surface s) => Close.Any(s.Name.Contains) && !Loose.Any(s.Name.Contains);
 
-    internal static CapeBody? Measure(Rig rig)
+    internal static CapeBody? Measure(Rig rig, bool arms = true)
     {
         var parts = rig.Parts.Where(s => Worn(s) && s.Weights.Length == s.Vertices.Length * 4).ToArray();
         if (parts.Length == 0) return null;
@@ -36,16 +38,16 @@ internal sealed class CapeBody
 
         // The trunk is everything but the arms, from below the hips to the crown. It shares the
         // blended skin of the shoulders with the arm tubes, so they overlap and leave no gap there.
-        var arms = Under("leftUpperArm", "rightUpperArm");
+        var reaching = Under("leftUpperArm", "rightUpperArm");
         if (rig.Rest.TryGetValue("hips", out var hips))
         {
-            var trunk = Triangles(parts, share => share < .85f, arms);
+            var trunk = Triangles(parts, share => share < .85f, reaching);
             float top = trunk.SelectMany(t => new[] { t.A, t.B, t.C }).Select(t => t.Part.Vertices[t.Index].Y).DefaultIfEmpty(hips.Y).Max();
             body.Tube(trunk, [new(0, hips.Y - .09f, 0), new(0, top - .004f, 0)], .025f, 28);
         }
         foreach (string side in new[] { "left", "right" })
         {
-            Limb(side + "UpperArm", side + "LowerArm", side + "Hand", .035f, 14);
+            if (arms) Limb(side + "UpperArm", side + "LowerArm", side + "Hand", .035f, 14);
             Limb(side + "UpperLeg", side + "LowerLeg", side + "Foot", .06f, 14);
         }
         return body.Points.Count == 0 ? null : body;
@@ -115,6 +117,7 @@ internal sealed class CapeBody
             Weights.RemoveRange(first * 4, Weights.Count - first * 4);
             return;
         }
+        Tubes.Add(first);
         for (int r = 1; r < rings; r++)
             for (int k = 0; k < around; k++)
             {

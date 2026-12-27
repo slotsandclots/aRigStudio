@@ -12,10 +12,11 @@ public class HairMotionTests
         editor.Run("showcase-anim");
         var scene = editor.Scene;
         int end = scene.End;
-        // Two uninterrupted turns followed by a different pose make an open reference clip.
+        // Three uninterrupted turns followed by a different pose make an open reference clip. Long hair
+        // needs two of them to forget that it started at rest.
         var reference = Scene.Read(scene.Pack());
-        reference.End = 2 * end + 1;
-        foreach (var (frame, key) in scene.Keys) reference.Keys[end + frame] = new(key);
+        reference.End = 3 * end + 1;
+        foreach (var (frame, key) in scene.Keys) (reference.Keys[end + frame], reference.Keys[2 * end + frame]) = (new(key), new(key));
         reference.Keys[reference.End] = new(reference.Keys[0]) { ["r/head/y"] = 30 };
         SpringSolver.BakeHair(reference, editor.Rig, soft);
         SpringSolver.BakeHair(scene, editor.Rig, soft);
@@ -26,7 +27,7 @@ public class HairMotionTests
         Assert.Equal(0f, Gap(0, scene, end));
         Assert.True(Gap(0, reference, 0) > .05f); // The open clip still starts at rest.
         for (int i = 0; i <= 3; i++)
-            Assert.InRange(Gap(i, reference, end + i), 0f, .05f);
+            Assert.InRange(Gap(i, reference, 2 * end + i), 0f, .05f);
     }
 
     [Fact]
@@ -153,5 +154,136 @@ public class HairMotionTests
         Assert.Throws<InvalidOperationException>(() => editor.Run("physics hair soft"));
         Assert.Throws<InvalidOperationException>(() => editor.Run("physics hair unknown"));
         Assert.Equal(original, editor.Scene.Pack());
+    }
+
+    static Session Fight(string name)
+    {
+        var editor = new Session { Folder = Path.Combine(AppContext.BaseDirectory, "Fixtures") };
+        editor.Run("recipe " + name);
+        editor.Run("motion import fight-moves.bvh as Fight");
+        return editor;
+    }
+
+    static bool Swings(string track) => track.StartsWith("r/hair_") || track.StartsWith("r/twintail_");
+
+    // Hair points more than 15 mm under the skin or clothes of the trunk and legs. Points that already
+    // start inside, such as the roots and hair styled into a collar, do not count.
+    static int Buried(Rig rig, Scene scene)
+    {
+        const float cell = .03f;
+        var hair = rig.Parts.Where(p => p.Name.StartsWith("hair") && p.Weights.Length > 0).ToArray();
+        var body = rig.Parts.Where(p => p.Name.StartsWith("skin") || p.Name.Contains("suit") || p.Name.Contains("corset") || p.Name.Contains("top"))
+            .Where(p => p.Weights.Length > 0).ToArray();
+        string Main(Surface p, int v) => rig.Base[p.Bones[Enumerable.Range(v * 4, 4).MaxBy(k => p.Weights[k])]].Name;
+        bool Counts(string bone) => bone is "hips" or "spine" or "chest" or "upperChest" || bone.EndsWith("Leg");
+        var skin = body.SelectMany(p => p.Indices.Distinct().Select(v => (Part: p, V: v, Bone: Main(p, v)))).ToArray();
+        static (int, int, int) At(V p) => ((int)MathF.Floor(p.X / cell), (int)MathF.Floor(p.Y / cell), (int)MathF.Floor(p.Z / cell));
+
+        float[][] Depths()
+        {
+            var grid = new Dictionary<(int, int, int), List<(V Point, V Normal, bool Counts)>>();
+            foreach (var (part, v, bone) in skin)
+            {
+                V n = V.TransformNormal(part.Normals[v], rig.Inverse[rig.Base.FindIndex(b => b.Name == bone)] * rig.World[bone]);
+                var at = At(part.World[v]);
+                if (!grid.TryGetValue(at, out var list)) grid[at] = list = [];
+                list.Add((part.World[v], V.Normalize(n), Counts(bone)));
+            }
+            return hair.Select(h => h.World.Where((_, i) => i % 5 == 0).Select(p =>
+            {
+                var (x, y, z) = At(p);
+                float best = float.MaxValue, depth = 0;
+                for (int a = -1; a < 2; a++) for (int b = -1; b < 2; b++) for (int c = -1; c < 2; c++)
+                    if (grid.TryGetValue((x + a, y + b, z + c), out var list))
+                        foreach (var (point, normal, counts) in list)
+                            if (V.DistanceSquared(point, p) is var d && d < best) (best, depth) = (d, counts ? V.Dot(point - p, normal) : 0);
+                return depth;
+            }).ToArray()).ToArray();
+        }
+
+        rig.Update(new Scene { Model = scene.Model });
+        var rest = Depths();
+        int found = 0;
+        for (int frame = 0; frame <= scene.End; frame += 2)
+        {
+            scene.Seek(frame);
+            rig.Update(scene);
+            var now = Depths();
+            for (int h = 0; h < now.Length; h++)
+                for (int i = 0; i < now[h].Length; i++) if (rest[h][i] < -.004f && now[h][i] > .015f) found++;
+        }
+        return found;
+    }
+
+    [Theory]
+    [InlineData("celeste", 0, 0)]
+    [InlineData("celeste", 180, 0)]
+    [InlineData("vesper", 0, 6)]
+    [InlineData("vesper", 180, 6)]
+    public void HairStaysOutOfTheBodyInAFightWhicheverWayItFaces(string name, float facing, int allowed)
+    {
+        var editor = Fight(name);
+        foreach (var key in editor.Scene.Keys.Values) key["r/root/y"] = key.GetValueOrDefault("r/root/y") + facing;
+        editor.Scene.Seek(0);
+        editor.Run("physics hair flow");
+        Assert.InRange(Buried(editor.Rig, editor.Scene), 0, allowed);
+    }
+
+    [Fact]
+    public void HairMovesTheSameWhicheverWayTheCharacterFaces()
+    {
+        Dictionary<int, Dictionary<string, float>> Bake(float facing)
+        {
+            var editor = Fight("nyx");
+            foreach (var key in editor.Scene.Keys.Values) key["r/root/y"] = key.GetValueOrDefault("r/root/y") + facing;
+            editor.Scene.Seek(0);
+            editor.Run("physics hair flow");
+            return new(editor.Scene.Keys);
+        }
+        var (front, back) = (Bake(0), Bake(180));
+        // Rounding grows a little in a long swing, so only the first second is compared.
+        for (int frame = 0; frame <= 24; frame++)
+            foreach (var (track, value) in front[frame])
+                if (Swings(track)) Assert.InRange(back[frame][track], value - 1f, value + 1f);
+    }
+
+    [Theory]
+    [InlineData("celeste")]
+    [InlineData("nyx")]
+    [InlineData("vesper")] // Has a curled tail.
+    [InlineData("test-moth")] // Has wings.
+    public void StandingStillKeepsTheDesignedShape(string name)
+    {
+        var editor = new Session();
+        editor.Run("recipe " + name);
+        editor.Scene.End = 24;
+        editor.Scene.Key(0);
+        editor.Scene.Key(24);
+        editor.Rig.Update(editor.Scene);
+        var designed = editor.Rig.Parts.Select(p => p.World.ToArray()).ToArray();
+        editor.Run("physics bake");
+        editor.Scene.Seek(24);
+        editor.Rig.Update(editor.Scene);
+        for (int p = 0; p < designed.Length; p++)
+            for (int i = 0; i < designed[p].Length; i++)
+                Assert.True(V.Distance(designed[p][i], editor.Rig.Parts[p].World[i]) < .003f, $"{editor.Rig.Parts[p].Name} {i} moved");
+    }
+
+    [Fact]
+    public void LongHairComesToRest()
+    {
+        var editor = new Session();
+        editor.Run("recipe celeste");
+        var scene = editor.Scene;
+        scene.End = 120;
+        scene.Key(0);
+        scene.Values["r/head/y"] = 42;
+        scene.Key(6);
+        scene.Values["r/head/y"] = 0;
+        scene.Key(12);
+        scene.Key(120);
+        editor.Run("physics hair flow");
+        Assert.All(scene.Keys[120].Where(k => Swings(k.Key)), k => Assert.InRange(k.Value - scene.Keys[119][k.Key], -.2f, .2f));
+        Assert.All(scene.Keys[120].Where(k => Swings(k.Key)), k => Assert.InRange(k.Value - scene.Keys[0][k.Key], -2f, 2f));
     }
 }
