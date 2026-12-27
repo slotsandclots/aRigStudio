@@ -30,15 +30,15 @@ public class HairLoopTests
         var rig = new Rig("Empty");
         var loop = Swing();
         var ordinary = Swing();
-        // Two lead-in cycles, the recorded cycle, then an open continuation.
-        var continuous = Swing(78);
+        // Six lead-in cycles, the recorded cycle, then an open continuation.
+        var continuous = Swing(174);
         SpringSolver.BakeHair(continuous, rig);
         SpringSolver.BakeHair(ordinary, rig);
         SpringSolver.BakeLoopHair(loop, rig);
 
         Assert.Equal(loop.Keys[24][Hair], loop.Keys[0][Hair]);
-        Assert.Equal(continuous.Keys[72][Hair], loop.Keys[0][Hair], .0001f);
-        float next = continuous.Keys[73][Hair];
+        Assert.Equal(continuous.Keys[168][Hair], loop.Keys[0][Hair], .0001f);
+        float next = continuous.Keys[169][Hair];
         float oldError = MathF.Abs(ordinary.Keys[1][Hair] - next);
         Assert.True(oldError > .001f);
         Assert.InRange(MathF.Abs(loop.Keys[1][Hair] - next), 0f, oldError * .05f);

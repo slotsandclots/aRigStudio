@@ -8,7 +8,7 @@ namespace Studio;
 internal static class SkirtMotion
 {
     const float Gravity = 9.81f;
-    // A turn that hardly moves the cloth, such as twisting a chain about itself, would otherwise linger.
+    // A turn that hardly moves the cloth would otherwise linger.
     const float Fastest = 2.5f, Unwind = 4;
     // How far cloth may swing by itself, as a share of its length: about 35 degrees. A leg can push it further.
     // Going up counts for less than going out, or a short skirt would bare the seat in every crouch.
@@ -122,11 +122,12 @@ internal static class SkirtMotion
         readonly M[] inverse;
         readonly int hips;
         readonly int count, columns;
-        readonly V[] rest;
+        readonly V[] rest, belt;
         readonly Pull[][] pulls;
         readonly float[] authority, tension, room, braced;
         readonly Hold[][] holds;           // For each free joint, chain by chain and top down.
         readonly V[] pivots;
+        readonly V[] hang;                 // Which way each chain hangs at rest.
         readonly Quaternion[] turns;       // Each free joint's whole turn since rest, seen from the hips.
         readonly V[] skin, skinNormal;
         readonly Pull[][] skinPulls;
@@ -167,11 +168,13 @@ internal static class SkirtMotion
                     joint[b] = j;
                     pivots[j] = rig.Rest[rig.Base[b].Name];
                 }
+            hang = [.. Enumerable.Range(0, chains.Length).Select(c => V.Normalize(pivots[c * SkirtRing.Levels + 1] - pivots[c * SkirtRing.Levels]))];
             turns = Enumerable.Repeat(Quaternion.Identity, pivots.Length).ToArray();
 
             int segs = surface.Vertices.Length / (SkirtRing.Rows + 1) - 1, stride = segs > 60 ? 2 : 1;
             columns = segs / stride;
             count = columns * SkirtRing.Rows;
+            belt = [.. Enumerable.Range(0, columns).Select(c => surface.Vertices[c * stride])];
             rest = new V[count]; pulls = new Pull[count][]; authority = new float[count]; tension = new float[count]; room = new float[count]; braced = new float[count];
             var lists = pivots.Select(_ => new List<Hold>()).ToArray();
             for (int r = 1; r <= SkirtRing.Rows; r++)
@@ -308,7 +311,7 @@ internal static class SkirtMotion
         // Finds the piece of skin nearest each point of cloth.
         void Touch()
         {
-            foreach (var cell in grid.Values) cell.Clear();
+            grid.Clear();
             V low = at.Aggregate(V.Min) - new V(Reach), high = at.Aggregate(V.Max) + new V(Reach);
             for (int i = 0; i < body.Length; i++)
             {
@@ -413,7 +416,13 @@ internal static class SkirtMotion
                 Hem();
                 Touch();
                 for (int i = 0; i < count; i++)
+                {
                     if (touching[i]) at[i] += wallNormal[i] * (clearance[i] - V.Dot(at[i] - wall[i], wallNormal[i]));
+                    // A leg or the seat may push cloth up, but never fold it over the belt.
+                    V top = V.Transform(belt[i % columns], hipSpace);
+                    float highest = MathF.Min(V.Dot(home[i], down), V.Dot(top, down));
+                    at[i] += down * MathF.Max(0, highest - V.Dot(at[i], down));
+                }
                 Fit();
             }
             for (int i = 0; i < count; i++)
@@ -449,8 +458,7 @@ internal static class SkirtMotion
         // then takes the drawn skirt as the cloth. Without that, it could drift where no joint can follow.
         void Fit()
         {
-            var goal = shift; // Free to reuse here.
-            var drawn = new V[count];
+            var (goal, drawn) = (new V[count], new V[count]);
             for (int i = 0; i < count; i++) { goal[i] = V.Transform(at[i], fromHips); drawn[i] = V.Transform(held[i], fromHips) - fromHips.Translation * authority[i]; }
             var place = new V[turns.Length];
             void Hang(int chain)
@@ -486,6 +494,10 @@ internal static class SkirtMotion
                                 foreach (var h in holds[below]) Weigh(h, arm);
                         }
                         V turn = Solve(xx, yy, zz, xy, xz, yz, twist);
+                        // A strip of cloth twisted about its own length would show the lining through it. All of
+                        // it cannot go: a skirt needs a little to slide back into place.
+                        V along = V.Transform(hang[chain / SkirtRing.Levels], turns[j]);
+                        turn -= along * (V.Dot(turn, along) * .5f);
                         float angle = turn.Length();
                         if (angle < 1e-9f) continue;
                         Draw(chain, -1);

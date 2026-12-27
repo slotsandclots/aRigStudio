@@ -268,8 +268,9 @@ public static partial class SpringSolver
         if (requireLoop && !loop)
             throw new InvalidOperationException("The first and last poses must match for a loop. Match the body and face or use regular hair movement.");
 
-        // Lead into frame zero with two seconds of motion, skipping the duplicate end pose.
-        int start = loop ? -2 * Scene.Fps : 0;
+        // Lead into frame zero with six seconds of motion, skipping the duplicate end pose.
+        // Long hair takes that long to forget that it started at rest.
+        int start = loop ? -6 * Scene.Fps : 0;
         int SampleFrame(int frame) => frame < 0 ? (frame % scene.End + scene.End) % scene.End : frame;
         ApplyBasePoseAt(SampleFrame(start));
         rig.Style(sample);

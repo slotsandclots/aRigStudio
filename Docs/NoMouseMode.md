@@ -247,8 +247,11 @@ Use `physics skirt` to make a skirt swing behind the body, open in a spin and sl
 instead of letting them through. It needs a character with a skirt and at least two poses, records
 every frame, and changes nothing else in the clip. Standing still, the skirt goes back to its designed
 shape. Joints named `skirt_...` carry the movement; a part of the skirt you turned by hand keeps its
-pose. `physics bake` includes the skirt, and `physics clear` takes the movement out again. Try
-`recipe vesper`, `motion import fight-moves.bvh as Fight`, then `physics skirt`.
+pose. `physics bake` includes the skirt. `physics clear` takes the movement out again, along with any hand-set
+hair and skirt turns. Try `recipe vesper`, `motion import fight-moves.bvh as Fight`, then `physics skirt`.
+There is no button for it in the editor yet. A minute of animation takes about half a minute. Recorded skirt
+movement is part of exported animations, but a VRM avatar's skirt does not swing live. In a very deep crouch the
+lining of a short skirt can still show through in small spots.
 
 | Instruction | What it does |
 | --- | --- |

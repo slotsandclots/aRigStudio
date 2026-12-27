@@ -309,4 +309,48 @@ public class SkirtMotionTests
         var skirt = rig.Parts.Single(p => p.Name == "outfit_skirt");
         Assert.All(Enumerable.Range(0, skirt.Vertices.Length), i => Assert.InRange(skirt.Seat[i], .999f, 1.001f));
     }
+
+    [Theory]
+    [InlineData("nova")] // Very short.
+    [InlineData("test-moth")]
+    public void ACrouchDoesNotTurnTheSkirtInsideOut(string name)
+    {
+        var editor = Fight(name);
+        var outer = editor.Rig.Parts.Single(p => p.Name == "outfit_skirt");
+        var lining = editor.Rig.Parts.Single(p => p.Name == "outfit_skirt_lining");
+        int segs = outer.Vertices.Length / 11 - 1, hips = editor.Rig.Base.FindIndex(b => b.Name == "hips");
+        // Points whose lining lies on the outside, and the furthest the back of the hem comes above the waistband.
+        (int Out, float Above) Look(V[] cloth, V[] under, V[] rest, V[] restUnder, M space)
+        {
+            M.Invert(space, out var back);
+            int found = 0;
+            float above = 0;
+            for (int r = 2; r < 10; r++)
+                for (int c = 0; c < segs; c++)
+                {
+                    int i = r * (segs + 1) + c, left = r * (segs + 1) + (c + segs - 1) % segs;
+                    V Normal(V[] p) => V.Cross(p[i + 1] - p[left], p[i + segs + 1] - p[i - segs - 1]);
+                    float side = MathF.Sign(V.Dot(Normal(rest), rest[i] - restUnder[i]));
+                    if (V.Dot(Normal(cloth), cloth[i] - under[i]) * side < 0) found++;
+                    if (rest[i].Z < -.05f) above = MathF.Max(above, V.Transform(cloth[i], back).Y - rest[c].Y);
+                }
+            return (found, above);
+        }
+        (int Out, float Above) Clip()
+        {
+            var worst = (Out: 0, Above: 0f);
+            for (int frame = 26; frame <= 60; frame += 2)
+            {
+                editor.Scene.Seek(frame); editor.Rig.Update(editor.Scene);
+                var now = Look(outer.World, lining.World, outer.Vertices, lining.Vertices, editor.Rig.Inverse[hips] * editor.Rig.World["hips"]);
+                worst = (worst.Out + now.Out, MathF.Max(worst.Above, now.Above));
+            }
+            return worst;
+        }
+        var bare = Clip();
+        editor.Run("physics skirt");
+        var moved = Clip();
+        Assert.InRange(moved.Above, 0, MathF.Max(bare.Above, 0) + .012f);
+        Assert.InRange(moved.Out, 0, bare.Out * 1.7f);
+    }
 }

@@ -286,7 +286,7 @@ public static partial class SpringSolver
             if (rest.Length == 0) return;
             var skin = new M[inverse.Length];
             for (int i = 0; i < skin.Length; i++) skin[i] = inverse[i] * world[i];
-            foreach (var cell in grid.Values) cell.Clear();
+            grid.Clear();
             for (int i = 0; i < rest.Length; i++)
             {
                 V p = default, n = default;
