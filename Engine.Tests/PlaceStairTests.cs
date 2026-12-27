@@ -84,6 +84,29 @@ public sealed class PlaceStairTests : IDisposable
         });
     }
 
+    // The second stairs begin or end beside the opening of the first, 14 x 12 m rooms.
+    static PlacePlan Beside(string second, string first = "\"at\": [0, 0, 2.5]") => PlaceBuilder.Plan(PlaceRecipe.Open(Three("\"at\": [0, 0, 2.5]").Replace("[6, 8]", "[14, 12]")
+        .Replace("""{ "from": "A", "to": "B", "material": "m", "guard": "m", "at": [0, 0, 2.5] }""", $$"""{ "from": "A", "to": "B", "material": "m", "guard": "m", {{first}} }""")
+        .Replace("""{ "from": "B", "to": "C", "material": "m", "guard": "m", "at": [0, 0, 2.5] }""", $$"""{ "material": "m", "guard": "m", "under": "open", {{second}} }""")));
+
+    [Theory]
+    [InlineData("\"from\": \"B\", \"to\": \"C\", \"at\": [1.2, 0, 0], \"turn\": 270")]
+    [InlineData("\"from\": \"A\", \"to\": \"B\", \"at\": [5.3, 0, 0], \"turn\": 90")]
+    public void ARailingStaysWhereOtherStairsOnlyStartOrEndBesideIt(string second)
+    {
+        static List<string> Bars(PlacePlan plan) => [.. plan.Pieces.Single(p => p.Id == plan.Instances.First(i => i.Piece.StartsWith("stairs")).Piece).Recipe["parts"]!.AsArray()
+            .Where(p => (string?)p!["name"] == "Barrier").Select(p => p!.ToJsonString())];
+        var plan = Beside(second);
+        Assert.Equal(Bars(Beside("\"from\": \"B\", \"to\": \"C\", \"at\": [5, 0, 2.5]")), Bars(plan));
+        Assert.Contains(plan.Warnings, w => w.Contains("railing of stairs"));
+    }
+
+    [Theory]
+    [InlineData(1.6, .9)]
+    [InlineData(1, 1.6)]
+    public void StairsOfOtherWidthsAboveARailingAreNotInItsWay(double below, double above) =>
+        Assert.Empty(Beside(FormattableString.Invariant($"\"from\": \"B\", \"to\": \"C\", \"at\": [-2.4, 0, 2.8], \"width\": {above}"), FormattableString.Invariant($"\"at\": [-2.4, 0, 2.8], \"width\": {below}")).Warnings);
+
     [Fact]
     public void SolidStairsOverOthersAreToldToBeOpen() =>
         Assert.Contains(PlaceBuilder.Plan(PlaceRecipe.Open(Three("\"at\": [-2.4, 0, 2.8]"))).Warnings, w => w.Contains("give the upper ones \"under\": \"open\""));

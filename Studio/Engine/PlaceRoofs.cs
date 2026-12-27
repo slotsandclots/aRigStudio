@@ -173,19 +173,26 @@ internal static class PlaceRoofs
             // The highest the slabs get along this side's edge.
             var edge = Around[i] switch { "front" => (roof.X0, roof.X1, roof.Z1, roof.Z1), "back" => (roof.X0, roof.X1, roof.Z0, roof.Z0), "left" => (roof.X1, roof.X1, roof.Z0, roof.Z1), _ => (roof.X0, roof.X0, roof.Z0, roof.Z1) };
             double high = new[] { roof.Top(edge.Item1, edge.Item3), roof.Top(edge.Item2, edge.Item4), roof.Top((edge.Item1 + edge.Item2) / 2, (edge.Item3 + edge.Item4) / 2) }.Max();
-            var wall = new List<(double Low, double High, double Gap)>();
+            var beside = new List<(double Low, double High, double Gap, double From, double To)>();
             foreach (var room in rooms.Where(r => r.Walled && !roof.Over.Contains(r) && !r.Skip.Contains(Around[(i + 2) % 4])))
             {
                 var o = Outside(room);
                 double gap = Around[i] switch { "front" => o.Z0 - roof.Z1, "back" => roof.Z0 - o.Z1, "left" => o.X0 - roof.X1, _ => roof.X0 - o.X1 };
-                bool whole = across ? o.X0 < roof.X0 + .2 && o.X1 > roof.X1 - .2 : o.Z0 < roof.Z0 + .2 && o.Z1 > roof.Z1 - .2;
-                if (whole && gap > -Touch && gap < roof.Overhang[i] + 1e-6) wall.Add((Bottom(room), Top(room), gap));
+                if (gap > -Touch && gap < roof.Overhang[i] + 1e-6) beside.Add((Bottom(room), Top(room), gap, across ? o.X0 : o.Z0, across ? o.X1 : o.Z1));
+            }
+            // Rooms side by side on one floor can make up the wall between them.
+            var wall = new List<(double Low, double High, double Gap)>();
+            foreach (var storey in beside.GroupBy(b => Math.Round(b.Low, 2)))
+            {
+                double done = (across ? roof.X0 : roof.Z0) + .2;
+                foreach (var part in storey.OrderBy(p => p.From)) if (part.From < done + Touch) done = Math.Max(done, part.To);
+                if (done > (across ? roof.X1 : roof.Z1) - .2) foreach (var part in storey) wall.Add((part.Low, storey.Min(p => p.High), part.Gap));
             }
             // From the wall tops upward, one storey after another.
             double reached = roof.Base;
             var used = new List<double>();
             foreach (var (low, top, gap) in wall.OrderBy(w => w.Low))
-                if (low < reached + Touch && top > reached + 1e-6) { reached = top; used.Add(gap); }
+                if (low < reached + Touch && top > roof.Base + 1e-6) { reached = Math.Max(reached, top); used.Add(gap); }
             if (used.Count == 0 || reached < high - Touch) continue;
             roof.Overhang[i] = Math.Max(0, used.Min());
             against[i] = used.Max() < Touch;
@@ -300,12 +307,12 @@ internal static class PlaceRoofs
         PlaceChecks.Tell(warnings, found, "problems with roofs");
     }
 
-    // Whether another covered room stands over all of a room, apart from walls that stick out further.
+    // Whether covered rooms stand over all of a room, apart from walls that stick out further.
     static bool Beneath(PlaceRooms.Room room, PlaceRooms.Room[] over)
     {
+        var above = over.Where(r => r != room && Top(r) > Top(room) + Touch && r.At.Y > Top(room) - Touch).Select(Outside).ToList();
         var i = room.Inside;
-        return over.Any(r => r != room && Top(r) > Top(room) + Touch && r.At.Y > Top(room) - Touch && Outside(r) is var o &&
-            i.X0 > o.X0 - Touch && i.X1 < o.X1 + Touch && i.Z0 > o.Z0 - Touch && i.Z1 < o.Z1 + Touch);
+        return Spots((float)i.X0, (float)i.X1, (float)i.Z0, (float)i.Z1).All(p => above.Any(o => p.X > o.X0 - Touch && p.X < o.X1 + Touch && p.Z > o.Z0 - Touch && p.Z < o.Z1 + Touch));
     }
 
     // Whether any of a room has no taller covered room above it. On stacked floors only the top one meets the roof.

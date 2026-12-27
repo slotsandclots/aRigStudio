@@ -292,6 +292,31 @@ public sealed class PlaceRoofTests
         Assert.Empty(Said(plan));
     }
 
+    // Two rooms side by side upstairs count as one, for the size of the roof and for one that leans on them.
+    const string Split = """
+        { "name": "A", "size": [8.12, 4], "wall": 0.3, "walls": "plaster", "floor": "plaster", "ceiling": "plaster" },
+        { "name": "B1", "on": "A", "at": [-2.06, 0, 0], "size": [4, 4], "walls": "plaster", "floor": "plaster", "ceiling": "plaster" },
+        { "name": "B2", "on": "A", "at": [2.06, 0, 0], "size": [4, 4], "skip": ["right"], "walls": "plaster", "floor": "plaster", "ceiling": "plaster" }
+        """;
+
+    [Fact]
+    public void TwoRoomsUpstairsHoldTheRoofTogether()
+    {
+        var plan = Plan("""{ "kind": "gable", "over": ["A", "B1", "B2"], "overhang": 0, "gable": "plaster", "material": "slate" }""", Split);
+        Assert.Equal(-4.18f, Reach(plan, V.UnitX).Low, .001f);
+        Assert.Equal(4.18f, Reach(plan, V.UnitX).High, .001f);
+        Assert.Empty(Said(plan));
+    }
+
+    [Fact]
+    public void ALeanToStopsAtTwoRoomsUpstairs()
+    {
+        var plan = Plan("""{ "kind": "shed", "over": ["L"], "low": "front", "material": "slate" }""",
+            Split.Replace("\"wall\": 0.3, ", "") + """, { "name": "L", "at": [0, 0, 3.12], "size": [8.12, 2], "height": 2.2, "skip": ["back"], "walls": "plaster", "ceiling": "plaster" }""");
+        Assert.Equal(2.12f, Reach(plan, V.UnitZ).Low, .001f);
+        Assert.Empty(Said(plan));
+    }
+
     [Fact]
     public void ATerraceInTheSamePlaceAsARoofIsMentioned() =>
         Assert.Contains(Said(Plan(Over("flat"), Room("A", more: """ "ceiling": "plaster" """) + """, { "name": "T", "on": "A", "size": [4, 3], "floor": "plaster" }""")),

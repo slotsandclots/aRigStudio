@@ -281,8 +281,9 @@ internal static class PlaceChecks
             var (foot, steps, top) = stair.Way(Passage);
             var blocks = stair.Blocks();
             string? Hit(IEnumerable<Solid> mine) => mine.SelectMany(a => walls.Concat(stairs.Where(s => s != stair).SelectMany(s => s.Blocks().Select(b => (Name: Inner(s.What), Body: b))
-                    .Concat(s.Railings.Select(b => (Name: $"the railing of {Inner(s.What)}", Body: b)))))
+                    .Concat((blocks.Contains(a) ? [] : s.Railings).Select(b => (Name: $"the railing of {Inner(s.What)}", Body: b)))))
                 .Where(w => Near(w.Body, a) && w.Body.Overlap(a) > (w.Name.StartsWith("the railing") ? Rail : Clash)).Select(w => w.Name)).FirstOrDefault();
+            // A railing makes room for other stairs (PlaceStairs.Clear), so it only matters where someone walks.
             string? through = Hit(blocks.Concat(steps));
             // Solid stairs fill the stairwell under them, so ones above others only fit when they are open.
             bool filled = stairs.Any(s => s != stair && Inner(s.What) == through && MathF.Abs(s.At.Y - stair.At.Y) > .1f && !(s.At.Y > stair.At.Y ? s : stair).Open);

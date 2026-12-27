@@ -110,7 +110,8 @@ internal static class PlaceStairs
         }
 
         // Whether something standing between two heights at a point would be in the way of a player on
-        // the stairs or in front of their first step, or run through the steps.
+        // the stairs, or run through the steps. The floor at either end doesn't count: a railing there
+        // may be all that keeps a player out of the opening behind it.
         public bool Crosses(V p, double low, double high)
         {
             V l = Local(p);
@@ -120,10 +121,9 @@ internal static class PlaceStairs
             foreach (var f in Flights)
             {
                 var (s, q) = f.Along(l.X, l.Z);
-                double start = f == Flights[0] ? -.8 : 0;
-                if (Math.Abs(q) > Half - .001 || s < start || s > f.Length + (f == Flights[^1] ? .8 : 0)) continue;
-                double feet = s < 0 ? f.Base : s > f.Length ? f.Top : f.Line(s);
-                if (Hits(feet, s < 0 || s > f.Length ? 0 : Open ? solid : feet)) return true;
+                if (Math.Abs(q) > Half - .001 || s < 0 || s > f.Length) continue;
+                double feet = f.Line(s);
+                if (Hits(feet, Open ? solid : feet)) return true;
             }
             return false;
         }
@@ -356,7 +356,9 @@ internal static class PlaceStairs
             foreach (var line in Edges(stair).SelectMany(line => Clear(line, stair, all)))
             {
                 Bar(line, stair.Height, true, Railing, guard);
-                stair.Railings.Add(stair.Stand(new(line.X0 - .025, line.Z0 - .025, line.X1 + .025, line.Z1 + .025), stair.Height, stair.Height + Railing));
+                // As thick as the bar, but no longer, since it may end right beside another stair.
+                var (x, z) = line.X1 - line.X0 > line.Z1 - line.Z0 ? (0, .025) : (.025, 0.0);
+                stair.Railings.Add(stair.Stand(new(line.X0 - x, line.Z0 - z, line.X1 + x, line.Z1 + z), stair.Height, stair.Height + Railing));
             }
     }
 
