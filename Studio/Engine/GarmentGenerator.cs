@@ -873,7 +873,7 @@ public static class GarmentGenerator
         const int teeth = 10, segmentsPerTooth = 8;
         bool jagged = spec.Jagged > 0.005f;
         int segs = jagged ? teeth * segmentsPerTooth : 48;
-        int rings = 10;
+        int rings = SkirtRing.Rows;
 
         int hipsB = m.BoneIdx("hips");
         int lShinB = m.BoneIdx("leftLowerLeg"), rShinB = m.BoneIdx("rightLowerLeg");
@@ -912,6 +912,7 @@ public static class GarmentGenerator
             .Where(p => MathF.Abs(p.X - hipJoint.X) < 0.05f && MathF.Abs(p.Y - hipJoint.Y + 0.16f) < 0.04f)
             .Select(p => p.Z - hipJoint.Z).DefaultIfEmpty(m.ThighRadius).Max() + 0.015f;
 
+        SkirtRing? ring = null;
         void AddSkirtShell(MeshBuilder mb, float radOffset, bool flipWinding)
         {
             int baseV = mb.Vertices.Count;
@@ -986,6 +987,9 @@ public static class GarmentGenerator
                     }
                 }
             }
+            // The outer cloth places the joints, and the lining follows the same ones so the two never part.
+            ring ??= SkirtRing.Add(rig, hipsB, mb, rings, segs, spec.LapCover);
+            ring.TakeHipsShare(mb, baseV);
 
             int stride = segs + 1;
             for (int r = 0; r < rings; r++)

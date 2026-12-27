@@ -112,7 +112,7 @@ public sealed partial class Session
         if (cmd == "physics")
         {
             if (w.Length < 2)
-                throw Problem("Try physics settle [steps], physics hair [soft|flow], physics hair-loop [soft|flow], physics cape, physics bake [warmup] or physics clear.");
+                throw Problem("Try physics settle [steps], physics hair [soft|flow], physics hair-loop [soft|flow], physics skirt, physics cape, physics bake [warmup] or physics clear.");
             NeedCharacter("physics");
             string sub = w[1].ToLowerInvariant();
             switch (sub)
@@ -122,6 +122,12 @@ public sealed partial class Session
                     CapeMotion.Add(Scene, Rig, Remember);
                     Rig.Update(Scene);
                     Say("Added a shoulder cape with recorded cloth motion.");
+                    handled = true;
+                    return;
+                case "skirt":
+                    if (w.Length != 2) throw Problem("Use physics skirt with no extra arguments.");
+                    SkirtMotion.Bake(Scene, Rig, Remember);
+                    Say("Added skirt movement across the clip.");
                     handled = true;
                     return;
                 case "hair-loop":
@@ -162,6 +168,7 @@ public sealed partial class Session
                     int warmup = w.Length == 3 ? Math.Clamp((int)Number(w[2]), 0, 120) : 12;
                     Remember();
                     SpringSolver.BakeToScene(Scene, Rig, warmup);
+                    if (SkirtMotion.CanBake(Scene, Rig)) SkirtMotion.Bake(Scene, Rig);
                     Say($"Baked spring physics across frames 0 to {Scene.End} (warmup {warmup}).");
                     handled = true;
                     return;
@@ -171,13 +178,14 @@ public sealed partial class Session
                     if (w.Length != 2) throw Problem("Write it like this: physics clear");
                     Remember();
                     SpringSolver.Clear(Scene, Rig);
+                    SkirtMotion.Clear(Scene, Rig);
                     Posed();
                     Say("Cleared spring physics rotations.");
                     handled = true;
                     return;
                 }
                 default:
-                    throw Problem($"Unknown physics action \"{w[1]}\". Try physics settle [steps], physics hair [soft|flow], physics bake [warmup] or physics clear.");
+                    throw Problem($"Unknown physics action \"{w[1]}\". Try physics settle [steps], physics hair [soft|flow], physics skirt, physics bake [warmup] or physics clear.");
             }
         }
 
