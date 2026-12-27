@@ -335,6 +335,28 @@ Names can contain spaces. If two objects share a name, use the number from `obje
 
 `hide`, `show`, `lock` and `unlock` work on a whole group too, as in `object hide group Furniture`. Attach an object before you animate it, because one that already moves by itself cannot be attached or detached. A locked object still follows whatever it is attached to.
 
+### Mesh tools
+
+These work on the object chosen with `object select`, or the last one. Points and faces are
+counted from 0. Everything an object carries (paint, sculpt mask, shape keys, joint weights, a
+figure's painted face) stays with it.
+
+| Instruction | What it does |
+| --- | --- |
+| `prop cube` | Adds a cube, sphere, cylinder, cone or plane |
+| `extrude-faces 0.1 0 4 5` | Pulls faces 4 and 5 out by 0.1 m. The second number insets them |
+| `loopcut 4 0 0.5` | Cuts a new loop across face 4 |
+| `mirror-x`, `solidify 0.008`, `remesh 0.02` | Copies +X to -X, gives a sheet a thickness, rebuilds the surface evenly |
+| `edge bevel 0.02 3 sharp` | Rounds every sharp edge by 2 cm in 3 steps. Name edges instead of `sharp`, such as `0-1 1-2` |
+| `edge bridge 0-1 8-9 ...` | Joins two rims. `edge bridge-faces 0 1` connects two separate groups of faces |
+| `edge fill 0-1`, `edge fill all` | Closes the hole on that edge, or every hole |
+| `edge dissolve 0-1`, `edge loop 0-1` | Merges the faces on both sides, or lists the loop an edge is on |
+| `faces move 0 0.1 0 soft 0.2 on 4 5` | Moves faces, pulling the surface within 0.2 m along. Also `faces turn y 30 on 4` and `faces scale 1.5 on all` |
+| `faces delete on 4`, `faces separate Lid on 4 5` | Removes faces, or makes them an object of their own |
+| `mesh check`, `mesh clean` | Reports or repairs doubled points, broken faces and faces that are inside out |
+| `mesh join Lid into Box` | Makes two objects one without changing their surfaces |
+| `mesh repeat 3 0.5 0 0`, `mesh repeat 5 turn y 60` | Copies in a row or around a centre |
+
 ### Undo
 
 `undo` takes back the last change. `undo 3` takes back the last three. Every instruction above counts as one change. Saving and making pictures do not.
@@ -479,6 +501,19 @@ Not to be confused with `prop cube`, which adds a simple shape to the scene for 
 
 `places/README.md` describes how to write a place. [places.txt](examples/places.txt) builds both examples.
 
+### Cut, join and simplify objects
+
+These need Blender, which aRigStudio starts without a window. Name objects as in the `object` instructions.
+
+| Instruction | What it does |
+| --- | --- |
+| `cut subtract Crate with Ball` | Cuts the shape of the ball out of the crate. The ball is then removed; end the line with `keep` to leave it in the scene. |
+| `cut union Crate with Ball` | Joins both into one closed object that keeps the crate's name and both objects' colours and paint. The second object's shape keys, joint weights and mask are left out. |
+| `cut intersect Crate with Ball` | Keeps only the part of the crate inside the ball. |
+| `simplify 50` | Leaves about 50 percent of the selected object's triangles. Lower keeps less, down to 2. |
+
+Objects are cut as they stand in the scene. The second object has to be closed, without holes in its surface. An open first object, such as a sheet or a piece of clothing, can be cut but not fused. Paint, mask, shape keys and joint weights are kept. If a cut fails, nothing changes and there is nothing to undo.
+
 ## Not in the no-mouse mode yet
 
-Freehand sculpting, mesh editing and fitting arbitrary meshes to a skeleton still need the editor window.
+Freehand sculpting and fitting arbitrary meshes to a skeleton still need the editor window.

@@ -26,6 +26,7 @@ If none is found, the `build-prop` instruction says so in plain words and nothin
 | `check_collision.py` | Checks those shapes on test props. Run it after changing `collision.py`. |
 | `blender_from_pip.py` | Stands in for the Blender program on a Linux or Mac machine that has only Blender's Python module. |
 | `drape_cape.py` | Simulates a cape pinned across the upper back using Blender Cloth. |
+| `edit_mesh.py` | Cuts, joins or overlaps two objects, or makes one simpler. |
 
 Recipes with settings (`"aRigStudio prop 2"`, see `props/README.md`) reach the script with their
 formulas already worked out, so it only ever reads plain numbers. Build those through aRigStudio.
@@ -65,6 +66,32 @@ The output's `frames` array has one entry per input sample, excluding warmup. Ea
 `rows × cols` points in `[x,y,z]` order relative to that sample's back position and rotation.
 Rows run from the pinned seam to the hem. Each row starts on the negative X side and runs
 towards positive X. The top row stays identical across samples.
+
+## Cutting and simplifying
+
+Run the script with two file paths after `--`, as for the cape.
+
+```powershell
+& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --background --factory-startup --python-exit-code 3 --python Blender\edit_mesh.py -- input.json output.json
+```
+
+```json
+{"operation":"subtract","closed":true,
+ "target":{"points":[0,0,0, 1,0,0, 0,1,0, 0,0,1],"faces":[[0,2,1],[0,1,3],[1,2,3],[2,0,3]]},
+ "tool":{"points":[0.1,0.1,-1, 1,0.1,-1, 0.1,1,-1, 0.1,0.1,2],"faces":[[0,2,1],[0,1,3],[1,2,3],[2,0,3]]}}
+```
+
+`operation` is `subtract`, `union`, `intersect` or `simplify`. `points` is one flat list of x, y and z.
+Both shapes share one space, whose units and directions do not matter, and faces run anticlockwise
+seen from outside. `closed` says that the target has no open edges, so the result must have none
+either: if Blender's exact solver leaves a gap, the script tries it again with its self check and
+then the Manifold solver (Blender 4.5 or newer). `simplify` takes no tool, but a `share` of the
+triangles to keep, above 0 and at most 1.
+
+The output has the new `points` and `faces`, and `from` with one number per face: the old face it was
+part of, counting the target's faces first and then the tool's. aRigStudio uses it to put back paint,
+joint weights, shape keys and the mask. A simplified face covers several old ones, so there `from`
+only names one of them and aRigStudio goes by distance instead.
 
 ## Licence
 

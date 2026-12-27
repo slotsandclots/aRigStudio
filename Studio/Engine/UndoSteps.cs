@@ -5,7 +5,7 @@ namespace Studio;
 // more than "most" of them or their text passes "room" characters.
 public sealed class UndoSteps(int most, long room)
 {
-    static readonly string[] Shared = ["\"Png\":\"", "\"Unwrap\":\""];
+    static readonly string[] Shared = ["\"Png\":\"", "\"PaintPng\":\"", "\"Unwrap\":\""];
     const int Small = 2000;
     sealed class Part { public required string Text; public int Uses; }
     // A length and a few letters tell pictures apart well enough; equal ones are still compared in full.

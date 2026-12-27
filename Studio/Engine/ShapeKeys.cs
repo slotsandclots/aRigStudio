@@ -119,6 +119,4 @@ public partial class Prop
             if (!valid) ClearPaintTexture();
         }
     }
-
-    internal void SyncShapeKeysAfterTopologyChange() => SanitizeAfterTopologyChange();
 }
