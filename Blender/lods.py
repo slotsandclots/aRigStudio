@@ -20,6 +20,7 @@ import bmesh
 import bpy
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
+from mathutils.interpolate import poly_3d_calc
 
 # Blender doesn't look for modules next to the script it runs. No __pycache__ either: this folder
 # may be inside Program Files.
@@ -230,19 +231,16 @@ def mesh_of(obj):
     return mesh
 
 
-def shade(mesh, angle):
-    """Smooth across gentler edges than this. Fewer sides meet at a sharper angle but should look as round."""
-    if not mesh.has_custom_normals:
-        mesh.shade_smooth()
-        mesh.set_sharp_from_angle(angle=math.radians(angle))
+def plain(mesh):
+    """Forgets which way the corners face for the light. That belongs to corners about to change."""
+    if mesh.has_custom_normals:
+        mesh.attributes.remove(mesh.attributes["custom_normal"])
 
 
 def thinned(mesh, ratio):
     """A copy with this share of the triangles, taking out the points that matter least, or None."""
     work = mesh.copy()
-    if work.has_custom_normals:
-        # They belong to corners that are about to go.
-        work.attributes.remove(work.attributes["custom_normal"])
+    plain(work)
     obj = bpy.data.objects.new("thin", work)
     bpy.context.scene.collection.objects.link(obj)
     modifier = obj.modifiers.new("thin", "DECIMATE")
@@ -253,7 +251,6 @@ def thinned(mesh, ratio):
     if not work.polygons or triangles_of(work) >= triangles_of(mesh) or opened(work) > opened(mesh) or inside_out(work, mesh):
         bpy.data.meshes.remove(work)
         return None
-    shade(work, 60)
     return work
 
 
@@ -285,7 +282,7 @@ class Part:
         self.mesh = mesh_of(prop.build_part(spec, index, newer))
         self.tree, self.triangles = tree_of(self.mesh), triangles_of(self.mesh)
         self.width, self.area = visible_width(spec), sum(p.area for p in self.mesh.polygons)
-        self.tried = {}
+        self.tried, self.crisp = {}, None
 
     def error(self, mesh, tolerance):
         """The largest distance between a lighter shape and the full one, looking from each to the other."""
@@ -315,7 +312,6 @@ class Part:
             best, error = mesh, off
             return True
 
-        round_one = roundness(self.spec)
         # Fewer sides, fewer steps and no bevel can add up to more than each allows alone.
         for share in (0.9, 0.5, 0.25):
             spec = simpler(self.spec, tolerance * share)
@@ -325,8 +321,6 @@ class Part:
             except prop.RecipeError:
                 # A coarser curve can run into itself where the fine one did not.
                 continue
-            if round_one and round_one[1] > FACETED:
-                shade(mesh, max(40, 360 / spec["sides"] + 5))
             if better(mesh):
                 break
         # Still heavy: more than a box with a few extras.
@@ -337,10 +331,45 @@ class Part:
             mesh = thinned(start, max(ratio, 12 / triangles_of(start)))
             if mesh is None or not better(mesh):
                 break
+        if best is not self.mesh and self.spec["shape"] != "text":
+            self.light(best)
         return best, error
 
+    def light(self, mesh):
+        """Makes a lighter shape catch the light as the full one does, by facing its corners the same way.
+
+        Fewer sides then still look round, and a board whose rounded edges are gone still looks flat.
+        For that the full shape is taken without its bevels, whose slopes belong to no side.
+        """
+        if not self.crisp:
+            spec = {k: v for k, v in self.spec.items() if k != "bevel"}
+            self.crisp = mesh_of(prop.build_part(spec, self.index, self.newer)) if len(spec) < len(self.spec) else self.mesh
+            self.crisp_tree = tree_of(self.crisp)
+        plain(mesh)
+        mesh.shade_smooth()
+        mesh.calc_loop_triangles()
+
+        def facing(point, normal):
+            where, _, side, _ = self.crisp_tree.find_nearest(point)
+            polygon = self.crisp.polygons[side]
+            weights = poly_3d_calc([self.crisp.vertices[v].co for v in polygon.vertices], where)
+            found = sum((self.crisp.corner_normals[c].vector * w for c, w in zip(polygon.loop_indices, weights)), Vector())
+            return found.normalized() if found.dot(normal) > 0.5 * found.length else None
+
+        normals = [None] * len(mesh.loops)
+        # Of the triangles that share a corner, the largest one speaks for it.
+        for triangle in sorted(mesh.loop_triangles, key=lambda t: -t.area):
+            corners, normal = [mesh.vertices[v].co for v in triangle.vertices], triangle.normal
+            centre = sum(corners, Vector()) / 3
+            for loop, corner in zip(triangle.loops, corners):
+                if normals[loop] is None:
+                    inside = facing(corner.lerp(centre, 0.3), normal)
+                    flat = inside is not None and inside.dot(normal) > 0.998
+                    normals[loop] = normal.copy() if flat else facing(corner, normal) or facing(corner.lerp(centre, 0.05), normal) or normal.copy()
+        mesh.normals_split_custom_set(normals)
+
     def free(self):
-        for mesh in {self.mesh, *(mesh for mesh, _ in self.tried.values())}:
+        for mesh in {self.mesh, *(mesh for mesh, _ in self.tried.values()), *([self.crisp] if self.crisp else [])}:
             bpy.data.meshes.remove(mesh)
 
 

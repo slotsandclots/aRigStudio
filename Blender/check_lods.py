@@ -10,7 +10,8 @@
 # For every version it measures the distance to the full surface both ways, without using lods.py's
 # own bookkeeping, and looks at both from 14 sides with one ray per pixel at the size where the
 # version takes over. The outline may not differ by more than a pixel, nothing may be missing or
-# inside out, and few pixels may change colour. Ends with code 1 when something is wrong.
+# inside out, and few pixels may change colour or catch the light
+# differently. Ends with code 1 when something is wrong.
 
 import json
 import math
@@ -21,6 +22,7 @@ import tempfile
 
 import bpy
 from mathutils import Vector
+from mathutils.interpolate import poly_3d_calc
 from mathutils.bvhtree import BVHTree
 
 sys.dont_write_bytecode = True
@@ -32,6 +34,8 @@ from check_collision import samples  # noqa: E402
 
 # The share of a piece's pixels that may show another material than any pixel next to it did.
 RECOLOURED = 0.05
+# The share that may lie in the middle of a patch lit from another direction, by more than this many degrees.
+RELIT, TURN = 0.01, 25
 
 METAL, RED, WOOD = {"color": "#888888", "metal": 1}, {"color": "#AA2222"}, {"color": "#886644"}
 GLASS = {"color": "#AACCDD", "clear": 0.7}
@@ -59,17 +63,21 @@ CASES = [
                            {"shape": "text", "text": "GOODNIGHT", "size": 0.2, "depth": 0.01, "at": [0, 2, 0.03], "material": "red"}], None),
     # The thin wire is all there is of the outline on top, so it may never be dropped.
     ("Globe with wire", [{"shape": "sphere", "radius": 0.3, "sides": 48, "at": [0, 0.3, 0], "material": "wood"},
-                         {"shape": "sweep", "radius": 0.004, "path": [[0, 0.55, 0], [0, 1.4, 0]], "material": "wood"}], None),
+                         {"shape": "sweep", "radius": 0.002, "path": [[0, 0.55, 0], [0, 1.4, 0]], "material": "wood"}], None),
     ("Lamp with glass", [{"shape": "spin", "smooth": True, "sides": 48, "material": "glass", "profile": [[0, 0.5], [0.2, 0.6], [0.25, 0.8], [0.15, 1], [0, 1.05]]},
                          {"shape": "cylinder", "radius": 0.1, "length": 0.5, "at": [0, 0.25, 0], "material": "metal", "bevel": 0.01},
                          box([0.3, 0.02, 0.3], [0, 0.49, 0], "wood", bevel=0.005)], None),
+    # Without its rounded edges a drawer front must still be lit as a flat board.
+    ("Drawer fronts", [box([0.46, 0.18, 0.02], [0, 0.3, 0.2], bevel=0.005, repeat={"count": 3, "step": [0, 0.2, 0]}),
+                       box([0.5, 0.7, 0.4], [0, 0.45, 0], "red", bevel=0.005)], None),
     ("Pipes and holes", [{"shape": "sweep", "radius": 0.03, "bend": 0.2, "material": "metal", "path": [[-0.6, 0, 0], [-0.6, 1.2, 0], [0.6, 1.2, 0], [0.6, 0, 0]]},
                          box([1, 0.8, 0.04], [0, 0.6, 0], "red", bevel=0.004, cuts=[{"shape": "cylinder", "axis": "z", "radius": 0.15, "length": 1, "at": [0, 0.6, 0]}])], None),
 ]
 
 
 def read(path):
-    """What a file draws: for each mesh, its name and each material's name with its triangles."""
+    """What a file draws: for each mesh, its name and each material's name with its triangles and the way
+    their corners face for the light."""
     with open(path, "rb") as file:
         data = file.read()
     size = struct.unpack_from("<I", data, 12)[0]
@@ -89,36 +97,44 @@ def read(path):
         for primitive in mesh["primitives"]:
             flat, index = values(primitive["attributes"]["POSITION"], 3), values(primitive["indices"], 1)
             corners = [Vector(flat[i:i + 3]) for i in range(0, len(flat), 3)]
+            flat = values(primitive["attributes"]["NORMAL"], 3)
+            facing = [Vector(flat[i:i + 3]) for i in range(0, len(flat), 3)]
             looks.append((document["materials"][primitive["material"]]["name"] if "material" in primitive else None,
-                          [[corners[k] for k in index[i:i + 3]] for i in range(0, len(index), 3)]))
+                          [[corners[k] for k in index[i:i + 3]] for i in range(0, len(index), 3)],
+                          [[facing[k] for k in index[i:i + 3]] for i in range(0, len(index), 3)]))
         out.append((mesh["name"], looks))
     return sorted(out, key=lambda m: len(m[0])), any(m["name"].startswith("UCX_") for m in document["meshes"])
 
 
 class Surface:
     def __init__(self, meshes):
-        self.triangles, self.looks = [], []
+        self.triangles, self.looks, self.facing = [], [], []
         for _, looks in meshes:
-            for look, triangles in looks:
-                # A triangle without any area has no side to see.
-                triangles = [t for t in triangles if (t[1] - t[0]).cross(t[2] - t[0]).length > 1e-12]
-                self.triangles += triangles
-                self.looks += [look] * len(triangles)
+            for look, triangles, facing in looks:
+                for triangle, normals in zip(triangles, facing):
+                    # A triangle without any area has no side to see.
+                    if (triangle[1] - triangle[0]).cross(triangle[2] - triangle[0]).length > 1e-12:
+                        self.triangles.append(triangle)
+                        self.looks.append(look)
+                        self.facing.append(normals)
         points = [p for t in self.triangles for p in t]
         self.tree = BVHTree.FromPolygons(points, [(i, i + 1, i + 2) for i in range(0, len(points), 3)])
         self.low = Vector([min(p[i] for p in points) for i in range(3)])
         self.high = Vector([max(p[i] for p in points) for i in range(3)])
 
     def seen(self, start, way):
-        """The material a ray meets, "inside out" when it meets the back of a side, or None."""
+        """The material a ray meets, "inside out" when it meets the back of a side, or None. Then the
+        way the surface faces there for the light."""
         while True:
             where, _, index, _ = self.tree.ray_cast(start, way)
             if index is None:
-                return None
+                return None, None
             a, b, c = self.triangles[index]
             across = (b - a).cross(c - a).normalized().dot(way)
             if abs(across) > 1e-3:
-                return self.looks[index] if across < 0 else "inside out"
+                weights = poly_3d_calc((a, b, c), where)
+                normal = sum((n * w for n, w in zip(self.facing[index], weights)), Vector()).normalized()
+                return self.looks[index] if across < 0 else "inside out", normal
             # Met exactly on its edge, a side counts for neither.
             start = where + way * 1e-5
 
@@ -130,8 +146,8 @@ DIRECTIONS = [Vector(d).normalized() for d in
 def compare(full, light, pixel):
     """Looks at two surfaces from every side, as many pixels wide as they would be on the screen.
 
-    Returns the worst share of pixels that differ in outline, that differ in colour, and that show a
-    side that is inside out in the light version only. A pixel only differs when none beside it matches.
+    Returns the worst share of pixels that differ in outline, that differ in colour, that show a side
+    that is inside out in the light version only, and that are lit differently. A pixel only differs when none beside it matches.
     """
     centre, reach = (full.low + full.high) / 2, (full.high - full.low).length / 2 + pixel
     # Small pictures get several rays per pixel, or things thinner than one would be hit or missed by luck.
@@ -139,7 +155,8 @@ def compare(full, light, pixel):
     pixel /= fine
     half = math.ceil(reach / pixel)
     near = [(i, j) for i in range(-fine, fine + 1) for j in range(-fine, fine + 1)]
-    outline = colour = turned = 0
+    outline = colour = turned = shading = 0
+    alike = math.cos(math.radians(TURN))
     for way in DIRECTIONS:
         across = way.cross(Vector((0.13, 1, 0.21))).normalized()
         up = across.cross(way)
@@ -148,19 +165,25 @@ def compare(full, light, pixel):
         spots = [(x, y) for x in range(-half, half + 1) for y in range(-half, half + 1)]
         a, b = ({s: one.seen(start + (across * s[0] + up * s[1]) * pixel, way) for s in spots} for one in (full, light))
         drawn = lost = other = back = 0
+        relit = set()
         for x, y in spots:
-            one, two = a[x, y], b[x, y]
+            (one, facing), (two, turn) = a[x, y], b[x, y]
             drawn += one is not None
             back += two == "inside out" and one != two
             if one == two:
+                if one and facing.dot(turn) < alike:
+                    # Bright lines along rounded edges are a pixel wide and may go. Whole patches may not.
+                    if not any((n := b.get((x + i, y + j), (None, None))[1]) is not None and facing.dot(n) >= alike for i, j in near):
+                        relit.add((x, y))
                 continue
             if one is None or two is None:
-                lost += all((b if two is None else a).get((x + i, y + j)) is None for i, j in near)
+                lost += all((b if two is None else a).get((x + i, y + j), (None, None))[0] is None for i, j in near)
             else:
-                other += all(b.get((x + i, y + j)) != one for i, j in near) or all(a.get((x + i, y + j)) != two for i, j in near)
+                other += all(b.get((x + i, y + j), (None, None))[0] != one for i, j in near) or all(a.get((x + i, y + j), (None, None))[0] != two for i, j in near)
         if drawn:
             outline, colour, turned = max(outline, lost / drawn), max(colour, other / drawn), max(turned, back / drawn)
-    return outline, colour, turned
+            shading = max(shading, sum(all((x + i, y + j) in relit for i, j in near) for x, y in relit) / drawn)
+    return outline, colour, turned, shading
 
 
 def check(full_path, entries, folder):
@@ -171,10 +194,10 @@ def check(full_path, entries, folder):
     for i, entry in enumerate(entries):
         meshes, solid = read(os.path.join(folder, entry["file"]))
         light, name = Surface(meshes), os.path.basename(entry["file"])
-        triangles = sum(len(t) for _, looks in meshes for _, t in looks)
+        triangles = sum(len(part[1]) for _, looks in meshes for part in looks)
         if solid:
             wrong.append(f"{name} has collision in it")
-        if [[look for look, _ in looks] for _, looks in meshes] != [[look for look, _ in looks] for _, looks in whole]:
+        if [[part[0] for part in looks] for _, looks in meshes] != [[part[0] for part in looks] for _, looks in whole]:
             wrong.append(f"{name} has other meshes or materials than the full version")
         if [m[0].endswith("_glass") for m in meshes] != [m[0].endswith("_glass") for m in whole]:
             wrong.append(f"{name} does not keep the see-through half apart")
@@ -188,7 +211,7 @@ def check(full_path, entries, folder):
         pixel = 2 * radius / (entry["screen"] * lods.SCREEN)
         if entry["error"] > pixel * lods.PIXELS * 1.02 or not 0 < entry["screen"] < before:
             wrong.append(f"{name} takes over at {entry['screen']}, where its error is {entry['error'] / pixel:.2f} pixels")
-        outline, colour, turned = compare(full, light, pixel)
+        outline, colour, turned, shading = compare(full, light, pixel)
         if outline > 0.002:
             wrong.append(f"{name} changes the outline by more than a pixel in {outline:.1%} of its pixels")
         # A ray that runs along the crease between two sides can slip through.
@@ -196,7 +219,9 @@ def check(full_path, entries, folder):
             wrong.append(f"{name} shows the back of its surface in {turned:.1%} of its pixels")
         if colour > RECOLOURED:
             wrong.append(f"{name} changes the colour of {colour:.1%} of its pixels")
-        told.append(f"{triangles} triangles, off by {off * 1000:.1f} mm, from {entry['screen']:.0%} of the screen, {colour:.1%} recoloured, {turned:.2%} inside out")
+        if shading > RELIT:
+            wrong.append(f"{name} catches the light differently in {shading:.1%} of its pixels")
+        told.append(f"{triangles} triangles, off by {off * 1000:.1f} mm, from {entry['screen']:.0%} of the screen, {colour:.1%} recoloured, {shading:.1%} relit, {turned:.2%} inside out")
         count, before = triangles, entry["screen"]
     return wrong, f"{len(full.triangles)} triangles" + "".join("\n      " + line for line in told)
 
