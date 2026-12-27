@@ -151,14 +151,15 @@ public static class MotionRetarget
             string[] lost = [.. new[] { ("the head", "head"), ("the arms", "leftUpperArm"), ("the hands", "leftHand") }.Where(x => !theirs.ContainsKey(x.Item2)).Select(x => x.Item1)];
             if (lost.Length > 0) notes.Add($"No joint was recognised for {string.Join(" or ", lost)}, so {(lost.Length > 1 || lost[0] != "the head" ? "they follow" : "it follows")} the rest of the body. A joint names file can say which they are.");
             if (MotionNames.Chain(file, theirs).Spine.Length == 0) notes.Add("No joints were recognised for the back, so it stays straight.");
-            var face = new MotionFace.Plan(scene, rig, take, options, notes);
+            var face = new MotionFace.Plan(scene, rig, take, options, notes, file);
             float whole = Math.Max(take.Seconds, face.Ends); // The face can go on after the body has come to rest.
-            float from = options.From, to = options.To ?? whole;
+            float from = options.From, to = options.To ?? face.Until(from, take.Seconds, Longest / Fps, notes);
             if (!(from >= 0) || from > 0 && from >= whole) throw new InvalidOperationException(FormattableString.Invariant($"\"{take.Name}\" is {whole:0.##} seconds long. Start before its end."));
             to = Math.Min(to, whole);
             if (to < from) throw new InvalidOperationException("The end has to come after the start.");
             // A length that is a hair over a whole frame, from rounding in the file, is not another frame.
             int frames = Math.Max(1, (int)MathF.Round((to - from) * Fps));
+            if (frames > Math.Max(1, MathF.Round((take.Seconds - from) * Fps))) notes.Add(FormattableString.Invariant($"The face keeps moving after the body stops at {take.Seconds:0.##} seconds, so the clip is longer than the body's movement and the last pose is held."));
             if (frames > Longest)
                 throw new InvalidOperationException($"This animation is {to - from:0} seconds long and a clip can hold {Longest / Fps}. Bring in a part of it, such as: from 0 to {Longest / Fps}.");
             var poses = new Placed[frames + 1][];
@@ -593,12 +594,15 @@ public static class MotionRetarget
             float Length(Func<string, V> at) => Sides.Average(s => V.Distance(at(s + "UpperArm"), at(s + "LowerArm")) + V.Distance(at(s + "LowerArm"), at(s + "Hand")));
             float theirArm = Length(j => Place(rest, j)), ourArm = Length(j => ours[j]);
             if (!(theirArm > 1e-5f)) return;
+            V[] gaps = [.. poses.Select(p => Turned(Place(p, "leftHand") - Place(p, "rightHand"), front))];
+            float[] close = [.. gaps.Select(g => Math.Clamp((.55f - g.Length() / theirArm) / .2f, 0, 1)).Select(n => n * n * (3 - 2 * n))];
             for (int f = 0; f < poses.Length; f++)
             {
-                V gap = Turned(Place(poses[f], "leftHand") - Place(poses[f], "rightHand"), front);
-                float near = Math.Clamp((.55f - gap.Length() / theirArm) / .2f, 0, 1);
+                // A punch takes a hand away in a frame or two, and the one on guard must not twitch for it.
+                float near = 0;
+                for (int k = -4; k <= 4; k++) near += close[Math.Clamp(f + k, 0, close.Length - 1)] * (5 - Math.Abs(k)) / 25f;
                 if (near == 0) continue;
-                near = near * near * (3 - 2 * near);
+                V gap = gaps[f];
                 var t = turns[f];
                 V At(string joint) => joint == "hips" ? hips[f] : Over(joint) is var up ? At(up) + Turned(ours[joint] - ours[up], t[up]) : default;
                 V left = At("leftHand"), right = At("rightHand");

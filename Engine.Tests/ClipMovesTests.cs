@@ -282,7 +282,21 @@ public class ClipMovesTests
         ClipMoves.Retime(s, rig, 62, 82, 2);
         Assert.Equal(72, s.End); Assert.Equal(60, s.Keys.Keys.Last());
         string before = s.Pack();
-        ClipMoves.Retime(s, rig, 5, 30, 1); Assert.Equal(before, s.Pack());
+        Assert.Throws<InvalidOperationException>(() => ClipMoves.Retime(s, rig, 5, 30, 1)); Assert.Equal(before, s.Pack());
+    }
+
+    // Seen from above, the hips' heading turns right round as a flip passes the vertical.
+    [Theory, InlineData(0), InlineData(2), InlineData(4), InlineData(6)]
+    public void AFlipCutInTheMiddleJoinsWithoutARoll(int blend)
+    {
+        var s = Run("new Mira", "clip rename A", "clip length 6", "key 0", "frame 6", "turn hips -89 0 0", "clip new B", "clip length 6",
+            "turn hips -91 0 0", "key 0", "frame 6", "turn hips -180 0 0", "clip join J from A, B blend " + blend);
+        for (int f = 0; f <= s.Scene.End; f++)
+        {
+            s.Scene.Seek(f); s.Rig.Stand(s.Scene);
+            V side = V.Normalize(V.TransformNormal(V.UnitX, s.Rig.World["hips"]));
+            Assert.True(side.X > .99f, $"The body rolled sideways at frame {f}: {side}");
+        }
     }
 
     [Fact]

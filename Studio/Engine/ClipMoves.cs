@@ -122,8 +122,12 @@ public static class ClipMoves
             if (asPlaced || body.Hips == null) continue;
             float half = blend / 2f;
             M before = body.Place(parts[i - 1].At(parts[i - 1].End - half)) * placed[i - 1], after = body.Place(parts[i].At(half));
-            double turn = Heading(before) is { } a && Heading(after) is { } b ? a - b
-                : Around(Turns.Of(before) * Quaternion.Inverse(Turns.Of(after)));
+            // The heading turns right round when a flip passes the vertical between the two moments.
+            // So the turn that leaves the least to blend is kept, not always the one by heading.
+            Quaternion from = Turns.Of(after), to = Turns.Of(before);
+            double turn = Around(to * Quaternion.Inverse(from));
+            float Left(double by) => 1 - Math.Abs(Quaternion.Dot(to, Quaternion.CreateFromAxisAngle(V.UnitY, (float)by) * from));
+            if (Heading(before) is { } a && Heading(after) is { } b && Left(a - b) < Left(turn) + .1f) turn = a - b;
             M turned = M.CreateRotationY((float)turn);
             V move = before.Translation - V.Transform(after.Translation, turned);
             placed[i] = turned * M.CreateTranslation(move.X, 0, move.Z);
@@ -271,7 +275,7 @@ public static class ClipMoves
         // getting back, so the part takes a little less or more time than at a sudden change.
         int length = Math.Max(1, (int)Math.Round(span / (smooth ? .75 * speed + .25 : speed), MidpointRounding.AwayFromZero));
         CheckTotal(scene, length - span);
-        if (length == span) { beforeApply?.Invoke(); return length; }
+        if (length == span) throw Problem(speed == 1 ? "That part already plays at 100%." : "That part is too short for this speed to add or take away a whole frame. Choose more frames or a bigger change.");
         double middle = Math.Max(0, ((double)span / length - .25) / .75), ramp = length / 4.0;
         double Eased(double at)
         {

@@ -12,8 +12,9 @@ internal static class MotionFace
 {
     // Far past any real face, but few enough that a made-up file cannot keep the program busy.
     public const int MostTracks = 100_000;
-    public static InvalidDataException TooMany() => new("This file has too many face shapes in it.");
     public const string OnlyFace = "This file only moves the face. Face movement comes in together with the movement of a body.";
+    // The body can still be fine, so a face that cannot be read never stops a file from coming in.
+    public const string Damaged = "Part of the face movement in the file was damaged or far too big, so it was left out.";
 
     // ---- What the names mean ------------------------------------------------------------
 
@@ -57,8 +58,8 @@ internal static class MotionFace
 
     enum Naming { Ours, Tracking, Vrm, Speech, Plain }
     // Nothing in To means the name is known but there is nothing to do for it. Able is false when
-    // that is because our faces cannot do it.
-    sealed record Meaning(Naming Naming, (string Shape, float Amount)[] To, bool Able = true);
+    // that is because our faces cannot do it. HalfOf is set for one side of a shape that is a whole.
+    sealed record Meaning(Naming Naming, (string Shape, float Amount)[] To, bool Able = true, string? HalfOf = null);
 
     static Meaning? Find(string name, Scene scene, Rig rig)
     {
@@ -68,6 +69,9 @@ internal static class MotionFace
         // Sides are written out or as one letter: eyeBlinkLeft, eyeBlink_L.
         string whole = name.Length > 2 && name[^2] is '_' or '.' or '-' or ' ' && name[^1] is 'L' or 'R' or 'l' or 'r' ? Session.Simple(name[..^2]) + (name[^1] is 'L' or 'l' ? "left" : "right") : word;
         if (Tracked.TryGetValue(whole, out var tracked)) return new(Naming.Tracking, tracked, tracked.Length > 0);
+        // Some programs also split the shapes that are for the whole face, as in jawOpen_L and jawOpen_R.
+        string middle = whole.EndsWith("left", StringComparison.Ordinal) ? whole[..^4] : whole.EndsWith("right", StringComparison.Ordinal) ? whole[..^5] : "";
+        if (Tracked.TryGetValue(middle, out tracked)) return new(Naming.Tracking, [.. tracked.Select(t => (t.Shape, t.Amount / 2))], tracked.Length > 0, middle);
         if (word.StartsWith("viseme", StringComparison.Ordinal) && Spoken.TryGetValue(word[6..], out var spoken) ||
             name.StartsWith("v_", StringComparison.OrdinalIgnoreCase) && Spoken.TryGetValue(word[1..], out spoken)) return new(Naming.Speech, spoken);
         if (word is "lookup" or "lookdown" or "lookleft" or "lookright") return new(Naming.Vrm, [], false);
@@ -87,6 +91,14 @@ internal static class MotionFace
     // Files put the mesh in front of the name, as in Face.eyeBlinkLeft or VRoid's M_F00_000_Fcl_MTH_A.
     static (string Name, Meaning? Means) Read(string name, Scene scene, Rig rig)
     {
+        var said = Within(name, scene, rig);
+        if (said.Means != null) return said;
+        // Blender counts copies at the end, as in jawOpen.001.
+        string bare = name.TrimEnd("0123456789".ToCharArray());
+        return bare.Length < name.Length && bare.EndsWith('.') && Within(bare[..^1], scene, rig) is { Means: not null } copy ? copy : said;
+    }
+    static (string Name, Meaning? Means) Within(string name, Scene scene, Rig rig)
+    {
         if (Find(name, scene, rig) is { } means) return (name, means);
         int mark = name.LastIndexOf("Fcl_", StringComparison.OrdinalIgnoreCase);
         foreach (int cut in new[] { mark < 0 ? -1 : mark + 4, name.IndexOf('.') + 1, name.LastIndexOf('.') + 1, name.LastIndexOf(':') + 1 })
@@ -103,10 +115,21 @@ internal static class MotionFace
         // When the face last changes. It can go on after the body has come to rest.
         public float Ends { get; private set; }
 
-        public Plan(Scene scene, Rig rig, MotionTake take, MotionOptions options, List<string> notes)
+        // With the file, it also says what the file holds for the face apart from this animation.
+        public Plan(Scene scene, Rig rig, MotionTake take, MotionOptions options, List<string> notes, MotionFile? file = null)
+        {
+            if (options.NoFace) return;
+            Fit(scene, rig, take, notes);
+            if (rig.Expressions.Length == 0) return;
+            if (take.FaceDamaged) notes.Add(Damaged);
+            // Once is enough when every animation of the file comes in.
+            if (file is { FaceTakes: [var one, ..] } && !take.FaceLaid && (!options.All || take == file.Takes[0]))
+                notes.Add($"The file also has {(file.FaceTakes.Count == 1 ? "an animation that only moves" : "animations that only move")} the face: {List([.. file.FaceTakes.Select(t => t.Name)])}. To lay {(file.FaceTakes.Count == 1 ? "it" : "one")} over the body, import again with: face \"{new string([.. one.Name.Where(c => !char.IsControl(c))])}\"");
+        }
+        void Fit(Scene scene, Rig rig, MotionTake take, List<string> notes)
         {
             var moving = take.Face.Where(t => t.Moves).ToList();
-            if (options.NoFace || moving.Count == 0) return;
+            if (moving.Count == 0) return;
             if (rig.Expressions.Length == 0)
             {
                 notes.Add("This character's face has no shapes that can move, so the face movement in the file was left out.");
@@ -115,6 +138,7 @@ internal static class MotionFace
             // Some heads carry a shape's name with nothing behind it.
             string? Shape(string wanted) => Array.Find(rig.Expressions, e => e.Equals(wanted, StringComparison.OrdinalIgnoreCase)) is { } e && (rig.HasShape(e) || !rig.BuiltInShapes.Contains(e)) ? e : null;
             var byName = new Dictionary<string, List<Func<float, float>>?>();
+            var moves = new HashSet<string>();
             List<string> cannot = [], unknown = [];
             int nameless = 0, came = 0;
             // The moving ones go first, so that a name is counted by what it does.
@@ -126,6 +150,7 @@ internal static class MotionFace
                 {
                     var (name, means) = Read(track.Name, scene, rig);
                     string same = "\n" + Session.Simple(name);
+                    if (track.Moves) moves.Add(same[1..]);
                     if (byName.TryGetValue(same, out says)) byName[track.Name] = says;
                     else
                     {
@@ -140,6 +165,8 @@ internal static class MotionFace
                 says.Add(track.At);
                 if (track.Moves) Ends = Math.Max(Ends, track.Ends);
             }
+            // A file that has both the whole and its halves says the same thing twice.
+            used.RemoveAll(u => u.Means.HalfOf is { } whole && moves.Contains(whole));
             int all = came + cannot.Count + unknown.Count + nameless;
             if (came == 0) { used.Clear(); Ends = 0; }
             notes.Add(came == 0 ? "The file moves the face, but in no way this character's face can follow, so the expression stays as it was."
@@ -151,6 +178,15 @@ internal static class MotionFace
         }
         // The names come from the file, so they are kept short.
         static string List(List<string> names) => string.Join(", ", names.Take(12).Select(n => new string([.. n.Where(c => !char.IsControl(c)).Take(40)]))) + (names.Count > 12 ? $" and {names.Count - 12} more" : "");
+
+        // Where a clip that starts at one moment should end. The face can take it past the end of the
+        // body, but never past what a clip can hold, or a long recording of a face would keep a short body out.
+        public float Until(float from, float body, float most, List<string> notes)
+        {
+            float to = Math.Max(body, Math.Min(Ends, from + most));
+            if (Ends - to > .02f) notes.Add(FormattableString.Invariant($"The face goes on until {Ends:0.##} seconds, which is more than a clip can hold, so it was cut off at {to:0.##}."));
+            return to;
+        }
 
         // Puts the face in every key. Time gives the moment of the original that a key was taken from.
         // Without anything to put in, the keys stay as they are, with the expression of the moment.

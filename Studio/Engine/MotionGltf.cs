@@ -14,14 +14,14 @@ internal static class MotionGltf
         public bool Steps, Curves;
         public int Size;
         // The keys on either side of a time, which are the same one when only that one counts.
+        // Faces can have two keys at one time, which is a jump, and then the later one counts.
         (int Before, int After) Around(ref float t)
         {
             // Adding times up rounds them, and a stepped value must not change a whole frame late for that.
             if (Steps) t += 1e-4f;
-            int next = Array.BinarySearch(Times, t);
-            if (next >= 0) return (next, next);
-            next = ~next;
-            return next == 0 ? (0, 0) : next == Times.Length || Steps ? (next - 1, next - 1) : (next - 1, next);
+            int last = -1, next = Times.Length;
+            while (next - last > 1) { int middle = (last + next) / 2; if (Times[middle] <= t) last = middle; else next = middle; }
+            return last < 0 ? (0, 0) : next == Times.Length || Steps || Times[last] == t ? (last, last) : (last, next);
         }
         // The value at a time. Cubic tracks store a tangent before and after each value.
         public Vector4 At(float t, bool turn)
@@ -79,11 +79,13 @@ internal static class MotionGltf
     {
         // Everything in the JSON is unchecked, so a wrong type or index anywhere means a damaged file.
         try { return Parse(data, folder); }
-        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or ArgumentException or IndexOutOfRangeException or OverflowException or KeyNotFoundException or NullReferenceException)
+        catch (Exception e) when (Broken(e))
         {
             throw new InvalidDataException("This GLB or glTF file is damaged or incomplete.", e);
         }
     }
+
+    static bool Broken(Exception e) => e is JsonException or InvalidOperationException or FormatException or ArgumentException or IndexOutOfRangeException or OverflowException or KeyNotFoundException or NullReferenceException;
 
     static MotionFile Parse(byte[] data, string? folder)
     {
@@ -123,16 +125,18 @@ internal static class MotionGltf
             if (new FileInfo(path).Length > MotionFile.LargestFile) throw new InvalidDataException("This file is too big to be read as an animation.");
             return buffers[index] = File.ReadAllBytes(path);
         }
-        long total = 0;
+        long total = 0, faceTotal = 0;
         var read = new Dictionary<int, float[]>();
-        float[] Floats(int index, bool sparse = false)
+        // Faces have a limit of their own, so that however much they hold, there is room for the body.
+        float[] Floats(int index, bool face = false)
         {
             if (read.TryGetValue(index, out var known)) return known;
             var accessor = g["accessors"]![index]!;
             int count = accessor["count"]!.GetValue<int>(), size = accessor["type"]!.ToString() switch { "SCALAR" => 1, "VEC3" => 3, "VEC4" => 4, "MAT4" => 16, _ => throw new FormatException() };
             int kind = accessor["componentType"]!.GetValue<int>(), width = kind switch { 5120 or 5121 => 1, 5122 or 5123 => 2, 5126 => 4, _ => throw new FormatException() };
-            if (accessor["sparse"] != null && !sparse) throw new InvalidDataException("This file stores its animation in a way aRigStudio cannot read. Export it again from Blender.");
-            if (count < 0 || (total += (long)count * size) > MostNumbers) throw new InvalidDataException("This file has too much animation in it. Export fewer or shorter animations.");
+            if (accessor["sparse"] != null && !face) throw new InvalidDataException("This file stores its animation in a way aRigStudio cannot read. Export it again from Blender.");
+            if (count < 0 || (long)count * size + (face ? faceTotal : total) > MostNumbers) throw new InvalidDataException("This file has too much animation in it. Export fewer or shorter animations.");
+            if (face) faceTotal += (long)count * size; else total += (long)count * size;
             var values = new float[count * size];
             void Fill(JsonNode place, int many, Func<int, int> to)
             {
@@ -243,32 +247,54 @@ internal static class MotionGltf
                 ((mesh?["primitives"] as JsonArray)?.FirstOrDefault()?["extras"] as JsonObject)?["targetNames"] as JsonArray;
             return [.. names?.Select(n => n?.ToString() ?? "") ?? []];
         }
+        // The body can be fine when something about a face is not, so such a face is only left out.
+        // The second is for what belongs to no animation in particular.
+        bool harmed = false, harmedAll = false;
+        bool Spoiled(Exception e) => Broken(e) || e is InvalidDataException;
         // Faces that stand somewhere other than at rest, for the animations that do not move them.
         List<(int Node, string Name, float Value)>? standing = null;
         List<(int Node, string Name, float Value)> Standing()
         {
             if (standing != null) return standing;
             standing = [];
-            for (int i = 0; i < nodes.Count; i++)
-            {
-                if (nodes[i]!["mesh"] == null || (nodes[i]!["weights"] ?? MeshOf(i)!["weights"]) is not JsonArray { Count: > 0 } weights) continue;
-                float[] values = Rig.ArrayOf(weights);
-                if (values.All(v => v == 0)) continue;
-                var names = ShapeNames(i);
-                for (int k = 0; k < Math.Min(names.Length, values.Length); k++) if (values[k] != 0) standing.Add((i, names[k], values[k]));
-                if (standing.Count > MotionFace.MostTracks) throw MotionFace.TooMany();
-            }
+            for (int i = 0; i < nodes.Count && standing.Count < MotionFace.MostTracks; i++)
+                try
+                {
+                    if (nodes[i]!["mesh"] == null || (nodes[i]!["weights"] ?? MeshOf(i)!["weights"]) is not JsonArray { Count: > 0 } weights) continue;
+                    float[] values = Rig.ArrayOf(weights);
+                    if (values.All(v => v == 0)) continue;
+                    var names = ShapeNames(i);
+                    for (int k = 0; k < Math.Min(names.Length, values.Length); k++) if (values[k] != 0) standing.Add((i, names[k], values[k]));
+                }
+                catch (Exception e) when (Spoiled(e)) { harmedAll = true; }
             return standing;
         }
         // VRMA files give each expression a node of its own, and how far that is to the side is how strong it is.
-        var expressions = (from kind in new[] { "preset", "custom" }
-            from e in g["extensions"]?["VRMC_vrm_animation"]?["expressions"]?[kind]?.AsObject() ?? []
-            where e.Value?["node"] != null select (Name: e.Key, Node: e.Value!["node"]!.GetValue<int>())).ToList();
+        var expressions = new List<(string Name, int Node)>();
+        foreach (string kind in new[] { "preset", "custom" })
+            try
+            {
+                foreach (var (name, e) in g["extensions"]?["VRMC_vrm_animation"]?["expressions"]?[kind]?.AsObject() ?? [])
+                    if (e?["node"] is { } node) { _ = nodes[node.GetValue<int>()]!; expressions.Add((name, node.GetValue<int>())); }
+            }
+            catch (Exception e) when (Spoiled(e)) { harmedAll = true; }
+        // Nodes that are there only for an expression, so moving them wrongly does the body no harm.
+        var spare = expressions.Select(e => e.Node).Where(n => !children[n].Any()).ToHashSet();
+        spare.ExceptWith(human?.Values.ToArray() ?? []);
+        foreach (var skin in skins) spare.ExceptWith(skin!["joints"]!.AsArray().Select(j => j!.GetValue<int>()));
 
         var takes = new List<MotionTake>();
-        var checkedTimes = new HashSet<float[]>(); // the same one is often used by every joint
+        var faceTakes = new List<FaceTake>();
+        // Whether times only go up (1), also stand still (0) or run backwards (-1). The same ones are often used by every joint.
+        var ways = new Dictionary<float[], int>();
+        int Way(float[] times)
+        {
+            if (ways.TryGetValue(times, out int way)) return way;
+            way = 1;
+            for (int i = 1; i < times.Length && way >= 0; i++) way = times[i] > times[i - 1] ? way : times[i] == times[i - 1] ? 0 : -1;
+            return ways[times] = way;
+        }
         int faces = 0;
-        bool onlyFace = false;
         long looked = 0;
         foreach (var a in animations)
         {
@@ -277,62 +303,75 @@ internal static class MotionGltf
             if (takes.Count == 1000) throw new InvalidDataException("This file has too many animations.");
             var shown = new Dictionary<int, Track>(); // the face shapes of each mesh, by its node
             float first = float.MaxValue, last = float.MinValue;
+            harmed = false;
             foreach (var c in a["channels"]!.AsArray())
             {
                 int kind = c!["target"]!["path"]!.ToString() switch { "translation" => 0, "rotation" => 1, "scale" => 2, "weights" => 3, _ => -1 };
                 if (kind < 0 || c["target"]!["node"] is not { } target) continue;
-                var sampler = samplers[c["sampler"]!.GetValue<int>()]!;
-                string way = sampler["interpolation"]?.ToString() ?? "LINEAR";
-                var track = new Track { Times = Floats(sampler["input"]!.GetValue<int>()), Values = Floats(sampler["output"]!.GetValue<int>(), kind == 3),
-                    Steps = way == "STEP", Curves = way == "CUBICSPLINE", Size = kind == 1 ? 4 : 3 };
-                if (track.Times.Length == 0) continue;
-                // A key of a face holds one number for each shape, however many the mesh has.
-                if (kind == 3) track.Size = track.Values.Length / track.Times.Length / (track.Curves ? 3 : 1);
-                if (track.Values.Length != track.Times.Length * track.Size * (track.Curves ? 3 : 1)) throw new FormatException();
-                if (checkedTimes.Add(track.Times)) for (int i = 1; i < track.Times.Length; i++) if (!(track.Times[i] > track.Times[i - 1])) throw new FormatException();
-                if (kind == 3) { int node = target.GetValue<int>(); _ = nodes[node]!; shown[node] = track; continue; }
-                tracks[(index[target.GetValue<int>()], kind)] = track;
-                first = Math.Min(first, track.Times[0]); last = Math.Max(last, track.Times[^1]);
+                bool forFace = kind == 3 || spare.Contains(target.GetValue<int>());
+                try
+                {
+                    var sampler = samplers[c["sampler"]!.GetValue<int>()]!;
+                    string way = sampler["interpolation"]?.ToString() ?? "LINEAR";
+                    var track = new Track { Times = Floats(sampler["input"]!.GetValue<int>(), forFace), Values = Floats(sampler["output"]!.GetValue<int>(), forFace),
+                        Steps = way == "STEP", Curves = way == "CUBICSPLINE", Size = kind == 1 ? 4 : 3 };
+                    if (track.Times.Length == 0) continue;
+                    // A key of a face holds one number for each shape, however many the mesh has.
+                    if (kind == 3) track.Size = track.Values.Length / track.Times.Length / (track.Curves ? 3 : 1);
+                    if (track.Values.Length != track.Times.Length * track.Size * (track.Curves ? 3 : 1)) throw new FormatException();
+                    if (Way(track.Times) < (forFace ? 0 : 1)) throw new FormatException();
+                    if (kind == 3) { int node = target.GetValue<int>(); _ = ShapeNames(node); shown[node] = track; continue; }
+                    tracks[(index[target.GetValue<int>()], kind)] = track;
+                    first = Math.Min(first, track.Times[0]); last = Math.Max(last, track.Times[^1]);
+                }
+                catch (Exception e) when (forFace && Spoiled(e)) { harmed = true; }
             }
             // glTF time starts at 0, but some programs keep the frames a clip was cut from.
-            float start = first;
+            float start = last < first ? shown.Values.Select(t => t.Times[0]).DefaultIfEmpty().Min() : first;
             var face = new List<FaceTrack>();
             void Face(string name, Track track, int which)
             {
+                if (faces == MotionFace.MostTracks) { harmed = true; return; }
                 if (track.Changes(which) is not { } ends) return;
-                if (++faces > MotionFace.MostTracks) throw MotionFace.TooMany();
+                faces++;
                 face.Add(new(name, Math.Max(0, ends - start), seconds => track.One(start + seconds, which)));
             }
             foreach (var (node, track) in shown)
             {
                 // Many meshes can share one long list of numbers, and each looks through all of it.
-                if ((looked += track.Values.Length) > MostNumbers) throw new InvalidDataException("This file has too much animation in it. Export fewer or shorter animations.");
+                if (looked + track.Values.Length > MostNumbers) { harmed = true; continue; }
+                looked += track.Values.Length;
                 var names = ShapeNames(node);
                 for (int k = 0; k < track.Size; k++) Face(k < names.Length ? names[k] : "", track, k);
             }
             foreach (var (name, node) in expressions)
                 if (index.TryGetValue(node, out int at) && tracks.TryGetValue((at, 0), out var track)) Face(name, track, 0);
-            if (last < first) { onlyFace |= face.Count > 0; continue; } // Nothing here moves a joint.
             if (face.Count > 0)
             {
-                void Stands(string name, float value) { if (++faces > MotionFace.MostTracks) throw MotionFace.TooMany(); face.Add(new(name, 0, _ => value, false)); }
+                void Stands(string name, float value) { if (faces == MotionFace.MostTracks) harmed = true; else { faces++; face.Add(new(name, 0, _ => value, false)); } }
                 foreach (var (node, name, value) in Standing()) if (!shown.ContainsKey(node)) Stands(name, value);
                 foreach (var (name, node) in expressions)
                     if (!(index.TryGetValue(node, out int at) && tracks.ContainsKey((at, 0))) && nodes[node]!["translation"] is { } place && Rig.ArrayOf(place)[0] is var value and not 0) Stands(name, value);
+            }
+            if (last < first) // Nothing here moves a joint.
+            {
+                if ((face.Count > 0 || harmed) && faceTakes.Count < 1000) faceTakes.Add(new(a["name"]?.ToString() ?? "Face " + (faceTakes.Count + 1), [.. face], harmed));
+                continue;
             }
             takes.Add(new(a["name"]?.ToString() ?? (animations.Count == 1 ? "Motion" : "Motion " + (takes.Count + 1)), last - first, seconds => World(i =>
             {
                 float t = start + seconds;
                 V Three(int kind, V usual) => tracks.GetValueOrDefault((i, kind))?.At(t, false) is { } v ? new(v.X, v.Y, v.Z) : usual;
                 return new(Three(0, still[i].Move), tracks.GetValueOrDefault((i, 1))?.At(t, true) is { } q ? Unit(q) : still[i].Turn, Three(2, still[i].Scale));
-            })) { Face = [.. face] });
+            })) { Face = [.. face], FaceDamaged = harmed });
         }
-        if (takes.Count == 0) throw new InvalidDataException(onlyFace ? MotionFace.OnlyFace : "There is no animation of a skeleton in this file.");
+        if (takes.Count == 0) throw new InvalidDataException(faceTakes.Count > 0 ? MotionFace.OnlyFace : "There is no animation of a skeleton in this file.");
+        if (harmedAll) takes = [.. takes.Select(t => t with { FaceDamaged = true })];
 
         var file = new MotionFile
         {
             Joints = [.. order.Select((n, i) => (nodes[n]!["name"]?.ToString() ?? "joint " + n, above[i]))],
-            Rest = World(i => still[i]), Takes = takes,
+            Rest = World(i => still[i]), Takes = takes, FaceTakes = faceTakes,
             Known = human?.ToDictionary(h => h.Key, h => index[h.Value]), SureRest = human != null
         };
         // The nodes can be stored in the middle of a movement. The skin remembers how the skeleton

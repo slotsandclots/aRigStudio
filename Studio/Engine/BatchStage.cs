@@ -34,11 +34,11 @@ public sealed partial class Session
             return;
         }
         // File names can hold spaces, and even the word "clip", so go by which file is really there.
-        string file = rest; string? clip = null;
-        if (!File.Exists(PathOf(rest)))
+        string file = rest.Trim('"'); string? clip = null;
+        if (!File.Exists(PathOf(file)))
         {
             var words = Enumerable.Range(1, w.Length - 1).Where(i => Same(w[i], "clip")).ToArray();
-            string Before(int i) => string.Join(' ', w[1..i]);
+            string Before(int i) => string.Join(' ', w[1..i]).Trim('"');
             int split = words.FirstOrDefault(i => i > 1 && File.Exists(PathOf(Before(i))), words.FirstOrDefault(i => i > 1 && Before(i).EndsWith(".arig", StringComparison.OrdinalIgnoreCase)));
             if (split > 0)
             {
@@ -102,35 +102,93 @@ public sealed partial class Session
         if (frames.Length > MostFrames) throw Problem($"That is {frames.Length} frames, and a film can have {MostFrames}. Use a shorter range, or every 2.");
 
         string path = PathOf(folder);
-        static bool Numbered(string file) => Path.GetFileName(file) is { Length: 8 } n && n.EndsWith(".png", StringComparison.Ordinal) && n[..4].All(char.IsAsciiDigit);
         if (File.Exists(path)) throw Problem($"\"{folder}\" is a file. Give the film a folder of its own.");
-        string[] old = Directory.Exists(path) ? Directory.GetFileSystemEntries(path) : [];
-        if (old.FirstOrDefault(f => !Numbered(f) || Directory.Exists(f)) is { } other)
-            throw Problem($"The folder \"{folder}\" also holds \"{Path.GetFileName(other)}\", which is not a film frame. Give the film a folder of its own.");
+        string[] old = OldFilm(path, folder);
 
         // Moving along the clip writes over the pose on screen, which may not be recorded yet.
         var (pose, playhead) = (Scene.Values, Scene.Playhead);
         Scene.Values = new(pose);
+        // Written next to the folder first, so that a film that fails halfway leaves the old one as it was.
+        string making = Path.TrimEndingDirectorySeparator(path) + ".making-" + Guid.NewGuid().ToString("N")[..8];
+        bool keep = false;
         try
         {
             var canvas = Stage.Camera(Scene, Rig, Partner, frames, view.Spin, view.Tilt, width, height);
-            Directory.CreateDirectory(path);
-            foreach (string f in old) File.Delete(f);
+            Directory.CreateDirectory(making);
             var tracks = Scene.Tracks();
             for (int i = 0; i < frames.Length; i++)
             {
                 Scene.Seek(frames[i], tracks); Rig.Update(Scene);
                 var (scene, rig) = OnStage();
                 canvas.Draw(scene, rig, width, height);
-                Scene.Write(Path.Combine(path, i.ToString("0000", Plain) + ".png"), Png.Write(canvas.Rgb, width, height));
+                Scene.Write(Path.Combine(making, i.ToString("0000", Plain) + ".png"), Png.Write(canvas.Rgb, width, height));
             }
+            File.WriteAllText(Path.Combine(making, FilmMark), FilmSays + "\n" + FilmCount + frames.Length.ToString(Plain) + "\n");
+            SwapFilm(making, path, old, ref keep);
         }
         finally
         {
+            // Tidying up must not hide what went wrong, nor fail a film that is done.
+            if (!keep) try { if (Directory.Exists(making)) Directory.Delete(making, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             Scene.Values = pose; Scene.Playhead = playhead;
             Rig.Update(Scene);
             Partner?.At(playhead);
         }
-        Say($"Wrote {Count(frames.Length, "frame")} to {folder} ({view.Name}, {width}x{height}{(Partner is { } p ? ", with " + p.File : "")}). Any video tool can turn them into a video: play them at {(Scene.Fps / (float)every).ToString("0.###", Plain)} frames a second.");
+        Say($"Wrote {Count(frames.Length, "frame")} to {folder} ({view.Name}, {width}x{height}{(Partner is { } p ? ", with " + p.File : "")}).{(old.Length > 1 ? $" They replaced the {Count(old.Length - 1, "frame")} of the film that was there." : "")} Any video tool can turn them into a video: play them at {(Scene.Fps / (float)every).ToString("0.###", Plain)} frames a second.");
+    }
+
+    // Other programs number their pictures the same way, so our films carry a note that says what they
+    // are. Only a folder with that note is ever written over, and only the pictures it speaks of.
+    const string FilmMark = "film.txt", FilmCount = "Pictures: ";
+    const string FilmSays = "The numbered pictures in this folder are a film made by aRigStudio. Filming into this folder again replaces them. Delete this file to keep them.";
+    static readonly string[] Clutter = [".DS_Store", "Thumbs.db", "desktop.ini"]; // Computers put these in folders by themselves.
+
+    // The files of the earlier film in the folder, the note among them. A folder with anything else in it is refused.
+    static string[] OldFilm(string path, string folder)
+    {
+        if (!Directory.Exists(path)) return [];
+        static bool Numbered(string n) => n.Length == 8 && n.EndsWith(".png", StringComparison.Ordinal) && n[..4].All(char.IsAsciiDigit);
+        string[] all = [.. Directory.GetFileSystemEntries(path).Where(f => Directory.Exists(f) || !Clutter.Contains(Path.GetFileName(f), StringComparer.OrdinalIgnoreCase)).Order()];
+        string mark = Path.Combine(path, FilmMark);
+        // The note is a few lines, so anything long is something else.
+        string[] says = File.Exists(mark) && new FileInfo(mark).Length < 1000 ? File.ReadAllLines(mark) : [];
+        int wrote = says is [FilmSays, var line, ..] && line.StartsWith(FilmCount, StringComparison.Ordinal) && int.TryParse(line[FilmCount.Length..], NumberStyles.None, Plain, out int n) ? n : -1;
+        foreach (string f in all)
+        {
+            string name = Path.GetFileName(f);
+            if (Directory.Exists(f) || !Numbered(name) && !(name == FilmMark && wrote >= 0))
+                throw Problem($"The folder \"{folder}\" also holds \"{name}\", which is not a film frame. Give the film a folder of its own.");
+        }
+        if (all.Select(f => Path.GetFileName(f)!).FirstOrDefault(name => Numbered(name) && int.Parse(name[..4], Plain) >= wrote) is { } strange)
+            throw Problem(wrote < 0 ? $"The folder \"{folder}\" already holds numbered pictures, and nothing in it says that aRigStudio made them. Nothing was changed. Give the film a folder of its own, or empty this one first."
+                : $"The folder \"{folder}\" also holds \"{strange}\", which is not part of the film that was made there. Nothing was changed. Give the film a folder of its own.");
+        return all;
+    }
+    // Puts the new film where it belongs. If a file cannot be moved, everything goes back to where it was.
+    internal static void SwapFilm(string making, string path, string[] old, ref bool keep)
+    {
+        if (!Directory.Exists(path)) { Directory.Move(making, path); return; }
+        string aside = Path.Combine(making, "old");
+        string[] fresh = Directory.GetFiles(making);
+        var moved = new Stack<(string From, string To)>();
+        void Move(string file, string folder)
+        {
+            string to = Path.Combine(folder, Path.GetFileName(file));
+            File.Move(file, to); moved.Push((file, to));
+        }
+        try
+        {
+            Directory.CreateDirectory(aside);
+            foreach (string f in old) Move(f, aside);
+            // The note goes first, so that a film cut short by a power cut can still be replaced.
+            foreach (string f in fresh.OrderBy(f => Path.GetFileName(f) != FilmMark)) Move(f, path);
+        }
+        catch
+        {
+            keep = true; // until the old pictures are safely out of there again
+            while (moved.TryPop(out var m)) File.Move(m.To, m.From);
+            keep = false;
+            throw;
+        }
     }
 }

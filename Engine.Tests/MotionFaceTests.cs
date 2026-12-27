@@ -33,7 +33,8 @@ public class MotionFaceTests
     {
         readonly List<byte> bytes = [];
         public readonly JsonObject Json;
-        readonly JsonArray nodes = [], meshes = [], views = [], accessors = [], samplers = [], channels = [];
+        readonly JsonArray nodes = [], meshes = [], views = [], accessors = [];
+        JsonArray samplers = [], channels = [];
         public Glb(float seconds = 1, bool body = true)
         {
             foreach (var (name, _, at) in Body) nodes.Add(new JsonObject { ["name"] = name, ["translation"] = new JsonArray(at.X, at.Y, at.Z) });
@@ -53,6 +54,12 @@ public class MotionFaceTests
                 ["inverseBindMatrices"] = Put("MAT4", Body.Length, 5126, Raw([.. stands.SelectMany(p => new[] { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -p.X, -p.Y, -p.Z, 1 })]))
             });
             if (body) Track(3, "rotation", [0, seconds], "VEC4", [0, 0, 0, 1, 0, .1f, 0, .995f]);
+        }
+        // Everything after this goes into another animation of the same file.
+        public Glb Another(string name)
+        {
+            Json["animations"]!.AsArray().Add(new JsonObject { ["name"] = name, ["samplers"] = samplers = [], ["channels"] = channels = [] });
+            return this;
         }
         public int View(byte[] data)
         {
@@ -199,9 +206,10 @@ public class MotionFaceTests
 
     // ---- VRMA ---------------------------------------------------------------------------
 
-    static Glb Vrma(params (string Kind, string Name, float[] Side)[] says)
+    static Glb Vrma(params (string Kind, string Name, float[] Side)[] says) => Vrma(true, says);
+    static Glb Vrma(bool body, params (string Kind, string Name, float[] Side)[] says)
     {
-        var g = new Glb();
+        var g = new Glb(body: body);
         var expressions = new JsonObject { ["preset"] = new JsonObject(), ["custom"] = new JsonObject() };
         foreach (var (kind, name, side) in says)
         {
@@ -254,6 +262,7 @@ public class MotionFaceTests
     [InlineData("eyeBlinkLeft", "EYE_Close_L", 1), InlineData("eyeBlink_R", "EYE_Close_R", 1), InlineData("Face.EyeBlinkLeft", "EYE_Close_L", 1), InlineData("blink", "EYE_Close", 1), InlineData("Blink_Left", "EYE_Close_L", 1)]
     [InlineData("M_F00_000_00_Fcl_MTH_O", "MTH_O", 1), InlineData("mth_a", "MTH_A", 1), InlineData("ou", "MTH_U", 1), InlineData("viseme_E", "MTH_E", 1), InlineData("vrc.v_ih", "MTH_I", 1), InlineData("viseme_SS", "MTH_I", .4f)]
     [InlineData("jawOpen", "MTH_A", 1), InlineData("mouthFunnel", "MTH_O", .75f), InlineData("browInnerUp", "BRW_Sorrow", 1), InlineData("blendShape1.mouthPucker", "MTH_U", 1), InlineData("Fcl_EYE_Fun", "Eye_Fun", 1), InlineData("mouthSmileLeft", "MTH_Fun", .5f)]
+    [InlineData("jawOpen.001", "MTH_A", 1), InlineData("Face.eyeBlink_L.012", "EYE_Close_L", 1), InlineData("jawOpen_L", "MTH_A", .5f), InlineData("mouthPucker_R.001", "MTH_U", .5f), InlineData("browInnerUpLeft", "BRW_Sorrow", .5f)]
     public void NamesFromOtherProgramsAreRecognised(string theirs, string ours, float amount)
     {
         var s = Start("Mira");
@@ -281,6 +290,17 @@ public class MotionFaceTests
         Import(s, new Glb().Says(["mouthSmileLeft", "mouthSmileRight", "jawOpen", "mouthClose"], [0, 1], 1, 0, .8f, 0, 1, 1, .8f, .8f).Read());
         Assert.Equal(.5f, Face(s, 0, "MTH_Fun"), 1e-3f); Assert.Equal(1, Face(s, 24, "MTH_Fun"), 1e-3f);
         Assert.Equal(.8f, Face(s, 0, "MTH_A"), 1e-3f); Assert.Equal(0, Face(s, 24, "MTH_A"), 1e-3f);
+    }
+
+    [Fact]
+    public void TwoHalvesMakeAWholeButNotOnTopOfTheWhole()
+    {
+        var s = Start("Mira");
+        Import(s, new Glb().Says(["jawOpen_L", "jawOpen_R"], [0, 1], 0, .6f, 1, 1).Read());
+        Assert.Equal(.3f, Face(s, 0, "MTH_A"), 1e-3f); Assert.Equal(1, Face(s, 24, "MTH_A"), 1e-3f);
+        s = Start("Mira");
+        Import(s, new Glb().Says(["jawOpen", "jawOpen.001", "jawOpen_L", "jawOpen_R"], [0, 1], 0, 0, 0, 0, .5f, .5f, .5f, .5f).Read());
+        Assert.Equal(.5f, Face(s, 24, "MTH_A"), 1e-3f);
     }
 
     [Fact]
@@ -336,6 +356,82 @@ public class MotionFaceTests
         Assert.Equal(.75f, Face(s, 36, "MTH_A"), 1e-3f);
         Assert.Equal(24, Import(s, file, new() { NoFace = true, Name = "Body" }).Frames);
         Assert.Equal(24, Import(Start("Wren"), file).Frames);
+        Assert.Contains(Import(s, file, new() { Name = "Again" }).Notes, n => n.Contains("after the body stops at 1 seconds"));
+        Assert.DoesNotContain(Import(s, file, new() { To = 1, Name = "Short" }).Notes, n => n.Contains("after the body stops"));
+    }
+
+    [Fact]
+    public void AVeryLongFaceDoesNotKeepAShortBodyOut()
+    {
+        var file = new Glb().Says(["MTH_A"], [0, 200], 0, 1).Read();
+        var s = Start("Mira");
+        var report = Import(s, file);
+        Assert.Equal(2400, report.Frames);
+        Assert.Equal(.5f, Face(s, 2400, "MTH_A"), 1e-3f);
+        Assert.Contains(report.Notes, n => n.Contains("until 200 seconds") && n.Contains("cut off at 100."));
+        Assert.Contains(report.Notes, n => n.Contains("after the body stops"));
+        Assert.Equal(2400, Import(s, file, new() { From = 50, Name = "Later" }).Frames);
+        Assert.Equal(1, Face(s, 2400, "MTH_A") + .25f, 1e-3f);
+        // What was asked for in so many words is still refused, and so is a body that is too long.
+        Assert.Contains("can hold 100", Assert.Throws<InvalidOperationException>(() => Import(s, file, new() { To = 150 })).Message);
+        Assert.Contains("can hold 100", Assert.Throws<InvalidOperationException>(() => Import(s, new Glb(120).Says(["MTH_A"], [0, 200], 0, 1).Read())).Message);
+    }
+
+    // ---- A face kept apart from the body ------------------------------------------------
+
+    static void PairsUp(MotionFile file)
+    {
+        var s = Start("Mira");
+        var report = Import(s, file);
+        Assert.Equal(24, report.Frames); Assert.Empty(Faces(s));
+        Assert.Contains(report.Notes, n => n.Contains("only moves the face: KeyAction.") && n.Contains("face \"KeyAction\""));
+        report = Import(s, file.WithFace("keyaction"), new() { Name = "Both" });
+        // The face starts together with the body, whatever time its own first key has.
+        Assert.Equal(0, Face(s, 0, "MTH_A")); Assert.Equal(.5f, Face(s, 12, "MTH_A"), 1e-3f); Assert.Equal(1, Face(s, 24, "MTH_A"), 1e-3f);
+        Assert.Contains("The face came in too (1 movement).", report.Notes);
+        Assert.DoesNotContain(report.Notes, n => n.Contains("import again"));
+        Assert.Contains("It has: KeyAction.", Assert.Throws<InvalidOperationException>(() => file.WithFace("Nope")).Message);
+    }
+    [Fact]
+    public void AFaceInAnAnimationOfItsOwnCanBeLaidOverTheBody()
+    {
+        PairsUp(new Glb().Another("KeyAction").Says(["MTH_A"], [2, 3], 0, 1).Read());
+        PairsUp(ReadFbx(Fbx(false, [("jawOpen", 0, [2, 3], [0, 100])], apart: "KeyAction")));
+        // Where both move the same shape, the one asked for counts, and the rest stays.
+        var s = Start("Mira");
+        Import(s, new Glb().Says(["MTH_A", "MTH_O"], [0, 1], 1, 1, 1, 1).Another("KeyAction").Says(["MTH_A"], [0, 1], 0, .5f).Read().WithFace("KeyAction"));
+        Assert.Equal((0, 1), (Face(s, 0, "MTH_A"), Face(s, 0, "MTH_O")));
+    }
+
+    [Fact]
+    public void TheInstructionLaysAFaceOverABody()
+    {
+        string folder = Directory.CreateTempSubdirectory("arig-face").FullName;
+        try
+        {
+            File.WriteAllBytes(Path.Combine(folder, "talk.glb"), new Glb().Another("KeyAction").Says(["MTH_A"], [0, 1], 0, 1).Bytes());
+            File.WriteAllBytes(Path.Combine(folder, "bad.glb"), new Glb().Says(["MTH_A"], [0, 1], 0, float.NaN).Bytes());
+            var s = Start("Mira"); s.Folder = folder;
+            s.Run("motion list talk.glb"); Assert.Contains("Talk (1 seconds)", s.Log[^1]); Assert.Contains("only move the face", s.Log[^1]); Assert.Contains("KeyAction", s.Log[^1]);
+            s.Run("motion list bad.glb"); Assert.Contains("Talk (1 seconds)", s.Log[^1]);
+            string No(string line) => Assert.Throws<InvalidOperationException>(() => s.Run(line)).Message;
+            Assert.Contains("\"KeyAction\" only moves the face", No("motion import talk.glb take KeyAction"));
+            Assert.Contains("either face or no-face", No("motion import talk.glb face KeyAction no-face"));
+            Assert.Contains("needs something after it", No("motion import talk.glb face"));
+            s.Run("motion import talk.glb as Sad face take Talk"); Assert.Equal("Sad face", s.Scene.Clip); Assert.Empty(Faces(s));
+            s.Run("motion import talk.glb take Talk face KeyAction as Loud"); Assert.Equal("Loud", s.Scene.Clip); Assert.Equal(["f/MTH_A"], Faces(s));
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    [Fact]
+    public void AVrmaWithOnlyExpressionsComesInWithAStillBody()
+    {
+        var s = Start("Mira");
+        Assert.Equal(24, Import(s, Vrma(body: false, ("preset", "aa", [0, 1])).Read()).Frames);
+        Assert.Equal(1, Face(s, 24, "MTH_A"), 1e-3f);
+        static IEnumerable<KeyValuePair<string, float>> Body(Dictionary<string, float> key) => key.Where(k => k.Key[0] != 'f').OrderBy(k => k.Key);
+        Assert.All(s.Scene.Keys.Values, k => Assert.Equal(Body(s.Scene.Keys[0]), Body(k)));
     }
 
     [Fact]
@@ -402,7 +498,7 @@ public class MotionFaceTests
         public Item With(params Item[] items) { Items.AddRange(items); return this; }
     }
     // The body, turning its head for a second, and face shapes that go in straight lines.
-    static byte[] Fbx(bool text, (string Name, double Still, double[] Times, float[] Percent)[] shapes, double? stop = null, bool body = true)
+    static byte[] Fbx(bool text, (string Name, double Still, double[] Times, float[] Percent)[] shapes, double? stop = null, bool body = true, string? apart = null)
     {
         Item objects = new("Objects"), links = new("Connections");
         long next = 100;
@@ -411,9 +507,11 @@ public class MotionFaceTests
         static Item P(string name, params object[] values) => new("P", [name, "", "", "A", .. values]);
         long stack = Add("AnimationStack", "AnimStack::Talk", "", new Item("Properties70").With(stop is { } s ? [P("LocalStop", (long)(s * Second))] : [])), layer = Add("AnimationLayer", "AnimLayer::Base", "");
         Link(layer, stack);
+        var shared = new Dictionary<float[], long>(); // shapes given the very same list share one curve
         void Curve(long target, string property, string axis, double[] times, float[] values)
         {
-            long node = Add("AnimationCurveNode", "AnimCurveNode::N", ""), curve = Add("AnimationCurve", "AnimCurve::", "",
+            long node = Add("AnimationCurveNode", "AnimCurveNode::N", "");
+            if (!shared.TryGetValue(values, out long curve)) shared[values] = curve = Add("AnimationCurve", "AnimCurve::", "",
                 new Item("KeyTime", times.Select(t => (long)(t * Second)).ToArray()), new Item("KeyValueFloat", values), new Item("KeyAttrFlags", new[] { 4 }), new Item("KeyAttrDataFloat", new float[4]), new Item("KeyAttrRefCount", new[] { times.Length }));
             Link(node, layer); Link(node, target, property); Link(curve, node, axis);
         }
@@ -424,6 +522,7 @@ public class MotionFaceTests
             Link(ids[^1], parent < 0 ? 0 : ids[parent]);
         }
         if (body) Curve(ids[3], "Lcl Rotation", "d|Y", [0, 1], [0, 10]);
+        if (apart != null) Link(layer = Add("AnimationLayer", "AnimLayer::Base", ""), Add("AnimationStack", "AnimStack::" + apart, "", new Item("Properties70")));
         long face = Add("Deformer", "Deformer::Face", "BlendShape");
         foreach (var (name, still, times, percent) in shapes)
         {
@@ -508,6 +607,20 @@ public class MotionFaceTests
         Assert.Equal(24, Import(Start("Mira"), ReadFbx(Fbx(false, longer, stop: 1))).Frames);
     }
 
+    [Fact]
+    public void ManyFbxShapesOnOneLongCurveAreReadOnce()
+    {
+        // Looking through all of it for every shape would take minutes.
+        const int long_ = 3_000_000;
+        double[] times = [.. Enumerable.Range(0, long_).Select(i => i * 1e-6)];
+        var (zeros, same) = (new float[long_], new float[long_]);
+        Array.Fill(same, 50);
+        var data = Fbx(false, [.. Enumerable.Range(0, 20_000).Select(i => ("Shape" + i, 0d, times, i % 2 == 0 ? zeros : same)), ("jawOpen", 0, [0, 1], [0, 100])]);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Equal(10_001, ReadFbx(data).Takes[0].Face.Length);
+        Assert.True(clock.Elapsed.TotalSeconds < 10, $"{clock.Elapsed.TotalSeconds} seconds");
+    }
+
     // ---- Damaged files ------------------------------------------------------------------
 
     [Fact]
@@ -518,27 +631,77 @@ public class MotionFaceTests
     }
 
     [Fact]
-    public void DamagedFacesAreRefusedInPlainWords()
+    public void ADamagedFaceIsLeftOutAndTheRestComesIn()
     {
-        void Refused(string why, Action<Glb> harm)
+        // The body and the face shape that is fine come in whatever is wrong with the other one.
+        void LeftOut(Action<Glb> harm)
         {
-            var g = new Glb(); harm(g);
-            Assert.Contains(why, Assert.Throws<InvalidDataException>(() => g.Read()).Message);
+            var g = new Glb().Says(["MTH_O"], [0, 1], 0, 1); harm(g);
+            var s = Start("Mira");
+            var report = Import(s, g.Read());
+            Assert.Equal(24, report.Frames);
+            Assert.Equal(1, Face(s, 24, "MTH_O"), 1e-3f);
+            Assert.Single(report.Notes, n => n == MotionFace.Damaged);
         }
-        Refused("damaged", g => g.Says(["A", "E"], [0, 1], 0, 0, 1)); // three numbers for two times
-        Refused("damaged", g => g.Says(["A"], [1, 0], 0, 1)); // time runs backwards
-        Refused("damaged", g => g.Says(["A"], [0, 1], 0, float.NaN));
-        Refused("damaged", g => g.Track(999, "weights", [0, 1], "SCALAR", [0, 1]));
-        Refused("damaged", g => g.Channel(3, "weights", [0, 1], 999));
-        Refused("damaged", g => g.Channel(g.Node(new() { ["mesh"] = 50 }), "weights", [0, 1], g.Put("SCALAR", 2, 5121, [0, 255])));
-        Refused("damaged", g => g.Channel(3, "weights", [0, 1], g.Put("SCALAR", 200, 5126, [0, 0, 0, 0]))); // more numbers than there are
-        Refused("damaged", g => g.Json["extensions"] = new JsonObject { ["VRMC_vrm_animation"] = new JsonObject { ["expressions"] = new JsonObject { ["preset"] = new JsonArray(1) } } });
-        Refused("too many face shapes", g => g.Channel(3, "weights", [0], g.Put("SCALAR", 150_000, 5121, [.. Enumerable.Repeat((byte)255, 150_000)])));
+        LeftOut(g => g.Says(["A", "E"], [0, 1], 0, 0, 1)); // three numbers for two times
+        LeftOut(g => g.Says(["A"], [1, 0], 0, 1)); // time runs backwards
+        LeftOut(g => g.Says(["A"], [0, 1], 0, float.NaN));
+        LeftOut(g => g.Track(999, "weights", [0, 1], "SCALAR", [0, 1]));
+        LeftOut(g => g.Channel(3, "weights", [0, 1], 999));
+        LeftOut(g => g.Channel(g.Node(new() { ["mesh"] = 50 }), "weights", [0, 1], g.Put("SCALAR", 2, 5121, [0, 255])));
+        LeftOut(g => g.Channel(3, "weights", [0, 1], g.Put("SCALAR", 200, 5126, [0, 0, 0, 0]))); // more numbers than there are
+        LeftOut(g => g.Json["extensions"] = new JsonObject { ["VRMC_vrm_animation"] = new JsonObject { ["expressions"] = new JsonObject { ["preset"] = new JsonArray(1) } } });
+        LeftOut(g => g.Channel(3, "weights", [0], g.Put("SCALAR", 150_000, 5121, [.. Enumerable.Repeat((byte)255, 150_000)])));
         // One long list used again and again costs a file nothing to write.
-        Refused("too much animation", g => { int all = g.Put("SCALAR", 5_000_000, 5121, new byte[5_000_000]); for (int i = 0; i < 12; i++) g.Channel(i, "weights", [0], all); });
+        LeftOut(g => { int all = g.Put("SCALAR", 5_000_000, 5121, new byte[5_000_000]); for (int i = 0; i < 12; i++) g.Channel(i, "weights", [0], all); });
+        // A damaged expression node harms no joint, and a mesh that only stands there harms nothing.
+        LeftOut(g =>
+        {
+            int node = g.Node(new() { ["name"] = "aa" });
+            g.Track(node, "translation", [0, 1], "VEC3", [0, 0, 0, float.NaN, 0, 0]);
+            g.Json["extensions"] = new JsonObject { ["VRMC_vrm_animation"] = new JsonObject { ["expressions"] = new JsonObject { ["preset"] = new JsonObject { ["aa"] = new JsonObject { ["node"] = node } } } } };
+        });
+        LeftOut(g => g.Node(new() { ["mesh"] = 70 }));
+        // A face too long to read leaves room for the body after it.
+        LeftOut(g =>
+        {
+            for (int i = 0; i < 2; i++) g.Channel(i, "weights", [0], g.Put("SCALAR", 25_000_000, 5121, new byte[25_000_000]));
+            g.Track(2, "rotation", [0, 1], "VEC4", [0, 0, 0, 1, 0, 0, 0, 1]);
+        });
+        // The body itself is another matter.
+        void Refused(Action<Glb> harm)
+        {
+            var g = new Glb().Says(["MTH_O"], [0, 1], 0, 1); harm(g);
+            Assert.Contains("damaged", Assert.Throws<InvalidDataException>(() => g.Read()).Message);
+        }
+        Refused(g => g.Track(2, "rotation", [0, 1], "VEC4", [0, 0, 0, 1, 0, 0, 0, float.NaN]));
+        Refused(g => g.Track(2, "rotation", [1, 1], "VEC4", [0, 0, 0, 1, 0, 0, 0, 1]));
+        Refused(g => g.Track(2, "translation", [0, 1], "VEC3", [0, 0, 0]));
+        // Two keys at one time are a jump, not damage.
+        var jump = Start("Mira");
+        Assert.DoesNotContain(MotionFace.Damaged, Import(jump, new Glb().Says(["MTH_A"], [0, .5f, .5f, 1], .2f, .2f, .8f, .8f).Read()).Notes);
+        Assert.Equal((.2f, .8f), (Face(jump, 11, "MTH_A"), Face(jump, 12, "MTH_A")));
         // Notes about the model that are not names of shapes do no harm.
         var odd = new Glb(); int node = odd.Mesh(null); odd.Json["meshes"]![0]!["extras"] = "made by hand"; odd.Track(node, "weights", [0, 1], "SCALAR", [0, 1]);
         Assert.Contains(Import(Start("Mira"), odd.Read()).Notes, n => n.Contains("no name"));
+    }
+
+    [Fact]
+    public void ADamagedFbxFaceIsLeftOutAndTheRestComesIn()
+    {
+        void LeftOut((string, double, double[], float[]) bad)
+        {
+            var s = Start("Mira");
+            var file = ReadFbx(Fbx(false, [bad, ("jawOpen", 0, [0, 1], [0, 100])]));
+            var report = Import(s, file);
+            Assert.Equal(["f/MTH_A"], Faces(s)); Assert.Equal(1, Face(s, 24, "MTH_A"), 1e-3f);
+            Assert.Contains(MotionFace.Damaged, report.Notes);
+        }
+        LeftOut(("MTH_O", 0, [0, 1], [0, float.NaN]));
+        LeftOut(("MTH_O", 0, [0, 1], [0, 1, 2]));
+        LeftOut(("MTH_O", 0, [1, 0], [0, 1]));
+        LeftOut(("MTH_O", double.NaN, [], []));
+        LeftOut(("MTH_O", double.NaN, [0, 1], [0, 100]));
     }
 
     [Fact]
@@ -546,7 +709,7 @@ public class MotionFaceTests
     {
         var random = new Random(11);
         var s = Start("Mira");
-        var gltf = Vrma(("preset", "happy", [0, 1, .5f]), ("custom", "JawOpen", [.25f, .5f])).Says(["MTH_A", "eyeBlinkLeft"], [0, 1], 0, 0, 1, 1).Bytes();
+        var gltf = Vrma(("preset", "happy", [0, 1, .5f]), ("custom", "JawOpen", [.25f, .5f])).Says(["MTH_A", "eyeBlinkLeft"], [0, 1], 0, 0, 1, 1).Another("Key").Says(["MTH_O"], [0, 1], 0, 1).Bytes();
         var fbx = Fbx(false, [("jawOpen", 0, [0, .5, 1], [0, 100, 50]), ("BRW_Angry", 30, [], [])]);
         foreach (var (whole, read) in new (byte[], Func<byte[], MotionFile>)[] { (gltf, d => MotionGltf.Read(d, null)), (fbx, MotionFbx.Read), (Fbx(true, [("jawOpen", 0, [0, 1], [0, 100])]), MotionFbx.Read) })
             for (int n = 0; n < 1500; n++)
@@ -556,7 +719,9 @@ public class MotionFaceTests
                 else for (int k = random.Next(1, 8); k > 0; k--) data[random.Next(data.Length)] = (byte)random.Next(256);
                 try
                 {
-                    foreach (var take in read(data).Takes)
+                    var file = read(data);
+                    if (file.FaceTakes.Count > 0) file = file.WithFace(file.FaceTakes[0].Name);
+                    foreach (var take in file.Takes)
                     {
                         var notes = new List<string>();
                         var plan = new MotionFace.Plan(s.Scene, s.Rig, take, new(), notes);

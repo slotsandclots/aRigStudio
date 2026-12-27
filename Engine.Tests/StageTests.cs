@@ -31,6 +31,8 @@ public class StageTests : IDisposable
     public void CopiesOfOneProjectShareIdsAndBothShow()
     {
         var s = Cubes("-1 0 0", "1 0 0");
+        s.Run("partner \"my rival.arig\""); Assert.Equal("my rival.arig", s.Partner!.File);
+        s.Run("partner \"my rival.arig\" clip \"" + s.Partner.Clip + "\""); Assert.Equal("my rival.arig", s.Partner!.File);
         s.Run("partner my rival.arig");
         Assert.Equal(s.Scene.Props[0].Id, s.Partner!.Scene.Props[0].Id);
         s.Run("render front both.png 200 100");
@@ -181,8 +183,8 @@ public class StageTests : IDisposable
         Assert.Equal(before, s.Scene.Pack()); Assert.Equal(5, s.Scene.Playhead);
         Assert.Contains("18 frames", s.Log[^1]); Assert.Contains("6 frames a second", s.Log[^1]);
         string to = In("frames/the fight");
-        Assert.Equal(Enumerable.Range(0, 18).Select(i => i.ToString("0000") + ".png"), Directory.GetFiles(to).Select(f => Path.GetFileName(f)!).Order());
-        var film = Directory.GetFiles(to).Order().Select(Open).ToArray();
+        Assert.Equal(Enumerable.Range(0, 18).Select(i => i.ToString("0000") + ".png").Append("film.txt"), Directory.GetFiles(to).Select(f => Path.GetFileName(f)!).Order());
+        var film = Directory.GetFiles(to, "*.png").Order().Select(Open).ToArray();
         Assert.All(film, f => Assert.Equal((160, 90), (f.W, f.H)));
         Assert.Single(film.Select(f => Box(f, Green)).Distinct());
         Assert.All(film, f => { foreach (var is_ in new Func<int, bool>[] { Red, Blue, Green }) { var b = Box(f, is_)!.Value; Assert.True(b.L > 0 && b.T > 0 && b.R < 159 && b.B < 89); } });
@@ -191,8 +193,62 @@ public class StageTests : IDisposable
         Assert.True(Box(film[17], Blue)!.Value.L > Box(film[0], Blue)!.Value.L + 10);
 
         // A shorter film takes the longer one's place, and leaves none of its frames behind.
+        File.WriteAllText(Path.Combine(to, ".DS_Store"), "x");
         s.Run("film frames/the fight from 0 to 1 size 64 64 view above");
-        Assert.Equal(["0000.png", "0001.png"], Directory.GetFiles(to).Select(f => Path.GetFileName(f)!).Order());
+        Assert.Contains("replaced the 18 frames", s.Log[^1]);
+        Assert.Equal([".DS_Store", "0000.png", "0001.png", "film.txt"], Directory.GetFiles(to).Select(f => Path.GetFileName(f)!).Order());
+    }
+
+    [Fact]
+    public void OnlyAFilmOfOursIsEverReplaced()
+    {
+        var s = Start("new Empty", "object add cube as Crate at 0 0 0");
+        string to = In("shots");
+        Directory.CreateDirectory(to); File.WriteAllText(Path.Combine(to, "Thumbs.db"), "x");
+        string film = "film shots from 0 to 2 size 64 64";
+        s.Run(film); Assert.DoesNotContain("replaced", s.Log[^1]);
+        void Refused(string says)
+        {
+            var before = Directory.GetFiles(to).Order().Select(f => (f, Convert.ToHexString(File.ReadAllBytes(f)))).ToArray();
+            Assert.Contains(says, Assert.Throws<InvalidOperationException>(() => s.Run(film)).Message);
+            Assert.Equal(before, Directory.GetFiles(to).Order().Select(f => (f, Convert.ToHexString(File.ReadAllBytes(f)))));
+        }
+        // A picture past the end of the film came from somewhere else.
+        File.WriteAllText(Path.Combine(to, "0003.png"), "x"); Refused("0003.png");
+        File.Delete(Path.Combine(to, "0003.png"));
+        s.Run(film); Assert.Contains("replaced the 3 frames", s.Log[^1]);
+        // Blender names its pictures the same way, but without our note.
+        string note = File.ReadAllText(Path.Combine(to, "film.txt"));
+        File.Delete(Path.Combine(to, "film.txt")); Refused("already holds numbered pictures");
+        File.WriteAllText(Path.Combine(to, "film.txt"), "Films to watch"); Refused("film.txt");
+        File.WriteAllText(Path.Combine(to, "film.txt"), note); s.Run(film);
+        Assert.Equal([to], Directory.GetDirectories(folder));
+    }
+
+    [Fact]
+    public void AFilmThatFailsLeavesTheOldOne()
+    {
+        var s = Start("new Empty", "object add cube as Crate at 0 0 0", "film shots from 0 to 2 size 64 64");
+        string to = In("shots");
+        var old = Directory.GetFiles(to).Order().ToDictionary(f => f, File.ReadAllBytes);
+        // A folder where the note should go makes the very last step before the swap fail.
+        using var watch = new FileSystemWatcher(folder) { EnableRaisingEvents = true };
+        watch.Created += (_, e) => { if (e.Name!.Contains(".making-")) Directory.CreateDirectory(Path.Combine(e.FullPath, "film.txt")); };
+        Assert.ThrowsAny<Exception>(() => s.Run("film shots from 0 to 72 size 640 360"));
+        Assert.Equal(old.Keys, Directory.GetFiles(to).Order());
+        Assert.All(old, f => Assert.Equal(f.Value, File.ReadAllBytes(f.Key)));
+        Assert.Equal([to], Directory.GetDirectories(folder));
+        Assert.Equal(0, s.Scene.Playhead);
+
+        // A picture that cannot be moved into place, after others already were: all of them go back.
+        Directory.CreateDirectory(In("next"));
+        foreach (string name in new[] { "0000.png", "0001.png", "film.txt" }) File.WriteAllText(In("next/" + name), "new");
+        bool keep = false;
+        Assert.Throws<IOException>(() => Session.SwapFilm(In("next"), to, [.. old.Keys.Where(f => !f.EndsWith("0001.png"))], ref keep));
+        Assert.False(keep);
+        Assert.Equal(old.Keys, Directory.GetFiles(to).Order());
+        Assert.All(old, f => Assert.Equal(f.Value, File.ReadAllBytes(f.Key)));
+        Assert.Equal(3, Directory.GetFiles(In("next")).Length);
     }
 
     [Fact]

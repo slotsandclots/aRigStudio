@@ -26,6 +26,9 @@ public static class Posing
             float d = Math.Clamp(V.Distance(a, target), Math.Abs(l - r) + .00001f, l + r);
             float x = (l * l - r * r + d * d) / (2 * d);
             V bend = b - a - axis * V.Dot(b - a, axis);
+            // A foot can be asked to go far round from where the leg points now, as in a kick. The knee
+            // has to come round with it, or it ends up behind the leg.
+            if (name.EndsWith("Foot")) bend = Bend(rig, upper.Name, a, b, c, axis);
             if (bend.LengthSquared() < .000001f)
             {
                 V pole = name.EndsWith("Foot") ? V.UnitZ : -V.UnitY;
@@ -39,7 +42,19 @@ public static class Posing
         }
         Aim(scene, rig, middle, rig.World[name].Translation, target);
     }
-    static void Aim(Scene scene, Rig rig, Joint pivot, V from, V to)
+    // Which way the elbow or knee points once the limb lies along a new line from shoulder or hip.
+    // It keeps to its own side as the limb swings there by the shortest way. A nearly straight limb
+    // barely says which way it bends, so the way a real one does helps out.
+    internal static V Bend(Rig rig, string upper, V a, V b, V c, V axis)
+    {
+        if (V.DistanceSquared(a, c) < 1e-10f) return default;
+        V was = V.Normalize(c - a);
+        V front = V.Transform(upper.EndsWith("Leg", StringComparison.Ordinal) ? V.UnitZ : -V.UnitZ, Turns.Of(rig.World[upper]));
+        V bend = b - a + front * (.05f * V.Distance(a, b));
+        bend = V.Transform(bend - was * V.Dot(bend, was), SpringSolver.FromToRotation(was, axis));
+        return bend - axis * V.Dot(bend, axis);
+    }
+    internal static void Aim(Scene scene, Rig rig, Joint pivot, V from, V to)
     {
         V center = rig.World[pivot.Name].Translation;
         if (!M.Invert(rig.Parent(pivot.Parent), out var inverse)) return;
