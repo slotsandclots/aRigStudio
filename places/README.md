@@ -20,7 +20,7 @@ a folder called `room-12` next to the instruction file. A recipe of your own wor
 | `room-12.glb` | The whole place in one file, for looking at and for engines other than Unreal. |
 | `pieces/` | Each different piece once, as its own GLB. With `for unreal` they carry collision. |
 | `layout.json` | Where every copy of every piece stands. |
-| `room-12-sheet.png` | Pictures: an overview, a plan from above, and up to four views from inside. |
+| `room-12-sheet.png` | Pictures: an overview, a plan from above, any lower floors, and up to four views from inside. |
 | `place_in_unreal.py` | Only with `for unreal`: puts the pieces together in an Unreal level. See below. |
 
 In the Windows editor, choose **Build a place**. It always includes the Unreal parts.
