@@ -200,10 +200,12 @@ public static class BlenderMesh
     // trip over. Tidy those away, unless the object already had some of its own: those are not ours to touch.
     static Prop Tidied(Prop target, Prop draft)
     {
-        if (target.Look() is not { Merged: 0, Removed: 0, Flipped: 0 } || draft.Look() is { Merged: 0, Removed: 0 }) return draft;
+        // The mesh can be tiny and scaled up, so what counts as a hair depends on its size.
+        float hair = Math.Min(.0001f, V.Distance(target.Points.Aggregate(V.Min), target.Points.Aggregate(V.Max)) * 1e-4f);
+        if (target.Look(hair) is not { Merged: 0, Removed: 0, Flipped: 0 } || draft.Look(hair) is { Merged: 0, Removed: 0 }) return draft;
         var tidy = Draft(draft);
         tidy.Points = [.. draft.Points]; tidy.Faces = [.. draft.Faces.Select(f => (int[])f.Clone())];
-        try { tidy.CleanUp(); } catch (InvalidOperationException) { return draft; }
+        try { tidy.CleanUp(hair); } catch (InvalidOperationException) { return draft; }
         return Closed(tidy.Faces) && tidy.Faces.Count > 0 ? tidy : draft;
     }
 

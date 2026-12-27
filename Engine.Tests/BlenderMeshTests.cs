@@ -52,6 +52,21 @@ public class BlenderMeshTests : IDisposable
         Assert.Equal(tool, Json(b));
     }
 
+    // A small mesh shown at a hundred times its size keeps the fine points of a cut.
+    [Fact]
+    public void FineCutsInTinyMeshesKeepTheirPoints()
+    {
+        if (Blender is not { } blender) return;
+        var (scene, rig, a, b) = Pair(tool: "Cylinder");
+        a.Points = [.. a.Points.Select(p => p * .01f)];
+        for (int i = 0; i < 3; i++) { scene.Values["s/" + a.Id + "/" + "xyz"[i]] = 100; scene.Values["s/" + b.Id + "/" + "xyz"[i]] = i == 1 ? 2 : .05f; }
+        rig.Update(scene);
+        int around = b.Faces.Count(f => f.Length == 4);
+        BlenderMesh.Cut(scene, rig, a, b, CutKind.Subtract, blender);
+        Mesh.AssertWatertight(a);
+        Assert.True(a.Faces.Count >= 6 + around, $"{a.Faces.Count} faces after a cut with {around} sides");
+    }
+
     [Theory]
     [InlineData(-1f, 1f, 1f, 1f, 1f, 1f)]
     [InlineData(1f, 1f, 1f, 1f, -1f, 1f)]

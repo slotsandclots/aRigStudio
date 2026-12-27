@@ -347,6 +347,20 @@ public class ReshapeToolsTests
         s.Join(r, body, hat); body.Check(); Assert.False(body.PortraitFront(body.Faces[^1]));
     }
     [Theory]
+    [InlineData(0f)]
+    [InlineData(.7f)]
+    public void DetachingKeepsTheShapeAndCountsShapeKeysOnce(float amount)
+    {
+        var body = new Figure().Create(); var (s, r) = Make(body); s.Joints = body.Blueprint!.Skeleton(); r.Update(s); body.Skin = body.Blueprint.Bind(body, r);
+        body.ShapeKeys = new() { ["Puff"] = [.. body.Points.Select((_, i) => new V(.01f, i % 3 * .01f, 0))] }; body.ActiveShapeKey = "Puff";
+        s.Values[Prop.ShapeKeyParam(body.Id, "Puff")] = amount; s.Values["r/leftUpperArm/z"] = -50; r.Update(s);
+        var seen = r.Posed[body.Id];
+        // The editor shows the key being edited at full strength; that must not end up in the mesh.
+        r.Posed[body.Id] = [.. seen.Select(p => p + V.One)];
+        body.Detach(r); r.Update(s);
+        Assert.All(seen.Zip(r.Posed[body.Id]), p => Assert.True(V.Distance(p.First, p.Second) < 1e-4f));
+    }
+    [Theory]
     [InlineData("both")]
     [InlineData("into")]
     [InlineData("other")]

@@ -129,9 +129,9 @@ public sealed partial class Prop
         Partners = pairs;
         return found;
     }
-    public MeshReport Look()
+    public MeshReport Look(float weld = .0001f)
     {
-        var r = Repair(.0001f).Found;
+        var r = Repair(weld).Found;
         return new(r.Merged, r.Removed, r.Loose, r.Flipped, r.Holes, r.Tangled);
     }
 

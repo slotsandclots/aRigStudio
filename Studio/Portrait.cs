@@ -49,7 +49,11 @@ public sealed partial class Prop
             int nose = Enumerable.Range(0, Points.Count).MinBy(i => V.DistanceSquared(FaceAnchors[i], new V(0, -.056f, .14f)));
             FaceBasis *= rig.ForPoint(this, nose);
         }
-        Points = rig.Posed[Id].ToList();
+        // Not the drawn points: those hold the shape keys too, which stay and would then count twice.
+        var bend = Enumerable.Range(0, Points.Count).Select(i => rig.ForPoint(this, i)).ToArray();
+        Points = Points.Select((v, i) => V.Transform(v, bend[i])).ToList();
+        foreach (var key in ShapeKeys?.Values.Where(k => k.Length == bend.Length) ?? [])
+            for (int i = 0; i < key.Length; i++) key[i] = V.TransformNormal(key[i], bend[i]);
         Skin = null;
     }
     Surface? portraitSurface;

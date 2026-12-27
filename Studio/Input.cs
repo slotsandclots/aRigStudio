@@ -136,7 +136,7 @@ public partial class Editor
             if (!moved)
             {
                 dragShares = whole ? null : View.Vertex >= 0 ? p.SoftReach([View.Vertex], LocalSoft(p)) : ChosenPoints(p);
-                if (dragShares?.Count == 0) { edit = false; moved = true; Say("The sculpt mask covers this, so it stays in place. Clear the mask in Sculpt."); return; }
+                if (dragShares?.Count == 0) { edit = false; moved = true; Say("The sculpt mask covers this, so it stays in place. Clear the mask in Sculpt."); View.ReleaseMouseCapture(); return; }
                 Remember();
             }
             V delta = View.Unproject(dx, dy);
@@ -208,8 +208,9 @@ public partial class Editor
             return;
         }
         if (mode == "Model" && View.Vertex >= 0) { Refresh(); return; }
-        if (SayLocked(start)) return;
-        var item = View.Pick(mode == "Model" && pickEdges ? View.Near(start) : start);
+        var spot = mode == "Model" && pickEdges ? View.Near(start) : start;
+        if (SayLocked(spot)) return;
+        var item = View.Pick(spot);
         bool ctrlSel = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
         bool altLoop = Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
         if (item.face >= 0 && mode == "Model" && pickEdges && scene.Props.Find(p => p.Id == item.id) is { } edged)
