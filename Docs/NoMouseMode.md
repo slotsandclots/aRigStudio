@@ -410,11 +410,18 @@ figure's painted face) stays with it.
 ### Leg proportions and standing poses
 
 Use [the stance example](examples/stance.txt) for an editable bend and two GLB exports.
+The [hip fit example](examples/hip-fit.txt) shows the same recipe before refitting, after refitting and with the knees bent.
+
+In **Character → Body & legs**, or with `shape-body`, adjust **hip width** for the silhouette and **hip joint spacing** for the distance between the two leg pivots. Spacing also moves the nearby skin, tapering off toward the waist and knees. The knees and feet stay in place at rest. Check foot contact in existing animation after changing the pivots and run `hold-feet` again for a stationary clip.
+
+Each command refits the clothes in one undo step. Use only the settings you want to change. Explicit waist, hips and thighs values replace their corresponding Curves adjustments. The recipe field `body.hipSpacing` defaults to 1. Changing it from 1 requires project format 10. Reset it with `shape-body hip-spacing 100%` to return to the earliest compatible format.
 
 | Instruction | Effect |
 | --- | --- |
 | `shape-legs length 1.06 calves 1.12` | Refit a recipe character and clothes. Length accepts 0.85–1.28 and calves accepts 0.8–1.2. Omit either to leave it alone. Check foot contact again after changing length. |
-| `shape-body build 0.7 muscle 0.5` | Male bodies only. Start with `recipe base-male-slim`, `recipe base-male-average` or `recipe base-male-broad`, which are plain bodies in shorts to dress. Build goes from 0 (slim) to 1 (broad) and muscle from 0 to 1. Also takes `shoulders` (0.82–1.15) and `waist` (0.78–1.06). |
+| `shape-body hip-spacing 1.12` | Any recipe body. Joint spacing accepts 0.85–1.20. |
+| `shape-body shoulders .94 waist .90 hips 1.14 thighs 1.12 seat 1.15` | Female recipes such as `recipe vesper` accept shoulders 0.85–1.18, waist 0.68–1.25, hips and seat depth 0.80–1.55, and thighs 0.80–1.50. |
+| `shape-body build 0.7 muscle 0.5` | Male recipes such as `recipe base-male-average` accept build and muscle 0–1, shoulders 0.82–1.15, waist 0.78–1.06, hips 0.90–1.25 and thighs 0.80–1.25. |
 | `mirror-pose left` | Copy the character's left limb offsets and rotations to the right. Use `right` for the reverse or `swap` for both. Includes paired fingers and toes. |
 | `lower-hips 10` | Move the hips down another 10 cm at the current frame. Accepts 1–20 cm. The knees bend forward while both foot joints keep their position and orientation. |
 | `hold-feet` | Use the first keyed pose as the anchor. Solve both legs on every frame through the last key. If a pose is unreachable the clip stays unchanged. Undo restores the sparse keys. |

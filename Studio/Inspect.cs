@@ -188,7 +188,7 @@ public partial class Editor
                 designingFace = true;
                 Inspect(); InspectorScroll.ScrollToTop(); FrameDesignFace(0);
             }, true);
-            B(sculpt, "Hips & legs", () => { Stop(); HipPanel(); });
+            B(sculpt, "Body & legs", () => { Stop(); HipPanel(); });
         }
         CreatorButtons();
         StudioLookPanel();

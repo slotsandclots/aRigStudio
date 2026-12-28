@@ -468,6 +468,10 @@ public static class VrmLoader
             StampLeftDeltoidDecal(decalBody, boneWorld, boneIndex, body.ArmDecal.Trim(), decalRgb);
         }
 
+        // Set joint centres before computing parent offsets, bind matrices and garment fits.
+        if (body.HipSpacing != 1f)
+            FitPelvis(rig.Parts.Single(p => p.Name == "skin_body"), boneWorld, boneIndex, body.HipSpacing);
+
         // Build final 55-bone Joint hierarchy with local offsets from shaped world positions
         rig.Base.Clear();
         for (int i = 0; i < CanonicalBones.Length; i++)
@@ -897,6 +901,34 @@ public static class VrmLoader
             float shade = 0.72f + 0.35f * lum;
             pixels[i] = RecipeColor.Pack((int)(tr * shade), (int)(tg * shade), (int)(tb * shade), a);
         }
+    }
+
+    // Hip width sculpts the outline. Hip spacing moves the two leg sockets and the
+    // surrounding skin together, keeping the knees and feet in their rest positions.
+    static void FitPelvis(Surface skin, V[] joints, Dictionary<string, int> index, float spacing)
+    {
+        float amount = Math.Clamp(spacing, BodySpec.MinSpacing, BodySpec.MaxSpacing) - 1f;
+        float center = joints[index["hips"]].X, waist = joints[index["spine"]].Y;
+        foreach (string side in new[] { "left", "right" })
+        {
+            int joint = index[side + "UpperLeg"];
+            V hip = joints[joint];
+            float radius = hip.X - center, knee = joints[index[side + "LowerLeg"]].Y;
+            if (MathF.Abs(radius) < 1e-5f || knee >= hip.Y || hip.Y >= waist) continue;
+            float shift = radius * amount;
+            joints[joint].X += shift;
+            for (int i = 0; i < skin.Vertices.Length; i++)
+            {
+                V p = skin.Vertices[i];
+                float lateral = (p.X - center) / radius;
+                if (lateral <= 0 || p.Y <= knee || p.Y >= waist) continue;
+                // Use position, not per-vertex weights, so UV seam copies stay welded.
+                // Fade to zero at the midline and translate the outer hip as one piece.
+                float blend = SmoothStep(knee, hip.Y, p.Y) * SmoothStep(waist, hip.Y, p.Y);
+                skin.Vertices[i].X += shift * SmoothStep(0, 1, lateral) * blend;
+            }
+        }
+        RecomputeWeldedSmoothNormals(skin);
     }
 
     static void ApplyBodyProportions(Rig rig, V[] boneWorld, Dictionary<string, int> bIdx, BodySpec spec)

@@ -42,7 +42,7 @@ public static class CharacterBuilder
         DrawnHairBuilder.Add(rig, recipe, metrics);
 
         if (recipe.Face.TidyFolds) FemaleHead.Tidy(rig);
-        PopulateColliders(rig, metrics);
+        PopulateColliders(rig, metrics, recipe.Body.HipSpacing != 1f);
         rig.Procedural = true;
         rig.InitProceduralShares();
         // Keep the hair, accessories, rig and springs identical on live edits
@@ -155,7 +155,7 @@ public static class CharacterBuilder
         return BuildFromFile(path, vrmPath);
     }
 
-    static void PopulateColliders(Rig rig, BodyMetrics m)
+    static void PopulateColliders(Rig rig, BodyMetrics m, bool refitThighs)
     {
         rig.Colliders.Clear();
         rig.Colliders.Add(new SpringCollider
@@ -183,18 +183,19 @@ public static class CharacterBuilder
             Radius = MathF.Max(0.095f, m.HipRadiusX * 0.88f)
         });
         float thighR = MathF.Max(0.055f, m.ThighRadius * 1.04f);
-        rig.Colliders.Add(new SpringCollider
+        foreach (string side in new[] { "left", "right" })
         {
-            Bone = "leftUpperLeg",
-            Offset = new V(0, -m.ThighLength * 0.36f, 0),
-            Radius = thighR
-        });
-        rig.Colliders.Add(new SpringCollider
-        {
-            Bone = "rightUpperLeg",
-            Offset = new V(0, -m.ThighLength * 0.36f, 0),
-            Radius = thighR
-        });
+            // The knees stay put when the hip sockets move. Follow the new thigh
+            // axis for edited rigs and keep the exact original fit for old projects.
+            V axis = refitThighs ? m.Bone(side + "LowerLeg") - m.Bone(side + "UpperLeg")
+                : new V(0, -m.ThighLength, 0);
+            rig.Colliders.Add(new SpringCollider
+            {
+                Bone = side + "UpperLeg",
+                Offset = axis * .36f,
+                Radius = thighR
+            });
+        }
     }
 }
 

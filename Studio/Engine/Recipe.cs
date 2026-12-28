@@ -102,6 +102,9 @@ public sealed class BodySpec
     public float Cleavage { get; set; } = 0.0f;
     public float BustLift { get; set; } = 0.0f;
     public float Hips { get; set; } = 1.05f;
+    /// <summary>Spacing of the two upper-leg pivots relative to the base skeleton.</summary>
+    public float HipSpacing { get; set; } = 1f;
+    internal const float MinSpacing = .85f, MaxSpacing = 1.2f;
     public float Thighs { get; set; } = 1.0f;
     public float Calves { get; set; } = 1.0f;
     public float Glutes { get; set; } = 1.0f;
