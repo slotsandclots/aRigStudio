@@ -170,7 +170,7 @@ internal static partial class HairFinish
                     Path = Strand(a, over ? 1.08f : .96f, end, .5f, phase), Out = p => Outward(p, a), Held = Held(a, end), Column = Back + (over ? 0 : 1 + i / 2 % 2), Front = 9, Steps = 50, Round = .62f, Flip = MathF.Cos(a) > 0,
                     TexV = (t, _) => .05f + .93f * t,
                     Width = t => wide * (over ? 1.42f : 1.28f) * float.Lerp(.30f, 1, Smooth(t / .24f)) * (1 + .16f * MathF.Sin(t * 5 + phase)) * Taper(t, .40f, 1.9f),
-                    Thick = t => thick * float.Lerp(.7f, 1.7f, Smooth(t / .3f)) * Taper(t, .5f, 2.2f), Bend = t => float.Lerp(9, 6, t), Twist = t => .20f * MathF.Sin(t * 5 + phase) * Smooth((t - .2f) / .3f)
+                    Thick = t => thick * float.Lerp(.7f, 1.9f, Smooth(t / .3f)) * Taper(t, .5f, 1.9f), Bend = t => float.Lerp(9, 6, t), Twist = t => .20f * MathF.Sin(t * 5 + phase) * Smooth((t - .2f) / .3f)
                 };
                 Add(clump);
                 foreach (var k in over ? new[] { (From: -.45f, To: .35f, End: .99f, Wide: .52f, Leave: .010f), (From: .55f, To: .05f, End: .93f, Wide: .34f, Leave: -.012f) } : [(From: .35f, To: -.45f, End: .97f, Wide: .44f, Leave: -.010f)])
@@ -182,7 +182,7 @@ internal static partial class HairFinish
                     {
                         Path = path, Out = p => Outward(p, a), Held = t => held(float.Lerp(start, k.End, t)), Column = Medium, Front = 5, Steps = 38, Flip = k.To < k.From, Round = .5f,
                         TexV = (t, _) => .05f + .93f * float.Lerp(start, k.End, t),
-                        Width = t => kw * Smooth((t - .02f) / .36f) * Taper(t, .48f, 1.35f), Thick = t => kw * .34f * Smooth(t / .3f) * Taper(t, .5f, 1.4f), Bend = _ => 4
+                        Width = t => kw * Smooth((t - .02f) / .36f) * Taper(t, .48f, 1.35f), Thick = t => kw * .62f * Smooth(t / .3f) * Taper(t, .5f, 1.4f), Bend = _ => 4
                     });
                 }
             }
@@ -190,8 +190,8 @@ internal static partial class HairFinish
             foreach (var (a, end) in new[] { (.35f, .80f), (2.7f, .88f) })
                 Add(new Lock
                 {
-                    Path = Strand(a, 1.45f, end, .8f, a * 3), Out = p => Outward(p, a), Held = Held(a, end), Column = Medium, Front = 3, Steps = 40, TexV = (t, _) => .05f + .93f * t,
-                    Width = t => .013f * Smooth((t - .06f) / .25f) * Taper(t, .5f, 1.3f), Thick = t => .007f * Smooth((t - .06f) / .25f) * Taper(t, .5f, 1.4f)
+                    Path = Strand(a, 1.45f, end, .8f, a * 3), Out = p => Outward(p, a), Held = Held(a, end), Column = Medium, Front = 5, Steps = 60, Round = .8f, TexV = (t, _) => .05f + .93f * t,
+                    Width = t => .013f * Smooth((t - .06f) / .25f) * Taper(t, .5f, 1.3f), Thick = t => .012f * Smooth((t - .06f) / .25f) * Taper(t, .5f, 1.4f)
                 });
         }
     }

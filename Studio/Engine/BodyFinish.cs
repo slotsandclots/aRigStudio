@@ -96,7 +96,7 @@ static class BodyFinish
                 }
                 return next;
             }
-            float[] calmBack = Even(back, 8f), calmFront = Even(front, 4.5f);
+            float[] calmBack = Even(back, 6f), calmFront = Even(front, 3f);
             for (int i = 0; i < skin.Vertices.Length; i++)
             {
                 V p = skin.Vertices[i]; float at = ((knee.Y - p.Y) / shin - from) / (to - from) * (rows - 1);
@@ -104,7 +104,75 @@ static class BodyFinish
                 int r = (int)at; float f = at - r, ends = Smooth(0, 8, at) * Smooth(rows - 1, rows - 8, at) * amount;
                 float b = float.Lerp(back[r], back[r + 1], f), a = float.Lerp(front[r], front[r + 1], f), nb = float.Lerp(calmBack[r], calmBack[r + 1], f), na = float.Lerp(calmFront[r], calmFront[r + 1], f);
                 float share = Math.Clamp((p.Z - b) / MathF.Max(.01f, a - b), 0, 1);
-                skin.Vertices[i] = p with { Z = p.Z + ends * float.Lerp(nb - b, na - a, share) };
+                // The kneecap stands a little proud, with a shallow dip above and below it.
+                float down = (knee.Y - p.Y) / shin, cap = .013f * Bell((down + .01f) / .060f) - .009f * Bell((down - .125f) / .055f) - .007f * Bell((down + .15f) / .06f);
+                float middle = Bell((p.X - knee.X) / (.095f * shin));
+                skin.Vertices[i] = p with { Z = p.Z + ends * (float.Lerp(nb - b, na - a, share) + cap * shin * middle * Smooth(.45f, .95f, share)) };
+            }
+        }
+    }
+
+    /// <summary>Evens a man's arm from shoulder to wrist, so the elbow stops pinching between two swellings.</summary>
+    public static void MaleArms(Rig rig, float amount)
+    {
+        if (Skin(rig) is not { } skin) return;
+        var arm = ArmShare(rig, skin);
+        foreach (string side in new[] { "left", "right" })
+        {
+            V top = rig.Rest[side + "UpperArm"], elbow = rig.Rest[side + "LowerArm"], wrist = rig.Rest[side + "Hand"]; V along = V.Normalize(wrist - top); float length = V.Distance(top, wrist);
+            const int bins = 48; var low = new V[bins]; var high = new V[bins]; for (int k = 0; k < bins; k++) { low[k] = new(9); high[k] = new(-9); }
+            float At(V p) => V.Dot(p - top, along) / length;
+            V Axis(float t) => top + along * (t * length);
+            bool Mine(int i) => arm[i] > .5f && skin.Vertices[i].X * top.X > 0;
+            for (int i = 0; i < skin.Vertices.Length; i++)
+            {
+                if (!Mine(i)) continue;
+                float t = At(skin.Vertices[i]); int k = (int)MathF.Round(t * (bins - 1)); if (k < 0 || k >= bins) continue;
+                V d = skin.Vertices[i] - Axis(t);
+                for (int n = Math.Max(0, k - 1); n <= Math.Min(bins - 1, k + 1); n++) { low[n] = V.Min(low[n], d); high[n] = V.Max(high[n], d); }
+            }
+            V[] Calm(V[] a) => Enumerable.Range(0, bins).Select(k =>
+            {
+                V sum = V.Zero; float all = 0;
+                // The same reach on both sides, so the ends of the arm stay where they are.
+                int reach = Math.Min(9, Math.Min(k, bins - 1 - k));
+                for (int n = k - reach; n <= k + reach; n++) { if (a[n].Length() > 5) continue; float w = Bell((n - k) / 5.5f); sum += a[n] * w; all += w; }
+                return all > 0 ? sum / all : a[k];
+            }).ToArray();
+            V[] calmLow = Calm(low), calmHigh = Calm(high);
+            static V Read(V[] a, float t) { float f = Math.Clamp(t, 0, 1) * (bins - 1); int k = Math.Min((int)f, bins - 2); return V.Lerp(a[k], a[k + 1], f - k); }
+            for (int i = 0; i < skin.Vertices.Length; i++)
+            {
+                if (skin.Vertices[i].X * top.X <= 0 || arm[i] <= 0) continue;
+                V p = skin.Vertices[i]; float t = At(p), blend = amount * arm[i] * Smooth(.18f, .36f, t) * Smooth(.97f, .86f, t); if (blend <= 0) continue;
+                V d = p - Axis(t), a = Read(low, t), b = Read(high, t), c = Read(calmLow, t), e = Read(calmHigh, t);
+                float Move(float x, float a0, float b0, float a1, float b1) => b0 - a0 < .01f ? x : float.Lerp(a1, b1, (x - a0) / (b0 - a0));
+                V moved = new(d.X, Move(d.Y, a.Y, b.Y, c.Y, e.Y), Move(d.Z, a.Z, b.Z, c.Z, e.Z));
+                skin.Vertices[i] = Axis(t) + V.Lerp(d, moved, blend);
+            }
+        }
+        skin.Original = (V[])skin.Vertices.Clone();
+    }
+
+    /// <summary>Hands over from the thigh to the shin close to the joint, so a bent knee has a corner in front and a crease behind.</summary>
+    static void Knees(Rig rig, Surface skin, float amount)
+    {
+        foreach (string side in new[] { "left", "right" })
+        {
+            V knee = rig.Rest[side + "LowerLeg"], ankle = rig.Rest[side + "Foot"]; float shin = knee.Y - ankle.Y, sign = MathF.Sign(knee.X);
+            ushort upper = (ushort)rig.Base.FindIndex(b => b.Name == side + "UpperLeg"), lower = (ushort)rig.Base.FindIndex(b => b.Name == side + "LowerLeg");
+            for (int i = 0; i < skin.Vertices.Length; i++)
+            {
+                V p = skin.Vertices[i]; float t = (knee.Y - p.Y) / shin; if (p.X * sign <= 0 || MathF.Abs(t) > .5f) continue;
+                int a = -1, b = -1, free = -1;
+                for (int k = 4 * i; k < 4 * i + 4; k++) if (skin.Weights[k] <= 0) free = k; else if (skin.Bones[k] == upper) a = k; else if (skin.Bones[k] == lower) b = k;
+                float total = (a < 0 ? 0 : skin.Weights[a]) + (b < 0 ? 0 : skin.Weights[b]); if (total < .5f) continue;
+                float ahead = Smooth(-.10f, .12f, (p.Z - knee.Z) / shin), wide = float.Lerp(.13f, .19f, ahead), old = b < 0 ? 0 : skin.Weights[b];
+                float next = float.Lerp(old, total * Smooth(-wide, wide, t - .02f * ahead), amount);
+                if (a < 0 && next < total) { a = free; free = -1; }
+                if (b < 0 && next > 0) b = free;
+                if (a < 0 || b < 0) continue;
+                skin.Bones[a] = upper; skin.Bones[b] = lower; skin.Weights[a] = total - next; skin.Weights[b] = next;
             }
         }
     }
@@ -114,6 +182,7 @@ static class BodyFinish
     {
         if (Skin(rig) is not { } skin) return;
         float amount = Math.Clamp(body.Finish, 0, 1);
+        Knees(rig, skin, amount);
         Even(rig, skin, amount);
         Draw(rig, skin, body, amount);
         MaleHands.Apply(rig, body, .84f);

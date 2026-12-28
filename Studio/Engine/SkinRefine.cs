@@ -6,7 +6,7 @@ namespace Studio;
 /// </summary>
 internal static class SkinRefine
 {
-    internal static void Apply(Rig rig, float above = float.NegativeInfinity, bool finish = false, bool faceOnly = false)
+    internal static void Apply(Rig rig, float above = float.NegativeInfinity, bool finish = false, bool faceOnly = false, float below = float.PositiveInfinity)
     {
         var parts = rig.Parts.Where(p => p.Name is "skin_body" or "face_skin").ToArray();
         // Copies of a point, on both sides of a texture seam or of the line where the face meets the neck,
@@ -43,7 +43,7 @@ internal static class SkinRefine
             var ids = parts[k].Indices;
             for (int t = 0; t + 2 < ids.Length; t += 3)
             {
-                if (!Upper(parts[k], t, above)) continue;
+                if (!Upper(parts[k], t, above, below)) continue;
                 int a = numbers[k][ids[t]], b = numbers[k][ids[t + 1]], c = numbers[k][ids[t + 2]];
                 V n = V.Cross(place[b] - place[a], place[c] - place[a]);
                 facing[a] += n; facing[b] += n; facing[c] += n;
@@ -68,10 +68,10 @@ internal static class SkinRefine
             return length > most ? push * (most / length) : push;
         }
 
-        for (int k = 0; k < parts.Length; k++) Split(parts[k], numbers[k], Bulge, above, uses, place);
+        for (int k = 0; k < parts.Length; k++) Split(parts[k], numbers[k], Bulge, above, below, uses, place);
         // Flat anime shading turns every wobble in the surface directions into a ragged shadow edge, so even them out.
         if (finish || faceOnly) SmoothNormals(rig, parts, Point, () => place.Count, faceOnly);
-        if (finish) return;
+        if (finish || below < float.PositiveInfinity) return;
         // The rounder forehead stands out a little further. Keep the brows in front of it in every expression.
         if (rig.Parts.Find(p => p.Name == "face_brow") is { } brow)
             foreach (int i in brow.Indices.Distinct()) brow.Vertices[i] = brow.Original[i] = brow.Vertices[i] + new V(0, 0, .0018f);
@@ -155,9 +155,10 @@ internal static class SkinRefine
             }
     }
 
-    static bool Upper(Surface s, int t, float above) => s.Vertices[s.Indices[t]].Y > above || s.Vertices[s.Indices[t + 1]].Y > above || s.Vertices[s.Indices[t + 2]].Y > above;
+    static bool Upper(Surface s, int t, float above, float below = float.PositiveInfinity) => Any(s, t, above) && !Any(s, t, below);
+    static bool Any(Surface s, int t, float line) => s.Vertices[s.Indices[t]].Y > line || s.Vertices[s.Indices[t + 1]].Y > line || s.Vertices[s.Indices[t + 2]].Y > line;
 
-    static void Split(Surface s, int[] number, Func<int, int, V> bulge, float above, Dictionary<(int, int), int> divided, List<V> place)
+    static void Split(Surface s, int[] number, Func<int, int, V> bulge, float above, float below, Dictionary<(int, int), int> divided, List<V> place)
     {
         // Parts share a pool of points and use a few of them. Keep only what this part needs.
         var source = new List<(int A, int B)>();
@@ -173,7 +174,7 @@ internal static class SkinRefine
         {
             int a = s.Indices[t], b = s.Indices[t + 1], c = s.Indices[t + 2];
             int pa = Take(a, a), pb = Take(b, b), pc = Take(c, c);
-            if (!Upper(s, t, above))
+            if (!Upper(s, t, above, below))
             {
                 // Next to the rounded skin, a triangle takes the new middle of the edge they share. Without it, specks show through.
                 bool Has(int from, int to) => divided.ContainsKey((Math.Min(number[from], number[to]), Math.Max(number[from], number[to])));

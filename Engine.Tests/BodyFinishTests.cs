@@ -35,6 +35,46 @@ public class BodyFinishTests
         Assert.Equal(!gloved, rig.Parts.Any(p => p.Name == "skin_nails"));
     }
 
+    [Theory, InlineData("celeste"), InlineData("nyx"), InlineData("vesper"), InlineData("lyra")]
+    public void AFinishedBodyLeavesTheFaceExactlyAsItWas(string name)
+    {
+        var plain = Recipe(name, false); var after = Recipe(name, false); after.Body.Finish = 1; after.Hair.Finish = 1; after.Hair.Sides.Frame = 1;
+        Rig a = CharacterBuilder.Build(plain), b = CharacterBuilder.Build(after);
+        // The skin of the face runs a little way down the neck, where it meets the rounded body. Everything above that line has to match.
+        float line = a.Rest["neck"].Y;
+        foreach (var part in a.Parts.Where(p => p.Name.StartsWith("face_")))
+        {
+            HashSet<(V, V)> Shape(Surface s) => s.Indices.Where(i => s.Vertices[i].Y > line).Select(i => (s.Vertices[i], s.Normals[i])).ToHashSet();
+            var was = Shape(part); var now = Shape(Part(b, part.Name));
+            Assert.NotEmpty(was); var gone = was.Select(p => p.Item1).Where(p => now.Min(q => V.Distance(q.Item1, p)) > .00005f).ToArray();
+            Assert.True(gone.Length == 0, part.Name + " moved: " + string.Join("; ", gone.Select(p => $"{p} by {now.Min(q => V.Distance(q.Item1, p)):e2}")));
+            // Shading directions are averaged in another order, so allow for rounding.
+            float off = was.Except(now).Select(p => now.Where(q => V.Distance(q.Item1, p.Item1) < .00005f).Min(q => V.Distance(p.Item2, q.Item2))).DefaultIfEmpty().Max();
+            Assert.True(off < .001f, $"{part.Name}: a shading direction is {off} off");
+        }
+    }
+
+    [Fact]
+    public void AFinishedMansArmDoesNotPinchAtTheElbow()
+    {
+        // How much narrower the arm is at the elbow than the forearm just past it.
+        static float Pinch(float finish)
+        {
+            var recipe = CharacterRecipe.Load(CharacterRecipe.FindPath("base-male-broad")); recipe.Body.Finish = finish;
+            var rig = CharacterBuilder.Build(recipe); var skin = Part(rig, "skin_body");
+            V top = rig.Rest["leftUpperArm"], wrist = rig.Rest["leftHand"], along = V.Normalize(wrist - top); float length = V.Distance(top, wrist), elbow = V.Dot(rig.Rest["leftLowerArm"] - top, along) / length;
+            float Deep(float t)
+            {
+                var near = skin.Vertices.Where(p => p.X > top.X && MathF.Abs(V.Dot(p - top, along) / length - t) < .025f && (p - top - along * V.Dot(p - top, along)).Length() < .12f).ToArray();
+                return near.Max(p => p.Y) - near.Min(p => p.Y);
+            }
+            float forearm = Enumerable.Range(1, 6).Max(k => Deep(elbow + .04f * k));
+            return forearm / Deep(elbow);
+        }
+        float before = Pinch(0), now = Pinch(1);
+        Assert.True(before > 1.05f && now - 1 < (before - 1) * .7f, $"{now} against {before}");
+    }
+
     [Fact]
     public void TheBackOfTheLegIsOneLongCurve()
     {

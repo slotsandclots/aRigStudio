@@ -230,7 +230,7 @@ public static class HairGenerator
                 float front = MathF.Cos(az);
                 float maxPhi = front > 0
                     ? float.Lerp(1.64f, 1.04f, front * front)
-                    : float.Lerp(1.64f, 2.34f, -front);
+                    : float.Lerp(1.64f, 2.34f - .5f * Math.Clamp(spec.NapeLift, 0, 1), -front);
                 // Roll the hairline inward under the fringe and temples.
                 float inset = 0.009f * Smooth((v - 0.78f) / 0.22f);
                 V pos = CrownPoint(m, lift - inset, v * maxPhi, az);

@@ -20,6 +20,7 @@ public static class CharacterBuilder
             // A bald head shows every straight edge, so it gets a second round.
             SkinRefine.Apply(rig, rig.Rest["neck"].Y - .01f, finish: true);
             if (recipe.Face.MaleHead) MaleHead.Apply(rig, recipe.Body, recipe.Face);
+            if (recipe.Body.Finish > 0) BodyFinish.MaleArms(rig, Math.Clamp(recipe.Body.Finish, 0, 1));
             if (recipe.Body.MaleHands) MaleHands.Apply(rig, recipe.Body);
         }
         else
@@ -27,7 +28,8 @@ public static class CharacterBuilder
             bool finished = BodyFinish.Wanted(recipe.Body);
             if (finished) BodyFinish.Shape(rig, recipe.Body);
             if (recipe.Face.FemaleHead) FemaleHead.Apply(rig, recipe.Body, recipe.Face);
-            else if (finished) SkinRefine.Apply(rig);
+            // Without the new head the face is left exactly as it was, and only the body below it is rounded.
+            else if (finished) SkinRefine.Apply(rig, below: rig.Rest["neck"].Y - .01f);
             if (finished) BodyFinish.Finish(rig, recipe.Body);
         }
         var metrics = BodyMetrics.Measure(rig);
@@ -45,7 +47,7 @@ public static class CharacterBuilder
         AccessoryGenerator.Generate(rig, recipe, metrics);
         if (BodyFinish.Wanted(recipe.Body)) BodyFinish.TidyClothes(rig, metrics);
         // Hair, clothes and accessories are measured on the skin as it is, so they stay exactly the same.
-        if (recipe.Face.SmoothOutline && !MaleBody.Wanted(recipe.Body) && !BodyFinish.Wanted(recipe.Body)) SkinRefine.Apply(rig, rig.Rest["neck"].Y - .01f, faceOnly: true);
+        if (recipe.Face.SmoothOutline && !MaleBody.Wanted(recipe.Body) && !(BodyFinish.Wanted(recipe.Body) && recipe.Face.FemaleHead)) SkinRefine.Apply(rig, rig.Rest["neck"].Y - .01f, faceOnly: true);
         // Last, so an edit can take the drawn hair off the end of the rig and put new hair on.
         DrawnHairBuilder.Add(rig, recipe, metrics);
 
