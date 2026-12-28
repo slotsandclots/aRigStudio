@@ -1,5 +1,6 @@
 namespace Studio.Tests;
 
+[Trait("Category", "Slow")]
 public class ClipMovesTests
 {
     static Session Run(params string[] lines)

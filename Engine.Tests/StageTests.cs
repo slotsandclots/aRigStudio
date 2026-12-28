@@ -1,6 +1,7 @@
 namespace Studio.Tests;
 
 // Two characters in one picture, and films (Stage.cs and BatchStage.cs).
+[Trait("Category", "Slow")]
 public class StageTests : IDisposable
 {
     readonly string folder = Path.Combine(Path.GetTempPath(), "arig-" + Guid.NewGuid().ToString("N"));

@@ -71,6 +71,8 @@ public static class WeightPaint
         strength = Math.Clamp(strength, 0.01f, 1f);
         targetWeight = Math.Clamp(targetWeight, 0f, 1f);
 
+        // Snapshot weights for Smooth pass so dab is order-independent
+        var origWeights = mode.Equals("Smooth", StringComparison.OrdinalIgnoreCase) ? skin.Weights.ToArray() : null;
         void ApplyToVertex(int vi, int targetBone, float alpha)
         {
             if (alpha <= 1e-5f) return;
@@ -83,10 +85,11 @@ public static class WeightPaint
                 desired = float.Lerp(cur, targetWeight, alpha);
             else if (mode.Equals("Smooth", StringComparison.OrdinalIgnoreCase) && links != null && links[vi].Count > 0)
             {
+                var srcWeights = origWeights ?? skin.Weights.ToArray();
                 float avg = 0f;
                 foreach (int nb in links[vi])
                 {
-                    foreach (var (j, s) in skin.Weights[nb].Shares())
+                    foreach (var (j, s) in srcWeights[nb].Shares())
                         if (j == targetBone) avg += s;
                 }
                 avg /= links[vi].Count;
@@ -141,11 +144,10 @@ public static class WeightPaint
             brushed.Add((i, fall));
         }
 
-        // Snapshot weights for Smooth pass so dab is order-independent
-        var origWeights = mode.Equals("Smooth", StringComparison.OrdinalIgnoreCase) ? skin.Weights.ToArray() : null;
         var touched = new HashSet<int>();
         foreach (var (vi, fall) in brushed)
         {
+            if (touched.Contains(vi)) continue;
             ApplyToVertex(vi, boneIdx, fall);
             touched.Add(vi);
             if (partners != null)
@@ -158,7 +160,6 @@ public static class WeightPaint
                 }
             }
         }
-        _ = origWeights;
         return touched.Count;
     }
 
@@ -182,10 +183,31 @@ public static class WeightPaint
                 throw new InvalidDataException($"Joint \"{boneNames[i]}\" has zero scale.");
         }
 
-        // Convert prop points to world space (if not yet skinned) so bind pose matches character pose!
-        var worldPts = p.Skin != null
-            ? p.Points.ToList()
-            : p.Points.Select(v => V.Transform(v, propWorld)).ToList();
+        // Convert prop points to current world space (evaluating existing Skin if already skinned so re-transfer works in any pose!)
+        List<V> worldPts;
+        if (p.Skin is { } oldSkin && oldSkin.Weights.Count == p.Points.Count)
+        {
+            worldPts = new List<V>(p.Points.Count);
+            var oldMats = new M[oldSkin.Names.Length];
+            for (int b = 0; b < oldSkin.Names.Length; b++)
+                oldMats[b] = oldSkin.Inverse[b] * rig.World.GetValueOrDefault(oldSkin.Names[b], M.Identity);
+            for (int i = 0; i < p.Points.Count; i++)
+            {
+                V v = p.Points[i], acc = V.Zero;
+                float wSum = 0f;
+                foreach (var (j, s) in oldSkin.Weights[i].Shares())
+                {
+                    if (j < 0 || j >= oldMats.Length) continue;
+                    acc += V.Transform(v, oldMats[j]) * s;
+                    wSum += s;
+                }
+                worldPts.Add(wSum > 1e-5f ? acc / wSum : v);
+            }
+        }
+        else
+        {
+            worldPts = p.Points.Select(v => V.Transform(v, propWorld)).ToList();
+        }
 
         var newWeights = new List<Influence>(worldPts.Count);
         var mix = new Dictionary<int, float>(16);

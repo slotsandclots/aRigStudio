@@ -1,5 +1,6 @@
 namespace Studio.Tests;
 
+[Trait("Category", "Slow")]
 public class JawGeometryTests
 {
     // Measure the finished surface in unscaled head coordinates. A head study

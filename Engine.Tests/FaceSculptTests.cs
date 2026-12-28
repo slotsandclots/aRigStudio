@@ -1,5 +1,6 @@
 namespace Studio.Tests;
 
+[Trait("Category", "Slow")]
 public class FaceSculptTests
 {
     static Rig Load(string name)

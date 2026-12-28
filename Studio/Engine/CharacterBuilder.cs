@@ -4,7 +4,7 @@ public static class CharacterBuilder
 {
     public static Rig Build(CharacterRecipe recipe, string? vrmPath = null)
     {
-        var rig = VrmLoader.LoadBase(recipe.Body, recipe.Face, vrmPath);
+        var rig = VrmLoader.LoadBase(recipe.Body, recipe.Face, vrmPath ?? recipe.BaseVrmPath);
         HeadShape.Apply(rig, recipe.Face.Head);
         if (recipe.Face.Own is { } own)
         {

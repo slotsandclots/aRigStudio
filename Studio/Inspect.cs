@@ -168,6 +168,11 @@ public partial class Editor
             B(poseRow, "Contrapposto", () => ApplyPosePreset("contrapposto"));
             B(poseRow, "Hero", () => ApplyPosePreset("hero"));
             B(poseRow, "Overhead", () => ApplyPosePreset("overhead"));
+            var curvyPoseRow = Row();
+            B(curvyPoseRow, "Hands on hips", () => ApplyPosePreset("hands-on-hips"));
+            B(curvyPoseRow, "Pinup", () => ApplyPosePreset("pinup"));
+            B(curvyPoseRow, "Seated", () => ApplyPosePreset("seated"));
+            B(curvyPoseRow, "Walk", () => ApplyPosePreset("walk"));
         }
     }
     void ApplyPosePreset(string preset) => Change(() =>
@@ -220,10 +225,30 @@ public partial class Editor
         B(curveRow, "Curvy", () => ApplyCurvePreset(1.32f, .82f, 1.22f, 1.18f));
         B(curveRow, "Reset", () => ApplyCurvePreset(1f, 1f, 1f, 1f));
         Slide("Bust", "chest", .75f, 1.65f, 1);
-        Slide("Waist", "waist", .72f, 1.25f, 1);
-        Slide("Hips", "hips", .80f, 1.45f, 1);
+        Slide("Waist", "waist", .72f, 1.38f, 1);
+        Slide("Hips", "hips", .80f, 1.55f, 1);
         Body("Thighs", ["leftUpperLeg", "rightUpperLeg"], "xz", .78f, 1.40f);
-        if (scene.Recipe != null)
+        if (scene.Design is { } femaleDesign && !MaleBody.Wanted(femaleDesign.Body))
+        {
+            Section(Inspector, "Skeletal archetypes & midsection");
+            var archRow1 = Row();
+            B(archRow1, "Voluptuous", () => ApplyBodyArchetype("voluptuous"));
+            B(archRow1, "Petite Curvy", () => ApplyBodyArchetype("petite-curvy"));
+            B(archRow1, "Athletic", () => ApplyBodyArchetype("athletic-curvy"));
+            var archRow2 = Row();
+            B(archRow2, "Tall Slender", () => ApplyBodyArchetype("tall-slender"));
+            B(archRow2, "Balanced", () => ApplyBodyArchetype("balanced"));
+            Slide("Stomach", "body_stomach", -.40f, 1.00f, femaleDesign.Body.Stomach);
+            Slide("Pelvis width", "body_pelvis", .85f, 1.35f, femaleDesign.Body.PelvisWidth);
+            Slide("Torso length", "body_torso", .78f, 1.20f, femaleDesign.Body.TorsoLength);
+            Slide("Arm fullness", "body_arms", .80f, 1.45f, femaleDesign.Body.ArmThickness);
+            Slide("Bust drop", "body_bustDrop", 0f, 1f, femaleDesign.Body.BustDrop);
+            B(Inspector, "Rebuild recipe with proportions", RebuildRecipeWithCurves, true);
+            Section(Inspector, "Swap outfit");
+            var outfits = new[] { "(keep current)", "momo", "nesemine", "elise", "celeste", "vesper", "nyx", "lyra" };
+            Choose(outfits, "(keep current)", picked => { if (picked != "(keep current)") SwapOutfitFrom(picked); });
+        }
+        else if (scene.Recipe != null)
             B(Inspector, "Rebuild recipe with curves", RebuildRecipeWithCurves, true);
         Section(Inspector, "Hair & clothing");
         Slide("Hair length", "hairLength", .6f, 2.1f, 1);
@@ -523,6 +548,10 @@ public partial class Editor
             B(row, "A-Pose", () => ApplyPosePreset("apose"));
             B(row, "Contrapposto", () => ApplyPosePreset("contrapposto"));
             B(row, "Overhead", () => ApplyPosePreset("overhead"));
+            B(row, "Hands on hips", () => ApplyPosePreset("hands-on-hips"));
+            B(row, "Pinup", () => ApplyPosePreset("pinup"));
+            B(row, "Seated", () => ApplyPosePreset("seated"));
+            B(row, "Walk", () => ApplyPosePreset("walk"));
             if (SpringSolver.AllChains(scene, rig).Count > 0)
                 B(row, "Settle physics", () => Change(() => { SpringSolver.SolveStatic(scene, rig, 24); Edited(); }));
         }

@@ -162,14 +162,28 @@ public class PathBModelingTests
         mesh.Skin = fig.Bind(mesh, rig);
         rig.Update(scene);
 
-        // Paint leftUpperArm weight with X-symmetry ON -> rightUpperArm mirrors automatically!
+        // Paint leftUpperArm weight with X-symmetry ON -> rightUpperArm mirrors automatically onto -X vertices!
         string leftArm = mesh.Skin.Names.First(n => n.Contains("leftUpperArm", StringComparison.OrdinalIgnoreCase));
         string rightArm = WeightPaint.MirrorBoneName(leftArm);
+        int rightIdx = Array.IndexOf(mesh.Skin.Names, rightArm);
+        Assert.True(rightIdx >= 0, $"Expected mirrored bone {rightArm} in Skin.Names");
         V leftArmPos = rig.World[leftArm].Translation;
+        V rightArmPos = new(-leftArmPos.X, leftArmPos.Y, leftArmPos.Z);
+        float rightBefore = mesh.Points
+            .Select((pt, idx) => (pt, idx))
+            .Where(t => V.Distance(rig.Posed[mesh.Id][t.idx], rightArmPos) < 0.22f)
+            .Sum(t => WeightOf(mesh.Skin.Weights[t.idx], rightIdx));
 
         int painted = WeightPaint.PaintDab(mesh, leftArm, leftArmPos, 0.22f, 0.9f, 1.0f, "Add", mirror: true, rig.Posed[mesh.Id]);
         Assert.True(painted > 0);
         Assert.All(mesh.Skin.Weights, w => Assert.True(w.Valid(mesh.Skin.Names.Length)));
+
+        float rightAfter = mesh.Points
+            .Select((pt, idx) => (pt, idx))
+            .Where(t => V.Distance(rig.Posed[mesh.Id][t.idx], rightArmPos) < 0.22f)
+            .Sum(t => WeightOf(mesh.Skin.Weights[t.idx], rightIdx));
+        Assert.True(rightAfter > rightBefore + 0.05f,
+            $"Mirrored PaintDab should increase {rightArm} weights on -X side (before={rightBefore:F3}, after={rightAfter:F3})");
 
         // Verify heatmap color ramp monotonicity across [0..1]
         int cBlue = WeightPaint.HeatColor(0f);
@@ -183,7 +197,9 @@ public class PathBModelingTests
         var painter = new Painter { Selected = mesh.Id, WeightPaintBone = leftArm, Grid = false };
         painter.Draw(scene, rig, 256, 256);
         Assert.True(painter.Rgb.Distinct().Count() > 16);
-        Assert.Contains(mesh.Skin.Names, n => n == rightArm);
+
+        static float WeightOf(Influence w, int bone) =>
+            (w.A == bone ? w.WeightA : 0f) + (w.B == bone ? w.Blend : 0f) + (w.C == bone ? w.WeightC : 0f) + (w.D == bone ? w.WeightD : 0f);
     }
 
     [Fact]
@@ -192,12 +208,12 @@ public class PathBModelingTests
         var session = new Session();
         session.Run("new Empty");
         session.Run("prop cube");
-        session.Run("loopcut 0 0 0.5");
+        session.Run("loopcut 0 0 0.35");
         session.Run("bevel 0.2 0 1");
         session.Run("extrude-faces 0.08 0.05 0 1");
         session.Run("mirror-x");
-        session.Run("solidify 0.01");
-        session.Run("remesh 0.06");
+        session.Run("solidify 0.04");
+        session.Run("remesh 0.05");
         session.Run("sculpt-dab Inflate 0 0 0.3 0.4 0.5");
         session.Run("mask invert");
         session.Run("mask clear");
@@ -206,5 +222,6 @@ public class PathBModelingTests
         Assert.True(p.Points.Count > 20);
         Assert.True(p.Faces.Count > 20);
         Assert.All(p.Points, v => Assert.True(float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z)));
+        Studio.Tests.Mesh.AssertWatertight(p);
     }
 }

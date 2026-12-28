@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 namespace Studio.Tests;
 
 // Unreal and Unity exports gather a starter's many materials into a handful (MaterialMerge.cs).
+[Trait("Category", "Slow")]
 public class MaterialMergeTests
 {
     sealed class File

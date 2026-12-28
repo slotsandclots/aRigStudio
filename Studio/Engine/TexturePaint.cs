@@ -93,7 +93,7 @@ public partial class Prop
             }
             else if (m == "cylindrical")
             {
-                // Compute per-face wrapped angles cleanly so seam-crossing faces never wrap backwards across [0,1]!
+                // Compute per-face wrapped angles cleanly so seam-crossing faces never wrap backwards or crush at u=0.99!
                 var rawU = new float[f.Length];
                 for (int k = 0; k < f.Length; k++)
                 {
@@ -105,7 +105,7 @@ public partial class Prop
                     for (int k = 0; k < f.Length; k++) if (rawU[k] < 0.5f) rawU[k] += 1f;
                 for (int k = 0; k < f.Length; k++)
                 {
-                    float u = Math.Clamp(rawU[k] * 0.96f + 0.02f, 0.01f, 0.99f);
+                    float u = Math.Clamp(rawU[k] * 0.86f + 0.04f, 0.01f, 0.99f);
                     float v = Math.Clamp(1f - (Points[f[k]].Y - bbMin.Y) / sy, 0.02f, 0.98f);
                     uvs[k] = new Vector2(u, v);
                 }
@@ -125,7 +125,7 @@ public partial class Prop
                 {
                     V d = Points[f[k]] - center;
                     float len = MathF.Max(1e-6f, d.Length());
-                    float u = Math.Clamp(rawU[k] * 0.96f + 0.02f, 0.01f, 0.99f);
+                    float u = Math.Clamp(rawU[k] * 0.86f + 0.04f, 0.01f, 0.99f);
                     float v = Math.Clamp(MathF.Acos(Math.Clamp(d.Y / len, -1f, 1f)) / MathF.PI, 0.02f, 0.98f);
                     uvs[k] = new Vector2(u, v);
                 }

@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 namespace Studio.Tests;
 
 // What a VTuber program needs to find in an avatar file.
+[Trait("Category", "Slow")]
 public class VrmTests
 {
     static JsonNode Open(string name)

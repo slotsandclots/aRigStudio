@@ -2,6 +2,7 @@ using System.Text.Json;
 
 namespace Studio.Tests;
 
+[Trait("Category", "Slow")]
 public class FacialMotionTests
 {
     const string Blink = "f/EYE_Close";

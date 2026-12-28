@@ -20,16 +20,36 @@ public class PathBLayer2Tests
 
         Assert.NotNull(p.FaceUvs);
         Assert.Equal(p.Faces.Count, p.FaceUvs!.Count);
+        int checkedFaces = 0, positiveAreaFaces = 0;
         for (int fi = 0; fi < p.Faces.Count; fi++)
         {
-            Assert.Equal(p.Faces[fi].Length, p.FaceUvs[fi].Length);
-            foreach (var uv in p.FaceUvs[fi])
+            var uvs = p.FaceUvs[fi];
+            Assert.Equal(p.Faces[fi].Length, uvs.Length);
+            float minU = float.MaxValue, maxU = float.MinValue;
+            foreach (var uv in uvs)
             {
                 Assert.True(float.IsFinite(uv.X) && float.IsFinite(uv.Y));
                 Assert.InRange(uv.X, 0f, 1f);
                 Assert.InRange(uv.Y, 0f, 1f);
+                if (uv.X < minU) minU = uv.X;
+                if (uv.X > maxU) maxU = uv.X;
             }
+            Assert.True(maxU - minU < 0.55f, $"Mode {mode} face {fi} wrapped across UV seam (u span {minU:F3}..{maxU:F3})");
+            // Cylindrical projection legitimately flattens the top/bottom polar cap triangles of a sphere.
+            bool isPolarCap = mode == "cylindrical" && p.Faces[fi].Any(vi => MathF.Abs(p.Points[vi].Y) > 0.145f);
+            if (isPolarCap) continue;
+            checkedFaces++;
+            float area2 = 0f;
+            for (int k = 1; k + 1 < uvs.Length; k++)
+            {
+                var a = uvs[k] - uvs[0];
+                var b = uvs[k + 1] - uvs[0];
+                area2 += MathF.Abs(a.X * b.Y - a.Y * b.X);
+            }
+            if (area2 > 1e-6f) positiveAreaFaces++;
         }
+        Assert.True(checkedFaces > 0 && positiveAreaFaces == checkedFaces,
+            $"Mode {mode} collapsed {checkedFaces - positiveAreaFaces}/{checkedFaces} non-polar faces to zero UV area");
     }
 
     [Fact]
@@ -121,14 +141,30 @@ public class PathBLayer2Tests
         s.Run("prop sphere");
         s.Run("unwrap box");
         s.Run("texpaint-init 128 #EEEEEE box");
-        s.Run("texpaint-dab Brush #2080FF 0 0 0.18 0.14 0.9");
-        s.Run("shapekey-add Smile");
-        s.Run("shapekey-set Smile 0.65");
-        s.Run("shapekey-reset Smile");
-        s.Run("shapekey-remove Smile");
+        s.Run("texpaint-dab Brush #2080FF 0 0 0.15 0.14 0.9");
 
         var p = Assert.Single(s.Scene.Props);
         Assert.True(p.HasPaintTexture);
+        int paintedSample = TexturePaint.SampleColorAt(p, new V(0f, 0f, 0.15f));
+        Assert.True((paintedSample & 255) > ((paintedSample >> 16) & 255) + 40,
+            $"Expected blue dab at +Z surface, got #{paintedSample:X6}");
+
+        s.Run("shapekey-add Smile");
+        Assert.NotNull(p.ShapeKeys);
+        Assert.True(p.ShapeKeys!.ContainsKey("Smile"));
+        p.ActiveShapeKey = "Smile";
+        p.ApplyVertexDelta(0, new V(0f, 0.04f, 0f));
+        p.ActiveShapeKey = null;
+        Assert.Contains(p.ShapeKeys["Smile"], d => d.LengthSquared() > 1e-6f);
+
+        s.Run("shapekey-set Smile 0.65");
+        string keyParam = Prop.ShapeKeyParam(p.Id, "Smile");
+        Assert.Equal(0.65f, s.Scene.Values[keyParam], 0.001f);
+
+        s.Run("shapekey-reset Smile");
+        Assert.All(p.ShapeKeys["Smile"], d => Assert.Equal(V.Zero, d));
+
+        s.Run("shapekey-remove Smile");
         Assert.Null(p.ShapeKeys);
     }
 

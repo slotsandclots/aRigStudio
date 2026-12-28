@@ -1596,10 +1596,10 @@ public static class Png
         using var packed = new MemoryStream();
         for (int at = 8; at + 12 <= file.Length;)
         {
-            int length = (int)Big(file[at..]);
-            if (length < 0 || at + 12 + length > file.Length) throw new InvalidDataException("Damaged PNG picture.");
-            if (file.Slice(at + 4, 4).SequenceEqual("IDAT"u8)) packed.Write(file.Slice(at + 8, length));
-            at += 12 + length;
+            uint length = Big(file[at..]);
+            if (length > (uint)(file.Length - at - 12)) throw new InvalidDataException("Damaged PNG picture.");
+            if (file.Slice(at + 4, 4).SequenceEqual("IDAT"u8)) packed.Write(file.Slice(at + 8, (int)length));
+            at += 12 + (int)length;
         }
         packed.Position = 0;
         int step = kind == 6 ? 4 : 3, row = w * step;

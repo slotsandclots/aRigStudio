@@ -6,6 +6,7 @@ using Xunit;
 namespace Studio.Tests;
 
 // Floors above each other, the openings between them, and stairs a player can walk up.
+[Trait("Category", "Slow")]
 public sealed class PlaceStairTests : IDisposable
 {
     readonly string folder = Path.Combine(Path.GetTempPath(), "arig-stairs-" + Guid.NewGuid().ToString("N"));

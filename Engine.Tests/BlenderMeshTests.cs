@@ -96,7 +96,7 @@ public class BlenderMeshTests : IDisposable
         var (scene, rig, a, b) = Pair(at: new(R, R, R));
         a.InitTexturePaint(64, Red, "box"); a.FlipFaces([0, 1, 2, 3, 4, 5]); var old = Copy(a);
         BlenderMesh.Cut(scene, rig, a, b, CutKind.Subtract, blender);
-        Assert.Equal(-Whole * .875f, Volume(a), 6); Mesh.AssertWatertight(a);
+        Assert.Equal(-Whole * .875f, Volume(a), 6); Mesh.AssertWatertight(a, requireOutward: false);
         AssertKept(old, a, 3);
     }
 

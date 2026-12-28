@@ -139,7 +139,7 @@ public static partial class SpringSolver
         {
             for (int i = 0; i < states.Count; i++)
             {
-                if (states[i].IsSoftBody) continue;
+                if (states[i].IsSoftBody || (states[i].IsWing && states[i].ChainIndex == 0)) continue;
                 var (parent, head, rest, length) = Rest(a, b, t, i);
                 V free = states[i].SolvedDir, dir = free;
                 bool touched = false;
@@ -241,6 +241,9 @@ public static partial class SpringSolver
         var (stiff, weight) = st switch
         {
             { IsSoftBody: true } => (1.75f, .22f),
+            { IsWing: true, ChainIndex: 0 } => (2.5f, .10f),
+            { IsWing: true, ChainIndex: 1 } => (1.8f, .18f),
+            { IsWing: true } => (1.3f, .26f),
             { IsTwintail: true, ChainIndex: 0 } => (2.4f, .14f),
             { IsTwintail: true, ChainIndex: 1 } => (1.7f, .26f),
             { IsTwintail: true } => (1f, .48f),

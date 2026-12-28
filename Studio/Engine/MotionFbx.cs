@@ -549,11 +549,13 @@ internal static class MotionFbx
             }
             double[] flags = Numbers(part["KeyAttrFlags"]), slopes = Numbers(part["KeyAttrDataFloat"]), runs = Numbers(part["KeyAttrRefCount"]);
             if (flags.Length == 0) (flags, slopes, runs) = ([4], [], []); // straight lines
-            // Text files from 7.2 on write these as the whole numbers with the same bits.
-            if (part["KeyAttrDataFloat"]?.Values is [Packed { Kind: 't' }, ..] && version >= 7200 && slopes.All(double.IsInteger))
-                for (int i = 0; i < slopes.Length; i++) slopes[i] = BitConverter.Int32BitsToSingle((int)Math.Clamp(slopes[i], int.MinValue, int.MaxValue));
+            // Text files from 7.2 on may write float slopes as unsigned 32-bit integer bit-patterns.
+            if (part["KeyAttrDataFloat"]?.Values is [Packed { Kind: 't' }, ..] && version >= 7200
+                && slopes.All(s => double.IsInteger(s) && s >= 0 && s <= uint.MaxValue)
+                && slopes.Any(s => s >= 65536))
+                for (int i = 0; i < slopes.Length; i++) slopes[i] = BitConverter.UInt32BitsToSingle((uint)slopes[i]);
             if (slopes.Length < flags.Length * 4) Array.Resize(ref slopes, flags.Length * 4);
-            for (int i = 0; i < slopes.Length; i++) if (i % 4 < 2 && !(Math.Abs(slopes[i]) < 1e30)) throw Nonsense();
+            for (int i = 0; i < slopes.Length; i++) if (!double.IsFinite(slopes[i]) || (i % 4 < 2 && !(Math.Abs(slopes[i]) < 1e30))) throw Nonsense();
             var setting = new int[time.Length];
             for (int k = 0, i = 0; i < setting.Length; k++)
             {

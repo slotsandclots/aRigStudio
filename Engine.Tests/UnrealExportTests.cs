@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 namespace Studio.Tests;
 
 // What importing into Unreal 5.9 on Dec 21 showed the export has to get right (Docs/ImportTests.md).
+[Trait("Category", "Slow")]
 public class UnrealExportTests
 {
     static (Scene Scene, Rig Rig) Character(string name)

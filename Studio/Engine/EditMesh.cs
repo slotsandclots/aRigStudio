@@ -73,19 +73,32 @@ public partial class Prop
         return sel;
     }
 
-    // The parts of a selection that touch each other, so faces on opposite sides are handled apart.
+    // The parts of a selection that share an edge, so checkerboard/bowtie selections don't merge into non-manifold hubs.
     internal List<List<int>> Regions(IEnumerable<int> which)
     {
         var left = which.Where(i => i >= 0 && i < Faces.Count).ToHashSet();
-        var around = new Dictionary<int, List<int>>();
-        foreach (int fi in left) foreach (int v in Faces[fi]) (around.TryGetValue(v, out var list) ? list : around[v] = []).Add(fi);
+        var around = new Dictionary<(int, int), List<int>>();
+        foreach (int fi in left)
+        {
+            var f = Faces[fi];
+            for (int k = 0; k < f.Length; k++)
+            {
+                var key = UnorderedEdge(f[k], f[(k + 1) % f.Length]);
+                (around.TryGetValue(key, out var list) ? list : around[key] = []).Add(fi);
+            }
+        }
         var regions = new List<List<int>>();
         foreach (int first in left.ToArray())
         {
             if (!left.Remove(first)) continue;
             var region = new List<int> { first };
             for (int i = 0; i < region.Count; i++)
-                foreach (int v in Faces[region[i]]) foreach (int fi in around[v]) if (left.Remove(fi)) region.Add(fi);
+            {
+                var f = Faces[region[i]];
+                for (int k = 0; k < f.Length; k++)
+                    foreach (int fi in around[UnorderedEdge(f[k], f[(k + 1) % f.Length])])
+                        if (left.Remove(fi)) region.Add(fi);
+            }
             regions.Add(region);
         }
         return regions;
@@ -159,17 +172,20 @@ public partial class Prop
         var edgeMap = BuildEdgeFaceMap();
         edgeLocalIdx = ((edgeLocalIdx % 4) + 4) % 4;
 
-        // Collect ordered (faceIdx, entryEdgeLocalIdx) across the entire quad ring in both directions
+        // Collect ordered (faceIdx, alignedEdgeIdx) across the entire quad ring in both directions
+        // such that (f[e], f[(e+1)%4]) ALWAYS runs from side0 -> side1 consistently along the ring.
         var visited = new HashSet<int> { faceIndex };
         var ring = new List<(int fi, int eIdx)> { (faceIndex, edgeLocalIdx) };
 
-        void Walk(int startF, int startE, bool prepend)
+        void Walk(int startF, int startAlignedE, bool forward)
         {
-            int curF = startF, curE = startE;
+            int curF = startF, curAlignedE = startAlignedE;
             for (int guard = 0; guard < Faces.Count; guard++)
             {
                 var f = Faces[curF];
-                int a = f[curE], b = f[(curE + 1) % 4];
+                int crossE = forward ? curAlignedE : (curAlignedE + 2) % 4;
+                int a = f[crossE], b = f[(crossE + 1) % 4];
+                int side0Vert = forward ? a : b;
                 if (!edgeMap.TryGetValue(UnorderedEdge(a, b), out var adj) || adj.Count != 2) break;
                 int nextF = adj[0] == curF ? adj[1] : adj[0];
                 if (Faces[nextF].Length != 4 || !visited.Add(nextF)) break;
@@ -179,18 +195,21 @@ public partial class Prop
                 for (int k = 0; k < 4; k++)
                     if (UnorderedEdge(nf[k], nf[(k + 1) % 4]) == UnorderedEdge(a, b)) { shared = k; break; }
                 if (shared < 0) break;
+
+                // In nextF, pick alignedE so nf[alignedE] sits on side0 (matching side0Vert across the shared edge).
                 int opp = (shared + 2) % 4;
-                if (prepend) ring.Insert(0, (nextF, opp));
-                else ring.Add((nextF, shared));
+                int nextAlignedE = nf[shared] == side0Vert ? shared : opp;
+                if (forward) ring.Add((nextF, nextAlignedE));
+                else ring.Insert(0, (nextF, nextAlignedE));
                 curF = nextF;
-                curE = opp;
+                curAlignedE = nextAlignedE;
             }
         }
 
-        Walk(faceIndex, edgeLocalIdx, prepend: false);
-        Walk(faceIndex, (edgeLocalIdx + 2) % 4, prepend: true);
+        Walk(faceIndex, edgeLocalIdx, forward: true);
+        Walk(faceIndex, edgeLocalIdx, forward: false);
 
-        // Split every crossed edge once, always measured from the same side of the ring.
+        // Split every crossed edge once, always measured from side0 -> side1 of the ring.
         var carry = new MeshCarry(this);
         var split = new Dictionary<(int, int), int>();
         int Cut(int a, int b) => split.TryGetValue(UnorderedEdge(a, b), out int at) ? at : split[UnorderedEdge(a, b)] = carry.Between(a, b, slide);
