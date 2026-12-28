@@ -100,7 +100,8 @@ public static class AnimeShader
             Outline = style.Outline;
             ReceiveShadow = style.ReceiveShadow;
             string low = name.ToLowerInvariant();
-            IsSkin = low.Contains("skin") || low.Contains("face") || low.Contains("body");
+            IsSkin = low.Contains("skin") || low == "body" || low == "face"
+                || (low.Contains("body") && !low.Contains("bodysuit") && !low.StartsWith("outfit_"));
         }
     }
 

@@ -241,7 +241,7 @@ public sealed partial class Rig
             s.Directions = new V[s.Vertices.Length];
             s.Original = s.Vertices.ToArray();
             s.OriginalNormals = s.Normals.ToArray();
-            s.Torso = Share(s, ["hips", "spine", "chest", "upperChest"]);
+            s.Torso = Share(s, ["hips", "spine", "chest", "upperChest", "leftBust", "rightBust"]);
             s.Seat = Share(s, ["hips", "spine", "leftUpperLeg", "rightUpperLeg"]);
         }
     }

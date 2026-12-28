@@ -95,17 +95,33 @@ public sealed class BodySpec
     public float Muscle { get; set; } = 0.35f;
     public float Height { get; set; } = 1.66f;
     public float Head { get; set; } = 0.90f;
+    /// <summary>Vertical torso/spine proportion from hips to neck (0.78 to 1.20). Lower values create compact petite anime builds.</summary>
+    public float TorsoLength { get; set; } = 1.0f;
+    /// <summary>Neck length scale between collar and head pivot (0.75 to 1.25).</summary>
+    public float NeckLength { get; set; } = 1.0f;
     public float LegLength { get; set; } = 1.10f;
     public float LegThickness { get; set; } = 1.0f;
+    /// <summary>Skeletal pelvis and full leg-chain width scale (0.85 to 1.35), widening hip sockets, thighs, knees and stance naturally.</summary>
+    public float PelvisWidth { get; set; } = 1.0f;
     public float Waist { get; set; } = 0.90f;
+    /// <summary>Midsection and lower-abdomen fullness (-0.40 to 1.0). Positive values soften the waist flanks and add natural belly volume.</summary>
+    public float Stomach { get; set; } = 0.0f;
+    /// <summary>Upper ribcage width under the bust (0.78 to 1.25). Below 1 narrows the ribcage; above 1 gives a fuller upper torso.</summary>
+    public float Ribcage { get; set; } = 1.0f;
     public float Bust { get; set; } = 1.05f;
     public float Cleavage { get; set; } = 0.0f;
     public float BustLift { get; set; } = 0.0f;
+    /// <summary>From 0 to 1: gravity-weighted teardrop bust profile with a gentle upper slope and fuller rounded lower curve.</summary>
+    public float BustDrop { get; set; } = 0.0f;
+    /// <summary>From 0 to 1: feminine lumbar S-curve (inward waist back curve, subtle lower-belly contour, and rearward pelvic sweep).</summary>
+    public float Lumbar { get; set; } = 0.0f;
     public float Hips { get; set; } = 1.05f;
     public float Thighs { get; set; } = 1.0f;
     public float Calves { get; set; } = 1.0f;
     public float Glutes { get; set; } = 1.0f;
     public float Shoulders { get; set; } = 0.96f;
+    /// <summary>Upper-arm and forearm fullness (0.80 to 1.45), tapering cleanly at the wrist so arms match curvy torsos.</summary>
+    public float ArmThickness { get; set; } = 1.0f;
     /// <summary>From 0 to 1: hips that flow into the thighs in one curve, and legs with shaped knees, calves and ankles.</summary>
     public float Curves { get; set; }
     /// <summary>Uses the original male hands, with separate fingers modelled on the finger joints.</summary>
@@ -393,6 +409,7 @@ public sealed class HairSpringSpec
 public sealed class OutfitSpec
 {
     public BodysuitSpec? Bodysuit { get; set; }
+    public BikiniSpec? Bikini { get; set; }
     public CorsetSpec? Corset { get; set; }
     public TopSpec? Top { get; set; }
     public BottomSpec? Bottom { get; set; }
@@ -402,6 +419,22 @@ public sealed class OutfitSpec
     public StockingsSpec? Stockings { get; set; }
     public StockingsSpec? Socks { get; set; }
     public ShoesSpec? Shoes { get; set; }
+}
+
+public sealed class BikiniSpec
+{
+    public string Color { get; set; } = "#FF8EB4";
+    public string? DotColor { get; set; } = "#FFF8FA";
+    public string TieColor { get; set; } = "#F2D16B";
+    public string? TrimColor { get; set; }
+    /// <summary>"polka", "stripe", or "solid".</summary>
+    public string Pattern { get; set; } = "polka";
+    public float Coverage { get; set; } = 1.0f;
+    public bool HighCut { get; set; } = true;
+    public float Specular { get; set; } = 0.25f;
+    public float Roughness { get; set; } = 0.52f;
+    public float Sheen { get; set; } = 0.35f;
+    public string? SheenColor { get; set; }
 }
 
 public sealed class BodysuitSpec
@@ -423,6 +456,11 @@ public sealed class BodysuitSpec
     public bool Harness { get; set; } = false;
     public string? HarnessColor { get; set; }
     public string? HarnessMetalColor { get; set; }
+    public string? WaistBeltColor { get; set; }
+    public string? WaistBeltBuckleColor { get; set; }
+    public string? BellyPanelColor { get; set; }
+    public bool HeartCutout { get; set; } = false;
+    public bool CheekyBack { get; set; } = false;
 }
 
 public sealed class CorsetSpec
@@ -485,6 +523,8 @@ public sealed class JacketSpec
     public float Sleeve { get; set; } = 0.85f;
     public float Gap { get; set; } = 32f;
     public string? Trim { get; set; }
+    public string? CuffColor { get; set; }
+    public bool OffShoulder { get; set; } = false;
 }
 
 public sealed class GlovesSpec

@@ -871,7 +871,7 @@ internal static partial class HairFinish
         int main = RecipeColor.Parse(spec.Color, 0xD8CCE8);
         int tip = RecipeColor.Parse(spec.Tip, RecipeColor.Scale(main, .72f));
         int ring = RecipeColor.Parse(spec.HighlightColor, 0xFFFFFF), ring2 = RecipeColor.Parse(spec.HighlightSecondary, RecipeColor.Lerp(main, 0xFFFFFF, .4f));
-        bool band = recipe.Accessories?.Any(a => a.Type.Equals("rabbitEars", StringComparison.OrdinalIgnoreCase)) == true;
+        bool band = recipe.Accessories?.Any(a => string.Equals(a.Type, "rabbitEars", StringComparison.OrdinalIgnoreCase)) == true;
         var mesh = new Builder(rig, spec, m, band, recipe.DrawnHair).Build();
         rig.Parts.Add(mesh.ToSurface("hair", "Hair", 0xffffff, new MaterialStyle
         {
