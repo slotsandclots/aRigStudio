@@ -43,6 +43,7 @@ public static class CharacterBuilder
             metrics = BodyMetrics.Measure(rig);
         }
 
+        metrics.Finished = BodyFinish.Wanted(recipe.Body);
         HairGenerator.Generate(rig, recipe, metrics);
         GarmentGenerator.Generate(rig, recipe, metrics);
         AccessoryGenerator.Generate(rig, recipe, metrics);
@@ -219,6 +220,8 @@ public sealed class BodyMetrics
     public float CrownY, BrowY, EyeY, ChinY, ForeheadZ;
 
     public float Height;
+    /// <summary>The body has the finished outline, whose curves are stronger than the ones the clothes were first drawn for.</summary>
+    public bool Finished;
     public float NeckY, NeckRadius;
     public float ShoulderX, UpperChestY, ChestY, WaistY, HipsY, CrotchY;
     public float BustFrontZ, BackSpineZ, GluteRearZ;
