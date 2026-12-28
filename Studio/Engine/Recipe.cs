@@ -109,6 +109,12 @@ public sealed class BodySpec
     public float Calves { get; set; } = 1.0f;
     public float Glutes { get; set; } = 1.0f;
     public float Shoulders { get; set; } = 0.96f;
+    public float UpperArmLength { get; set; } = 1;
+    public float ForearmLength { get; set; } = 1;
+    public float ArmThickness { get; set; } = 1;
+    public float ShoulderBlend { get; set; }
+    internal const float MinArm = .85f, MaxArm = 1.15f;
+    internal bool FitsArms => UpperArmLength != 1 || ForearmLength != 1 || ArmThickness != 1 || ShoulderBlend != 0;
     /// <summary>From 0 to 1: hips that flow into the thighs in one curve, and legs with shaped knees, calves and ankles.</summary>
     public float Curves { get; set; }
     /// <summary>Uses the original male hands, with separate fingers modelled on the finger joints.</summary>

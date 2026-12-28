@@ -469,6 +469,8 @@ public static class VrmLoader
         }
 
         // Set joint centres before computing parent offsets, bind matrices and garment fits.
+        if (body.FitsArms)
+            ArmFit.Apply(rig.Parts.Single(p => p.Name == "skin_body"), boneWorld, boneIndex, boneParentName, body);
         if (body.HipSpacing != 1f)
             FitPelvis(rig.Parts.Single(p => p.Name == "skin_body"), boneWorld, boneIndex, body.HipSpacing);
 

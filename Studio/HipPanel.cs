@@ -44,7 +44,14 @@ public partial class Editor
         var seat = male ? null : Shape("Seat depth", body.Glutes, .80f, 1.55f);
         var build = male ? Shape("Build, slim to broad", body.Build, 0, 1) : null;
         var muscle = male ? Shape("Muscle", body.Muscle, 0, 1) : null;
+        Section(Inspector, "Shoulders and arms");
         var shoulders = Shape("Shoulders", body.Shoulders, male ? MaleBody.ShouldersLow : .85f, male ? MaleBody.ShouldersHigh : 1.18f);
+        var blend = Shape("Underarm smoothing", body.ShoulderBlend, 0, 1);
+        var upper = Shape("Upper arm length", body.UpperArmLength, BodySpec.MinArm, BodySpec.MaxArm);
+        var lower = Shape("Forearm length", body.ForearmLength, BodySpec.MinArm, BodySpec.MaxArm);
+        var thickness = Shape("Arm thickness", body.ArmThickness, .8f, 1.2f);
+        Hint("Length changes move the joints and replace the Arm length scale on both sides. Check hand contacts after refitting.");
+        Section(Inspector, "Legs");
         var thighs = Shape("Upper thighs", body.Thighs * scene.Get("s/leftUpperLeg/x", 1), .80f, male ? MaleBody.ThighsHigh : 1.50f);
         var length = Shape("Leg length", body.LegLength, .85f, 1.28f);
         var calves = Shape("Calves", body.Calves, .80f, 1.20f);
@@ -69,20 +76,23 @@ public partial class Editor
         {
             ApplyHipAndLegShape(ChangeTo(waist), ChangeTo(width), seat == null ? null : ChangeTo(seat), ChangeTo(thighs),
                 ChangeTo(length), ChangeTo(calves), build == null ? null : ChangeTo(build), muscle == null ? null : ChangeTo(muscle),
-                ChangeTo(shoulders), ChangeTo(spacing));
+                ChangeTo(shoulders), ChangeTo(spacing),
+                new ArmChanges(ChangeTo(upper), ChangeTo(lower), ChangeTo(thickness), ChangeTo(blend)));
             HipPanel();
         }, true);
         Hint("Apply to refit clothing across the animation. Only sliders you change replace their matching Curves adjustments. Ctrl+Z restores your previous shape.");
     }
 
+    readonly record struct ArmChanges(float? Upper, float? Lower, float? Thickness, float? Blend);
+
     void ApplyHipShape(float waist, float width, float seat, float thighs)
         => ApplyHipAndLegShape(waist, width, seat, thighs, null, null);
 
     void ApplyHipAndLegShape(float? waist, float? width, float? seat, float? thighs, float? length, float? calves,
-        float? build = null, float? muscle = null, float? shoulders = null, float? spacing = null)
+        float? build = null, float? muscle = null, float? shoulders = null, float? spacing = null, ArmChanges arms = default)
     {
         if (scene.Design == null) return;
-        if ((waist ?? width ?? seat ?? thighs ?? length ?? calves ?? build ?? muscle ?? shoulders ?? spacing) == null) return;
+        if (arms == default && (waist ?? width ?? seat ?? thighs ?? length ?? calves ?? build ?? muscle ?? shoulders ?? spacing) == null) return;
         var recipe = LegShape.Copy(scene.Design, length, calves);
         if (waist.HasValue) recipe.Body.Waist = waist.Value;
         if (width.HasValue) recipe.Body.Hips = width.Value;
@@ -92,8 +102,12 @@ public partial class Editor
         if (muscle.HasValue) recipe.Body.Muscle = muscle.Value;
         if (shoulders.HasValue) recipe.Body.Shoulders = shoulders.Value;
         if (spacing.HasValue) recipe.Body.HipSpacing = spacing.Value;
+        if (arms.Upper.HasValue) recipe.Body.UpperArmLength = arms.Upper.Value;
+        if (arms.Lower.HasValue) recipe.Body.ForearmLength = arms.Lower.Value;
+        if (arms.Thickness.HasValue) recipe.Body.ArmThickness = arms.Thickness.Value;
+        if (arms.Blend.HasValue) recipe.Body.ShoulderBlend = arms.Blend.Value;
         rig = LegShape.Refit(scene, rig, recipe, Remember,
-            LegShape.Overrides(waist.HasValue, width.HasValue, thighs.HasValue));
+            LegShape.Overrides(waist.HasValue, width.HasValue, thighs.HasValue, arms.Upper.HasValue || arms.Lower.HasValue));
         Refresh();
         Say((length.HasValue || spacing.HasValue) && scene.Keys.Count > 0
             ? "Leg fit changed. For a stationary clip, use Animate → Hold feet through clip again."

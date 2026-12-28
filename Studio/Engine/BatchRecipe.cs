@@ -16,10 +16,15 @@ internal static class LegShape
     }
 
     // Absolute dimensions replace only the matching adjustments from the Curves panel.
-    internal static IEnumerable<string> Overrides(bool waist, bool hips, bool thighs)
+    internal static IEnumerable<string> Overrides(bool waist, bool hips, bool thighs, bool armLength)
     {
         if (waist) yield return "waist";
         if (hips) yield return "hips";
+        if (armLength)
+        {
+            yield return "s/leftUpperArm/x";
+            yield return "s/rightUpperArm/x";
+        }
         if (thighs)
             foreach (var leg in new[] { "leftUpperLeg", "rightUpperLeg" })
                 foreach (char axis in "xz") yield return $"s/{leg}/{axis}";
@@ -96,17 +101,23 @@ public sealed partial class Session
                     case "waist": body.Waist = male ? Value(MaleBody.WaistLow, MaleBody.WaistHigh) : Value(.68f, 1.25f); break;
                     case "hips": body.Hips = male ? Value(MaleBody.HipsLow, MaleBody.HipsHigh) : Value(.8f, 1.55f); break;
                     case "thighs": body.Thighs = Value(.8f, male ? MaleBody.ThighsHigh : 1.5f); break;
+                    case "upperarm": body.UpperArmLength = Value(BodySpec.MinArm, BodySpec.MaxArm); break;
+                    case "forearm": body.ForearmLength = Value(BodySpec.MinArm, BodySpec.MaxArm); break;
+                    case "armthickness": body.ArmThickness = Value(.8f, 1.2f); break;
+                    case "shoulderblend": body.ShoulderBlend = Value(0, 1); break;
                     case "hipspacing": body.HipSpacing = Value(BodySpec.MinSpacing, BodySpec.MaxSpacing); break;
-                    default: throw Problem("Use shoulders, waist, hips, hip-spacing, thighs" + (male ? ", build or muscle." : " or seat."));
+                    default: throw Problem("Use shoulders, shoulder-blend, upper-arm, forearm, arm-thickness, waist, hips, hip-spacing, thighs" + (male ? ", build or muscle." : " or seat."));
                 }
             }
-            var overrides = LegShape.Overrides(edits.Contains("waist"), edits.Contains("hips"), edits.Contains("thighs"));
+            bool reach = edits.Contains("upperarm") || edits.Contains("forearm");
+            var overrides = LegShape.Overrides(edits.Contains("waist"), edits.Contains("hips"), edits.Contains("thighs"), reach);
             if (JsonSerializer.Serialize(design.Body) == JsonSerializer.Serialize(body) && !overrides.Any(Scene.Values.ContainsKey))
             {
                 Say("The body is unchanged.");
                 return;
             }
             Rig = LegShape.Refit(Scene, Rig, updated, Remember, overrides);
+            if (reach && Scene.Keys.Count > 0) Say("Arm lengths changed. Check hand contacts on the clip.");
             Say(body.HipSpacing != design.Body.HipSpacing && Scene.Keys.Count > 0
                 ? "Refitted clothing. For a stationary clip, run hold-feet again after changing hip joint spacing."
                 : "Updated the body and refitted clothing across the animation.");

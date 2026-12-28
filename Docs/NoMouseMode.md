@@ -407,6 +407,23 @@ figure's painted face) stays with it.
 
 `undo` takes back the last change. `undo 3` takes back the last three. Every instruction above counts as one change. Saving and making pictures do not.
 
+### Arm proportions and shoulder rigging
+
+For a recipe character, open **Character → Body & legs → Shoulders and arms** or use one command to change both sides.
+
+```text
+recipe vesper
+shape-body upper-arm 108% forearm 104% arm-thickness 110% shoulder-blend 100%
+pose overhead
+sheet reach.png
+```
+
+- `upper-arm` and `forearm` each accept 85–115%. They change the distance between joints. The hands and fingers move with the wrists and keep their size. Setting either length replaces the earlier `set armLength` scale on both sides. Recheck hand contacts after changing reach.
+- `arm-thickness` accepts 80–120%. It shapes the middle of each segment and tapers off at the elbow and wrist.
+- `shoulder-blend` accepts 0–100%. The **Underarm smoothing** slider softens the transition in skin weights where a raised arm meets the chest. Try it with the [arm fit example](examples/arm-fit.txt) and compare the overhead and bent poses.
+
+These settings are stored in the recipe body as `upperArmLength`, `forearmLength`, `armThickness` and `shoulderBlend`. Projects with a non-default arm fit use format 11. Use `shape-body upper-arm 1 forearm 1 arm-thickness 1 shoulder-blend 0` to return to the original fit. Older projects start with those values.
+
 ### Leg proportions and standing poses
 
 Use [the stance example](examples/stance.txt) for an editable bend and two GLB exports.
