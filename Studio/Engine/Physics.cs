@@ -559,7 +559,7 @@ public static partial class SpringSolver
         var colB = new V[colliders.Count];
         var colRadius = new float[colliders.Count];
         var colIsCapsule = new bool[colliders.Count];
-        var colIsArm = new bool[colliders.Count];
+        var colIsBust = new bool[colliders.Count];
         var colActive = new bool[colliders.Count];
         for (int c = 0; c < colliders.Count; c++)
         {
@@ -570,7 +570,7 @@ public static partial class SpringSolver
                 colIsCapsule[c] = cap;
                 colB[c] = cap ? V.Transform(colliders[c].Tail!.Value, cw) : colA[c];
                 colRadius[c] = colliders[c].Radius * BoneWorldScale(cw);
-                colIsArm[c] = IsArmBone(colliders[c].Bone);
+                colIsBust[c] = colliders[c].Bone is "leftBust" or "rightBust";
                 colActive[c] = true;
             }
         }
@@ -671,17 +671,17 @@ public static partial class SpringSolver
                 // The strands beside the face start against the head and hang before the chest,
                 // where the push toward the back meant for long hair would fight them.
                 bool sideHair = IsSideHair(st);
-                if (!st.IsSoftBody && !(st.IsWing && st.ChainIndex == 0) && !sideHair)
+                if (!st.IsSoftBody && !(st.IsWing && st.ChainIndex == 0))
                 {
                     float relax = st.IsPonytail ? 0.50f : st.IsHair ? 0.35f : (exactPass ? 1.0f : 0.72f);
-                    bool preferRearward = (st.IsHair && !st.IsTwintail) || st.IsCape;
+                    bool preferRearward = (st.IsHair && !st.IsTwintail && !sideHair) || st.IsCape;
                     float outwardSign = (st.IsTwintail || st.IsWing) ? st.SideSign : 0f;
                     for (int pass = 0; pass < 2; pass++)
                     {
                         for (int c = 0; c < colliders.Count; c++)
                         {
                             if (!colActive[c]) continue;
-                            if (colIsArm[c] && sideHair) continue;
+                            if (sideHair && !colIsBust[c]) continue;
                             float minDist = st.IsHair && !st.IsPonytail
                                 ? colRadius[c] * 0.85f + chain.Radius * 0.45f
                                 : colRadius[c] + chain.Radius;
@@ -745,10 +745,10 @@ public static partial class SpringSolver
 
                         V smoothDir = smoothedBuf[k];
                         bool sideHair = IsSideHair(st);
-                        if (!st.IsSoftBody && !(st.IsWing && st.ChainIndex == 0) && !sideHair)
+                        if (!st.IsSoftBody && !(st.IsWing && st.ChainIndex == 0))
                         {
                             float relax = st.IsPonytail ? 0.50f : st.IsHair ? 0.35f : (exactPass ? 1.0f : 0.72f);
-                            bool preferRearward = (st.IsHair && !st.IsTwintail) || st.IsCape;
+                            bool preferRearward = (st.IsHair && !st.IsTwintail && !sideHair) || st.IsCape;
                             float outwardSign = (st.IsTwintail || st.IsWing) ? st.SideSign : 0f;
                             int colPasses = st.IsHair ? 1 : 2;
                             for (int pass = 0; pass < colPasses; pass++)
@@ -756,7 +756,7 @@ public static partial class SpringSolver
                                 for (int c = 0; c < colliders.Count; c++)
                                 {
                                     if (!colActive[c]) continue;
-                                    if (colIsArm[c] && sideHair) continue;
+                                    if (sideHair && !colIsBust[c]) continue;
                                     float minDist = st.IsHair && !st.IsPonytail
                                         ? colRadius[c] * 0.85f + st.Chain.Radius * 0.45f
                                         : colRadius[c] + st.Chain.Radius;

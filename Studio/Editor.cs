@@ -215,9 +215,7 @@ public partial class Editor : Window
         if (!BodyPresets.ApplyPreset(recipe.Body, preset)) return;
         recipe.Height = null;
         recipe.LegLength = null;
-        rig = LegShape.Refit(scene, rig, recipe, Remember);
-        foreach (var k in new[] { "chest", "waist", "hips", "body_torso", "body_pelvis", "body_stomach", "body_arms", "body_bustDrop" })
-            scene.Values.Remove(k);
+        rig = LegShape.Refit(scene, rig, recipe, Remember, LegShape.PresetOverrides());
         if (scene.Keys.Count == 0 && SpringSolver.AllChains(scene, rig).Count > 0)
             SpringSolver.SolveStatic(scene, rig, 24);
         Refresh();

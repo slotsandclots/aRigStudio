@@ -33,9 +33,16 @@ public class LimbAnatomyTests
     [InlineData(1.66f, .96f)]
     [InlineData(1.42f, .85f)]
     [InlineData(1.93f, 1.18f)]
-    public void BentElbowsKeepTheirSurfaceFacingOutAndSeamsClosed(float height, float shoulders)
+    [InlineData(1.66f, .96f, .85f, .85f, 1.2f)]
+    [InlineData(1.66f, .96f, 1.15f, 1.15f, .8f)]
+    public void BentElbowsKeepTheirSurfaceFacingOutAndSeamsClosed(float height, float shoulders,
+        float upper = 1, float lower = 1, float thickness = 1)
     {
-        var rig = VrmLoader.LoadBase(new BodySpec { Height = height, Shoulders = shoulders });
+        var rig = VrmLoader.LoadBase(new BodySpec
+        {
+            Height = height, Shoulders = shoulders,
+            UpperArmLength = upper, ForearmLength = lower, ArmThickness = thickness
+        });
         var skin = rig.Parts.Single(p => p.Name == "skin_body");
         var scene = new Scene { Model = "Empty" };
         for (int angle = 60; angle <= 135; angle++)

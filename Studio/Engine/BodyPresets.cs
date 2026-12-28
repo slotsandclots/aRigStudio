@@ -22,6 +22,12 @@ public static class BodyPresets
 
     public static bool ApplyPreset(BodySpec body, string name)
     {
+        if (!IsPreset(name)) return false;
+        // Start the proportions from the preset. A partial edit still preserves
+        // every unrelated measurement when no preset is requested.
+        body.SetCurves(0, null, null, null, null);
+        body.HipSpacing = body.UpperArmLength = body.ForearmLength = 1;
+        body.ShoulderBlend = 0;
         switch (Normalize(name))
         {
             case "petite-curvy":

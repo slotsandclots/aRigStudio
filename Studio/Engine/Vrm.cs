@@ -408,7 +408,7 @@ public static partial class Export
     // capsules (unless already present), and HairFinish colliders.
     static List<SpringCollider> BuildVrmColliders(Scene s, Rig rig, Func<string, int> tryNode)
     {
-        var body = BodyMetrics.Measure(rig);
+        var body = BodyMetrics.Measure(rig, s.Design?.Body.GarmentStrength ?? 0);
         var baseCols = SpringSolver.AllColliders(s, rig);
         var list = new List<SpringCollider>(baseCols.Count + 24);
         foreach (var c in baseCols)
