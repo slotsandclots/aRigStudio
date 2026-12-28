@@ -1,0 +1,205 @@
+{
+  "name": "nesemine",
+  "base": "vroid-female",
+  "body": {
+    "height": 1.54,
+    "head": 1.08,
+    "torsoLength": 0.88,
+    "neckLength": 0.88,
+    "legLength": 1.00,
+    "legThickness": 1.12,
+    "pelvisWidth": 1.12,
+    "shoulders": 0.94,
+    "armThickness": 1.14,
+    "ribcage": 1.02,
+    "waist": 1.06,
+    "stomach": 0.50,
+    "bust": 2.02,
+    "cleavage": 0.86,
+    "bustDrop": 0.45,
+    "bustLift": 0.20,
+    "lumbar": 0.75,
+    "hips": 1.26,
+    "glutes": 1.42,
+    "thighs": 1.28,
+    "calves": 1.05,
+    "curves": 1.0,
+    "skin": "#FFE8DE",
+    "skinShadow": "#DEA8AC",
+    "rimColor": "#FFF6FA",
+    "sss": 0.68,
+    "sssColor": "#EE7874",
+    "skinRoughness": 0.56,
+    "skinSpecular": 0.22,
+    "skinClearcoat": 0.08
+  },
+  "face": {
+    "tidyFolds": true,
+    "smoothOutline": true,
+    "chinShadow": 0.30,
+    "lipLine": 0.35,
+    "own": {
+      "eyeOpening": 0.55,
+      "eyeTilt": -0.05,
+      "eyeSize": 0.14,
+      "chinRoundness": 0.42,
+      "cheeks": 0.28
+    },
+    "smile": 0.65,
+    "eyes": {
+      "color": "#9A52DC",
+      "glow": "#F0B8FF",
+      "depth": 0.65,
+      "lidShadow": 0.35
+    },
+    "browColor": "#4A323A",
+    "eyelineColor": "#281A22",
+    "overHairAlpha": 0.60
+  },
+  "hair": {
+    "style": "twintails",
+    "color": "#4A323A",
+    "tip": "#2C1D24",
+    "highlightColor": "#E8C08A",
+    "highlightSecondary": "#B8849C",
+    "tieColor": "#FF569E",
+    "tieAccentColor": "#FFF4FA",
+    "ruffledTie": true,
+    "hairRing": 0.82,
+    "volume": 0.058,
+    "gloss": 0.74,
+    "seed": 37,
+    "flyaways": 4,
+    "bangs": {
+      "count": 12,
+      "spread": 68,
+      "width": 0.030,
+      "length": 0.134,
+      "part": 0,
+      "thick": 0.010,
+      "blunt": true
+    },
+    "sides": {
+      "count": 4,
+      "length": 0.28,
+      "width": 0.028,
+      "curl": 0.45,
+      "flare": 0.0,
+      "thick": 0.012
+    },
+    "back": {
+      "count": 14,
+      "length": 0.88,
+      "width": 0.060,
+      "curl": 0.72,
+      "thick": 0.017,
+      "vary": 0.18
+    },
+    "springs": {
+      "chains": 6,
+      "segments": 4,
+      "stiffness": 0.42,
+      "drag": 0.30,
+      "gravity": 0.48
+    }
+  },
+  "outfit": {
+    "bodysuit": {
+      "color": "#FF68A6",
+      "trim": "#FFF2F8",
+      "accent": "#FFFFFF",
+      "waistBeltColor": "#201B26",
+      "waistBeltBuckleColor": "#F0CA6A",
+      "heartCutout": true,
+      "cheekyBack": true,
+      "specular": 0.92,
+      "roughness": 0.18,
+      "metallic": 0.82,
+      "clearcoat": 0.90,
+      "clearcoatRoughness": 0.06,
+      "anisotropy": 0.74,
+      "strapless": true,
+      "highCut": true
+    },
+    "jacket": {
+      "color": "#EC367C",
+      "trim": "#FFF4F8",
+      "cuffColor": "#1E1B26",
+      "hem": 0.30,
+      "sleeve": 0.92,
+      "gap": 115,
+      "offShoulder": true
+    },
+    "stockings": {
+      "type": "sheer",
+      "color": "#261E2E",
+      "weltColor": "#1C1622",
+      "stripeColor": "#FF68A6",
+      "height": 0.64,
+      "opacity": 0.78,
+      "sheen": 0.38,
+      "sheenColor": "#C0A4D8"
+    },
+    "shoes": {
+      "type": "pumps",
+      "color": "#241C2C",
+      "sole": "#16111B",
+      "accent": "#FF68A6",
+      "heelHeight": 0.068,
+      "specular": 0.95,
+      "roughness": 0.14,
+      "clearcoat": 0.90,
+      "clearcoatRoughness": 0.06
+    }
+  },
+  "accessories": [
+    {
+      "type": "halo",
+      "color": "#C654E8",
+      "accentColor": "#FF8EE0",
+      "emissive": 1.35,
+      "iridescence": 0.70,
+      "radius": 0.155,
+      "heightOffset": 0.065,
+      "tilt": 16
+    },
+    {
+      "type": "rabbitEars",
+      "color": "#221C2A",
+      "innerColor": "#FF80B8",
+      "sheen": 0.58,
+      "sheenColor": "#FFE4F0",
+      "length": 0.24,
+      "width": 0.038,
+      "cockAngle": 20
+    },
+    {
+      "type": "collarBow",
+      "color": "#FFFFFF",
+      "accentColor": "#FF68A6",
+      "metalColor": "#F0CA6A"
+    },
+    {
+      "type": "pomTail",
+      "color": "#FFF8FC",
+      "sheen": 0.68,
+      "sheenColor": "#FFFFFF",
+      "radius": 0.062
+    },
+    {
+      "type": "featherWings",
+      "color": "#262038",
+      "accentColor": "#543E78",
+      "length": 0.66
+    },
+    {
+      "type": "thighGarter",
+      "side": "left",
+      "at": 0.42,
+      "color": "#201B26",
+      "gemColor": "#FF68A6",
+      "metalColor": "#F0CA6A",
+      "clearcoat": 0.80
+    }
+  ]
+}

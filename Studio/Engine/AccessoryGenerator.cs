@@ -69,6 +69,12 @@ public static class AccessoryGenerator
                 case "thighgarter":
                     BuildThighGarter(rig, spec, m);
                     break;
+                case "featherwings":
+                    BuildFeatherWings(rig, spec, m);
+                    break;
+                case "shouldercape":
+                    BuildShoulderCape(rig, spec, m);
+                    break;
                 default:
                     if (!string.IsNullOrWhiteSpace(spec.On))
                         BuildBandAccessory(rig, spec, m, idx);
@@ -402,10 +408,10 @@ public static class AccessoryGenerator
         float r = Math.Clamp(spec.Radius, 0.040f, 0.095f);
 
         V tailRoot = new(0f, m.HipsY - 0.032f, m.BackSpineZ - 0.115f);
-        // On a shaped body, sit on the clothes where they really are.
-        if (recipe.Body.Curves > 0)
+        // On a shaped/curvy body, sit flush on the actual rear glute contour.
+        if (recipe.Body.Curves > 0 || recipe.Body.Glutes > 1.15f)
         {
-            var behind = rig.Parts.Where(p => p.Name == "skin_body").SelectMany(p => p.Vertices).Where(p => MathF.Abs(p.X) < .03f && MathF.Abs(p.Y - tailRoot.Y) < .02f).ToArray();
+            var behind = rig.Parts.Where(p => p.Name == "skin_body").SelectMany(p => p.Vertices).Where(p => MathF.Abs(p.X) < .035f && MathF.Abs(p.Y - tailRoot.Y) < .025f).ToArray();
             if (behind.Length > 0) tailRoot.Z = behind.Min(p => p.Z) - .004f;
         }
         V tailCenter = tailRoot + new V(0f, 0.008f, -r * 0.72f);
@@ -1415,5 +1421,247 @@ public static class AccessoryGenerator
 
         rig.Parts.Add(ribbonMb.ToSurface("acc_headband_ribbon", "Accessories", ribbonRgb, ribbonStyle, twoSided: true, recomputeNormals: true));
         rig.Parts.Add(laceMb.ToSurface("acc_headband_lace", "Accessories", laceRgb, laceStyle, twoSided: true, recomputeNormals: true));
+    }
+
+    static void BuildFeatherWings(Rig rig, AccessorySpec spec, BodyMetrics m)
+    {
+        int chestB = m.BoneIdx("chest");
+        V chestP = m.Bone("chest");
+        int mainRgb = RecipeColor.Parse(spec.Color, 0x28233A);
+        int tipRgb = RecipeColor.Parse(spec.AccentColor, 0x4A3A6A);
+        float span = Math.Clamp(spec.Length > 0.30f ? spec.Length : 0.62f, 0.36f, 0.95f);
+        float hRef = Math.Clamp(m.Height / 1.66f, 0.75f, 1.30f);
+        span *= hRef;
+
+        var mb = new MeshBuilder();
+        V baseCenter = new(0f, float.Lerp(m.ChestY, m.UpperChestY, 0.45f), m.BackSpineZ - 0.088f * hRef);
+
+        // Two-tone feather gradient texture (dark indigo/charcoal base to plum-tinted feathered tips)
+        const int tw = 64, th = 128;
+        var tex = new int[tw * th];
+        for (int y = 0; y < th; y++)
+        {
+            float vf = (float)y / (th - 1);
+            int rowC = RecipeColor.Lerp(mainRgb, tipRgb, MathF.Pow(vf, 1.4f));
+            for (int x = 0; x < tw; x++)
+            {
+                float uf = (float)x / (tw - 1);
+                float quill = MathF.Abs(uf - 0.5f) < 0.045f ? 0.78f : 1.0f;
+                float barb = 0.94f + 0.08f * MathF.Sin((vf * 26f + MathF.Abs(uf - 0.5f) * 8f) * MathF.PI);
+                tex[y * tw + x] = RecipeColor.WithAlpha(RecipeColor.Scale(rowC, quill * barb), 255);
+            }
+        }
+
+        for (int side = -1; side <= 1; side += 2)
+        {
+            string sName = side > 0 ? "left" : "right";
+            V rootPos = baseCenter + new V(side * 0.042f * hRef, 0.012f * hRef, -0.008f * hRef);
+            int wingB = rig.Base.Count;
+            rig.Base.Add(new Joint($"wing_{sName}_0", "chest", rootPos - chestP));
+            rig.Rest[$"wing_{sName}_0"] = rootPos;
+            rig.Springs.Add(new SpringChain
+            {
+                Name = $"wing_{sName}_spring",
+                Bones = [$"wing_{sName}_0"],
+                Stiffness = 0.92f,
+                Drag = 0.50f,
+                Gravity = 0.02f,
+                Radius = 0.06f,
+                MaxAngle = 6f
+            });
+
+            // Sculpted curved wing arch spine (leading edge extending outward & gently downward)
+            V ArchPoint(float u)
+            {
+                float x = side * (0.042f * hRef + span * u);
+                float y = rootPos.Y + (0.075f * MathF.Sin(u * MathF.PI * 0.62f) - 0.14f * u * u) * hRef;
+                float z = rootPos.Z - (0.055f + 0.14f * MathF.Pow(u, 0.85f)) * hRef;
+                return new V(x, y, z);
+            }
+
+            // Two overlapping rows of pointed stylized anime feathers (primary flight + upper coverts)
+            for (int row = 0; row < 2; row++)
+            {
+                int featherCount = row == 0 ? 11 : 8;
+                for (int f = 0; f < featherCount; f++)
+                {
+                    float u = (float)f / (featherCount - 1);
+                    V fRoot = ArchPoint(float.Lerp(row == 0 ? 0.06f : 0.04f, row == 0 ? 0.96f : 0.80f, u));
+                    fRoot += new V(0f, row == 0 ? 0f : 0.014f * hRef, row == 0 ? -0.004f * f : 0.014f * hRef);
+
+                    // Feather length fans out long at outer wingtips and shorter near the back
+                    float fLen = span * (row == 0 ? float.Lerp(0.30f, 0.56f, MathF.Pow(u, 0.72f)) : float.Lerp(0.18f, 0.30f, u));
+                    float fWidth = (row == 0 ? 0.046f : 0.040f) * hRef * (0.85f + 0.25f * u);
+                    float fThick = 0.0055f * hRef;
+
+                    // Sweep outward and downward like sweeping fallen-angel wings
+                    V fDir = V.Normalize(new V(
+                        side * float.Lerp(0.28f, 0.95f, u),
+                        float.Lerp(-0.88f, -0.34f, u),
+                        -0.22f - 0.12f * u));
+                    V fNorm = V.Normalize(new V(-side * 0.14f, 0.18f, -0.96f));
+                    V fSide = V.Normalize(V.Cross(fDir, fNorm));
+                    fNorm = V.Normalize(V.Cross(fSide, fDir));
+
+                    // Build sleek curved tapered feather blade (6 lengthwise rings, diamond cross-section)
+                    const int segs = 6;
+                    int b0 = mb.Vertices.Count;
+                    for (int k = 0; k <= segs; k++)
+                    {
+                        float t = (float)k / segs;
+                        float env = MathF.Sin(MathF.Pow(t, 0.65f) * MathF.PI);
+                        float hw = fWidth * (0.35f + 0.65f * env) * (1f - 0.78f * t * t);
+                        float ht = fThick * (1f - 0.70f * t);
+                        // Graceful slight backward curl toward the feather tip
+                        V c = fRoot + fDir * (fLen * t) + fNorm * (0.022f * hRef * t * t);
+                        float wWing = Math.Clamp(0.25f + 0.75f * MathF.Max(u, t * 0.6f), 0f, 1f);
+                        mb.AddVertex(c - fSide * hw, -fSide, new Vector2(0f, t), wingB, wWing, chestB, 1f - wWing);
+                        mb.AddVertex(c + fNorm * ht, fNorm, new Vector2(0.5f, t), wingB, wWing, chestB, 1f - wWing);
+                        mb.AddVertex(c + fSide * hw, fSide, new Vector2(1f, t), wingB, wWing, chestB, 1f - wWing);
+                        mb.AddVertex(c - fNorm * ht, -fNorm, new Vector2(0.5f, t), wingB, wWing, chestB, 1f - wWing);
+                    }
+                    for (int k = 0; k < segs; k++)
+                    {
+                        int r0 = b0 + k * 4, r1 = b0 + (k + 1) * 4;
+                        for (int j = 0; j < 4; j++)
+                        {
+                            int jn = (j + 1) % 4;
+                            mb.AddQuad(r0 + j, r0 + jn, r1 + jn, r1 + j);
+                        }
+                    }
+                }
+            }
+        }
+
+        var wingStyle = new MaterialStyle
+        {
+            Roughness = 0.56f, Specular = 0.24f, Sheen = 0.45f,
+            SheenColor = RecipeColor.Lerp(tipRgb, 0xFFFFFF, 0.45f),
+            Rim = 0.48f, RimColor = RecipeColor.Lerp(tipRgb, 0xE8D8FF, 0.50f),
+            ShadowTint = RecipeColor.Scale(mainRgb, 0.52f), Outline = true
+        };
+        rig.Parts.Add(mb.ToSurface("acc_wings", "Accessories", 0xffffff, wingStyle, tex, tw, th, twoSided: true, recomputeNormals: true));
+    }
+
+    static void BuildShoulderCape(Rig rig, AccessorySpec spec, BodyMetrics m)
+    {
+        int uChestB = m.BoneIdx("upperChest");
+        V uChestP = m.Bone("upperChest");
+        int outerRgb = RecipeColor.Parse(spec.Color, 0x1A1822);
+        int innerRgb = RecipeColor.Parse(spec.InnerColor ?? spec.AccentColor, 0x6E32B8);
+        float hRef = Math.Clamp(m.Height / 1.66f, 0.75f, 1.30f);
+        float capeLen = Math.Clamp(spec.Length > 0.35f ? spec.Length : 0.78f, 0.45f, 1.15f) * hRef;
+
+        // Append a 3-bone damped cape chain behind the shoulders so the mantle sways cleanly
+        const int cBones = 3;
+        int[] boneIds = new int[cBones];
+        string[] boneNames = new string[cBones];
+        string parent = "upperChest";
+        V prevP = uChestP;
+        float topY = m.NeckY - 0.015f * hRef;
+        float gluteClearZ = MathF.Min(m.BackSpineZ - 0.135f * hRef, m.GluteRearZ - 0.045f * hRef);
+
+        for (int b = 0; b < cBones; b++)
+        {
+            float vf = (float)b / cBones;
+            float drape = 1f - MathF.Pow(1f - vf, 2.2f);
+            V p = new(0f, topY - capeLen * vf, float.Lerp(m.BackSpineZ - 0.088f * hRef, gluteClearZ - 0.055f * hRef, drape));
+            boneNames[b] = $"cape_{b}";
+            boneIds[b] = rig.Base.Count;
+            rig.Base.Add(new Joint(boneNames[b], parent, p - prevP));
+            rig.Rest[boneNames[b]] = p;
+            parent = boneNames[b];
+            prevP = p;
+        }
+        rig.Springs.Add(new SpringChain
+        {
+            Name = "shoulder_cape_spring",
+            Bones = boneNames,
+            Stiffness = 0.38f,
+            Drag = 0.32f,
+            Gravity = 0.46f,
+            Radius = 0.06f,
+            MaxAngle = 18f
+        });
+
+        // Two-tone inner purple gradient texture (dark plum near shoulders -> bright glowing violet at hem!)
+        const int tw = 64, th = 128;
+        var innerTex = new int[tw * th];
+        int deepInner = RecipeColor.Scale(innerRgb, 0.32f);
+        for (int y = 0; y < th; y++)
+        {
+            float vf = (float)y / (th - 1);
+            int c = RecipeColor.Lerp(deepInner, innerRgb, MathF.Pow(vf, 1.25f));
+            for (int x = 0; x < tw; x++)
+                innerTex[y * tw + x] = RecipeColor.WithAlpha(c, 255);
+        }
+
+        const int rows = 16, cols = 20;
+        var outerMb = new MeshBuilder();
+        var innerMb = new MeshBuilder();
+        float topHalfW = m.ShoulderX * 1.10f;
+        float botHalfW = MathF.Max(m.HipRadiusX * 1.80f, topHalfW * 2.08f);
+
+        for (int r = 0; r <= rows; r++)
+        {
+            float vf = (float)r / rows;
+            float y = topY - capeLen * vf;
+            float halfW = float.Lerp(topHalfW, botHalfW, MathF.Pow(vf, 0.85f));
+            // Natural gravity drape: sweeps softly out over shoulders & glutes, then hangs gracefully downward
+            float drapeZ = 1f - MathF.Pow(1f - vf, 2.3f);
+            float baseZ = float.Lerp(m.BackSpineZ - 0.086f * hRef, gluteClearZ - 0.062f * hRef, drapeZ);
+
+            // Smooth bone blending along cape vertical chain
+            float bf = vf * (cBones - 1);
+            int b0 = Math.Clamp((int)MathF.Floor(bf), 0, cBones - 1);
+            int b1 = Math.Clamp(b0 + 1, 0, cBones - 1);
+            float bt = bf - b0;
+            int id0 = vf < 0.14f ? uChestB : boneIds[b0];
+            int id1 = boneIds[b1];
+            float w1 = vf < 0.14f ? vf / 0.14f : bt;
+            float w0 = 1f - w1;
+
+            for (int c = 0; c <= cols; c++)
+            {
+                float u = (float)c / cols; // 0 = right edge (-X), 1 = left edge (+X)
+                float s = u * 2f - 1f;     // -1 .. +1
+                float arch = MathF.Cos(s * MathF.PI * 0.5f);
+                float ripple = MathF.Sin(s * MathF.PI * 4f) * 0.014f * vf * hRef;
+                float x = s * halfW;
+                // Wrap gently forward over the shoulders at top, fall into soft folds behind glutes & hips below
+                float zWrap = float.Lerp(0.064f * (1f - arch), -0.036f * arch, MathF.Pow(vf, 0.60f)) * hRef;
+                V pos = new(x, y - 0.014f * arch * vf * hRef, baseZ + zWrap + ripple);
+                V outN = V.Normalize(new V(s * 0.35f, 0.05f, -0.93f));
+
+                outerMb.AddVertex(pos + outN * 0.0022f, outN, new Vector2(u, vf), id0, w0, id1, w1);
+                innerMb.AddVertex(pos - outN * 0.0022f, -outN, new Vector2(u, vf), id0, w0, id1, w1);
+            }
+        }
+
+        int stride = cols + 1;
+        for (int r = 0; r < rows; r++)
+            for (int c = 0; c < cols; c++)
+            {
+                int a = r * stride + c, b = a + stride;
+                // Outer faces backward (-Z); inner faces forward (+Z)
+                outerMb.AddQuad(a, a + 1, b + 1, b);
+                innerMb.AddQuad(a, b, b + 1, a + 1);
+            }
+
+        var outerStyle = new MaterialStyle
+        {
+            Roughness = 0.62f, Specular = 0.18f, Sheen = 0.35f, SheenColor = innerRgb,
+            Rim = 0.42f, RimColor = RecipeColor.Lerp(innerRgb, 0xFFFFFF, 0.45f),
+            ShadowTint = RecipeColor.Scale(outerRgb, 0.45f), Outline = true
+        };
+        var innerStyle = new MaterialStyle
+        {
+            Roughness = 0.48f, Specular = 0.28f, Sheen = 0.52f, SheenColor = RecipeColor.Lerp(innerRgb, 0xFFFFFF, 0.50f),
+            Rim = 0.45f, RimColor = RecipeColor.Lerp(innerRgb, 0xFFFFFF, 0.55f),
+            ShadowTint = RecipeColor.Scale(innerRgb, 0.52f), Outline = true
+        };
+
+        rig.Parts.Add(outerMb.ToSurface("acc_cape_outer", "Accessories", outerRgb, outerStyle, recomputeNormals: true));
+        rig.Parts.Add(innerMb.ToSurface("acc_cape_inner", "Accessories", 0xffffff, innerStyle, innerTex, tw, th, recomputeNormals: true));
     }
 }

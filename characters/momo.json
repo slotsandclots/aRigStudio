@@ -1,0 +1,186 @@
+{
+  "name": "momo",
+  "base": "vroid-female",
+  "body": {
+    "height": 1.67,
+    "head": 0.94,
+    "torsoLength": 0.97,
+    "neckLength": 0.96,
+    "legLength": 1.07,
+    "legThickness": 1.16,
+    "pelvisWidth": 1.18,
+    "shoulders": 1.00,
+    "armThickness": 1.24,
+    "ribcage": 1.06,
+    "waist": 1.08,
+    "stomach": 0.58,
+    "bust": 2.28,
+    "cleavage": 0.88,
+    "bustDrop": 0.48,
+    "bustLift": 0.12,
+    "lumbar": 0.72,
+    "hips": 1.32,
+    "glutes": 1.48,
+    "thighs": 1.38,
+    "calves": 1.08,
+    "curves": 1.0,
+    "skin": "#D8966E",
+    "skinShadow": "#A26242",
+    "rimColor": "#FFE6D4",
+    "sss": 0.65,
+    "sssColor": "#E0684C",
+    "skinRoughness": 0.50,
+    "skinSpecular": 0.28,
+    "skinClearcoat": 0.12
+  },
+  "face": {
+    "tidyFolds": true,
+    "smoothOutline": true,
+    "chinShadow": 0.30,
+    "lipLine": 0.32,
+    "own": {
+      "eyeOpening": 0.35,
+      "eyeTilt": 0.18,
+      "chinRoundness": 0.32,
+      "cheeks": 0.18,
+      "lipFullness": 0.35
+    },
+    "smile": 0.45,
+    "eyes": {
+      "color": "#8A4EE8",
+      "glow": "#DFB8FF",
+      "depth": 0.65,
+      "lidShadow": 0.38
+    },
+    "browColor": "#8662B4",
+    "eyelineColor": "#281C38",
+    "overHairAlpha": 0.62
+  },
+  "hair": {
+    "style": "wolfbob",
+    "color": "#B88EE2",
+    "tip": "#8258B8",
+    "highlightColor": "#F4E4FF",
+    "highlightSecondary": "#D6B4FF",
+    "hairRing": 0.78,
+    "volume": 0.056,
+    "gloss": 0.66,
+    "seed": 23,
+    "flyaways": 3,
+    "bangs": {
+      "count": 9,
+      "spread": 66,
+      "width": 0.034,
+      "length": 0.138,
+      "part": -4,
+      "thick": 0.010,
+      "choppy": false
+    },
+    "sides": {
+      "count": 4,
+      "length": 0.22,
+      "width": 0.032,
+      "curl": 0.45,
+      "flare": 0.0,
+      "thick": 0.013
+    },
+    "back": {
+      "count": 12,
+      "underCount": 0,
+      "length": 0.22,
+      "width": 0.054,
+      "curl": 0.40,
+      "innerLength": 1.04,
+      "thick": 0.015,
+      "vary": 0.14
+    },
+    "springs": {
+      "chains": 4,
+      "segments": 3,
+      "stiffness": 0.48,
+      "drag": 0.32,
+      "gravity": 0.32
+    }
+  },
+  "outfit": {
+    "bodysuit": {
+      "color": "#1E1A26",
+      "trim": "#9452DE",
+      "accent": "#E8C468",
+      "bellyPanelColor": "#583A70",
+      "waistBeltColor": "#17151E",
+      "waistBeltBuckleColor": "#E8C468",
+      "specular": 0.92,
+      "roughness": 0.20,
+      "metallic": 0.88,
+      "clearcoat": 0.82,
+      "clearcoatRoughness": 0.08,
+      "anisotropy": 0.72,
+      "strapless": true,
+      "highCut": true,
+      "cheekyBack": true
+    },
+    "gloves": {
+      "type": "opera",
+      "color": "#6E6884",
+      "trim": "#1A1822",
+      "buckleColor": "#E8C468",
+      "length": 0.78,
+      "scalloped": false,
+      "sheen": 0.50,
+      "sheenColor": "#B8A8D8",
+      "anisotropy": 0.68
+    },
+    "stockings": {
+      "type": "opaque",
+      "color": "#6C6682",
+      "weltColor": "#7B44BC",
+      "stripeColor": "#E8C468",
+      "height": 0.66,
+      "opacity": 0.98,
+      "sheen": 0.45,
+      "sheenColor": "#C4B4E4"
+    },
+    "shoes": {
+      "type": "stiletto",
+      "color": "#201C2A",
+      "sole": "#14111B",
+      "accent": "#E8C468",
+      "strapColor": "#7B44BC",
+      "buckleColor": "#E8C468",
+      "heelHeight": 0.070,
+      "specular": 0.94,
+      "roughness": 0.16,
+      "clearcoat": 0.88,
+      "clearcoatRoughness": 0.06
+    }
+  },
+  "accessories": [
+    {
+      "type": "shoulderCape",
+      "color": "#1D1B24",
+      "innerColor": "#7E3CD8",
+      "length": 0.86
+    },
+    {
+      "type": "fluffCollar",
+      "color": "#282430",
+      "width": 0.017
+    },
+    {
+      "type": "spikedChoker",
+      "color": "#1A1822",
+      "metalColor": "#E8C468",
+      "studs": 0
+    },
+    {
+      "type": "thighGarter",
+      "side": "left",
+      "at": 0.42,
+      "color": "#1A1822",
+      "gemColor": "#9452DE",
+      "metalColor": "#E8C468",
+      "clearcoat": 0.80
+    }
+  ]
+}
