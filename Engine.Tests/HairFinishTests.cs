@@ -19,7 +19,9 @@ public class HairFinishTests
         Assert.True(HairFinish.Worn(CharacterBuilder.BuildByName("celeste")));
         Assert.NotEqual(Hair(CharacterBuilder.BuildByName("celeste")).Indices.Length, Hair(rig).Indices.Length);
         Assert.Empty(HairFinish.Colliders(rig, BodyMetrics.Measure(rig)));
-        Assert.False(HairFinish.Wanted(new HairSpec { Style = "ponytail", Finish = 1 }));
+        // Long hair, ponytails and twin tails can be finished. The other styles keep the first build whatever the setting says.
+        Assert.All(new[] { "long", "ponytail", "twintails" }, style => { Assert.True(HairFinish.Wanted(new HairSpec { Style = style, Finish = 1 })); Assert.False(HairFinish.Wanted(new HairSpec { Style = style })); });
+        Assert.False(HairFinish.Wanted(new HairSpec { Style = "wolfbob", Finish = 1 }));
         Assert.False(HairFinish.Wanted(new HairSpec()));
     }
 
