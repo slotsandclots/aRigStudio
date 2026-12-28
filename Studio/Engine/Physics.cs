@@ -1,9 +1,10 @@
 namespace Studio;
 
-// Damped Verlet + angular constraint Spring-Bone / PhysBone solver for dynamic hair, ears,
+// Damped Verlet + angular constraint Spring-Bone / PhysBone solver for hair, ears,
 // tails, and ribbons with gentle tangential sphere-collider push-out, inter-segment curvature
-// smoothing, and 24fps keyframe baking.
-public static class SpringSolver
+// smoothing, and 24fps keyframe baking. This half settles a still pose. SpringMotion.cs has the
+// half that follows a moving body.
+public static partial class SpringSolver
 {
     sealed class BoneState
     {
@@ -155,7 +156,7 @@ public static class SpringSolver
         for (int step = 0; step < steps; step++)
         {
             bool finalStep = step == steps - 1;
-            StepSimulation(scene, states, colliders, world, substeps: 2, staticSettle: true, finalExactClearance: finalStep);
+            StepSimulation(scene, states, colliders, world, substeps: 2, finalExactClearance: finalStep);
         }
 
         WriteEulerToDict(scene.Values, states);
@@ -185,7 +186,6 @@ public static class SpringSolver
     {
         var chains = AllChains(scene, rig);
         if (chains.Count == 0 && !requireLoop) return;
-        var colliders = AllColliders(scene, rig);
 
         var allBones = rig.Base.Concat(scene.Joints).ToList();
         var states = BuildStates(chains, allBones);
@@ -250,9 +250,9 @@ public static class SpringSolver
             Easing.Sample(baseKeys, baseEases, frame, baseTracks, sample.Values);
         }
 
-        // Only loop hair when the rest of the pose closes. Allow roundoff and full turns.
+        // Only loop when the rest of the pose closes. Allow roundoff and full turns.
         bool loop = false;
-        if (hairOnly)
+        if (baseKeys.Count > 1 && scene.End > 0)
         {
             var first = baseKeys.First().Value;
             var last = baseKeys.Last().Value;
@@ -268,25 +268,20 @@ public static class SpringSolver
         if (requireLoop && !loop)
             throw new InvalidOperationException("The first and last poses must match for a loop. Match the body and face or use regular hair movement.");
 
-        // Lead into frame zero with two seconds of motion, skipping the duplicate end pose.
-        int start = loop ? -2 * Scene.Fps : 0;
+        // Lead into frame zero with six seconds of motion, skipping the duplicate end pose.
+        // Long hair takes that long to forget that it started at rest.
+        int start = loop ? -6 * Scene.Fps : 0;
         int SampleFrame(int frame) => frame < 0 ? (frame % scene.End + scene.End) % scene.End : frame;
         ApplyBasePoseAt(SampleFrame(start));
-        var world = ComputeBoneWorld(sample, allBones);
-        InitRestTips(states, world);
-
-        int warmup = Math.Clamp(warmupFrames, 0, 120);
-        for (int w = 0; w < warmup; w++)
-            StepSimulation(sample, states, colliders, world, substeps: 2, staticSettle: !hairOnly, finalExactClearance: w == warmup - 1);
-
-        // Open clips still start from rest.
-        foreach (var st in states) st.PrevTip = st.CurrTip;
+        rig.Style(sample);
+        // Open clips start from rest.
+        var motion = new Movement(rig, allBones, states, AllColliders(scene, rig), Movement.Read(sample, allBones, springSet));
+        motion.Settle(Math.Clamp(warmupFrames, 0, 120));
 
         void Advance(int frame)
         {
             ApplyBasePoseAt(SampleFrame(frame));
-            world = ComputeBoneWorld(sample, allBones);
-            StepSimulation(sample, states, colliders, world, substeps: 2, staticSettle: false, finalExactClearance: false);
+            motion.Advance(Movement.Read(sample, allBones, springSet));
         }
 
         if (requireLoop)
@@ -497,7 +492,6 @@ public static class SpringSolver
         List<SpringCollider> colliders,
         Dictionary<string, M> world,
         int substeps,
-        bool staticSettle,
         bool finalExactClearance)
     {
         // Precompute collider world centers once (they live on non-spring body bones).
@@ -534,49 +528,31 @@ public static class SpringSolver
                 // Authored curved poses (e.g. contrapposto S-curved tail) keep high stiffness toward their
                 // intentional arc and gentle gravity so they never collapse or ram forward into skirts.
                 float drag = st.IsSoftBody
-                    ? Math.Clamp(MathF.Max(chain.Drag, staticSettle ? 0.72f : 0.45f), 0.35f, 0.96f)
-                    : Math.Clamp(staticSettle ? MathF.Max(chain.Drag, 0.58f) : chain.Drag, 0.02f, 0.98f);
+                    ? Math.Clamp(MathF.Max(chain.Drag, 0.72f), 0.35f, 0.96f)
+                    : Math.Clamp(MathF.Max(chain.Drag, 0.58f), 0.02f, 0.98f);
                 float baseStiff = st.PreserveAuthored ? MathF.Max(chain.Stiffness, 0.85f) : Math.Clamp(chain.Stiffness, 0f, 1.5f);
                 float baseGrav = st.PreserveAuthored ? chain.Gravity * 0.12f : chain.Gravity;
 
-                // Progressive root-to-tip arch preservation for twin-tails (preserving sculpted outward S-wave plumes
-                // during static settle while keeping lively bounce/sway in animated BakeToScene),
+                // Progressive root-to-tip arch preservation for twin-tails (preserving sculpted outward S-wave plumes),
                 // high ponytails (crisp crown lift transitioning into clean rearward drape),
-                // and damped soft-body bust chains (subtle natural weight droop <=2.5 deg, dynamic <=6 deg).
+                // and damped soft-body bust chains (subtle natural weight droop <=2.5 deg).
                 float stiffScale = 1f;
                 float gravMult = st.IsHair ? 0.58f : 0.45f;
                 if (st.IsSoftBody)
                 {
-                    stiffScale = staticSettle ? 2.4f : 1.75f;
-                    gravMult = staticSettle ? 0.14f : 0.22f;
+                    stiffScale = 2.4f;
+                    gravMult = 0.14f;
                 }
                 else if (st.IsTwintail)
                 {
-                    if (staticSettle)
-                    {
-                        if (st.ChainIndex == 0) { stiffScale = 2.8f; gravMult = 0.10f; }
-                        else if (st.ChainIndex == 1) { stiffScale = 2.2f; gravMult = 0.16f; }
-                        else { stiffScale = 1.65f; gravMult = 0.24f; }
-                    }
-                    else
-                    {
-                        if (st.ChainIndex == 0) { stiffScale = 2.4f; gravMult = 0.14f; }
-                        else if (st.ChainIndex == 1) { stiffScale = 1.7f; gravMult = 0.26f; }
-                        else { stiffScale = 1.0f; gravMult = 0.48f; }
-                    }
+                    if (st.ChainIndex == 0) { stiffScale = 2.8f; gravMult = 0.10f; }
+                    else if (st.ChainIndex == 1) { stiffScale = 2.2f; gravMult = 0.16f; }
+                    else { stiffScale = 1.65f; gravMult = 0.24f; }
                 }
                 else if (st.IsPonytail)
                 {
-                    if (staticSettle)
-                    {
-                        if (st.ChainIndex == 0) { stiffScale = 2.0f; gravMult = 0.20f; }
-                        else { stiffScale = 1.25f; gravMult = 0.42f; }
-                    }
-                    else
-                    {
-                        if (st.ChainIndex == 0) { stiffScale = 1.85f; gravMult = 0.24f; }
-                        else { stiffScale = 1.0f; gravMult = 0.62f; }
-                    }
+                    if (st.ChainIndex == 0) { stiffScale = 2.0f; gravMult = 0.20f; }
+                    else { stiffScale = 1.25f; gravMult = 0.42f; }
                 }
 
                 float stiffness = baseStiff * stiffScale;
@@ -593,7 +569,7 @@ public static class SpringSolver
                 V dir = nextTip - head;
                 dir = dir.LengthSquared() > 1e-10f ? V.Normalize(dir) : restDir;
 
-                float segMaxDeg = SegmentMaxAngleDeg(st, staticSettle);
+                float segMaxDeg = SegmentMaxAngleDeg(st, true);
                 float maxRad = Math.Clamp(segMaxDeg, 0.5f, 179f) * (MathF.PI / 180f);
                 dir = ClampAngle(restDir, dir, maxRad);
 
@@ -609,7 +585,7 @@ public static class SpringSolver
                         for (int c = 0; c < colliders.Count; c++)
                         {
                             if (!colActive[c]) continue;
-                            float minDist = st.IsHair && !st.IsPonytail && staticSettle
+                            float minDist = st.IsHair && !st.IsPonytail
                                 ? colliders[c].Radius * 0.85f + chain.Radius * 0.45f
                                 : colliders[c].Radius + chain.Radius;
                             if (minDist <= 0f) continue;
@@ -625,7 +601,7 @@ public static class SpringSolver
                 // can NEVER snap a hair lock, ponytail, or twin-tail into a jagged spike!
                 if (st.IsHair)
                 {
-                    float hairPostMax = Math.Clamp(SegmentPostColliderCapDeg(st, staticSettle), 1f, 179f) * (MathF.PI / 180f);
+                    float hairPostMax = Math.Clamp(SegmentPostColliderCapDeg(st, true), 1f, 179f) * (MathF.PI / 180f);
                     dir = ClampAngle(restDir, dir, hairPostMax);
                 }
 
@@ -661,12 +637,10 @@ public static class SpringSolver
                         V restDir = V.TransformNormal(localRestAim, parentWorld);
                         restDir = restDir.LengthSquared() > 1e-10f ? V.Normalize(restDir) : -V.UnitY;
 
-                        float capRad = Math.Clamp(SegmentPostColliderCapDeg(st, staticSettle), 1f, 179f) * (MathF.PI / 180f);
+                        float capRad = Math.Clamp(SegmentPostColliderCapDeg(st, true), 1f, 179f) * (MathF.PI / 180f);
                         V smoothDir = ClampAngle(restDir, smoothedBuf[k], capRad);
                         st.SolvedDir = smoothDir;
-                        // Smoothing corrects the same substep. Advancing history again
-                        // here would replace inertia with the tiny smoothing correction.
-                        ApplyDirectionToBone(scene, st, smoothDir, parentWorld, scene.Scale(st.Joint.Name), world, advance: staticSettle);
+                        ApplyDirectionToBone(scene, st, smoothDir, parentWorld, scene.Scale(st.Joint.Name), world);
                     }
                 }
                 idx += Math.Max(1, len);
@@ -674,11 +648,11 @@ public static class SpringSolver
         }
     }
 
-    static void ApplyDirectionToBone(Scene scene, BoneState st, V dir, M parentWorld, V scale, Dictionary<string, M> world, bool advance = true)
+    static void ApplyDirectionToBone(Scene scene, BoneState st, V dir, M parentWorld, V scale, Dictionary<string, M> world)
     {
         V head = V.Transform(st.Joint.Offset + scene.Move(st.Joint.Name), parentWorld);
         V finalTip = head + dir * st.Length;
-        if (advance) st.PrevTip = st.CurrTip;
+        st.PrevTip = st.CurrTip;
         st.CurrTip = finalTip;
 
         Quaternion localRot = st.BaseRot;

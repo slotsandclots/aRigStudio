@@ -5,6 +5,11 @@ internal static class CapeMotion
     const int Cols = 9, Rows = 13;
     // A shoulder mantle stops above the waistband, clear of skirts and tails.
     const float Width = .30f, Length = .29f;
+    // A spinning kick turns the back 36 degrees in one frame. Blender moves everything in straight
+    // lines between the samples it is given, so it gets several per frame.
+    const int Steps = 4;
+    // Samples that lower the arms from the measured T-pose to the first pose, before the fabric settles.
+    const int Lead = 12;
 
     internal static void Add(Scene scene, Rig rig, Action? beforeApply = null) =>
         Bake(scene, rig, Simulate, beforeApply);
@@ -46,6 +51,17 @@ internal static class CapeMotion
         return new V(origin.X, y, back - .008f) - origin;
     }
 
+    // The fabric can only return to where it started if the arms and hips around it do too.
+    static bool SameBody(List<float[]> moves, CapeBody? body) => body == null || moves[Lead].Zip(moves[^1]).All(x => MathF.Abs(x.First - x.Second) < .02f);
+
+    // One joint's own scale, turn and place under its parent.
+    readonly record struct Part(V Scale, Quaternion Turn, V Place)
+    {
+        public M Matrix => M.CreateScale(Scale) * M.CreateFromQuaternion(Turn) * M.CreateTranslation(Place);
+        public static Part Between(Part a, Part b, float t) => t == 0 ? a :
+            new(V.Lerp(a.Scale, b.Scale, t), Quaternion.Slerp(a.Turn, b.Turn, t), V.Lerp(a.Place, b.Place, t));
+    }
+
     sealed record Result(float[][][] frames);
 
     internal static void Bake(Scene scene, Rig rig, Func<string, string> simulate, Action? beforeApply = null)
@@ -59,41 +75,84 @@ internal static class CapeMotion
         if (!rig.Rest.ContainsKey(parent))
             throw new InvalidOperationException("Choose a character with a chest before adding a cape.");
 
-        // Sample only the ancestor chain, without moving the editor playhead or posing the live rig.
-        var chain = new List<Joint>();
+        // Check the back's connection to the root before sampling anything.
         var bones = rig.Base.ToDictionary(b => b.Name);
-        for (string id = parent; id != "";)
-        {
-            if (!bones.TryGetValue(id, out var joint) || chain.Count >= bones.Count)
+        var chain = new HashSet<string>();
+        for (string id = parent; id != ""; id = bones[id].Parent)
+            if (!bones.ContainsKey(id) || !chain.Add(id))
                 throw new InvalidOperationException("The chest needs a valid connection to the skeleton.");
-            chain.Add(joint);
-            id = joint.Parent;
-        }
         V offset = Anchor(rig, parent);
+        var body = CapeBody.Measure(rig);
+
+        // Sample every joint on its own, without moving the editor playhead or posing the live rig.
         var sample = new Scene { Values = new(scene.Values) };
         var tracks = scene.Tracks();
-        var frames = new float[scene.End + 1][];
-        var toParent = new M[frames.Length];
-        for (int i = 0; i < frames.Length; i++)
+        var poses = new Part[scene.End + 1][];
+        for (int i = 0; i < poses.Length; i++)
         {
             Easing.Sample(scene.Keys, scene.Eases, i, tracks, sample.Values);
-            M world = M.Identity;
-            Quaternion q = Quaternion.Identity;
-            foreach (var bone in chain)
-            {
-                world *= sample.Local(bone.Name, bone.Offset);
-                q = Quaternion.Concatenate(q, sample.Rotation(bone.Name));
-            }
-            q = Quaternion.Normalize(q);
-            V p = V.Transform(offset, world);
-            if (!M.Invert(world, out var inverse) || !float.IsFinite(p.LengthSquared()))
-                throw new InvalidOperationException("Check the size and position of the chest and spine.");
-            frames[i] = [p.X, p.Y, p.Z, q.X, q.Y, q.Z, q.W];
-            // Blender takes rigid transforms. Undo inherited scale when returning to the prop's parent.
-            toParent[i] = M.CreateFromQuaternion(q) * inverse;
+            poses[i] = rig.Base.Select(b => new Part(sample.Scale(b.Name), sample.Rotation(b.Name), b.Offset + sample.Move(b.Name))).ToArray();
         }
 
-        string json = simulate(JsonSerializer.Serialize(new { frames, width = Width, length = Length, cols = Cols, rows = Rows }));
+        // Angles are stored as three numbers that may jump a whole turn from one frame to the next,
+        // so halfway between them can be any pose at all. Turn each joint the short way instead.
+        (float[] Back, M ToParent, M[] World) At(Part[] a, Part[] b, float t)
+        {
+            var world = new Dictionary<string, M>(rig.Base.Count);
+            var turn = new Dictionary<string, Quaternion>(rig.Base.Count);
+            for (int i = 0; i < rig.Base.Count; i++)
+            {
+                var bone = rig.Base[i];
+                var local = Part.Between(a[i], b[i], t);
+                world[bone.Name] = local.Matrix * (bone.Parent == "" ? M.Identity : world.GetValueOrDefault(bone.Parent, M.Identity));
+                turn[bone.Name] = Quaternion.Concatenate(local.Turn, bone.Parent == "" ? Quaternion.Identity : turn.GetValueOrDefault(bone.Parent, Quaternion.Identity));
+            }
+            Quaternion q = Quaternion.Normalize(turn[parent]);
+            V p = V.Transform(offset, world[parent]);
+            if (!M.Invert(world[parent], out var inverse) || !float.IsFinite(p.LengthSquared()))
+                throw new InvalidOperationException("Check the size and position of the chest and spine.");
+            // Blender takes rigid transforms. Undo inherited scale when returning to the prop's parent.
+            return ([p.X, p.Y, p.Z, q.X, q.Y, q.Z, q.W], M.CreateFromQuaternion(q) * inverse, rig.Base.Select(x => world[x.Name]).ToArray());
+        }
+
+        var frames = new float[scene.End + 1][];
+        var toParent = new M[frames.Length];
+        var path = new List<float[]>();
+        var moves = new List<float[]>();
+        int[] used = body == null ? [] : body.Bones.Where((_, i) => body.Weights[i] > 0).Select(b => (int)b).Distinct().Order().ToArray();
+        // How each joint carries the measured body, as the first three numbers of the matrix's four rows.
+        void Move(M[] world) => moves.Add([.. used.SelectMany(b =>
+        {
+            M m = rig.Inverse[b] * world[b];
+            return new[] { m.M11, m.M12, m.M13, m.M21, m.M22, m.M23, m.M31, m.M32, m.M33, m.M41, m.M42, m.M43 };
+        })]);
+        if (body != null)
+        {
+            // Only what hangs off the back moves here: the back itself already waits in the first pose.
+            var start = poses[0].Select((p, i) => chain.Contains(rig.Base[i].Name) ? p : p with { Turn = Quaternion.Identity }).ToArray();
+            for (int i = 0; i < Lead; i++) Move(At(start, poses[0], i / (float)Lead).World);
+        }
+        for (int i = 0; i < frames.Length; i++)
+            for (int k = 0; k < (i == scene.End ? 1 : Steps); k++)
+            {
+                var (back, home, world) = At(poses[i], poses[Math.Min(i + 1, scene.End)], k / (float)Steps);
+                if (k == 0) (frames[i], toParent[i]) = (back, home);
+                path.Add(back);
+                if (body != null) Move(world);
+            }
+
+        string json = simulate(JsonSerializer.Serialize(new
+        {
+            frames, width = Width, length = Length, cols = Cols, rows = Rows, steps = Steps, path,
+            body = body == null ? null : new
+            {
+                lead = Lead,
+                points = body.Points.Select(p => new[] { p.X, p.Y, p.Z }),
+                joints = body.Bones.Select((b, i) => body.Weights[i] > 0 ? Array.IndexOf(used, b) : 0).Chunk(4),
+                weights = body.Weights.Chunk(4),
+                faces = body.Faces, moves
+            }
+        }));
         static InvalidDataException Invalid() => new("Blender returned incomplete or invalid cape motion.");
         Result? result;
         try { result = JsonSerializer.Deserialize<Result>(json); }
@@ -111,7 +170,7 @@ internal static class CapeMotion
         // Frame zero is the basis. One active delta per later frame gives exact samples and
         // lets the editor and glTF interpolate the cloth between adjacent poses.
         var weights = new string[frames.Length];
-        bool loop = scene.End >= 12 && frames[0].Zip(frames[^1]).All(x => MathF.Abs(x.First - x.Second) < 1e-5f);
+        bool loop = scene.End >= 12 && SameBody(moves, body) && frames[0].Zip(frames[^1]).All(x => MathF.Abs(x.First - x.Second) < 1e-5f);
         int blend = Math.Min(12, scene.End / 3);
         for (int i = 0; i < frames.Length; i++)
         {

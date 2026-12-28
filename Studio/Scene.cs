@@ -352,7 +352,9 @@ public sealed class Skin
     // Capture the current skeleton as the bind pose. Each vertex starts with two influences.
     public static Skin Bind(Prop p, Rig rig)
     {
-        var skin = new Skin { Names = rig.Bones.Select(j => j.Name).ToArray() };
+        // Points take their nearest joints. The skirt's own joints lie between the hips and knees and
+        // would win over the legs, so an object worn there would stop following them.
+        var skin = new Skin { Names = rig.Bones.Select(j => j.Name).Where(n => !SkirtRing.Owns(n)).ToArray() };
         var matrices = skin.Names.Select(name => rig.World[name]).ToArray();
         skin.Inverse = matrices.Select(m => M.Invert(m, out var inv) ? inv : throw new InvalidDataException("A joint has zero scale.")).ToArray();
         var transformed = p.Points.Select(point => V.Transform(point, rig.World[p.Id])).ToList();

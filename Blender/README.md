@@ -59,8 +59,22 @@ This example holds the cape still for one sample. For motion, supply one entry p
 Each entry gives the world position of the top seam's centre on the back, followed by its
 rotation as a quaternion in `qx, qy, qz, qw` order. Studio uses metres, with Y up and Z forward.
 The cape starts flared slightly backwards. Blender holds the first pose for 24 extra frames
-to let gravity settle the fabric against a rounded torso. This simple collision shape follows
-the back and approximates the hips. Arms, hair and individual outfits can pass through the fabric.
+to let gravity settle the fabric against a rounded torso that follows the back.
+
+Fast moves need more, and aRigStudio always sends it. All of it is optional.
+
+| Entry | Meaning |
+| --- | --- |
+| `steps` | Samples per frame, 1 to 16. The cloth still moves at its 24 fps speed. |
+| `path` | With more than one step: back positions at every step, `(frames - 1) × steps + 1` of them. |
+| `body` | The moving body the cape must stay outside of. |
+
+`body` is a set of closed shapes measured on the character: `points` and `faces` in the unposed
+character, four `joints` and `weights` for each point, and `moves`. A move holds twelve numbers for
+each joint, the first three columns of its four by four matrix, row by row. The first `lead` moves
+bring the arms from the unposed character to the first pose while the fabric settles. After them
+comes one move for each back position in the path. Hair, skirts and loose accessories are left out,
+so the fabric can still pass through those.
 
 The output's `frames` array has one entry per input sample, excluding warmup. Each entry contains
 `rows × cols` points in `[x,y,z]` order relative to that sample's back position and rotation.
