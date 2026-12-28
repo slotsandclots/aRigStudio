@@ -19,31 +19,66 @@ public partial class Editor
         Section(Inspector, "Proportions");
         var initial = new Dictionary<Slider, float>();
         float? ChangeTo(Slider slider) => (float)slider.Value == initial[slider] ? null : (float)slider.Value;
-        Slider Shape(string label, float current, float min, float max)
+        Slider Shape(string label, float current, float min, float max, Panel? host = null)
         {
             var dock = new DockPanel { Margin = new(1, 5, 1, 0) };
             var value = Text(dock, "", Mint);
             DockPanel.SetDock(value, Dock.Right);
             Text(dock, label);
-            Inspector.Children.Add(dock);
+            host ??= Inspector;
+            host.Children.Add(dock);
             var slider = new Slider { Minimum = min, Maximum = max, Value = current,
                 IsMoveToPointEnabled = true, Margin = new(2, 2, 2, 6) };
             void Update() => value.Text = $"{slider.Value * 100:0.#}%";
             slider.ValueChanged += (_, _) => Update();
             initial[slider] = (float)slider.Value;
             Update();
-            Inspector.Children.Add(slider);
+            host.Children.Add(slider);
             return slider;
         }
         var body = design.Body;
-        var hourglass = male ? null : Shape("Hourglass base", body.Hourglass, 0, 1);
-        if (hourglass != null)
+        Func<CurveChanges> curveEdits = () => default;
+        if (!male)
         {
+            var all = Shape("Set all curves", body.Hourglass, 0, 1);
             var bases = Row();
-            B(bases, "Original", () => hourglass.Value = 0);
-            B(bases, "Soft", () => hourglass.Value = .5);
-            B(bases, "Hourglass", () => hourglass.Value = 1);
-            Hint("Reshape the chest, waist, hips and upper thighs together. The hip joints move with the new base. Fine-tune the proportions below.");
+            var details = new StackPanel();
+            var group = new Expander { Content = details, Foreground = Mint, IsExpanded = body.SplitCurves,
+                Margin = new(0, 6, 0, 6) };
+            Inspector.Children.Add(group);
+            var chest = Shape("Chest fullness", body.ChestStrength, 0, 1, details);
+            var taper = Shape("Waist taper", body.WaistStrength, 0, 1, details);
+            var hip = Shape("Hip and seat curve", body.HipStrength, 0, 1, details);
+            var thigh = Shape("Thigh curve", body.ThighStrength, 0, 1, details);
+            Slider[] regions = [chest, taper, hip, thigh];
+            void UpdateHeader() => group.Header = regions.All(r => r.Value == all.Value)
+                ? "Adjust individual curves" : "Individual curves · Custom";
+            void SetRegions(double value)
+            {
+                foreach (var region in regions) region.Value = value;
+                UpdateHeader();
+            }
+            void SetAll(double value)
+            {
+                if (all.Value == value) SetRegions(value);
+                else all.Value = value;
+            }
+            all.ValueChanged += (_, _) => SetRegions(all.Value);
+            foreach (var region in regions) region.ValueChanged += (_, _) => UpdateHeader();
+            UpdateHeader();
+            B(bases, "Original", () => SetAll(0));
+            B(bases, "Soft", () => SetAll(.5));
+            B(bases, "Hourglass", () => SetAll(1));
+            B(bases, "Rounded", () =>
+            {
+                SetAll(1);
+                (taper.Value, hip.Value, thigh.Value) = (.55, .75, .90);
+                group.IsExpanded = true;
+            });
+            Hint("Rounded keeps full chest volume with a softer waist taper. The hip curve also moves the hip joints.");
+            curveEdits = () => ChangeTo(all) is float strength
+                ? new(strength, (float)chest.Value, (float)taper.Value, (float)hip.Value, (float)thigh.Value)
+                : new(null, ChangeTo(chest), ChangeTo(taper), ChangeTo(hip), ChangeTo(thigh));
         }
         var waist = Shape("Waist", body.Waist * scene.Get("waist", 1), male ? MaleBody.WaistLow : .68f, male ? MaleBody.WaistHigh : 1.25f);
         var width = Shape("Hip width", body.Hips * scene.Get("hips", 1), male ? MaleBody.HipsLow : .80f, male ? MaleBody.HipsHigh : 1.55f);
@@ -87,24 +122,25 @@ public partial class Editor
                 ChangeTo(length), ChangeTo(calves), build == null ? null : ChangeTo(build), muscle == null ? null : ChangeTo(muscle),
                 ChangeTo(shoulders), ChangeTo(spacing),
                 new ArmChanges(ChangeTo(upper), ChangeTo(lower), ChangeTo(thickness), ChangeTo(blend)),
-                hourglass == null ? null : ChangeTo(hourglass));
+                curveEdits());
             HipPanel();
         }, true);
         Hint("Apply to refit clothing across the animation. Only sliders you change replace their matching Curves adjustments. Ctrl+Z restores your previous shape.");
     }
 
+    readonly record struct CurveChanges(float? All, float? Chest, float? Waist, float? Hip, float? Thigh);
     readonly record struct ArmChanges(float? Upper, float? Lower, float? Thickness, float? Blend);
 
     void ApplyHipShape(float waist, float width, float seat, float thighs)
         => ApplyHipAndLegShape(waist, width, seat, thighs, null, null);
 
     void ApplyHipAndLegShape(float? waist, float? width, float? seat, float? thighs, float? length, float? calves,
-        float? build = null, float? muscle = null, float? shoulders = null, float? spacing = null, ArmChanges arms = default, float? hourglass = null)
+        float? build = null, float? muscle = null, float? shoulders = null, float? spacing = null, ArmChanges arms = default, CurveChanges curves = default)
     {
         if (scene.Design == null) return;
-        if (hourglass == null && arms == default && (waist ?? width ?? seat ?? thighs ?? length ?? calves ?? build ?? muscle ?? shoulders ?? spacing) == null) return;
+        if (curves == default && arms == default && (waist ?? width ?? seat ?? thighs ?? length ?? calves ?? build ?? muscle ?? shoulders ?? spacing) == null) return;
         var recipe = LegShape.Copy(scene.Design, length, calves);
-        if (hourglass.HasValue) recipe.Body.Hourglass = hourglass.Value;
+        if (curves != default) recipe.Body.SetCurves(curves.All, curves.Chest, curves.Waist, curves.Hip, curves.Thigh);
         if (waist.HasValue) recipe.Body.Waist = waist.Value;
         if (width.HasValue) recipe.Body.Hips = width.Value;
         if (seat.HasValue) recipe.Body.Glutes = seat.Value;
@@ -117,10 +153,11 @@ public partial class Editor
         if (arms.Lower.HasValue) recipe.Body.ForearmLength = arms.Lower.Value;
         if (arms.Thickness.HasValue) recipe.Body.ArmThickness = arms.Thickness.Value;
         if (arms.Blend.HasValue) recipe.Body.ShoulderBlend = arms.Blend.Value;
+        bool pivotsMoved = recipe.Body.SocketSpacing != scene.Design.Body.SocketSpacing;
         rig = LegShape.Refit(scene, rig, recipe, Remember,
             LegShape.Overrides(waist.HasValue, width.HasValue, thighs.HasValue, arms.Upper.HasValue || arms.Lower.HasValue));
         Refresh();
-        Say((length.HasValue || spacing.HasValue || hourglass.HasValue) && scene.Keys.Count > 0
+        Say((length.HasValue || pivotsMoved) && scene.Keys.Count > 0
             ? "Leg fit changed. For a stationary clip, use Animate → Hold feet through clip again."
             : "Updated proportions and refitted clothing.");
     }

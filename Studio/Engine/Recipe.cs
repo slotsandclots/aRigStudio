@@ -121,11 +121,38 @@ public sealed class BodySpec
     public float HipSpacing { get; set; } = 1f;
     /// <summary>Blend the original female rest shape toward the hourglass base, from 0 to 1.</summary>
     public float Hourglass { get; set; }
-    internal float SocketSpacing => Math.Clamp(HipSpacing * (1 + .12f * Hourglass), MinSpacing, MaxSpacing);
+    // Missing regions inherit the single blend used by format 12 projects.
+    public float? ChestCurve { get; set; }
+    public float? WaistCurve { get; set; }
+    public float? HipCurve { get; set; }
+    public float? ThighCurve { get; set; }
+    internal float ChestStrength => ChestCurve ?? Hourglass;
+    internal float WaistStrength => WaistCurve ?? Hourglass;
+    internal float HipStrength => HipCurve ?? Hourglass;
+    internal float ThighStrength => ThighCurve ?? Hourglass;
+    internal float GarmentStrength => Math.Max(ChestStrength, WaistStrength);
+    internal bool SplitCurves => (ChestCurve ?? WaistCurve ?? HipCurve ?? ThighCurve).HasValue;
+    internal bool HasSculpt => GarmentStrength > 0 || HipStrength > 0 || ThighStrength > 0;
+    internal float SocketSpacing => Math.Clamp(HipSpacing * (1 + .12f * HipStrength), MinSpacing, MaxSpacing);
+
+    internal void SetCurves(float? all, float? chest, float? waist, float? hip, float? thigh)
+    {
+        float c = chest ?? all ?? ChestStrength, w = waist ?? all ?? WaistStrength;
+        float h = hip ?? all ?? HipStrength, t = thigh ?? all ?? ThighStrength;
+        // Rejoin equal channels so a uniform shape can open in older builds.
+        Hourglass = c == w && w == h && h == t ? c : all ?? Hourglass;
+        ChestCurve = c == Hourglass ? null : c;
+        WaistCurve = w == Hourglass ? null : w;
+        HipCurve = h == Hourglass ? null : h;
+        ThighCurve = t == Hourglass ? null : t;
+    }
+
     internal void CheckHourglass()
     {
-        if (!float.IsFinite(Hourglass) || Hourglass is < 0 or > 1 || Hourglass != 0 && MaleBody.Wanted(this))
-            throw new InvalidDataException("Hourglass must be between 0 and 1 and is available on female bodies only.");
+        static bool Invalid(float x) => !float.IsFinite(x) || x is < 0 or > 1;
+        if (Invalid(Hourglass) || Invalid(ChestStrength) || Invalid(WaistStrength) || Invalid(HipStrength) ||
+            Invalid(ThighStrength) || (Hourglass != 0 || SplitCurves) && MaleBody.Wanted(this))
+            throw new InvalidDataException("Hourglass curves must be between 0 and 1 and are available on female bodies only.");
     }
     internal const float MinSpacing = .85f, MaxSpacing = 1.2f;
     public float Thighs { get; set; } = 1.0f;

@@ -426,18 +426,29 @@ These settings are stored in the recipe body as `upperArmLength`, `forearmLength
 
 ### Hourglass body shape
 
-Start with a female recipe. Open **Character → Body & legs**, choose **Original**, **Soft** or **Hourglass**, then click **Apply and refit clothing**. The slider blends between the original mesh at 0%, Soft at 50% and the full shape at 100%.
+Start with a female recipe. Open **Character → Body & legs** and use **Set all curves** or expand **Adjust individual curves**. Choose **Apply and refit clothing** to rebuild the rig and outfit together in one undo step.
+
+| Preset | Chest fullness | Waist taper | Hip and seat curve | Thigh curve |
+| --- | ---: | ---: | ---: | ---: |
+| Original | 0% | 0% | 0% | 0% |
+| Soft | 50% | 50% | 50% | 50% |
+| Hourglass | 100% | 100% | 100% | 100% |
+| Rounded | 100% | 55% | 75% | 90% |
+
+To try Rounded from the CLI, run the following commands.
 
 ```text
 recipe celeste
 pose relax
-shape-body hourglass 100%
-save hourglass.arig
+shape-body chest-curve 100% waist-curve 55% hip-curve 75% thigh-curve 90%
+save custom.arig
 ```
 
 The sculpt adds detail to the mesh, rounds the chest, tapers the waist and fills out the hips, seat and upper thighs. The existing chest joints and weights follow the new shape. At full strength the hip pivots spread by 12% before the usual 85–120% joint spacing limits apply. Fine-tune with e.g. `shape-body hourglass 75% hip-spacing .98 thighs 1.08`. Recheck hand clearance and foot contact after changing proportions on an animated character.
 
-The recipe value `body.hourglass` ranges from 0 to 1 and defaults to 0. A nonzero value requires project format 12. Use `shape-body hourglass 0` to remove the sculpt while keeping other edits. The [hourglass example](examples/hourglass.txt) uses a short haircut to keep the back visible and saves a project plus original, reshaped and bent-knee turnaround sheets.
+Each curve accepts 0–100%. A command like `shape-body waist-curve 40%` changes just the waist. Use `shape-body hourglass 50% hip-curve 85%` to set the hips to 85% and the other three curves to 50%. Individual settings take precedence in either order. Only the hip curve changes socket spacing. Use `shape-body hourglass 0` to clear all four curves while keeping the other body edits.
+
+In recipes, `body.chestCurve`, `body.waistCurve`, `body.hipCurve` and `body.thighCurve` each default to `body.hourglass` (0–1, initially 0). A single nonzero blend uses project format 12. Separate strengths require format 13. The [curve comparison](examples/hourglass-curves.txt) saves the Hourglass and Rounded projects plus four turnaround sheets, including a 12 cm hip drop. The [single-slider example](examples/hourglass.txt) saves the original, full and bent-knee views.
 
 ### Leg proportions and standing poses
 

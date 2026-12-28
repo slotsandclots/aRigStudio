@@ -1212,11 +1212,11 @@ public static class VrmLoader
             V rHip0 = boneWorld[bIdx["rightUpperLeg"]], rKnee = boneWorld[bIdx["rightLowerLeg"]], rAnkle = boneWorld[bIdx["rightFoot"]];
 
             // Conformal T-junction-free subdivision on bust AND curvy lower body (hips/glutes/upper thighs)
-            if (bustAmt > 0.25f || cleavage > 0.25f || bustDrop > 0.20f || spec.Hourglass > 0)
+            if (bustAmt > 0.25f || cleavage > 0.25f || bustDrop > 0.20f || spec.ChestStrength > 0)
                 SubdivideRegion(bodyPart, chestY - 0.050f * hRef, neckY - 0.012f * hRef, 0.165f * hRef, spineZ + 0.010f * hRef);
             if (bustAmt > 0.95f)
                 SubdivideRegion(bodyPart, chestY - 0.035f * hRef, neckY - 0.022f * hRef, 0.155f * hRef, spineZ + 0.025f * hRef);
-            if (spec.Hourglass > 0)
+            if (spec.WaistStrength > 0 || spec.HipStrength > 0 || spec.ThighStrength > 0)
                 SubdivideRegion(bodyPart, float.Lerp(lKnee.Y, lHip0.Y, .15f), chestY - .05f * hRef, .30f * hRef, float.NegativeInfinity);
             else if (hipsAmt > 0.16f || glutesAmt > 0.18f || thighsAmt > 0.18f || lumbar > 0.15f || Math.Abs(stomach) > 0.15f)
                 SubdivideRegion(bodyPart, float.Lerp(lKnee.Y, lowY, 0.35f), spineY + 0.055f * hRef, 0.28f * hRef, float.NegativeInfinity);
@@ -1551,8 +1551,8 @@ public static class VrmLoader
             }
             ShapeArm(bodyPart, boneWorld, bIdx["leftUpperArm"], bIdx["leftLowerArm"], bIdx["leftHand"]);
             ShapeArm(bodyPart, boneWorld, bIdx["rightUpperArm"], bIdx["rightLowerArm"], bIdx["rightHand"]);
-            if (spec.Hourglass > 0)
-                Hourglass.Sculpt(bodyPart, boneWorld, bIdx, spec.Hourglass);
+            if (spec.HasSculpt)
+                Hourglass.Sculpt(bodyPart, boneWorld, bIdx, spec);
             RecomputeWeldedSmoothNormals(bodyPart);
         }
     }

@@ -88,6 +88,7 @@ public sealed partial class Session
             var updated = LegShape.Copy(design, null, null);
             var body = updated.Body;
             var edits = new HashSet<string>();
+            float? all = null, chestCurve = null, waistCurve = null, hipCurve = null, thighCurve = null;
             foreach (var (key, raw) in Options(w))
             {
                 if (!edits.Add(key)) throw Problem($"Use {key} only once per shape-body command.");
@@ -96,7 +97,11 @@ public sealed partial class Session
                 {
                     case "build" when male: body.Build = Value(0, 1); break;
                     case "muscle" when male: body.Muscle = Value(0, 1); break;
-                    case "hourglass" when !male: body.Hourglass = Value(0, 1); break;
+                    case "hourglass" when !male: all = Value(0, 1); break;
+                    case "chestcurve" when !male: chestCurve = Value(0, 1); break;
+                    case "waistcurve" when !male: waistCurve = Value(0, 1); break;
+                    case "hipcurve" when !male: hipCurve = Value(0, 1); break;
+                    case "thighcurve" when !male: thighCurve = Value(0, 1); break;
                     case "seat" when !male: body.Glutes = Value(.8f, 1.55f); break;
                     case "shoulders": body.Shoulders = male ? Value(MaleBody.ShouldersLow, MaleBody.ShouldersHigh) : Value(.85f, 1.18f); break;
                     case "waist": body.Waist = male ? Value(MaleBody.WaistLow, MaleBody.WaistHigh) : Value(.68f, 1.25f); break;
@@ -107,9 +112,12 @@ public sealed partial class Session
                     case "armthickness": body.ArmThickness = Value(.8f, male ? 1.2f : 1.45f); break;
                     case "shoulderblend": body.ShoulderBlend = Value(0, 1); break;
                     case "hipspacing": body.HipSpacing = Value(BodySpec.MinSpacing, BodySpec.MaxSpacing); break;
-                    default: throw Problem("Use shoulders, shoulder-blend, upper-arm, forearm, arm-thickness, waist, hips, hip-spacing, thighs" + (male ? ", build or muscle." : ", hourglass or seat."));
+                    default: throw Problem("Use shoulders, shoulder-blend, upper-arm, forearm, arm-thickness, waist, hips, hip-spacing, thighs" + (male ? ", build or muscle." : ", seat, hourglass, chest-curve, waist-curve, hip-curve or thigh-curve."));
                 }
             }
+            // Apply the common strength first regardless of argument order.
+            if ((all ?? chestCurve ?? waistCurve ?? hipCurve ?? thighCurve).HasValue)
+                body.SetCurves(all, chestCurve, waistCurve, hipCurve, thighCurve);
             bool reach = edits.Contains("upperarm") || edits.Contains("forearm");
             var overrides = LegShape.Overrides(edits.Contains("waist"), edits.Contains("hips"), edits.Contains("thighs"), reach);
             if (JsonSerializer.Serialize(design.Body) == JsonSerializer.Serialize(body) && !overrides.Any(Scene.Values.ContainsKey))

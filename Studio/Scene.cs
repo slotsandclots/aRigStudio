@@ -16,9 +16,9 @@ public sealed partial class Scene
     // that preserves the recipe (3), any non-neutral face sculpt (4), and several clips, eased
     // keys or an object tree (5), non-neutral calf shaping (6), and male bodies, the later face sliders and the
     // finishing options (7), mouth depth or curve (8), drawn hair, painted layers or authored expressions (9),
-    // non-neutral hip joint spacing (10), fitted arms (11) and the hourglass base (12).
+    // non-neutral hip joint spacing (10), fitted arms (11), the hourglass base (12) and region curves (13).
     public const int StandardFormat = 2, RecipeFormat = 3, SculptFormat = 4, StudioFormat = 5, CalfFormat = 6, FinishFormat = 7,
-        MouthProfileFormat = 8, CreatorFormat = 9, HipSpacingFormat = 10, ArmFitFormat = 11, HourglassFormat = 12, Newest = HourglassFormat;
+        MouthProfileFormat = 8, CreatorFormat = 9, HipSpacingFormat = 10, ArmFitFormat = 11, HourglassFormat = 12, RegionCurveFormat = 13, Newest = RegionCurveFormat;
     static bool UsesMouthProfile(FaceSpec? face) => face != null &&
         (face.MouthDepth != 0 || face.MouthCurve != 0 || UsesMouthProfile(face.Own));
     static bool UsesFinish(CharacterRecipe d)
@@ -96,7 +96,8 @@ public sealed partial class Scene
         bool creator = false;
         UsesDrawnHair(ref creator); UsesPaintLayers(ref creator); UsesOwnExpressions(ref creator);
         // Missing HipSpacing in older designs defaults to the original skeleton.
-        Format = Design != null && Design.Body.Hourglass != 0 ? HourglassFormat :
+        Format = Design?.Body.SplitCurves == true ? RegionCurveFormat :
+            Design != null && Design.Body.Hourglass != 0 ? HourglassFormat :
             Design?.Body.FitsArms == true ? ArmFitFormat :
             Design != null && Design.Body.HipSpacing != 1f ? HipSpacingFormat :
             creator ? CreatorFormat : UsesMouthProfile(Design?.Face) ? MouthProfileFormat :
@@ -111,7 +112,7 @@ public sealed partial class Scene
             s.End is < 1 or > 2400 || s.Keys.Any(k => k.Key < 0 || k.Key > s.End || k.Value == null || k.Value.Keys.Any(key => !Animated(key))))
             throw new InvalidDataException("Unsupported project version, model or timeline.");
         foreach (var p in s.Props) p.Check();
-        if (s.Format < RecipeFormat && s.Design != null || s.Format is RecipeFormat or SculptFormat or CalfFormat or FinishFormat or MouthProfileFormat or HipSpacingFormat or ArmFitFormat or HourglassFormat && s.Design == null ||
+        if (s.Format < RecipeFormat && s.Design != null || s.Format is RecipeFormat or SculptFormat or CalfFormat or FinishFormat or MouthProfileFormat or HipSpacingFormat or ArmFitFormat or HourglassFormat or RegionCurveFormat && s.Design == null ||
             s.Design != null && (string.IsNullOrWhiteSpace(s.Recipe) || s.Design.Body == null ||
             s.Design.Face?.Eyes == null || s.Design.Hair == null || s.Design.Outfit == null || s.Design.Accessories == null))
             throw new InvalidDataException("Incomplete character design.");

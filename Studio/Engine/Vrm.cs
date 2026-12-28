@@ -322,7 +322,7 @@ public static partial class Export
     {
         // Only the joints of a chain are stopped by the body, and long hair has few of them.
         // Fill in the back between our own colliders so it cannot swing through.
-        var body = BodyMetrics.Measure(rig, s.Design?.Body.Hourglass ?? 0);
+        var body = BodyMetrics.Measure(rig, s.Design?.Body.GarmentStrength ?? 0);
         var back = new[] { "hips", "spine", "chest", "upperChest" }.SelectMany(bone =>
         {
             float width = bone == "hips" ? body.HipRadiusX : bone == "upperChest" ? body.ChestRadiusX : body.WaistRadiusX;
