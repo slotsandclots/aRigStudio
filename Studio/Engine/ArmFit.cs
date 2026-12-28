@@ -8,7 +8,9 @@ internal static class ArmFit
     {
         float upper = Math.Clamp(body.UpperArmLength, BodySpec.MinArm, BodySpec.MaxArm) - 1;
         float lower = Math.Clamp(body.ForearmLength, BodySpec.MinArm, BodySpec.MaxArm) - 1;
-        float thickness = Math.Clamp(body.ArmThickness, .8f, 1.2f) - 1;
+        // Female recipes already received arm thickness in ApplyBodyProportions.
+        // The neutral pass for a male body strips it before the male sculpt.
+        float thickness = MaleBody.Wanted(body) ? Math.Clamp(body.ArmThickness, .8f, 1.2f) - 1 : 0;
         foreach (string side in new[] { "left", "right" })
         {
             int arm = index[side + "UpperArm"], elbow = index[side + "LowerArm"], wrist = index[side + "Hand"];

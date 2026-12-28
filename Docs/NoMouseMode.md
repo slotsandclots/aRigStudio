@@ -419,7 +419,7 @@ sheet reach.png
 ```
 
 - `upper-arm` and `forearm` each accept 85–115%. They change the distance between joints. The hands and fingers move with the wrists and keep their size. Setting either length replaces the earlier `set armLength` scale on both sides. Recheck hand contacts after changing reach.
-- `arm-thickness` accepts 80–120%. It shapes the middle of each segment and tapers off at the elbow and wrist.
+- `arm-thickness` accepts 80–145% on female bodies and 80–120% on male bodies. It shapes both segments and tapers off at the wrist.
 - `shoulder-blend` accepts 0–100%. The **Underarm smoothing** slider softens the transition in skin weights where a raised arm meets the chest. Try it with the [arm fit example](examples/arm-fit.txt) and compare the overhead and bent poses.
 
 These settings are stored in the recipe body as `upperArmLength`, `forearmLength`, `armThickness` and `shoulderBlend`. Projects with a non-default arm fit use format 11. Use `shape-body upper-arm 1 forearm 1 arm-thickness 1 shoulder-blend 0` to return to the original fit. Older projects start with those values.

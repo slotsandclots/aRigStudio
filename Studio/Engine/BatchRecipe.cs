@@ -104,7 +104,7 @@ public sealed partial class Session
                     case "thighs": body.Thighs = Value(.8f, male ? MaleBody.ThighsHigh : 1.5f); break;
                     case "upperarm": body.UpperArmLength = Value(BodySpec.MinArm, BodySpec.MaxArm); break;
                     case "forearm": body.ForearmLength = Value(BodySpec.MinArm, BodySpec.MaxArm); break;
-                    case "armthickness": body.ArmThickness = Value(.8f, 1.2f); break;
+                    case "armthickness": body.ArmThickness = Value(.8f, male ? 1.2f : 1.45f); break;
                     case "shoulderblend": body.ShoulderBlend = Value(0, 1); break;
                     case "hipspacing": body.HipSpacing = Value(BodySpec.MinSpacing, BodySpec.MaxSpacing); break;
                     default: throw Problem("Use shoulders, shoulder-blend, upper-arm, forearm, arm-thickness, waist, hips, hip-spacing, thighs" + (male ? ", build or muscle." : ", hourglass or seat."));

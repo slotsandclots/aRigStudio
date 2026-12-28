@@ -56,6 +56,7 @@ public class ArmFitTests
 
     [Theory]
     [InlineData("female", .85f, 1.15f, 1.2f)]
+    [InlineData("female", 1f, 1f, 1.45f)]
     [InlineData("female", 1.15f, .85f, .8f)]
     [InlineData("male", 1.1f, 1.1f, 1.12f)]
     public void ArmSegmentsFitIndependentlyAndMoveHandsRigidly(string form, float upper, float lower, float thickness)
@@ -111,7 +112,7 @@ public class ArmFitTests
         s.Run("turn leftLowerArm 0 -95 0");
         s.Run("key 24");
         string before = s.Scene.Pack();
-        foreach (string bad in new[] { "upper-arm .84", "forearm 1.16", "arm-thickness 1.21", "shoulder-blend -1", "upper-arm 1 upperArm .9" })
+        foreach (string bad in new[] { "upper-arm .84", "forearm 1.16", "arm-thickness 1.46", "shoulder-blend -1", "upper-arm 1 upperArm .9" })
             Assert.Throws<InvalidOperationException>(() => s.Run("shape-body " + bad));
         Assert.Equal(before, s.Scene.Pack());
         V[] Clothes(Rig r) => r.Parts.Where(p => p.MaterialGroup == "Outfit").SelectMany(p => p.Vertices).ToArray();

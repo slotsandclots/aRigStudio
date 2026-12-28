@@ -58,7 +58,7 @@ public partial class Editor
         var blend = Shape("Underarm smoothing", body.ShoulderBlend, 0, 1);
         var upper = Shape("Upper arm length", body.UpperArmLength, BodySpec.MinArm, BodySpec.MaxArm);
         var lower = Shape("Forearm length", body.ForearmLength, BodySpec.MinArm, BodySpec.MaxArm);
-        var thickness = Shape("Arm thickness", body.ArmThickness, .8f, 1.2f);
+        var thickness = Shape("Arm thickness", body.ArmThickness, .8f, male ? 1.2f : 1.45f);
         Hint("Length changes move the joints and replace the Arm length scale on both sides. Check hand contacts after refitting.");
         Section(Inspector, "Legs");
         var thighs = Shape("Upper thighs", body.Thighs * scene.Get("s/leftUpperLeg/x", 1), .80f, male ? MaleBody.ThighsHigh : 1.50f);
