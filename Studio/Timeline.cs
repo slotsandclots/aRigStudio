@@ -179,6 +179,7 @@ public partial class Editor
     {
         ClipPanel();
         MotionPanel();
+        FightPanel();
         if (FacialMotion.Available(rig))
         {
             FacialPanel();

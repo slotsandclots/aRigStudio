@@ -334,7 +334,8 @@ public partial class Editor : Window
         else if (mode == "Model" && !blocked && Current is { ActiveShapeKey.Length: > 0 } shaped && rig.Posed.ContainsKey(shaped.Id))
             rig.Posed[shaped.Id] = shaped.EvaluateShapeKeys(scene, includeActivePreview: true).Select((v, i) => V.Transform(v, rig.ForPoint(shaped, i))).ToArray();
         View.Selected = mode == "Materials" ? material : selected;
-        View.ShowRig = mode == "Rig"; View.Bone = bone; View.Render(scene, rig);
+        View.ShowRig = mode == "Rig"; View.Bone = bone;
+        var (shown, stage) = OnStage(); View.Render(shown, stage);
         queueStudy?.Invoke();
     }
     void Camera(float spin, float tilt)

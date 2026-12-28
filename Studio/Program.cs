@@ -30,6 +30,7 @@ public static class Program
 public partial class Editor
 {
     partial void CheckClipEditing(Action<string> capture, Action<bool, string> require);
+    partial void CheckFight(Action<string> capture, Action<bool, string> require);
     partial void CheckObjectTree(Action<string> capture, Action<bool, string> require);
     partial void CheckDrawHair(Action<string> capture, Action<bool, string> require);
     partial void CheckPaintLayers(Action<string> capture, Action<bool, string> require);
@@ -239,6 +240,7 @@ public partial class Editor
         LoadScene(new() { Model = "Mira" }, null);
         CheckClay(Capture, Require);
         CheckClipEditing(Capture, Require);
+        CheckFight(Capture, Require);
         CheckObjectTree(Capture, Require);
         CheckMeshTools(Capture, Require);
         CheckPropSettings(Capture, Require);

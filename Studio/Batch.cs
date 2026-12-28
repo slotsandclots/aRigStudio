@@ -26,6 +26,9 @@ public static class Posing
             float d = Math.Clamp(V.Distance(a, target), Math.Abs(l - r) + .00001f, l + r);
             float x = (l * l - r * r + d * d) / (2 * d);
             V bend = b - a - axis * V.Dot(b - a, axis);
+            // A foot can be asked to go far round from where the leg points now, as in a kick. The knee
+            // has to come round with it, or it ends up behind the leg.
+            if (name.EndsWith("Foot")) bend = Bend(rig, upper.Name, a, b, c, axis);
             if (bend.LengthSquared() < .000001f)
             {
                 V pole = name.EndsWith("Foot") ? V.UnitZ : -V.UnitY;
@@ -34,12 +37,27 @@ public static class Posing
             }
             V elbow = a + x * axis + V.Normalize(bend) * MathF.Sqrt(MathF.Max(0, l * l - x * x));
             Aim(scene, rig, upper, b, elbow);
-            rig.Update(scene);
+            rig.Stand(scene);
             target = a + d * axis;
         }
         Aim(scene, rig, middle, rig.World[name].Translation, target);
     }
-    static void Aim(Scene scene, Rig rig, Joint pivot, V from, V to)
+    // Which way the elbow or knee points once the limb lies along a new line from shoulder or hip.
+    // It keeps to its own side as the limb swings there by the shortest way. A nearly straight limb
+    // barely says which way it bends, so the way a real one does helps out.
+    internal static V Bend(Rig rig, string upper, V a, V b, V c, V axis)
+    {
+        if (V.DistanceSquared(a, c) < 1e-10f) return default;
+        V was = V.Normalize(c - a);
+        V front = V.Transform(upper.EndsWith("Leg", StringComparison.Ordinal) ? V.UnitZ : -V.UnitZ, Turns.Of(rig.World[upper]));
+        V bend = b - a - was * V.Dot(b - a, was);
+        // A limb that is clearly bent needs no help, or every further reach would turn it a little more.
+        float size = V.Distance(a, b);
+        bend += front * Math.Max(0, .1f * size - bend.Length());
+        bend = V.Transform(bend - was * V.Dot(bend, was), SpringSolver.FromToRotation(was, axis));
+        return bend - axis * V.Dot(bend, axis);
+    }
+    internal static void Aim(Scene scene, Rig rig, Joint pivot, V from, V to)
     {
         V center = rig.World[pivot.Name].Translation;
         if (!M.Invert(rig.Parent(pivot.Parent), out var inverse)) return;
@@ -297,6 +315,8 @@ public sealed partial class Session
     partial void RunDrawHairCommand(string[] w, string rest, ref bool handled);
     partial void RunPaintLayerCommand(string[] w, string rest, ref bool handled);
     partial void RunExpressionCommand(string[] w, string rest, ref bool handled);
+    partial void RunStageCommand(string[] w, string rest, ref bool handled);
+    partial void RunHoldCommand(string[] w, string rest, ref bool handled);
     partial void DescribeClips();
     partial void DescribeObjects();
     void Load(Scene next)
@@ -542,7 +562,8 @@ public sealed partial class Session
             case "sheet":
                 Count(1, 99, "sheet my-character.png");
                 Rig.Update(Scene);
-                var (pixels, sw, sh) = Sheet.Turnaround(Scene, Rig);
+                var (everyone, stage) = OnStage();
+                var (pixels, sw, sh) = Sheet.Turnaround(everyone, stage);
                 Directory.CreateDirectory(Path.GetDirectoryName(PathOf(rest))!);
                 Scene.Write(PathOf(rest), Png.Write(pixels, sw, sh));
                 Say($"Turnaround sheet saved as {rest}: front, left side, back and right side on top; from above, from below, face and three-quarter underneath.");
@@ -565,7 +586,8 @@ public sealed partial class Session
                     ?? throw Problem($"Unknown view \"{w[1]}\". Use one of: {string.Join(", ", Sheet.Views.Select(v => v.Name))}, leftHand, rightHand.");
                 string file = string.Join(' ', w.Skip(2));
                 Directory.CreateDirectory(Path.GetDirectoryName(PathOf(file))!);
-                Scene.Write(PathOf(file), Png.Write(Sheet.Picture(Scene, Rig, view, 900, 1200), 900, 1200));
+                var (cast, together) = OnStage();
+                Scene.Write(PathOf(file), Png.Write(Sheet.Picture(cast, together, view, 900, 1200), 900, 1200));
                 Say($"Picture ({view}) saved as {file}");
                 break;
             case "island":
@@ -593,9 +615,11 @@ public sealed partial class Session
                     if (!handled) RunDrawHairCommand(w, rest, ref handled);
                     if (!handled) RunPaintLayerCommand(w, rest, ref handled);
                     if (!handled) RunExpressionCommand(w, rest, ref handled);
+                    if (!handled) RunStageCommand(w, rest, ref handled);
+                    if (!handled) RunHoldCommand(w, rest, ref handled);
                     if (handled) break;
                 }
-                throw Problem($"Unknown instruction \"{w[0]}\". Instructions: new, open, recipe, sculpt-face, figure, fit, shape, paint, hair, set, reset, color, face, gesture, face-study, smooth-motion, turn, raise, curl, grip, reach, pose, wave, frame, key, undo, save, export, sheet, picture, prop, island, build-prop, prop-settings, build-place, place-settings, motion, clip, ease, object, edge, cut, simplify, faces, mesh, draw-hair, layer, expression, list.");
+                throw Problem($"Unknown instruction \"{w[0]}\". Instructions: new, open, recipe, sculpt-face, figure, fit, shape, paint, hair, set, reset, color, face, gesture, face-study, smooth-motion, turn, raise, curl, grip, reach, pose, wave, frame, key, undo, save, export, sheet, picture, prop, island, build-prop, prop-settings, build-place, place-settings, motion, clip, ease, time, hold, object, edge, cut, simplify, faces, mesh, draw-hair, layer, expression, partner, film, list.");
         }
     }
     // Words are separated by spaces. A # starts a comment unless it begins a colour such as #7D3A2C.

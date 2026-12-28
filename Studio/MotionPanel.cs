@@ -6,10 +6,11 @@ public partial class Editor
 {
     // The file chosen last, while the person decides what they want from it.
     (MotionFile File, string Path)? outside;
-    string outsideTake = "", motionFrom = "", motionTo = "";
+    const string NoOtherFace = "No other face movement";
+    string outsideTake = "", outsideFace = NoOtherFace, motionFrom = "", motionTo = "";
     // Which of its joints is which, when the names are not recognised.
     (Dictionary<string, string> Names, string File)? motionJoints;
-    bool motionInPlace, motionFaceFront, motionLooseFeet, motionPart;
+    bool motionInPlace, motionFaceFront, motionLooseFeet, motionNoFace, motionPart;
 
     void MotionPanel()
     {
@@ -20,6 +21,7 @@ public partial class Editor
         Toggle("On the spot", motionInPlace, "Take out the distance covered, so your game moves the character", () => motionInPlace = !motionInPlace);
         Toggle("Face forward", motionFaceFront, "Turn the whole movement so it starts facing the front", () => motionFaceFront = !motionFaceFront);
         Toggle("Hold feet", !motionLooseFeet, "Keep each foot still while it is on the ground", () => motionLooseFeet = !motionLooseFeet);
+        Toggle("Bring in the face", !motionNoFace, "If the file moves the face, that comes in too. Otherwise the expression stays as it is now", () => motionNoFace = !motionNoFace);
         Toggle("Only a part", motionPart, "Open the file first, then say from which second to which", () => { motionPart = !motionPart; motionFrom = motionTo = ""; });
         if (outside is { } chosen)
         {
@@ -28,6 +30,11 @@ public partial class Editor
             Hint(takes.Count == 1 ? $"{Path.GetFileName(chosen.Path)} is {About(takes[0])} long." :
                 $"{Path.GetFileName(chosen.Path)} holds {takes.Count} animations. This one is {About(takes.First(t => t.Name == outsideTake))} long.");
             if (takes.Count > 1) Choose(takes.Select(t => t.Name), outsideTake, v => { outsideTake = v; Inspect(); });
+            if (chosen.File.FaceTakes.Count > 0 && !motionNoFace)
+            {
+                Hint("This file keeps some face movement apart from the body. Choose one to lay it over the body.");
+                Choose(chosen.File.FaceTakes.Select(t => t.Name).Prepend(NoOtherFace), outsideFace, v => outsideFace = v);
+            }
             if (motionPart)
             {
                 var part = Row();
@@ -58,16 +65,17 @@ public partial class Editor
         finally { Mouse.OverrideCursor = null; }
         ForgetMotion();
         outside = (opened, path); outsideTake = opened.Takes[0].Name;
-        if (opened.Takes.Count == 1 && !motionPart)
+        bool faceApart = opened.FaceTakes.Count > 0 && !motionNoFace;
+        if (opened.Takes.Count == 1 && !motionPart && !faceApart)
         {
             // If it cannot come in as it is, the panel stays open to say which part or which joints.
             try { BringIn(false); return; }
             catch { Inspect(); throw; }
         }
         Inspect();
-        Say(opened.Takes.Count == 1 ? "Choose which part to bring in." : "Choose which animation to bring in.");
+        Say(opened.Takes.Count == 1 && faceApart ? "Choose whether to lay face movement over the body, then press Bring in." : opened.Takes.Count == 1 ? "Choose which part to bring in." : "Choose which animation to bring in.");
     }
-    void ForgetMotion() { outside = null; motionJoints = null; motionFrom = motionTo = ""; }
+    void ForgetMotion() { outside = null; motionJoints = null; motionFrom = motionTo = ""; outsideFace = NoOtherFace; }
     void ChooseJoints()
     {
         var d = new OpenFileDialog { Title = "Choose the joint names file", Filter = "Text files (*.txt)|*.txt" };
@@ -93,7 +101,7 @@ public partial class Editor
                 : throw new InvalidOperationException($"\"{text}\" is not a number of seconds.");
         var options = new MotionOptions
         {
-            InPlace = motionInPlace, FaceFront = motionFaceFront, LooseFeet = motionLooseFeet, All = all, Take = all ? null : outsideTake,
+            InPlace = motionInPlace, FaceFront = motionFaceFront, LooseFeet = motionLooseFeet, NoFace = motionNoFace, All = all, Take = all ? null : outsideTake,
             From = Second(motionFrom) ?? 0, To = Second(motionTo), Joints = motionJoints?.Names
         };
         // Many programs call every animation the same thing, so the file's name says more.
@@ -102,9 +110,10 @@ public partial class Editor
             string name = Path.GetFileNameWithoutExtension(chosen.Path);
             options = options with { Take = null, Name = scene.FreeClipName(name.Length > 50 ? name[..50] : name) };
         }
+        var file = outsideFace == NoOtherFace || motionNoFace ? chosen.File : chosen.File.WithFace(outsideFace);
         List<MotionReport> made;
         Mouse.OverrideCursor = Cursors.Wait;
-        try { made = MotionRetarget.Import(scene, rig, chosen.File, options, Remember); }
+        try { made = MotionRetarget.Import(scene, rig, file, options, Remember); }
         finally { Mouse.OverrideCursor = null; }
         ForgetMotion();
         Refresh();

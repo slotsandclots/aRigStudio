@@ -6,13 +6,17 @@ namespace Studio;
 // between keys.
 public sealed partial class Session
 {
-    const string ClipUsage = "Try clip list, clip new Walk, clip copy Run, clip rename Jog, clip use Walk, clip delete Walk or clip length 48.";
+    const string ClipUsage = "Try clip list, clip new Walk, clip copy Run, clip rename Jog, clip use Walk, clip delete Walk, clip length 48, clip join Fight from Walk, Jab or clip place 0 1.2 facing 180.";
     const string EaseUsage = "Write it like this: ease 24 smooth   (or: ease all smooth; kinds: linear, smooth, in, out, hold, overshoot)";
+    const string JoinUsage = "Write it like this: clip join Fight from Walk, Jab, Kick blend 6   (blend is optional; add as-placed to leave every clip where it is)";
+    const string PlaceUsage = "Write it like this: clip place 0 1.2 facing 180   (facing is optional)";
+    const string TimeUsage = "Write it like this: time 24 to 40 at 30%   (add smooth to ease into it; or: time freeze 26 for 4)";
 
     partial void RunClipCommand(string[] w, string rest, ref bool handled)
     {
         if (Same(w[0], "clip")) { handled = true; RunClip(w); }
         else if (Same(w[0], "ease")) { handled = true; RunEase(w); }
+        else if (Same(w[0], "time")) { handled = true; RunTime(w); }
     }
     // The clip methods check everything before they change anything, so a refused one leaves
     // nothing to undo.
@@ -38,6 +42,8 @@ public sealed partial class Session
             ListClips();
             return;
         }
+        if (action == "join") { JoinClips(w); return; }
+        if (action == "place") { PlaceClip(w); return; }
         if (action is not ("new" or "copy" or "rename" or "use" or "delete" or "length")) throw Problem($"Unknown clip action \"{w[1]}\". {ClipUsage}");
         if (w.Length < 3) throw Problem(action == "length" ? "Write it like this: clip length 48" : $"Write it like this: clip {action} Walk");
         string before = Scene.Clip;
@@ -75,6 +81,66 @@ public sealed partial class Session
                 Say($"Clip \"{Scene.Clip}\" is now {Count(frames, "frame")} long ({(frames / (float)Scene.Fps).ToString("0.##", Plain)} seconds).");
                 break;
         }
+    }
+    static string Seconds(int frames) => $"{Count(frames, "frame")} long ({(frames / (float)Scene.Fps).ToString("0.##", Plain)} seconds)";
+    static int WholeNumber(string word, string usage) => int.TryParse(word, NumberStyles.None, Plain, out int n) ? n : throw Problem($"\"{word}\" is not a whole number of frames. {usage}");
+    void JoinClips(string[] w)
+    {
+        int from = Array.FindIndex(w, 2, x => Same(x, "from")), end = w.Length;
+        // Quotes let the new name hold the word "from".
+        if (w.Length > 2 && w[2].StartsWith('"') && Array.FindIndex(w, 2, x => x.Length > 1 && x.EndsWith('"')) is > 0 and var quoted) from = Array.FindIndex(w, quoted + 1, x => Same(x, "from"));
+        if (from < 3) throw Problem(JoinUsage);
+        bool asPlaced = false;
+        int blend = 6;
+        bool seen = false;
+        // The settings come after the names, in either order.
+        while (end > from + 1)
+        {
+            if (!asPlaced && Same(w[end - 1], "as-placed")) { asPlaced = true; end--; }
+            else if (!seen && end > from + 2 && Same(w[end - 2], "blend") && !w[end - 1].EndsWith('"') &&
+                (int.TryParse(w[end - 1], NumberStyles.None, Plain, out _) || Scene.FindClip(string.Join(' ', w[(from + 1)..end]).Split(',')[^1].Trim()) == null))
+            {
+                blend = WholeNumber(w[end - 1], JoinUsage);
+                seen = true; end -= 2;
+            }
+            else break;
+        }
+        string[] names = [.. string.Join(' ', w[(from + 1)..end]).Split(',').Select(n => n.Trim().Trim('"').Trim())];
+        if (names.Contains("")) throw Problem(JoinUsage);
+        NeedRecordedPose();
+        int frames = ClipMoves.Join(Scene, Rig, string.Join(' ', w[2..from]).Trim('"'), names, blend, asPlaced, Remember);
+        Say($"Joined {string.Join(", ", names)} into \"{Scene.Clip}\", {Seconds(frames)}. The original clips are unchanged.");
+    }
+    void PlaceClip(string[] w)
+    {
+        if (w.Length is not (4 or 6) || w.Length == 6 && !Same(w[4], "facing")) throw Problem(PlaceUsage);
+        if (w.Skip(2).Any(x => x.EndsWith('%'))) throw Problem(PlaceUsage);
+        float x = Number(w[2]), z = Number(w[3]);
+        float? facing = w.Length == 6 ? Number(w[5]) : null;
+        if (Scene.Keys.Count > 0) NeedRecordedPose();
+        float faces = ClipMoves.Place(Scene, Rig, x, z, facing, Remember);
+        string where = $"at {x.ToString("0.###", Plain)} {z.ToString("0.###", Plain)}, facing {(MathF.Round(faces, 1) + 0f).ToString("0.#", Plain)} degrees";
+        Say(Scene.Keys.Count > 0 ? $"Clip \"{Scene.Clip}\" now starts {where}." : $"The pose now stands {where}.");
+    }
+    void RunTime(string[] w)
+    {
+        if (w.Length == 5 && Same(w[1], "freeze") && Same(w[3], "for"))
+        {
+            int frame = WholeNumber(w[2], TimeUsage), extra = WholeNumber(w[4], TimeUsage);
+            NeedRecordedPose();
+            ClipMoves.Freeze(Scene, Rig, frame, extra, Remember);
+            Say($"Frame {frame} now stays for {Count(extra, "extra frame")}. The clip is {Seconds(Scene.End)}.");
+            return;
+        }
+        bool smooth = w.Length == 7 && Same(w[6], "smooth");
+        if (w.Length != 6 && !smooth || !Same(w[2], "to") || !Same(w[4], "at")) throw Problem(TimeUsage);
+        int start = WholeNumber(w[1], TimeUsage), end = WholeNumber(w[3], TimeUsage);
+        // Without the sign, 30 could mean thirty percent or thirty times as fast.
+        if (!w[5].EndsWith('%')) throw Problem("Give the speed as a percentage, such as 30% for slow motion or 200% for twice as fast.");
+        float speed = Number(w[5]);
+        NeedRecordedPose();
+        int length = ClipMoves.Retime(Scene, Rig, start, end, speed, smooth, Remember);
+        Say($"Frames {start} to {end} now play at {w[5]}{(smooth ? ", easing in and out," : "")} and take {Count(length, "frame")}. The clip is {Seconds(Scene.End)}.");
     }
     void RunEase(string[] w)
     {

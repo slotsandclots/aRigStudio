@@ -14,6 +14,10 @@ public sealed record MotionOptions
     public bool FaceFront;
     // Feet are normally held still while they are on the ground.
     public bool LooseFeet;
+    // Hands that work close together, as on a two-handed weapon, normally keep their distance.
+    public bool LooseHands;
+    // Leaves out the face movement in the file and keeps the expression of the moment.
+    public bool NoFace;
     // Our joint name to the outside one, for skeletons whose names are not recognised.
     public Dictionary<string, string>? Joints;
 }
@@ -147,12 +151,15 @@ public static class MotionRetarget
             string[] lost = [.. new[] { ("the head", "head"), ("the arms", "leftUpperArm"), ("the hands", "leftHand") }.Where(x => !theirs.ContainsKey(x.Item2)).Select(x => x.Item1)];
             if (lost.Length > 0) notes.Add($"No joint was recognised for {string.Join(" or ", lost)}, so {(lost.Length > 1 || lost[0] != "the head" ? "they follow" : "it follows")} the rest of the body. A joint names file can say which they are.");
             if (MotionNames.Chain(file, theirs).Spine.Length == 0) notes.Add("No joints were recognised for the back, so it stays straight.");
-            float from = options.From, to = options.To ?? take.Seconds;
-            if (!(from >= 0) || from > 0 && from >= take.Seconds) throw new InvalidOperationException(FormattableString.Invariant($"\"{take.Name}\" is {take.Seconds:0.##} seconds long. Start before its end."));
-            to = Math.Min(to, take.Seconds);
+            var face = new MotionFace.Plan(scene, rig, take, options, notes, file);
+            float whole = Math.Max(take.Seconds, face.Ends); // The face can go on after the body has come to rest.
+            float from = options.From, to = options.To ?? face.Until(from, take.Seconds, Longest / Fps, notes);
+            if (!(from >= 0) || from > 0 && from >= whole) throw new InvalidOperationException(FormattableString.Invariant($"\"{take.Name}\" is {whole:0.##} seconds long. Start before its end."));
+            to = Math.Min(to, whole);
             if (to < from) throw new InvalidOperationException("The end has to come after the start.");
             // A length that is a hair over a whole frame, from rounding in the file, is not another frame.
             int frames = Math.Max(1, (int)MathF.Round((to - from) * Fps));
+            if (frames > Math.Max(1, MathF.Round((take.Seconds - from) * Fps))) notes.Add(FormattableString.Invariant($"The face keeps moving after the body stops at {take.Seconds:0.##} seconds, so the clip is longer than the body's movement and the last pose is held."));
             if (frames > Longest)
                 throw new InvalidOperationException($"This animation is {to - from:0} seconds long and a clip can hold {Longest / Fps}. Bring in a part of it, such as: from 0 to {Longest / Fps}.");
             var poses = new Placed[frames + 1][];
@@ -164,14 +171,17 @@ public static class MotionRetarget
             }
             ReadOurs();
             ChooseRest(poses);
+            int skipped = 0;
             // Motion capture often opens with one frame of the neutral pose, which would play as a flash.
             if (frames > 2 && options.From == 0 && Neutral(poses[0]) && Apart(poses[1], poses[0]) is var jump and > 25 && Apart(poses[2], poses[1]) < jump / 2)
             {
-                poses = poses[1..];
+                poses = poses[1..]; skipped = 1;
                 notes.Add("The first frame was only a neutral pose for setting up, so it was left out.");
             }
             Align();
-            return (Solve(poses), notes);
+            var keys = Solve(poses);
+            face.Apply(keys, f => Math.Min(from + (f + skipped) / (float)Fps, to));
+            return (keys, notes);
         }
 
         void ReadOurs()
@@ -359,6 +369,7 @@ public static class MotionRetarget
                     }
                 }
             }
+            if (!options.LooseHands) KeepHandsTogether(poses, turns, hips, front);
             if (options.LooseFeet) { }
             else if (PlantedPose.ScaledLegs(scene)) notes.Add("The feet were not held to the ground, because this character's thigh size is changed. " + PlantedPose.ScaleHint);
             else HoldFeet(poses, turns, hips, theirLeg, Settled, floor + ankle, front);
@@ -571,12 +582,43 @@ public static class MotionRetarget
         float ourLegs => Reach("left");
         float Reach(string s) => (ours[s + "LowerLeg"] - ours[s + "UpperLeg"]).Length() + (ours[s + "Foot"] - ours[s + "LowerLeg"]).Length();
 
-        // Turns the thigh and shin so the ankle lands on its goal, with the knee bending the way it did.
-        void Bend(string s, Dictionary<string, Quaternion> t, V hips, V goal)
+        // ---- Hands --------------------------------------------------------------------------
+
+        // Copying where the arms point leaves hands of another arm length or shoulder width apart,
+        // or through each other. While the original's hands work close together, ours get the same
+        // distance and direction between them, in proportion to the arms.
+        void KeepHandsTogether(Placed[][] poses, Dictionary<string, Quaternion>[] turns, V[] hips, Quaternion front)
         {
-            string upper = s + "UpperLeg", lower = s + "LowerLeg";
-            V shin = ours[lower] - ours[upper], foot = ours[s + "Foot"] - ours[lower];
-            V hip = hips + Turned(ours[upper] - ours["hips"], t["hips"]);
+            string[] arm = ["UpperArm", "LowerArm", "Hand"];
+            if (!Sides.All(s => arm.All(a => Has(s + a) && ours.ContainsKey(s + a)))) return;
+            float Length(Func<string, V> at) => Sides.Average(s => V.Distance(at(s + "UpperArm"), at(s + "LowerArm")) + V.Distance(at(s + "LowerArm"), at(s + "Hand")));
+            float theirArm = Length(j => Place(rest, j)), ourArm = Length(j => ours[j]);
+            if (!(theirArm > 1e-5f)) return;
+            V[] gaps = [.. poses.Select(p => Turned(Place(p, "leftHand") - Place(p, "rightHand"), front))];
+            float[] close = [.. gaps.Select(g => Math.Clamp((.55f - g.Length() / theirArm) / .2f, 0, 1)).Select(n => n * n * (3 - 2 * n))];
+            for (int f = 0; f < poses.Length; f++)
+            {
+                // A punch takes a hand away in a frame or two, and the one on guard must not twitch for it.
+                float near = 0;
+                for (int k = -4; k <= 4; k++) near += close[Math.Clamp(f + k, 0, close.Length - 1)] * (5 - Math.Abs(k)) / 25f;
+                if (near == 0) continue;
+                V gap = gaps[f];
+                var t = turns[f];
+                V At(string joint) => joint == "hips" ? hips[f] : Over(joint) is var up ? At(up) + Turned(ours[joint] - ours[up], t[up]) : default;
+                V left = At("leftHand"), right = At("rightHand");
+                // Each hand gives way by half, so the pair stays where the arms had it.
+                V move = (gap * (ourArm / theirArm) - (left - right)) * (near / 2);
+                foreach (var (s, goal) in new[] { ("left", left + move), ("right", right - move) })
+                    Bend(s + "UpperArm", s + "LowerArm", s + "Hand", t, At(s + "UpperArm"), goal, -V.UnitZ);
+            }
+        }
+
+        // Turns the thigh and shin so the ankle lands on its goal, with the knee bending the way it did.
+        void Bend(string s, Dictionary<string, Quaternion> t, V hips, V goal) =>
+            Bend(s + "UpperLeg", s + "LowerLeg", s + "Foot", t, hips + Turned(ours[s + "UpperLeg"] - ours["hips"], t["hips"]), goal, V.UnitZ);
+        void Bend(string upper, string lower, string end, Dictionary<string, Quaternion> t, V hip, V goal, V forward)
+        {
+            V shin = ours[lower] - ours[upper], foot = ours[end] - ours[lower];
             V knee = Turned(shin, t[upper]), ankle = knee + Turned(foot, t[lower]);
             float a = shin.Length(), b = foot.Length();
             V line = goal - hip;
@@ -586,7 +628,7 @@ public static class MotionRetarget
             // The knee keeps to its own side of the line from hip to ankle as that line moves.
             var follow = Swing(ankle, line);
             V old = V.Normalize(ankle), out1 = Turned(knee - old * V.Dot(knee, old), follow);
-            V ahead = Turned(V.UnitZ, t[upper]); ahead -= axis * V.Dot(ahead, axis);
+            V ahead = Turned(forward, t[upper]); ahead -= axis * V.Dot(ahead, axis);
             // A nearly straight leg barely says which way it bends, so the front of the thigh helps.
             V bend = out1 + ahead * (.02f * a);
             bend -= axis * V.Dot(bend, axis);
@@ -686,7 +728,7 @@ public static class MotionRetarget
                 foreach (string joint in order)
                 {
                     var parent = joint == "hips" ? Quaternion.Identity : turns[f].GetValueOrDefault(Over(joint), Quaternion.Identity);
-                    V angles = Angles(Quaternion.Inverse(parent) * turns[f][joint], before.TryGetValue(joint, out var last) ? last : null);
+                    V angles = Turns.Angles(Quaternion.Inverse(parent) * turns[f][joint], before.TryGetValue(joint, out var last) ? last : null);
                     before[joint] = angles;
                     for (int i = 0; i < 3; i++) key["r/" + joint + "/" + "xyz"[i]] = MathF.Round(angles[i], 3);
                 }
@@ -695,29 +737,6 @@ public static class MotionRetarget
             foreach (string k in keys[0].Keys.Where(k => !still.ContainsKey(k) && keys.Values.All(p => p[k] == 0)).ToArray())
                 foreach (var key in keys.Values) key.Remove(k);
             return keys;
-        }
-        // The same three angles Scene.Rotation reads, chosen to be the closest to the frame before,
-        // so motion between keys never spins the long way round.
-        static V Angles(Quaternion q, V? before)
-        {
-            var m = M.CreateFromQuaternion(Quaternion.Normalize(q));
-            float pitch = MathF.Asin(Math.Clamp(-m.M32, -1, 1)), yaw = MathF.Atan2(m.M31, m.M33), roll = MathF.Atan2(m.M12, m.M22);
-            if (Math.Abs(m.M32) > .99999f)
-            {
-                // Looking straight up or down only the sum of the other two counts, so keep the roll.
-                roll = before is { } b ? b.Z * (MathF.PI / 180) : 0;
-                float both = MathF.Atan2(-m.M13, m.M11);
-                yaw = both + (m.M32 < 0 ? roll : -roll);
-            }
-            V first = new V(pitch, yaw, roll) * (180 / MathF.PI);
-            if (before is not { } near) return first;
-            V Close(V v)
-            {
-                for (int i = 0; i < 3; i++) v[i] += MathF.Round((near[i] - v[i]) / 360) * 360;
-                return v;
-            }
-            V a = Close(first), c = Close(new(180 - first.X, first.Y + 180, first.Z + 180));
-            return V.DistanceSquared(a, near) <= V.DistanceSquared(c, near) ? a : c;
         }
     }
 }

@@ -384,11 +384,13 @@ public sealed partial class Session
         Rig.Update(Scene);
         string dest = PathOf(file);
         Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+        // The partner, when there is one, is in every picture.
+        var (scene, rig) = OnStage();
 
         if (viewRaw == "sheet")
         {
             int panelH = hasDims ? Math.Clamp(outH / 2, 200, 2000) : 720;
-            var (pixels, sw, sh) = Sheet.Turnaround(Scene, Rig, panelH);
+            var (pixels, sw, sh) = Sheet.Turnaround(scene, rig, panelH);
             Scene.Write(dest, Png.Write(pixels, sw, sh));
             Say($"Rendered turnaround sheet ({sw}x{sh}) to {file}");
             return;
@@ -396,10 +398,10 @@ public sealed partial class Session
 
         if (viewRaw == "overview")
         {
-            var points = Rig.Parts.SelectMany(p => p.World).Concat(Rig.Posed.Values.SelectMany(v => v));
-            var (center, zoom) = SceneOverview.Frame(points, Scene.Render, outW, outH);
+            var points = rig.Parts.SelectMany(p => p.World).Concat(rig.Posed.Values.SelectMany(v => v));
+            var (center, zoom) = SceneOverview.Frame(points, scene.Render, outW, outH);
             var canvas = new Painter { Spin = SceneOverview.Spin, Tilt = SceneOverview.Tilt, Grid = false, Center = center, Zoom = zoom };
-            canvas.Draw(Scene, Rig, outW, outH);
+            canvas.Draw(scene, rig, outW, outH);
             Scene.Write(dest, Png.Write(canvas.Rgb, outW, outH));
             Say($"Rendered overview ({outW}x{outH}) to {file}");
             return;
@@ -411,9 +413,10 @@ public sealed partial class Session
             bool prevSil = prevRender?.Silhouette ?? false;
             var rs = Scene.Render ??= new RenderSettings();
             rs.Silhouette = true;
+            scene.Render = rs;
             try
             {
-                var pixels = Sheet.Picture(Scene, Rig, "threequarter", outW, outH);
+                var pixels = Sheet.Picture(scene, rig, "threequarter", outW, outH);
                 Scene.Write(dest, Png.Write(pixels, outW, outH));
             }
             finally
@@ -427,7 +430,10 @@ public sealed partial class Session
 
         if (viewRaw is "bust" or "back34" or "feet" or "lowangle")
         {
-            var pixels = RenderSpecialView(Scene, Rig, viewRaw, outW, outH);
+            var pixels = viewRaw == "bust"
+                // The close-up stays on the current character, whoever else is in it.
+                ? RenderSpecialView(Scene, Rig, viewRaw, outW, outH, (scene, rig))
+                : RenderSpecialView(scene, rig, viewRaw, outW, outH);
             Scene.Write(dest, Png.Write(pixels, outW, outH));
             Say($"Rendered {viewRaw} ({outW}x{outH}) to {file}");
             return;
@@ -441,8 +447,8 @@ public sealed partial class Session
         bool showFloorSpace = (Scene.Render?.FloorReflection == true || Scene.Render?.CastShadow == true)
             && stdEntry.Name is "front" or "left" or "back" or "right" or "threequarter";
         var rgb = showFloorSpace
-            ? RenderFullBodyWithFloor(Scene, Rig, stdEntry.Spin, stdEntry.Tilt, outW, outH)
-            : Sheet.Picture(Scene, Rig, stdEntry.Name, outW, outH);
+            ? RenderFullBodyWithFloor(scene, rig, stdEntry.Spin, stdEntry.Tilt, outW, outH)
+            : Sheet.Picture(scene, rig, stdEntry.Name, outW, outH);
         Scene.Write(dest, Png.Write(rgb, outW, outH));
         Say($"Rendered {stdEntry.Name} ({outW}x{outH}) to {file}");
     }
@@ -478,7 +484,8 @@ public sealed partial class Session
     }
 
     // Specialized showcase framing views: bust close-up, rear three-quarter, feet/floor reflection, and low-angle hero.
-    public static int[] RenderSpecialView(Scene scene, Rig rig, string view, int w, int h)
+    // "drawn" is what the picture shows when that is more than the character it is framed on.
+    public static int[] RenderSpecialView(Scene scene, Rig rig, string view, int w, int h, (Scene Scene, Rig Rig)? drawn = null)
     {
         var pts = rig.Parts.SelectMany(p => p.World).Concat(rig.Posed.Values.SelectMany(v => v)).ToArray();
         if (pts.Length == 0) throw Problem("There is nothing to show yet. Start a character or add a mesh first.");
@@ -557,7 +564,7 @@ public sealed partial class Session
             Zoom = fitted / Painter.UnitFor(w, h, 1),
             Center = middle + shift + extraShift
         };
-        canvas.Draw(scene, rig, w, h);
+        canvas.Draw(drawn?.Scene ?? scene, drawn?.Rig ?? rig, w, h);
         return canvas.Rgb;
     }
 }
