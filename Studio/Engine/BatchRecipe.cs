@@ -96,6 +96,7 @@ public sealed partial class Session
                 {
                     case "build" when male: body.Build = Value(0, 1); break;
                     case "muscle" when male: body.Muscle = Value(0, 1); break;
+                    case "hourglass" when !male: body.Hourglass = Value(0, 1); break;
                     case "seat" when !male: body.Glutes = Value(.8f, 1.55f); break;
                     case "shoulders": body.Shoulders = male ? Value(MaleBody.ShouldersLow, MaleBody.ShouldersHigh) : Value(.85f, 1.18f); break;
                     case "waist": body.Waist = male ? Value(MaleBody.WaistLow, MaleBody.WaistHigh) : Value(.68f, 1.25f); break;
@@ -106,7 +107,7 @@ public sealed partial class Session
                     case "armthickness": body.ArmThickness = Value(.8f, 1.2f); break;
                     case "shoulderblend": body.ShoulderBlend = Value(0, 1); break;
                     case "hipspacing": body.HipSpacing = Value(BodySpec.MinSpacing, BodySpec.MaxSpacing); break;
-                    default: throw Problem("Use shoulders, shoulder-blend, upper-arm, forearm, arm-thickness, waist, hips, hip-spacing, thighs" + (male ? ", build or muscle." : " or seat."));
+                    default: throw Problem("Use shoulders, shoulder-blend, upper-arm, forearm, arm-thickness, waist, hips, hip-spacing, thighs" + (male ? ", build or muscle." : ", hourglass or seat."));
                 }
             }
             bool reach = edits.Contains("upperarm") || edits.Contains("forearm");
@@ -118,7 +119,7 @@ public sealed partial class Session
             }
             Rig = LegShape.Refit(Scene, Rig, updated, Remember, overrides);
             if (reach && Scene.Keys.Count > 0) Say("Arm lengths changed. Check hand contacts on the clip.");
-            Say(body.HipSpacing != design.Body.HipSpacing && Scene.Keys.Count > 0
+            Say(body.SocketSpacing != design.Body.SocketSpacing && Scene.Keys.Count > 0
                 ? "Refitted clothing. For a stationary clip, run hold-feet again after changing hip joint spacing."
                 : "Updated the body and refitted clothing across the animation.");
             return;

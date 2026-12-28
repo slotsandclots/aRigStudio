@@ -442,6 +442,7 @@ public static class VrmLoader
         FaceFinish.OpenMouth(rig);
 
         // Apply recipe body proportion scaling & smooth anatomical shaping BEFORE hair & garments
+        body.CheckHourglass();
         bool male = MaleBody.Wanted(body);
         ApplyBodyProportions(rig, boneWorld, boneIndex, male ? MaleBody.Neutral(body) : body);
         if (male)
@@ -471,8 +472,8 @@ public static class VrmLoader
         // Set joint centres before computing parent offsets, bind matrices and garment fits.
         if (body.FitsArms)
             ArmFit.Apply(rig.Parts.Single(p => p.Name == "skin_body"), boneWorld, boneIndex, boneParentName, body);
-        if (body.HipSpacing != 1f)
-            FitPelvis(rig.Parts.Single(p => p.Name == "skin_body"), boneWorld, boneIndex, body.HipSpacing);
+        if (body.SocketSpacing != 1f)
+            FitPelvis(rig.Parts.Single(p => p.Name == "skin_body"), boneWorld, boneIndex, body.SocketSpacing);
 
         // Build final 55-bone Joint hierarchy with local offsets from shaped world positions
         rig.Base.Clear();
@@ -1082,8 +1083,8 @@ public static class VrmLoader
 
             // Subdivide front bust & cleavage triangles cleanly (T-junction-free!) when sculpting curvy busts
             // so large curved lobes & deep cleavage valleys are 100% buttery-smooth with ZERO low-poly faceting!
-            if (bustAmt > 0.25f || cleavage > 0.25f)
-                SubdivideFrontBustRegion(bodyPart, chestY - 0.045f, neckY - 0.012f, 0.148f, spineZ + 0.012f);
+            if (bustAmt > 0.25f || cleavage > 0.25f || spec.Hourglass > 0)
+                SubdivideRegion(bodyPart, chestY - 0.045f, neckY - 0.012f, 0.148f, spineZ + 0.012f);
 
             var torsoSet = new HashSet<int> { bIdx["hips"], bIdx["spine"], bIdx["chest"], bIdx["upperChest"] };
             var seatSet = new HashSet<int> { bIdx["hips"], bIdx["spine"], bIdx["leftUpperLeg"], bIdx["rightUpperLeg"] };
@@ -1291,6 +1292,12 @@ public static class VrmLoader
             }
             ShapeArm(bodyPart, boneWorld, bIdx["leftUpperArm"], bIdx["leftLowerArm"], bIdx["leftHand"]);
             ShapeArm(bodyPart, boneWorld, bIdx["rightUpperArm"], bIdx["rightLowerArm"], bIdx["rightHand"]);
+            if (spec.Hourglass > 0)
+            {
+                // Refine the waist, pelvis and upper leg before shaping.
+                SubdivideRegion(bodyPart, float.Lerp(lKnee.Y, lHip.Y, .15f), chestY - .046f, .3f, float.NegativeInfinity);
+                Hourglass.Sculpt(bodyPart, boneWorld, bIdx, spec.Hourglass);
+            }
             RecomputeWeldedSmoothNormals(bodyPart);
         }
     }
@@ -1405,9 +1412,9 @@ public static class VrmLoader
         return t * t * (3f - 2f * t);
     }
 
-    // Conformal T-junction-free localized edge-midpoint subdivision on front bust & cleavage triangles
-    // (1-to-4 split on flagged bust triangles, 1-to-2 / 1-to-3 split on boundary neighbors — zero cracks!)
-    static void SubdivideFrontBustRegion(Surface s, float yMin, float yMax, float maxAbsX, float minZ)
+    // Split selected triangles into four and split their neighbors along shared edges,
+    // including edges duplicated at UV seams.
+    static void SubdivideRegion(Surface s, float yMin, float yMax, float maxAbsX, float minZ)
     {
         int triCount = s.Indices.Length / 3;
         var flagged = new bool[triCount];

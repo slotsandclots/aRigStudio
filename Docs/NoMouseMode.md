@@ -424,6 +424,21 @@ sheet reach.png
 
 These settings are stored in the recipe body as `upperArmLength`, `forearmLength`, `armThickness` and `shoulderBlend`. Projects with a non-default arm fit use format 11. Use `shape-body upper-arm 1 forearm 1 arm-thickness 1 shoulder-blend 0` to return to the original fit. Older projects start with those values.
 
+### Hourglass body shape
+
+Start with a female recipe. Open **Character → Body & legs**, choose **Original**, **Soft** or **Hourglass**, then click **Apply and refit clothing**. The slider blends between the original mesh at 0%, Soft at 50% and the full shape at 100%.
+
+```text
+recipe celeste
+pose relax
+shape-body hourglass 100%
+save hourglass.arig
+```
+
+The sculpt adds detail to the mesh, rounds the chest, tapers the waist and fills out the hips, seat and upper thighs. The existing chest joints and weights follow the new shape. At full strength the hip pivots spread by 12% before the usual 85–120% joint spacing limits apply. Fine-tune with e.g. `shape-body hourglass 75% hip-spacing .98 thighs 1.08`. Recheck hand clearance and foot contact after changing proportions on an animated character.
+
+The recipe value `body.hourglass` ranges from 0 to 1 and defaults to 0. A nonzero value requires project format 12. Use `shape-body hourglass 0` to remove the sculpt while keeping other edits. The [hourglass example](examples/hourglass.txt) uses a short haircut to keep the back visible and saves a project plus original, reshaped and bent-knee turnaround sheets.
+
 ### Leg proportions and standing poses
 
 Use [the stance example](examples/stance.txt) for an editable bend and two GLB exports.

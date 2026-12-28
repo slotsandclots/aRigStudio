@@ -32,6 +32,7 @@ public sealed partial class CharacterRecipe
         recipe.Body.Form = string.IsNullOrWhiteSpace(recipe.Body.Form) ? "female" : recipe.Body.Form.Trim().ToLowerInvariant();
         if (recipe.Body.Form is not ("female" or "male"))
             throw new InvalidDataException($"The body form \"{recipe.Body.Form}\" is not known. Use \"female\" or \"male\".");
+        recipe.Body.CheckHourglass();
         if (recipe.Height is > 0.5f and < 2.6f && Math.Abs(recipe.Body.Height - 1.66f) < 1e-4f)
             recipe.Body.Height = recipe.Height.Value;
         return recipe;
@@ -104,6 +105,14 @@ public sealed class BodySpec
     public float Hips { get; set; } = 1.05f;
     /// <summary>Spacing of the two upper-leg pivots relative to the base skeleton.</summary>
     public float HipSpacing { get; set; } = 1f;
+    /// <summary>Blend the original female rest shape toward the hourglass base, from 0 to 1.</summary>
+    public float Hourglass { get; set; }
+    internal float SocketSpacing => Math.Clamp(HipSpacing * (1 + .12f * Hourglass), MinSpacing, MaxSpacing);
+    internal void CheckHourglass()
+    {
+        if (!float.IsFinite(Hourglass) || Hourglass is < 0 or > 1 || Hourglass != 0 && MaleBody.Wanted(this))
+            throw new InvalidDataException("Hourglass must be between 0 and 1 and is available on female bodies only.");
+    }
     internal const float MinSpacing = .85f, MaxSpacing = 1.2f;
     public float Thighs { get; set; } = 1.0f;
     public float Calves { get; set; } = 1.0f;

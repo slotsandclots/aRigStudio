@@ -36,6 +36,15 @@ public partial class Editor
             return slider;
         }
         var body = design.Body;
+        var hourglass = male ? null : Shape("Hourglass base", body.Hourglass, 0, 1);
+        if (hourglass != null)
+        {
+            var bases = Row();
+            B(bases, "Original", () => hourglass.Value = 0);
+            B(bases, "Soft", () => hourglass.Value = .5);
+            B(bases, "Hourglass", () => hourglass.Value = 1);
+            Hint("Reshape the chest, waist, hips and upper thighs together. The hip joints move with the new base. Fine-tune the proportions below.");
+        }
         var waist = Shape("Waist", body.Waist * scene.Get("waist", 1), male ? MaleBody.WaistLow : .68f, male ? MaleBody.WaistHigh : 1.25f);
         var width = Shape("Hip width", body.Hips * scene.Get("hips", 1), male ? MaleBody.HipsLow : .80f, male ? MaleBody.HipsHigh : 1.55f);
         var spacing = Shape("Hip joint spacing", body.HipSpacing, BodySpec.MinSpacing, BodySpec.MaxSpacing);
@@ -77,7 +86,8 @@ public partial class Editor
             ApplyHipAndLegShape(ChangeTo(waist), ChangeTo(width), seat == null ? null : ChangeTo(seat), ChangeTo(thighs),
                 ChangeTo(length), ChangeTo(calves), build == null ? null : ChangeTo(build), muscle == null ? null : ChangeTo(muscle),
                 ChangeTo(shoulders), ChangeTo(spacing),
-                new ArmChanges(ChangeTo(upper), ChangeTo(lower), ChangeTo(thickness), ChangeTo(blend)));
+                new ArmChanges(ChangeTo(upper), ChangeTo(lower), ChangeTo(thickness), ChangeTo(blend)),
+                hourglass == null ? null : ChangeTo(hourglass));
             HipPanel();
         }, true);
         Hint("Apply to refit clothing across the animation. Only sliders you change replace their matching Curves adjustments. Ctrl+Z restores your previous shape.");
@@ -89,11 +99,12 @@ public partial class Editor
         => ApplyHipAndLegShape(waist, width, seat, thighs, null, null);
 
     void ApplyHipAndLegShape(float? waist, float? width, float? seat, float? thighs, float? length, float? calves,
-        float? build = null, float? muscle = null, float? shoulders = null, float? spacing = null, ArmChanges arms = default)
+        float? build = null, float? muscle = null, float? shoulders = null, float? spacing = null, ArmChanges arms = default, float? hourglass = null)
     {
         if (scene.Design == null) return;
-        if (arms == default && (waist ?? width ?? seat ?? thighs ?? length ?? calves ?? build ?? muscle ?? shoulders ?? spacing) == null) return;
+        if (hourglass == null && arms == default && (waist ?? width ?? seat ?? thighs ?? length ?? calves ?? build ?? muscle ?? shoulders ?? spacing) == null) return;
         var recipe = LegShape.Copy(scene.Design, length, calves);
+        if (hourglass.HasValue) recipe.Body.Hourglass = hourglass.Value;
         if (waist.HasValue) recipe.Body.Waist = waist.Value;
         if (width.HasValue) recipe.Body.Hips = width.Value;
         if (seat.HasValue) recipe.Body.Glutes = seat.Value;
@@ -109,7 +120,7 @@ public partial class Editor
         rig = LegShape.Refit(scene, rig, recipe, Remember,
             LegShape.Overrides(waist.HasValue, width.HasValue, thighs.HasValue, arms.Upper.HasValue || arms.Lower.HasValue));
         Refresh();
-        Say((length.HasValue || spacing.HasValue) && scene.Keys.Count > 0
+        Say((length.HasValue || spacing.HasValue || hourglass.HasValue) && scene.Keys.Count > 0
             ? "Leg fit changed. For a stationary clip, use Animate → Hold feet through clip again."
             : "Updated proportions and refitted clothing.");
     }

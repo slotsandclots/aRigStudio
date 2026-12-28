@@ -23,14 +23,14 @@ public static class CharacterBuilder
             if (recipe.Body.MaleHands) MaleHands.Apply(rig, recipe.Body);
         }
         else if (recipe.Face.FemaleHead) FemaleHead.Apply(rig, recipe.Body, recipe.Face);
-        var metrics = BodyMetrics.Measure(rig);
+        var metrics = BodyMetrics.Measure(rig, recipe.Body.Hourglass);
 
         // Append damped soft-body bust bones (leftBust/rightBust) BEFORE garments so lifted bodysuits/corsets
         // inherit exact bust weights with ZERO sternum tearing or poke-through!
         if (recipe.Body.Bust >= 1.25f && !MaleBody.Wanted(recipe.Body))
         {
             AddSoftBodyBustBones(rig, recipe.Body, metrics);
-            metrics = BodyMetrics.Measure(rig);
+            metrics = BodyMetrics.Measure(rig, recipe.Body.Hourglass);
         }
 
         HairGenerator.Generate(rig, recipe, metrics);
@@ -42,7 +42,7 @@ public static class CharacterBuilder
         DrawnHairBuilder.Add(rig, recipe, metrics);
 
         if (recipe.Face.TidyFolds) FemaleHead.Tidy(rig);
-        PopulateColliders(rig, metrics, recipe.Body.HipSpacing != 1f);
+        PopulateColliders(rig, metrics, recipe.Body.SocketSpacing != 1f);
         rig.Procedural = true;
         rig.InitProceduralShares();
         // Keep the hair, accessories, rig and springs identical on live edits
@@ -59,7 +59,8 @@ public static class CharacterBuilder
         V uChestP = m.Bone("upperChest");
         float bx = Math.Clamp(m.BustPeakX, 0.048f, 0.088f);
         float by = m.BustPeakY;
-        float bz = MathF.Max(uChestP.Z + 0.025f, m.BustPeakZ - 0.048f);
+        float profile = Math.Clamp(body.Hourglass, 0, 1);
+        float bz = MathF.Max(uChestP.Z + 0.025f, m.BustPeakZ - (0.048f + .032f * profile));
 
         int lBustIdx = rig.Base.Count;
         V lRoot = new(bx, by, bz);
@@ -97,6 +98,8 @@ public static class CharacterBuilder
         var torsoSet = new HashSet<int> { m.BoneIdx("chest"), uChestIdx, m.BoneIdx("spine") };
         float rx = 0.072f + 0.015f * MathF.Max(0f, body.Bust - 1f);
         float ry = 0.068f + 0.015f * MathF.Max(0f, body.Bust - 1f);
+        rx += .029f * profile;
+        ry += .030f * profile;
         for (int i = 0; i < skin.Vertices.Length; i++)
         {
             V v = skin.Vertices[i];
@@ -221,7 +224,7 @@ public sealed class BodyMetrics
     public V Bone(string name) => BoneWorld[name];
     public int BoneIdx(string name) => BoneIndices[name];
 
-    public static BodyMetrics Measure(Rig rig)
+    public static BodyMetrics Measure(Rig rig, float hourglass = 0)
     {
         var m = new BodyMetrics();
         for (int i = 0; i < rig.Base.Count; i++)
@@ -268,7 +271,9 @@ public sealed class BodyMetrics
         m.NeckY = m.Bone("neck").Y;
         m.UpperChestY = m.Bone("upperChest").Y;
         m.ChestY = m.Bone("chest").Y;
-        m.WaistY = (m.Bone("spine").Y + m.ChestY) * 0.52f;
+        // Bring the legacy garment line down to the sculpted waist, clear of
+        // the lower chest. Keep old clothing measurements at zero blend.
+        m.WaistY = (m.Bone("spine").Y + m.ChestY) * float.Lerp(.52f, .5f, hourglass);
         m.HipsY = m.Bone("hips").Y;
         m.KneeY = m.Bone("leftLowerLeg").Y;
         m.AnkleY = m.Bone("leftFoot").Y;
@@ -315,9 +320,9 @@ public sealed class BodyMetrics
             if (nr > 0.02f) m.NeckRadius = nr;
             float cr = MaxXBand(m.UpperChestY, 0.025f, 0.18f);
             if (cr > 0.06f) m.ChestRadiusX = cr;
-            float wr = MaxXBand(m.WaistY, 0.025f, 0.18f);
+            float wr = MaxXBand(m.WaistY, float.Lerp(.025f, .012f, hourglass), .18f);
             if (wr > 0.05f) m.WaistRadiusX = wr;
-            float hr = MaxXBand(m.HipsY - 0.04f, 0.035f, 0.22f);
+            float hr = MaxXBand(m.HipsY - 0.04f, 0.035f, .22f + .06f * hourglass);
             if (hr > 0.08f) m.HipRadiusX = hr;
             float bz = MaxZBand(m.UpperChestY + 0.01f, 0.065f, 0.16f);
             if (bz > 0.02f) m.BustFrontZ = bz;
