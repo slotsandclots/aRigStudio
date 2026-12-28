@@ -302,6 +302,12 @@ public sealed class HairSpec
     public string? HighlightColor { get; set; }
     public string? HighlightSecondary { get; set; }
     public float HairRing { get; set; } = 0.70f;
+    /// <summary>Finished hair only: moves the ring of light down (above 0) or up the locks, as a share of their length.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public float RingDrop { get; set; }
+    /// <summary>Finished hair only: above 0 makes the ring of light broader and softer.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public float RingSoft { get; set; }
     public float Shadow { get; set; } = 0.72f;
     public float Volume { get; set; } = 0.055f;
     public float Gloss { get; set; } = 0.50f;

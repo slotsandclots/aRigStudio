@@ -34,6 +34,24 @@ internal static partial class HairFinish
                 float f = i / (n - 1f) * 2 - 1, az = MathF.PI - f * 2.02f;
                 Gather(az, Hairline(MathF.Abs(MathF.PI - MathF.Abs(MathF.PI - az))), tie, i % 2 == 0 ? 0 : .0042f, .050f, i % 2, f > 0);
             }
+            // Short, fine hairs that escape at the nape and behind the ears, so the edge is not a straight cut.
+            if (spec.Sides.Frame > 0)
+                for (int i = 0; i < 11; i++)
+                {
+                    float az = MathF.PI + (i - 5) * .27f, a = MathF.Abs(MathF.PI - MathF.Abs(MathF.PI - az)), reach = .030f + .016f * ((i * 7 + 3) % 5) / 4f, phi = Hairline(a) - .10f, bend = ((i * 5) % 3 - 1) * .006f;
+                    var path = new V[25];
+                    for (int k = 0; k < path.Length; k++)
+                    {
+                        float t = k / 24f; V p = SkullAt(V.Normalize(Around3(phi, az)), lift - .004f);
+                        path[k] = HairGenerator.PushOutsideBody(p + new V(bend * t * t - p.X * .10f * t, -reach * t, .010f * t * t), m, .0025f);
+                    }
+                    float wide = .015f + .005f * (i % 3);
+                    Add(new Lock
+                    {
+                        Path = path, Out = OnHead, Skin = _ => new(head, 1), Column = Back + i % 3, Front = 5, Steps = 10, Flip = i % 2 == 0, Round = .5f,
+                        TexV = (t, _) => .30f + .12f * t, Width = t => wide * MathF.Pow(MathF.Max(0, 1 - t), .7f), Thick = t => .004f * (1 - .8f * t), Bend = _ => 1.5f / (m.SkullRx + lift)
+                    });
+                }
             // The top, from behind the fringe.
             foreach (float az in new[] { -1.05f, -.52f, 0, .52f, 1.05f }) Gather(az, .50f, tie, .006f, .052f, 2, az > 0);
             float length = Math.Clamp(spec.Back.Length, .5f, 1.22f);
@@ -112,7 +130,7 @@ internal static partial class HairFinish
                 return Unit(u[i] * MathF.Cos(angle) + w[i] * MathF.Sin(angle), V.UnitZ);
             }
             // The bundle: tight in the tie, fullest a third of the way down, and drawn in again.
-            float Full(float t) => size * (.016f + .070f * Smooth(t / .34f) + .016f * Smooth((t - .3f) / .3f) - .040f * Smooth((t - .62f) / .38f));
+            float Full(float t) => size * (.021f + .065f * Smooth(t / .34f) + .016f * Smooth((t - .3f) / .3f) - .040f * Smooth((t - .62f) / .38f));
             V[] Strand(float angle, float reach, float end, float sway, float phase)
             {
                 var path = new V[81];

@@ -52,7 +52,7 @@ public static class GarmentGenerator
             bool shorts = bottom.Type.Equals("shorts", StringComparison.OrdinalIgnoreCase);
             if (outfit.Bodysuit == null || shorts)
                 BuildUnderShorts(rig, skinBody, weldedNormals, culledTris, m, sets, shorts ? bottom : null);
-            if (!shorts) BuildSkirt(rig, bottom, m);
+            if (!shorts) BuildSkirt(rig, bottom, m, BodyFinish.Wanted(recipe.Body));
         }
 
         // 8) Sculpted Footwear (High-Heeled Pointed Pumps / Contoured Split-Wedge Platform Heels)
@@ -855,7 +855,7 @@ public static class GarmentGenerator
         }
     }
 
-    static void BuildSkirt(Rig rig, BottomSpec spec, BodyMetrics m)
+    static void BuildSkirt(Rig rig, BottomSpec spec, BodyMetrics m, bool finished)
     {
         int mainRgb = RecipeColor.Parse(spec.Color, 0x2C3140);
         int patRgb = RecipeColor.Parse(spec.PatternColor, 0x535D75);
@@ -884,6 +884,21 @@ public static class GarmentGenerator
         float topRz = float.Lerp(m.WaistRadiusX * 0.84f, MathF.Max(0.115f, m.HipRadiusX * 0.74f), 0.42f) + 0.010f;
         float hipRx = m.HipRadiusX + 0.018f;
         float hipRz = MathF.Max(0.132f, m.HipRadiusX * 0.88f) + 0.018f;
+        if (finished)
+        {
+            // A finished body is rounder than its measurements. Let the waistband out until it clears everything worn under it.
+            float grow = 1;
+            foreach (var under in rig.Parts.Where(p => p.Name is "skin_body" or "outfit_under_shorts" or "outfit_corset" or "outfit_top"))
+                foreach (int i in under.Indices.Distinct())
+                {
+                    V p = under.Vertices[i]; float drop = topY - p.Y;
+                    if (drop < -.012f || drop > .12f || MathF.Abs(p.X) > m.HipRadiusX * 1.25f) continue;
+                    float t = MathF.Sin(Math.Clamp(drop / .125f, 0, 1) * MathF.PI * .5f);
+                    float x = p.X / float.Lerp(topRx, hipRx, t), z = (p.Z - m.BackSpineZ) / float.Lerp(topRz, hipRz, t);
+                    grow = MathF.Max(grow, MathF.Sqrt(x * x + z * z) + .035f);
+                }
+            grow = MathF.Min(grow, 1.22f); topRx *= grow; topRz *= grow; hipRx *= grow; hipRz *= grow;
+        }
 
         float HemDropAt(float az, int segment)
         {

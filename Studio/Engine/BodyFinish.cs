@@ -60,7 +60,53 @@ static class BodyFinish
             float outer = Smooth(.45f, 1f, MathF.Abs(p.X) / now), ends = Smooth(0, 10, at) * Smooth(count - 1, count - 11, at);
             skin.Vertices[i] = p with { X = p.X * (1 + (then / now - 1) * outer * ends * amount) };
         }
+        Calves(rig, skin, amount);
         VrmLoader.RecomputeWeldedSmoothNormals(skin);
+    }
+
+    /// <summary>
+    /// Seen from the side, the base has a hollow behind the knee and then a shelf of a calf. This lays the back of the leg along one long,
+    /// shallow curve from the thigh to the heel, and keeps what the recipe asks of the calf as a gentle fullness on it.
+    /// </summary>
+    static void Calves(Rig rig, Surface skin, float amount)
+    {
+        foreach (string side in new[] { "left", "right" })
+        {
+            V knee = rig.Rest[side + "LowerLeg"], ankle = rig.Rest[side + "Foot"]; float shin = knee.Y - ankle.Y, sign = MathF.Sign(knee.X);
+            const int rows = 41; const float from = -.40f, to = .92f; var back = new float[rows]; var front = new float[rows]; Array.Fill(back, 9); Array.Fill(front, -9);
+            for (int t = 0; t < skin.Indices.Length; t += 3) for (int e = 0; e < 3; e++)
+            {
+                V p = skin.Vertices[skin.Indices[t + e]], q = skin.Vertices[skin.Indices[t + (e + 1) % 3]];
+                if (p.X * sign <= 0 || q.X * sign <= 0 || MathF.Abs(p.X) > MathF.Abs(knee.X) * 2.4f) continue;
+                for (int r = 0; r < rows; r++)
+                {
+                    float y = knee.Y - shin * float.Lerp(from, to, r / (rows - 1f)); if ((p.Y - y) * (q.Y - y) > 0 || p.Y == q.Y) continue;
+                    float z = float.Lerp(p.Z, q.Z, (y - p.Y) / (q.Y - p.Y)); back[r] = MathF.Min(back[r], z); front[r] = MathF.Max(front[r], z);
+                }
+            }
+            if (back.Any(v => v > 8)) continue;
+            float[] Even(float[] line, float wide)
+            {
+                var next = new float[rows];
+                for (int r = 0; r < rows; r++)
+                {
+                    float sum = 0, all = 0;
+                    for (int j = -16; j <= 16; j++) { int at = r + j; float v = at < 0 ? 2 * line[0] - line[-at] : at >= rows ? 2 * line[^1] - line[2 * (rows - 1) - at] : line[at], w = Bell(j / wide); sum += v * w; all += w; }
+                    next[r] = sum / all;
+                }
+                return next;
+            }
+            float[] calmBack = Even(back, 8f), calmFront = Even(front, 4.5f);
+            for (int i = 0; i < skin.Vertices.Length; i++)
+            {
+                V p = skin.Vertices[i]; float at = ((knee.Y - p.Y) / shin - from) / (to - from) * (rows - 1);
+                if (p.X * sign <= 0 || at <= 0 || at >= rows - 1 || MathF.Abs(p.X) > MathF.Abs(knee.X) * 2.4f) continue;
+                int r = (int)at; float f = at - r, ends = Smooth(0, 8, at) * Smooth(rows - 1, rows - 8, at) * amount;
+                float b = float.Lerp(back[r], back[r + 1], f), a = float.Lerp(front[r], front[r + 1], f), nb = float.Lerp(calmBack[r], calmBack[r + 1], f), na = float.Lerp(calmFront[r], calmFront[r + 1], f);
+                float share = Math.Clamp((p.Z - b) / MathF.Max(.01f, a - b), 0, 1);
+                skin.Vertices[i] = p with { Z = p.Z + ends * float.Lerp(nb - b, na - a, share) };
+            }
+        }
     }
 
     /// <summary>Hands, even shading and drawn marks, once the skin has its full detail.</summary>

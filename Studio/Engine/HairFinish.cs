@@ -798,9 +798,9 @@ internal static partial class HairFinish
             // What the hollows and strand lines lean to.
             int ink = under >= 0 && column is Thin ? RecipeColor.Scale(under, .45f) : spec.ShadeColor != null ? RecipeColor.Parse(spec.ShadeColor, tip) : tip;
             int deep = RecipeColor.Lerp(main, ink, .62f);
-            float center = fringe ? FringeRing : Ring;
+            float center = (fringe ? FringeRing : Ring) + Math.Clamp(spec.RingDrop, -.3f, .4f) * (fringe ? 1 : .45f), soft = 1 + 2.5f * Math.Clamp(spec.RingSoft, 0, 1);
             // The light ring: one soft band with a wavy edge, thinning out at one place on each lock.
-            float gap = Rand(.15f, .85f), wave1 = Rand(0, 6), wave2 = Rand(0, 6), up = fringe ? .020f : .014f, down = fringe ? .036f : .024f;
+            float gap = Rand(.15f, .85f), wave1 = Rand(0, 6), wave2 = Rand(0, 6), up = (fringe ? .020f : .014f) * soft, down = (fringe ? .036f : .024f) * soft;
             // Strand lines: long and few, from a seam at the root or up from the tip.
             var lines = Enumerable.Range(0, thin ? 0 : dark ? 3 : fringe ? 3 : 4).Select(i => (
                 U: dark ? .2f + .3f * i + Rand(-.015f, .015f) : (fringe ? .24f + .26f * i : .16f + .21f * i) + Rand(-.04f, .04f), From: dark ? Rand(.12f, .24f) : i % 2 == 0 ? Rand(.24f, .34f) : Rand(.44f, .56f), To: dark ? Rand(.8f, 1.1f) : i % 2 == 0 ? Rand(.74f, .90f) : 1.02f,
