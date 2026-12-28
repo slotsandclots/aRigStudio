@@ -2,6 +2,7 @@ using System.Text.Json;
 
 namespace Studio.Tests;
 
+[Trait("Category", "Slow")]
 public class DrawnHairTests
 {
     static Session Start(string character = "celeste", params string[] lines)

@@ -14,7 +14,7 @@ public sealed partial class Session
     partial void RunStageCommand(string[] w, string rest, ref bool handled)
     {
         if (Same(w[0], "partner")) { handled = true; RunPartner(w, rest); }
-        else if (Same(w[0], "film")) { handled = true; RunFilm(w); }
+        else if (Same(w[0], "film")) { handled = true; RunFilm(w, File.WriteAllText); }
     }
     // What pictures show: the current character, with the partner at the same frame when there is one.
     (Scene Scene, Rig Rig) OnStage() => Stage.Together(Scene, Rig, Partner);
@@ -52,7 +52,7 @@ public sealed partial class Session
         Say($"Opened {file} as the partner, clip \"{next.Clip}\" ({Count(next.Scene.End, "frame")}). Pictures now show both characters. Only this project is edited, saved and exported.");
     }
 
-    void RunFilm(string[] w)
+    internal void RunFilm(string[] w, Action<string, string> writeMarker)
     {
         string[] names = ["from", "to", "view", "size", "every"];
         int at = 1;
@@ -123,7 +123,7 @@ public sealed partial class Session
                 canvas.Draw(scene, rig, width, height);
                 Scene.Write(Path.Combine(making, i.ToString("0000", Plain) + ".png"), Png.Write(canvas.Rgb, width, height));
             }
-            File.WriteAllText(Path.Combine(making, FilmMark), FilmSays + "\n" + FilmCount + frames.Length.ToString(Plain) + "\n");
+            writeMarker(Path.Combine(making, FilmMark), FilmSays + "\n" + FilmCount + frames.Length.ToString(Plain) + "\n");
             SwapFilm(making, path, old, ref keep);
         }
         finally

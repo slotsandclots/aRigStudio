@@ -5,6 +5,7 @@ using System.Text;
 namespace Studio.Tests;
 
 // Face movement in outside files. Every file is built here in memory, with answers worked out by hand.
+[Trait("Category", "Slow")]
 public class MotionFaceTests
 {
     static Session Start(string character)

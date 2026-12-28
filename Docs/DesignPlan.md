@@ -30,6 +30,22 @@ Noble's photo and Sketchfab link are a quality bar, not something to copy. A cha
 7. **Soft secondary motion** for hair, cloth and accessories.
 8. **Accessories that follow a body part**, such as an item floating above the head.
 
+### Reviewing an original character against Momo Violetta
+
+Use [モモ・ヴィオレッタ (Momo Violetta) on Sketchfab](https://sketchfab.com/3d-models/36bffe18e4ca4e929568b44f2214b1f2) by z6434178901, with illustration credit to XsurugaX, alongside the Silver Palace reference. Compare the quality of the finish. Keep each character's own proportions, features and costume. Leave the reference model and its assets on Sketchfab.
+
+Start with an [eight-view turnaround sheet](NoMouseMode.md#the-turnaround-sheet) of the same original character before and after a change. Keep the pose, framing and light fixed. Use the checks that apply to the milestone under review.
+
+| What to inspect | What to look for |
+| --- | --- |
+| Body and silhouette (M4) | Compare the front, side and back. The chosen build reads from all three angles, with smooth transitions at the neck, waist and hips. |
+| Face (M6) | Check the close-up and three-quarter view. Lids follow the eyes through a blink, lashes stay attached and a smile leaves the cheeks smooth. |
+| Hair and clothes (M7–M8) | Look from above and below as well as behind. Locks have volume, trim follows the fabric and accessories sit on their intended attachment points. |
+| Posing and motion (M5, M8–M9) | Raise an arm, turn and wave, then stop. The shoulder keeps its shape, skin stays inside the garment and hair and loose fabric settle without passing through the body. |
+| Shading and export (M2–M3) | Match the editor view in Unreal and Unity for both the soft painted and two-tone looks. Compare the shadow edge on the face, eye highlights, hair outlines and transparent trim. |
+
+Attach the relevant views or a short motion clip to the review. Name the view or frame where a problem first appears. Mark any engine or motion check that could not be run as **untested**.
+
 ## Visual target (added Dec 20 at Noble's request)
 
 Noble shared a video review of the character models from the game Silver Palace (2AM, "Silver Palace's 3D Models are Diabolical", Dec 14, 2026) and asked that its ideas and its overall visual output go into this plan. As with every reference, we learn the techniques and the quality level; we never copy those characters or use their model files.
@@ -204,6 +220,7 @@ The quality target for proportions and finish is the main cast of Trails and of 
 - **Dec 22:** characters are anime, not realistic. Designs do not change without telling Noble first; work on the engine and the technical side only.
 - **Dec 22:** the earlier looks of Celeste, Nyx, Lyra and Vesper are restored (PR 42).
 - **Dec 22:** the women should differ in build ("curvier, slender, thin"), with the Silver Palace video as the benchmark. Shown as previews first.
+- **Dec 28:** use [Momo Violetta](#reviewing-an-original-character-against-momo-violetta) as an additional quality reference for original anime characters.
 
 ## Rules for the team
 

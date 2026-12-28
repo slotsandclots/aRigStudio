@@ -387,7 +387,21 @@ public static class AnimeShader
         in LightRig light,
         RenderSettings rs,
         out V emissiveOut) =>
-        PackRgb(ShadeColor(look, albedo, n, viewDir, uv, mat, light, rs, out emissiveOut));
+        PackRgb(ShadeColor(look, albedo, n, viewDir, uv, mat, light, rs, 1f, out emissiveOut));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static int ShadePixel(
+        RenderLook look,
+        V albedo,
+        V n,
+        V viewDir,
+        Vector2 uv,
+        in PreparedMaterial mat,
+        in LightRig light,
+        RenderSettings rs,
+        float shadowVis,
+        out V emissiveOut) =>
+        PackRgb(ShadeColor(look, albedo, n, viewDir, uv, mat, light, rs, shadowVis, out emissiveOut));
 
     // The same colour before it is rounded to 8 bits a channel, for painting avatar textures.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -400,6 +414,20 @@ public static class AnimeShader
         in PreparedMaterial mat,
         in LightRig light,
         RenderSettings rs,
+        out V emissiveOut) =>
+        ShadeColor(look, albedo, n, viewDir, uv, mat, light, rs, 1f, out emissiveOut);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static V ShadeColor(
+        RenderLook look,
+        V albedo,
+        V n,
+        V viewDir,
+        Vector2 uv,
+        in PreparedMaterial mat,
+        in LightRig light,
+        RenderSettings rs,
+        float shadowVis,
         out V emissiveOut)
     {
         float ndotl = V.Dot(n, light.KeyDir);
@@ -415,7 +443,7 @@ public static class AnimeShader
             color = albedo * lift;
             if (mat.Specular > 0.01f)
             {
-                V half = V.Normalize(light.KeyDir + viewDir);
+                V half = SafeNormalize(light.KeyDir + viewDir, viewDir);
                 float sp = MathF.Pow(Math.Max(0f, V.Dot(n, half)), mat.SpecPow);
                 color += light.KeyColor * (sp * mat.Specular * 0.42f);
             }
@@ -434,6 +462,7 @@ public static class AnimeShader
             float shift = (mat.IsSkin ? mat.ShadowShift * 0.45f : mat.ShadowShift) - underBias;
             float t = ndotl + shift;
             float cel = mat.IsSkin ? SmoothStep(-0.02f, 0.085f, t) : SmoothStep(-0.025f, 0.045f, t);
+            if (shadowVis < 1f) cel = MathF.Min(cel, MathF.Max(0f, shadowVis));
             litWeight = cel;
 
             V shadowTint = ResolveAdaptiveShadowTint(albedo, mat);
@@ -476,7 +505,7 @@ public static class AnimeShader
             // Glossy Blinn-Phong / stylized GGX specular, anisotropic brushed metal & metallic sheen.
             if (mat.Specular > 0.005f || mat.Metallic > 0.005f || (mat.Anisotropy > 0.01f && mat.RenderLayer != 1))
             {
-                V half = V.Normalize(light.KeyDir + viewDir);
+                V half = SafeNormalize(light.KeyDir + viewDir, viewDir);
                 float ndoth = Math.Max(0f, V.Dot(n, half));
                 float rawSpec = MathF.Pow(ndoth, mat.SpecPow);
 
@@ -502,7 +531,7 @@ public static class AnimeShader
                 if (mat.IsSkin && mat.Specular > 0.14f)
                 {
                     float broadPow = MathF.Max(7.5f, mat.SpecPow * 0.12f);
-                    V fillHalf = V.Normalize(V.Normalize(new V(-0.16f, 0.14f, 0.98f)) + viewDir);
+                    V fillHalf = SafeNormalize(V.Normalize(new V(-0.16f, 0.14f, 0.98f)) + viewDir, viewDir);
                     float thighSatin = MathF.Pow(Math.Max(0f, V.Dot(n, fillHalf)), 11.5f) * 0.26f;
                     float satinLobe = MathF.Pow(ndoth, broadPow) * 0.44f + rawSpec * 0.66f + thighSatin;
                     specAmt = satinLobe * mat.Specular * (0.36f + 0.64f * cel);
@@ -554,6 +583,7 @@ public static class AnimeShader
             float halfLambert = ndotl * 0.5f + 0.5f;
             float underBiasSoft = mat.IsSkin ? SmoothStep(-0.20f, -0.70f, n.Y) * 0.18f : 0f;
             float softRamp = SmoothStep(0.24f, 0.78f, halfLambert + mat.ShadowShift * 0.32f - underBiasSoft);
+            if (shadowVis < 1f) softRamp = MathF.Min(softRamp, MathF.Max(0f, shadowVis));
             litWeight = softRamp;
 
             V shadowTint = ResolveAdaptiveShadowTint(albedo, mat);
@@ -589,7 +619,7 @@ public static class AnimeShader
 
             if (mat.Specular > 0.005f || mat.Metallic > 0.005f || (mat.Anisotropy > 0.01f && mat.RenderLayer != 1))
             {
-                V half = V.Normalize(light.KeyDir + viewDir);
+                V half = SafeNormalize(light.KeyDir + viewDir, viewDir);
                 float ndoth = Math.Max(0f, V.Dot(n, half));
                 float rawSpec = MathF.Pow(ndoth, mat.SpecPow * 0.78f);
 
@@ -611,7 +641,7 @@ public static class AnimeShader
                 if (mat.IsSkin && mat.Specular > 0.14f)
                 {
                     float broadPow = MathF.Max(7.5f, mat.SpecPow * 0.12f);
-                    V fillHalf = V.Normalize(V.Normalize(new V(-0.16f, 0.14f, 0.98f)) + viewDir);
+                    V fillHalf = SafeNormalize(V.Normalize(new V(-0.16f, 0.14f, 0.98f)) + viewDir, viewDir);
                     float thighSatin = MathF.Pow(Math.Max(0f, V.Dot(n, fillHalf)), 11.5f) * 0.24f;
                     float satinLobe = MathF.Pow(ndoth, broadPow) * 0.40f + rawSpec * 0.64f + thighSatin;
                     specAmt = satinLobe * mat.Specular * (0.38f + 0.62f * softRamp);
@@ -689,7 +719,7 @@ public static class AnimeShader
             // 3. Glazed Clearcoat (sharp clear neutral glass-like specular + studio softbox over pigment).
             if (mat.Clearcoat > 0.01f)
             {
-                V half = V.Normalize(light.KeyDir + viewDir);
+                V half = SafeNormalize(light.KeyDir + viewDir, viewDir);
                 float ccSpec = MathF.Pow(Math.Max(0f, V.Dot(n, half)), mat.ClearcoatPow);
                 float ccFresnel = 0.04f + 0.96f * MathF.Pow(oneMinusV, 4.2f);
                 V refl = 2f * ndotv * n - viewDir;
@@ -935,15 +965,18 @@ public static class AnimeShader
                 if (settings.InteriorOutlines && silEdge < 0.95f)
                 {
                     int step = Math.Max(1, (int)MathF.Round(scale));
-                    (int ni, float ox, float oy)[] offsets = [
-                        (x + step < w ? i + step : i,  1f,  0f),
-                        (x - step >= 0 ? i - step : i, -1f,  0f),
-                        (y + step < h ? i + step * w : i, 0f, -1f),
-                        (y - step >= 0 ? i - step * w : i, 0f,  1f)
-                    ];
-
-                    foreach (var (ni, ox, oy) in offsets)
+                    int stepW = step * w;
+                    for (int dir = 0; dir < 4; dir++)
                     {
+                        int ni;
+                        float ox, oy;
+                        switch (dir)
+                        {
+                            case 0: ni = x + step < w ? i + step : i; ox = 1f; oy = 0f; break;
+                            case 1: ni = x - step >= 0 ? i - step : i; ox = -1f; oy = 0f; break;
+                            case 2: ni = y + step < h ? i + stepW : i; ox = 0f; oy = -1f; break;
+                            default: ni = y - step >= 0 ? i - stepW : i; ox = 0f; oy = 1f; break;
+                        }
                         if (ni == i) continue;
                         int nk = hit[ni];
                         if (nk == 0 || outlineMask[ni] == 0) continue;
@@ -1073,4 +1106,6 @@ public static class AnimeShader
         else
             for (int y = 1; y < h - 1; y++) ProcessRow(y);
     }
+
+    static V SafeNormalize(V v, V fallback) => v.LengthSquared() > 1e-10f ? V.Normalize(v) : fallback;
 }

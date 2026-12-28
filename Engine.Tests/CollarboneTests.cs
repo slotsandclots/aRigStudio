@@ -2,6 +2,7 @@ namespace Studio.Tests;
 
 // Collarbone joints on the fitted figure and the shared arm lift (plan M5): raising an arm
 // carries the top of the shoulder up with it instead of leaving it to sink.
+[Trait("Category", "Slow")]
 public class CollarboneTests
 {
     static (Scene scene, Rig rig, Prop mesh, Figure plan) Fitted()

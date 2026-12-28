@@ -1,5 +1,6 @@
 namespace Studio.Tests;
 
+[Trait("Category", "Slow")]
 public class SkirtMotionTests
 {
     static Session Fight(string name)

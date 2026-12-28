@@ -363,12 +363,12 @@ public static class AccessoryGenerator
             {
                 int r0 = eBase + r * cs, r1 = r0 + cs;
                 for (int j = 0; j < cs; j++)
-                    outerMb.AddQuad(r0 + j, r0 + (j + 1) % cs, r1 + (j + 1) % cs, r1 + j);
+                    outerMb.AddQuad(r0 + j, r1 + j, r1 + (j + 1) % cs, r0 + (j + 1) % cs);
             }
             V tip = root + dir * (len + 0.005f);
             int tipV = outerMb.AddVertex(tip, dir, new Vector2(0.5f, 1f), headB);
             int lastR = eBase + rings * cs;
-            for (int j = 0; j < cs; j++) outerMb.AddTri(lastR + j, lastR + (j + 1) % cs, tipV);
+            for (int j = 0; j < cs; j++) outerMb.AddTri(lastR + j, tipV, lastR + (j + 1) % cs);
 
             // Recessed inner ear triangle
             V in0 = root + dir * (len * 0.14f) - right * (width * 0.28f) + fwd * 0.0055f;
@@ -539,7 +539,7 @@ public static class AccessoryGenerator
         {
             int r0 = baseV + r * sides, r1 = r0 + sides;
             for (int j = 0; j < sides; j++)
-                tubeMb.AddQuad(r0 + j, r0 + (j + 1) % sides, r1 + (j + 1) % sides, r1 + j);
+                tubeMb.AddQuad(r0 + j, r1 + j, r1 + (j + 1) % sides, r0 + (j + 1) % sides);
         }
 
         // Faceted 3D Vermilion & Brass Spade Arrowhead Tip at tail_5!
@@ -968,7 +968,10 @@ public static class AccessoryGenerator
 
         void Facet(V a, V b, V c)
         {
-            V n = V.Normalize(V.Cross(b - a, c - a));
+            V n = V.Cross(b - a, c - a);
+            V outDir = (a + b + c) * (1f / 3f) - center;
+            if (V.Dot(n, outDir) < 0f) { (b, c) = (c, b); n = -n; }
+            n = n.LengthSquared() > 1e-10f ? V.Normalize(n) : V.UnitZ;
             int i0 = mb.AddVertex(a, n, new Vector2(0, 0), bone);
             int i1 = mb.AddVertex(b, n, new Vector2(1, 0), bone);
             int i2 = mb.AddVertex(c, n, new Vector2(0.5f, 1), bone);
@@ -1463,19 +1466,6 @@ public static class AccessoryGenerator
         {
             string sName = side > 0 ? "left" : "right";
             V rootPos = baseCenter + new V(side * 0.042f * hRef, 0.012f * hRef, -0.008f * hRef);
-            int wingB = rig.Base.Count;
-            rig.Base.Add(new Joint($"wing_{sName}_0", "chest", rootPos - chestP));
-            rig.Rest[$"wing_{sName}_0"] = rootPos;
-            rig.Springs.Add(new SpringChain
-            {
-                Name = $"wing_{sName}_spring",
-                Bones = [$"wing_{sName}_0"],
-                Stiffness = 0.92f,
-                Drag = 0.50f,
-                Gravity = 0.02f,
-                Radius = 0.06f,
-                MaxAngle = 6f
-            });
 
             // Sculpted curved wing arch spine (leading edge extending outward & gently downward)
             V ArchPoint(float u)
@@ -1486,6 +1476,38 @@ public static class AccessoryGenerator
                 return new V(x, y, z);
             }
 
+            // 3-bone directional wing chain along the leading arch so SpringSolver computes exact
+            // outward LocalDir vectors for root, mid-span, and wingtip instead of falling back to -Z.
+            V p0 = rootPos;
+            V p1 = ArchPoint(0.45f);
+            V p2 = ArchPoint(0.88f);
+            string bName0 = $"wing_{sName}_0";
+            string bName1 = $"wing_{sName}_1";
+            string bName2 = $"wing_{sName}_2";
+
+            int wingB0 = rig.Base.Count;
+            rig.Base.Add(new Joint(bName0, "chest", p0 - chestP));
+            rig.Rest[bName0] = p0;
+
+            int wingB1 = rig.Base.Count;
+            rig.Base.Add(new Joint(bName1, bName0, p1 - p0));
+            rig.Rest[bName1] = p1;
+
+            int wingB2 = rig.Base.Count;
+            rig.Base.Add(new Joint(bName2, bName1, p2 - p1));
+            rig.Rest[bName2] = p2;
+
+            rig.Springs.Add(new SpringChain
+            {
+                Name = $"wing_{sName}_spring",
+                Bones = [bName0, bName1, bName2],
+                Stiffness = 0.90f,
+                Drag = 0.48f,
+                Gravity = 0.03f,
+                Radius = 0.04f,
+                MaxAngle = 8f
+            });
+
             // Two overlapping rows of pointed stylized anime feathers (primary flight + upper coverts)
             for (int row = 0; row < 2; row++)
             {
@@ -1493,7 +1515,8 @@ public static class AccessoryGenerator
                 for (int f = 0; f < featherCount; f++)
                 {
                     float u = (float)f / (featherCount - 1);
-                    V fRoot = ArchPoint(float.Lerp(row == 0 ? 0.06f : 0.04f, row == 0 ? 0.96f : 0.80f, u));
+                    float uArch = float.Lerp(row == 0 ? 0.06f : 0.04f, row == 0 ? 0.96f : 0.80f, u);
+                    V fRoot = ArchPoint(uArch);
                     fRoot += new V(0f, row == 0 ? 0f : 0.014f * hRef, row == 0 ? -0.004f * f : 0.014f * hRef);
 
                     // Feather length fans out long at outer wingtips and shorter near the back
@@ -1521,11 +1544,29 @@ public static class AccessoryGenerator
                         float ht = fThick * (1f - 0.70f * t);
                         // Graceful slight backward curl toward the feather tip
                         V c = fRoot + fDir * (fLen * t) + fNorm * (0.022f * hRef * t * t);
-                        float wWing = Math.Clamp(0.25f + 0.75f * MathF.Max(u, t * 0.6f), 0f, 1f);
-                        mb.AddVertex(c - fSide * hw, -fSide, new Vector2(0f, t), wingB, wWing, chestB, 1f - wWing);
-                        mb.AddVertex(c + fNorm * ht, fNorm, new Vector2(0.5f, t), wingB, wWing, chestB, 1f - wWing);
-                        mb.AddVertex(c + fSide * hw, fSide, new Vector2(1f, t), wingB, wWing, chestB, 1f - wWing);
-                        mb.AddVertex(c - fNorm * ht, -fNorm, new Vector2(0.5f, t), wingB, wWing, chestB, 1f - wWing);
+                        // Smooth 2-bone skinning along the 3-bone span chain: chest -> wing_0 -> wing_1 -> wing_2
+                        float s = Math.Clamp(uArch + t * 0.12f, 0f, 1f);
+                        int skinA, skinB;
+                        float wA, wB;
+                        if (s < 0.14f)
+                        {
+                            wA = Math.Clamp(0.45f + (s / 0.14f) * 0.55f, 0.45f, 1f);
+                            skinA = wingB0; skinB = chestB; wB = 1f - wA;
+                        }
+                        else if (s < 0.48f)
+                        {
+                            float blend = (s - 0.14f) / 0.34f;
+                            skinA = wingB0; wA = 1f - blend; skinB = wingB1; wB = blend;
+                        }
+                        else
+                        {
+                            float blend = Math.Clamp((s - 0.48f) / 0.40f, 0f, 1f);
+                            skinA = wingB1; wA = 1f - blend; skinB = wingB2; wB = blend;
+                        }
+                        mb.AddVertex(c - fSide * hw, -fSide, new Vector2(0f, t), skinA, wA, skinB, wB);
+                        mb.AddVertex(c + fNorm * ht, fNorm, new Vector2(0.5f, t), skinA, wA, skinB, wB);
+                        mb.AddVertex(c + fSide * hw, fSide, new Vector2(1f, t), skinA, wA, skinB, wB);
+                        mb.AddVertex(c - fNorm * ht, -fNorm, new Vector2(0.5f, t), skinA, wA, skinB, wB);
                     }
                     for (int k = 0; k < segs; k++)
                     {

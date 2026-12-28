@@ -626,13 +626,19 @@ public static class MotionRetarget
             float d = Math.Clamp(line.Length(), Math.Abs(a - b) + 1e-4f, (a + b) * .9999f);
             V axis = V.Normalize(line);
             // The knee keeps to its own side of the line from hip to ankle as that line moves.
-            var follow = Swing(ankle, line);
-            V old = V.Normalize(ankle), out1 = Turned(knee - old * V.Dot(knee, old), follow);
+            V out1 = V.Zero;
+            if (ankle.LengthSquared() > 1e-10f)
+            {
+                var follow = Swing(ankle, line);
+                V old = V.Normalize(ankle);
+                out1 = Turned(knee - old * V.Dot(knee, old), follow);
+            }
             V ahead = Turned(forward, t[upper]); ahead -= axis * V.Dot(ahead, axis);
             // A nearly straight leg barely says which way it bends, so the front of the thigh helps.
             V bend = out1 + ahead * (.02f * a);
             bend -= axis * V.Dot(bend, axis);
-            if (bend.LengthSquared() < 1e-10f) return;
+            float bendLen2 = bend.LengthSquared();
+            if (!(bendLen2 > 1e-10f)) return;
             float along = (a * a - b * b + d * d) / (2 * d);
             V newKnee = axis * along + V.Normalize(bend) * MathF.Sqrt(Math.Max(0, a * a - along * along));
             t[upper] = Quaternion.Normalize(Swing(knee, newKnee) * t[upper]);

@@ -1,5 +1,6 @@
 namespace Studio.Tests;
 
+[Trait("Category", "Slow")]
 public class MaleExpressionTests
 {
     static CharacterRecipe Recipe(string build)

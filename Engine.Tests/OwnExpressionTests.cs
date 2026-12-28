@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace Studio.Tests;
 
+[Trait("Category", "Slow")]
 public class OwnExpressionTests
 {
     static Session Start(params string[] lines) { var s = new Session(); foreach (string l in lines) s.Run(l); return s; }

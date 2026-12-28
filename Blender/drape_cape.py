@@ -8,10 +8,32 @@ import sys
 
 import bpy
 import numpy as np
-from mathutils import Quaternion
+from mathutils import Quaternion, Vector
 
 
 WARMUP = 24  # frames at 24 fps
+
+
+def read_wind(data):
+    if not data:
+        return None
+    direction = data.get("direction")
+    strength = data.get("strength", 0.0)
+    gust = data.get("gust", 0.0)
+    turbulence = data.get("turbulence", 0.0)
+    if (not isinstance(direction, list) or len(direction) != 3
+            or not all(isinstance(v, (int, float)) and math.isfinite(v) for v in direction)):
+        raise ValueError("Wind direction needs three finite numbers.")
+    if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in (strength, gust, turbulence)):
+        raise ValueError("Wind parameters must be finite numbers.")
+    if strength <= 0:
+        return None
+    dx, dy, dz = direction
+    mag = math.sqrt(dx * dx + dy * dy + dz * dz)
+    if mag < 1e-6:
+        return None
+    # Studio (x, y, z) -> Blender (x, -z, y)
+    return (dx / mag, -dz / mag, dy / mag), float(strength), max(0.0, float(gust)), max(0.0, float(turbulence))
 
 
 def read_motion(data):
@@ -44,7 +66,8 @@ def read_motion(data):
     if not poses:
         raise ValueError("The cape needs at least one back position.")
     body = read_body(data["body"], len(poses)) if data.get("body") else None
-    return width, length, cols, rows, steps, poses, body
+    wind = read_wind(data.get("wind"))
+    return width, length, cols, rows, steps, poses, body, wind
 
 
 def read_body(data, count):
@@ -141,7 +164,7 @@ def make_cape(parent, width, length, cols, rows, end):
     return cape
 
 
-def simulate(width, length, cols, rows, steps, poses, body):
+def simulate(width, length, cols, rows, steps, poses, body, wind=None):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     # Each step is a whole Blender frame, because Blender reads moving shapes once a frame.
@@ -165,6 +188,22 @@ def simulate(width, length, cols, rows, steps, poses, body):
         skin = mesh_object(None, "Body", posed(0).tolist(), faces)
         skin.modifiers.new("Body", "COLLISION")
         skin.collision.thickness_outer = .004
+    if wind:
+        bdir, strength, gust, turbulence = wind
+        bpy.ops.object.effector_add(type="WIND", location=(0, 0, 0))
+        eff = bpy.context.active_object
+        eff.name = "Wind"
+        eff.rotation_mode = "QUATERNION"
+        eff.rotation_quaternion = Vector(bdir).to_track_quat("Z", "Y")
+        base_strength = strength * 120.0
+        eff.field.strength = base_strength
+        eff.field.noise = turbulence * 4.0
+        eff.field.flow = 0.5
+        if gust > 1e-4:
+            for frame in range(WARMUP + 1, scene.frame_end + 1, max(1, steps)):
+                t = (frame - WARMUP - 1) / (24.0 * steps)
+                eff.field.strength = max(0.0, base_strength * (1.0 + gust * math.sin(math.tau * 0.65 * t)))
+                eff.field.keyframe_insert("strength", frame=frame)
     cape = make_cape(anchor, width, length, cols, rows, scene.frame_end)
     # Cloth counts frames, not seconds, so it is slowed by the extra frames or it would fall that
     # much faster. The warmup has no fast motion to follow and needs no steps.

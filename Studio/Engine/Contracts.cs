@@ -10,6 +10,8 @@ public enum LightPreset
     GoldenHour = 5, BlueHour = 6, Chiaroscuro = 7, Overcast = 8
 }
 public enum ColorGrade { Neutral = 0, Portra = 1, Nordic = 2, TealOrange = 3, Bleach = 4 }
+public enum ToneMapMode { None = 0, Aces = 1, AgX = 2 }
+public enum SkinningMode { Lbs = 0, Hybrid = 1, Dqs = 2 }
 
 public sealed class RenderSettings
 {
@@ -25,6 +27,37 @@ public sealed class RenderSettings
     {
         get => hairSheen;
         set => hairSheen = float.IsFinite(value) ? Math.Clamp(value, 0f, 1f) : 0f;
+    }
+
+    float selfShadow;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public float SelfShadow
+    {
+        get => selfShadow;
+        set => selfShadow = float.IsFinite(value) ? Math.Clamp(value, 0f, 1f) : 0f;
+    }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ToneMapMode ToneMap { get; set; } = ToneMapMode.None;
+
+    float exposureEv;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public float ExposureEv
+    {
+        get => exposureEv;
+        set => exposureEv = float.IsFinite(value) ? Math.Clamp(value, -4f, 4f) : 0f;
+    }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public SkinningMode Skinning { get; set; } = SkinningMode.Lbs;
+
+    float skinningBlend;
+    // 0 means default blend (0.80f when Skinning == Hybrid); explicit values in (0, 1] override it.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public float SkinningBlend
+    {
+        get => skinningBlend;
+        set => skinningBlend = float.IsFinite(value) ? Math.Clamp(value, 0f, 1f) : 0f;
     }
 
     public bool Outlines { get; set; } = true;
@@ -128,4 +161,58 @@ public sealed class SpringCollider
     public string Bone { get; set; } = "head";
     public V Offset { get; set; } = default;
     public float Radius { get; set; } = 0.1f;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public V? Tail { get; set; }
+    [JsonIgnore]
+    public bool IsCapsule => Tail is { } t && V.DistanceSquared(Offset, t) > 1e-8f;
+}
+
+public sealed class WindField
+{
+    public V Direction { get; set; } = new(1f, 0f, 0f);
+    public float Strength { get; set; } = 0f;
+    public float Gust { get; set; } = 0f;
+    public float GustHz { get; set; } = 0.65f;
+    public float Turbulence { get; set; } = 0f;
+    public float Scale { get; set; } = 2.5f;
+
+    // Deterministic world-space wind acceleration with optional periodic loop snapping so looping clips
+    // enter and exit frame 0 with identical wind phase.
+    public V Evaluate(V worldPos, float timeSec, float? loopPeriodSec = null)
+    {
+        if (!float.IsFinite(Strength) || Strength <= 1e-5f) return V.Zero;
+        float len2 = Direction.LengthSquared();
+        if (!float.IsFinite(len2) || len2 < 1e-10f) return V.Zero;
+        V dirHat = Direction / MathF.Sqrt(len2);
+
+        float gustAmp = float.IsFinite(Gust) ? Math.Clamp(Gust, 0f, 1f) : 0f;
+        float turbAmp = float.IsFinite(Turbulence) ? Math.Clamp(Turbulence, 0f, 1f) : 0f;
+        float hz = float.IsFinite(GustHz) && GustHz > 0.05f ? Math.Clamp(GustHz, 0.05f, 8f) : 0.65f;
+        float spatialScale = float.IsFinite(Scale) && Scale > 0.05f ? Math.Clamp(Scale, 0.05f, 12f) : 2.5f;
+
+        float w1 = MathF.Tau * hz;
+        if (loopPeriodSec is { } period && period > 1e-4f)
+        {
+            float cycles = MathF.Max(1f, MathF.Round(hz * period));
+            w1 = MathF.Tau * cycles / period;
+        }
+        float w2 = w1 * 2f;
+
+        float along = V.Dot(worldPos, dirHat) * spatialScale;
+        float phase = timeSec * w1 - along;
+        float gustFactor = 1f + gustAmp * (0.65f * MathF.Sin(phase) + 0.35f * MathF.Sin(timeSec * w2 - along * 1.37f + 0.9f));
+        V force = dirHat * (Strength * MathF.Max(0f, gustFactor));
+
+        if (turbAmp > 1e-4f)
+        {
+            V refUp = MathF.Abs(dirHat.Y) < 0.9f ? V.UnitY : V.UnitX;
+            V side = V.Normalize(V.Cross(dirHat, refUp));
+            V lift = V.Normalize(V.Cross(side, dirHat));
+            float pSide = timeSec * w1 + worldPos.Y * spatialScale * 1.3f + worldPos.X * spatialScale * 0.7f;
+            float pLift = timeSec * w2 - worldPos.Z * spatialScale * 1.1f + worldPos.X * spatialScale * 0.9f;
+            force += side * (Strength * turbAmp * 0.45f * MathF.Sin(pSide));
+            force += lift * (Strength * turbAmp * 0.30f * MathF.Cos(pLift));
+        }
+        return force;
+    }
 }

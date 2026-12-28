@@ -71,6 +71,8 @@ public static class WeightPaint
         strength = Math.Clamp(strength, 0.01f, 1f);
         targetWeight = Math.Clamp(targetWeight, 0f, 1f);
 
+        // Snapshot weights for Smooth pass so dab is order-independent
+        var origWeights = mode.Equals("Smooth", StringComparison.OrdinalIgnoreCase) ? skin.Weights.ToArray() : null;
         void ApplyToVertex(int vi, int targetBone, float alpha)
         {
             if (alpha <= 1e-5f) return;
@@ -83,10 +85,11 @@ public static class WeightPaint
                 desired = float.Lerp(cur, targetWeight, alpha);
             else if (mode.Equals("Smooth", StringComparison.OrdinalIgnoreCase) && links != null && links[vi].Count > 0)
             {
+                var srcWeights = origWeights ?? skin.Weights.ToArray();
                 float avg = 0f;
                 foreach (int nb in links[vi])
                 {
-                    foreach (var (j, s) in skin.Weights[nb].Shares())
+                    foreach (var (j, s) in srcWeights[nb].Shares())
                         if (j == targetBone) avg += s;
                 }
                 avg /= links[vi].Count;
@@ -141,11 +144,10 @@ public static class WeightPaint
             brushed.Add((i, fall));
         }
 
-        // Snapshot weights for Smooth pass so dab is order-independent
-        var origWeights = mode.Equals("Smooth", StringComparison.OrdinalIgnoreCase) ? skin.Weights.ToArray() : null;
         var touched = new HashSet<int>();
         foreach (var (vi, fall) in brushed)
         {
+            if (touched.Contains(vi)) continue;
             ApplyToVertex(vi, boneIdx, fall);
             touched.Add(vi);
             if (partners != null)
@@ -158,7 +160,6 @@ public static class WeightPaint
                 }
             }
         }
-        _ = origWeights;
         return touched.Count;
     }
 
@@ -170,8 +171,9 @@ public static class WeightPaint
             throw new InvalidOperationException("Load a rigged character first to transfer weights.");
 
         var src = rig.Parts.Find(s => s.Name == "skin_body") ?? rig.Parts[0];
-        var srcPts = src.World.Length == src.Vertices.Length ? src.World : src.Vertices;
-        if (srcPts.Length == 0 || src.Bones.Length < srcPts.Length * 4)
+        bool useSrcWorld = src.World.Length == src.Vertices.Length && src.World.Any(v => v != default);
+        var srcPts = useSrcWorld ? src.World : src.Vertices;
+        if (srcPts.Length == 0 || src.Bones.Length < srcPts.Length * 4 || src.Weights.Length < srcPts.Length * 4)
             throw new InvalidOperationException("Character surface has no valid skin weights.");
 
         var boneNames = rig.Bones.Select(b => b.Name).ToArray();
@@ -182,46 +184,71 @@ public static class WeightPaint
                 throw new InvalidDataException($"Joint \"{boneNames[i]}\" has zero scale.");
         }
 
-        // Convert prop points to world space (if not yet skinned) so bind pose matches character pose!
-        var worldPts = p.Skin != null
-            ? p.Points.ToList()
-            : p.Points.Select(v => V.Transform(v, propWorld)).ToList();
+        // Convert prop points to current world space (evaluating existing Skin if already skinned so re-transfer works in any pose!)
+        List<V> worldPts;
+        if (p.Skin is { } oldSkin && oldSkin.Weights.Count == p.Points.Count)
+        {
+            worldPts = new List<V>(p.Points.Count);
+            var oldMats = new M[oldSkin.Names.Length];
+            for (int b = 0; b < oldSkin.Names.Length; b++)
+                oldMats[b] = oldSkin.Inverse[b] * rig.World.GetValueOrDefault(oldSkin.Names[b], M.Identity);
+            for (int i = 0; i < p.Points.Count; i++)
+            {
+                V v = p.Points[i], acc = V.Zero;
+                float wSum = 0f;
+                foreach (var (j, s) in oldSkin.Weights[i].Shares())
+                {
+                    if (j < 0 || j >= oldMats.Length) continue;
+                    acc += V.Transform(v, oldMats[j]) * s;
+                    wSum += s;
+                }
+                worldPts.Add(wSum > 1e-5f ? acc / wSum : v);
+            }
+        }
+        else
+        {
+            worldPts = p.Points.Select(v => V.Transform(v, propWorld)).ToList();
+        }
+
+        var srcProxy = new Surface
+        {
+            Vertices = srcPts,
+            Indices = src.Indices,
+            Bones = src.Bones,
+            Weights = src.Weights
+        };
+        var triIndices = new List<int>(p.Faces.Count * 3);
+        foreach (var f in p.Faces)
+        {
+            for (int j = 1; j + 1 < f.Length; j++)
+            {
+                triIndices.Add(f[0]);
+                triIndices.Add(f[j]);
+                triIndices.Add(f[j + 1]);
+            }
+        }
+        var dstProxy = new Surface
+        {
+            Vertices = worldPts.ToArray(),
+            Indices = triIndices.ToArray()
+        };
+
+        WeightTransfer.Transfer(srcProxy, dstProxy, k: 6);
+        WeightTransfer.SmoothWeights(dstProxy, iterations: 1, factor: 0.45f);
 
         var newWeights = new List<Influence>(worldPts.Count);
-        var mix = new Dictionary<int, float>(16);
-
+        var mix = new Dictionary<int, float>(4);
         for (int i = 0; i < worldPts.Count; i++)
         {
-            V wp = worldPts[i];
-            int b0 = 0, b1 = 0, b2 = 0, b3 = 0;
-            float d0 = float.MaxValue, d1 = float.MaxValue, d2 = float.MaxValue, d3 = float.MaxValue;
-            for (int j = 0; j < srcPts.Length; j++)
-            {
-                float d2s = V.DistanceSquared(wp, srcPts[j]);
-                if (d2s < d0) { d3 = d2; b3 = b2; d2 = d1; b2 = b1; d1 = d0; b1 = b0; d0 = d2s; b0 = j; }
-                else if (d2s < d1) { d3 = d2; b3 = b2; d2 = d1; b2 = b1; d1 = d2s; b1 = j; }
-                else if (d2s < d2) { d3 = d2; b3 = b2; d2 = d2s; b2 = j; }
-                else if (d2s < d3) { d3 = d2s; b3 = j; }
-            }
-
             mix.Clear();
-            void Accum(int srcIdx, float distSq)
+            int o = i * 4;
+            for (int s = 0; s < 4; s++)
             {
-                float invW = 1f / (MathF.Sqrt(distSq) + 1e-4f);
-                int o = srcIdx * 4;
-                for (int k = 0; k < 4; k++)
-                {
-                    float w = src.Weights[o + k];
-                    if (w <= 1e-5f) continue;
-                    int bi = src.Bones[o + k];
-                    if (bi >= 0 && bi < boneNames.Length)
-                        mix[bi] = mix.GetValueOrDefault(bi) + w * invW;
-                }
+                float w = dstProxy.Weights[o + s];
+                int bi = dstProxy.Bones[o + s];
+                if (w > 1e-6f && bi >= 0 && bi < boneNames.Length)
+                    mix[bi] = mix.GetValueOrDefault(bi) + w;
             }
-            Accum(b0, d0);
-            if (srcPts.Length > 1) Accum(b1, d1);
-            if (srcPts.Length > 2) Accum(b2, d2);
-            if (srcPts.Length > 3) Accum(b3, d3);
             if (mix.Count == 0) mix[0] = 1f;
             newWeights.Add(Influence.From(mix));
         }

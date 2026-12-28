@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace Studio.Tests;
 
+[Trait("Category", "Slow")]
 public class HairExportTests
 {
     // Read the actual GLB references, including the skin's local joint numbering.

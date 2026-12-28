@@ -1,0 +1,14 @@
+recipe celeste
+look anime
+ssaa on
+draw-hair start bob
+pose relax
+sheet original.png
+shape-body hourglass 100%
+sheet full.png
+save full.arig
+shape-body chest-curve 100% waist-curve 55% hip-curve 75% thigh-curve 90%
+sheet custom.png
+save custom.arig
+lower-hips 12
+sheet bend.png

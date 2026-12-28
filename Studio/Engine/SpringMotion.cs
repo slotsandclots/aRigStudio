@@ -32,11 +32,15 @@ public static partial class SpringSolver
         readonly V[] tip, before;
         readonly M[] world;
         readonly Shell shell;
+        readonly WindField? wind;
+        readonly float? loopPeriodSec;
         BodyPose last;
 
-        internal Movement(Rig rig, List<Joint> bones, List<BoneState> states, List<SpringCollider> added, BodyPose first)
+        internal Movement(Rig rig, List<Joint> bones, List<BoneState> states, List<SpringCollider> added, BodyPose first,
+            WindField? wind = null, float? loopPeriodSec = null)
         {
             this.bones = bones; this.states = states;
+            this.wind = wind; this.loopPeriodSec = loopPeriodSec;
             var at = new Dictionary<string, int>();
             for (int i = 0; i < bones.Count; i++) at[bones[i].Name] = i;
             // A joint always comes after its parent.
@@ -52,11 +56,21 @@ public static partial class SpringSolver
             var rest = first with { Turn = [.. bones.Select(_ => Quaternion.Identity)] };
             Place(rest, rest, 0);
             shell.Place(world);
-            clearance = states.Select((s, i) => Along.SelectMany(share => Enumerable.Range(0, shell.Tubes).Select(tube =>
+            for (int i = 0; i < states.Count; i++)
             {
-                V p = V.Transform(s.LocalDir * s.Length * share, world[index[i]]);
-                return shell.Near(tube, p, out V wall, out V normal) ? MathF.Min(s.Chain.Radius, V.Dot(p - wall, normal) - .001f) : s.Chain.Radius;
-            })).ToArray()).ToArray();
+                float boneScale = BoneWorldScale(world[index[i]]);
+                V restTip = V.Transform(states[i].LocalDir * states[i].Length, world[index[i]]);
+                states[i].RestTipAboveFloor = restTip.Y >= MathF.Max(0f, states[i].Chain.Radius * boneScale);
+            }
+            clearance = states.Select((s, i) =>
+            {
+                float scaledRadius = s.Chain.Radius * BoneWorldScale(world[index[i]]);
+                return Along.SelectMany(share => Enumerable.Range(0, shell.Tubes).Select(tube =>
+                {
+                    V p = V.Transform(s.LocalDir * s.Length * share, world[index[i]]);
+                    return shell.Near(tube, p, out V wall, out V normal) ? MathF.Min(scaledRadius, V.Dot(p - wall, normal) - .001f) : scaledRadius;
+                })).ToArray();
+            }).ToArray();
 
             last = first;
             Place(first, first, 0);
@@ -77,13 +91,13 @@ public static partial class SpringSolver
             M.CreateScale(V.Lerp(a.Scale[i], b.Scale[i], t)) * M.CreateFromQuaternion(turn) * M.CreateTranslation(V.Lerp(a.Place[i], b.Place[i], t));
 
         // Lets everything come to rest in the first pose.
-        internal void Settle(int frames)
+        internal void Settle(int frames, float startTimeSec = 0f)
         {
-            for (int i = 0; i < frames; i++) Advance(last);
+            for (int i = 0; i < frames; i++) Advance(last, startTimeSec, startTimeSec);
             tip.CopyTo(before, 0);
         }
 
-        internal void Advance(BodyPose next)
+        internal void Advance(BodyPose next, float t0 = 0f, float t1 = 0f)
         {
             Place(last, last, 0);
             var was = anchor.Select(a => a < 0 ? M.Identity : world[a]).ToArray();
@@ -102,13 +116,14 @@ public static partial class SpringSolver
                 float t = (float)step / Steps;
                 Place(last, next, t);
                 shell.Place(world);
-                Step(last, next, t, 1f / Steps);
+                Step(last, next, t, 1f / Steps, float.Lerp(t0, t1, t));
             }
             last = next;
         }
 
-        void Step(BodyPose a, BodyPose b, float t, float dt)
+        void Step(BodyPose a, BodyPose b, float t, float dt, float timeSec)
         {
+            bool hasWind = wind is { Strength: > 1e-5f };
             for (int i = 0; i < states.Count; i++)
             {
                 var st = states[i];
@@ -123,10 +138,20 @@ public static partial class SpringSolver
                 V down = -V.UnitY - (styled - rest * MathF.Max(0, V.Dot(styled, rest)));
                 V pull = (rest * stiff + down * weight) * (2 * length * dt * dt);
 
+                if (hasWind && !st.IsSoftBody)
+                {
+                    float u = st.ChainLength > 1 ? (float)st.ChainIndex / (st.ChainLength - 1) : 1f;
+                    float windWeight = (st.IsHair ? 0.55f : st.IsWing ? 0.22f : 0.45f) * (0.55f + 0.45f * u);
+                    pull += wind!.Evaluate(head, timeSec, loopPeriodSec) * (windWeight * length * dt * dt);
+                }
+
                 V next = tip[i] + (tip[i] - before[i]) * MathF.Pow(1 - drag, dt) + pull;
                 before[i] = tip[i];
                 V dir = next - head;
-                dir = ClampAngle(rest, dir.LengthSquared() > 1e-10f ? V.Normalize(dir) : rest, Radians(SegmentMaxAngleDeg(st, false)));
+                float maxRad = Radians(SegmentMaxAngleDeg(st, false));
+                dir = ClampAngle(rest, dir.LengthSquared() > 1e-10f ? V.Normalize(dir) : rest, maxRad);
+                if (st.IsSoftBody)
+                    dir = ClampSoftBodyInward(rest, dir, parent, maxRad);
 
                 Turn(a, b, t, i, parent, head, dir, length);
             }
@@ -139,11 +164,14 @@ public static partial class SpringSolver
         {
             for (int i = 0; i < states.Count; i++)
             {
-                if (states[i].IsSoftBody) continue;
+                if (states[i].IsSoftBody || (states[i].IsWing && states[i].ChainIndex == 0)) continue;
                 var (parent, head, rest, length) = Rest(a, b, t, i);
                 V free = states[i].SolvedDir, dir = free;
                 bool touched = false;
                 for (int pass = 0; pass < 2; pass++) touched |= Push(i, head, length, ref dir);
+                float scaledRadius = states[i].Chain.Radius * BoneWorldScale(world[index[i]]);
+                V floored = ClampFloorClearance(head, dir, rest, length, scaledRadius, states[i].RestTipAboveFloor);
+                if (floored != dir) { dir = floored; touched = true; }
                 if (touched)
                 {
                     dir = ClampAngle(rest, dir, Radians(SegmentPostColliderCapDeg(states[i], false)));
@@ -181,6 +209,7 @@ public static partial class SpringSolver
         // Turns a bone so that the point of it deepest in the body comes out.
         bool Push(int i, V head, float length, ref V dir)
         {
+            bool skipArms = states[i].IsHair;
             float deepest = 0;
             V move = default;
             for (int k = 0; k < Along.Length; k++)
@@ -188,6 +217,7 @@ public static partial class SpringSolver
                 V p = head + dir * (length * Along[k]);
                 for (int tube = 0; tube < shell.Tubes; tube++)
                 {
+                    if (skipArms && shell.IsArm(tube)) continue;
                     if (!shell.Near(tube, p, out V wall, out V normal)) continue;
                     float deep = clearance[i][k * shell.Tubes + tube] - V.Dot(p - wall, normal);
                     if (deep > deepest) (deepest, move) = (deep, normal * (deep / Along[k]));
@@ -214,9 +244,11 @@ public static partial class SpringSolver
         {
             for (int i = 0; i < states.Count; i += Math.Max(1, states[i].ChainLength))
             {
-                int n = states[i].ChainLength;
-                if (!states[i].IsHair || n < 3 || i + n > states.Count) continue;
-                float share = 1 - MathF.Pow(.6f, dt);
+                var first = states[i];
+                int n = first.ChainLength;
+                bool smoothChain = first.IsHair || first.IsTail || first.IsWing || first.IsCape;
+                if (!smoothChain || n < 3 || i + n > states.Count) continue;
+                float share = first.IsHair ? 1 - MathF.Pow(.6f, dt) : 1 - MathF.Pow(.86f, dt);
                 var even = new V[n];
                 for (int k = 0; k < n; k++)
                 {
@@ -238,15 +270,21 @@ public static partial class SpringSolver
     // the arch at the tie and are loose at the ends.
     static (float Stiffness, float Weight) Feel(BoneState st)
     {
+        float u = st.ChainLength > 1 ? (float)st.ChainIndex / (st.ChainLength - 1) : 1f;
         var (stiff, weight) = st switch
         {
             { IsSoftBody: true } => (1.75f, .22f),
+            { IsWing: true, ChainIndex: 0 } => (2.5f, .10f),
+            { IsWing: true, ChainIndex: 1 } => (1.8f, .18f),
+            { IsWing: true } => (1.3f, .26f),
             { IsTwintail: true, ChainIndex: 0 } => (2.4f, .14f),
             { IsTwintail: true, ChainIndex: 1 } => (1.7f, .26f),
             { IsTwintail: true } => (1f, .48f),
             { IsPonytail: true, ChainIndex: 0 } => (1.85f, .24f),
             { IsPonytail: true } => (1f, .62f),
             { IsHair: true } => (1f, .58f),
+            { IsTail: true } => (float.Lerp(1.35f, 0.82f, u), float.Lerp(0.30f, 0.56f, u)),
+            { IsCape: true } => (float.Lerp(1.50f, 0.80f, u), float.Lerp(0.30f, 0.62f, u)),
             _ => (1f, .45f)
         };
         // Halved, as in the still solver.
@@ -254,7 +292,7 @@ public static partial class SpringSolver
     }
 
     // The body the strands lie on: the same tubes a simulated cape lands on, which bend with the skin.
-    // The character's spheres count as well. They pad the thighs, and are all there is without a body of ours.
+    // The character's spheres and capsules count as well. They pad the limbs, and are all there is without a body of ours.
     sealed class Shell
     {
         const float Reach = .05f;
@@ -262,12 +300,14 @@ public static partial class SpringSolver
         readonly (int Joint, float Weight)[][] follow = [];
         readonly M[] inverse = [];
         readonly (int A, int B, int C, int Tube)[] faces = [];
-        readonly (int Joint, V Offset, float Radius)[] spheres;
-        readonly V[] middle;
+        readonly (int Joint, V A, V B, float Radius, bool IsCapsule, bool IsArm)[] primitives;
+        readonly V[] worldA, worldB;
+        readonly float[] worldRadius;
         readonly int bodyTubes;
         readonly Dictionary<(int, int, int, int), List<int>> grid = [];
-        // Trunk, legs and spheres, each on its own: a lock may lie on the back and still not enter a raised leg.
-        internal int Tubes => bodyTubes + spheres.Length;
+        // Trunk, legs and primitives, each on its own: a lock may lie on the back and still not enter a raised leg.
+        internal int Tubes => bodyTubes + primitives.Length;
+        internal bool IsArm(int which) => which >= bodyTubes && primitives[which - bodyTubes].IsArm;
 
         internal Shell(Rig rig, Dictionary<string, int> joints, List<SpringCollider> added)
         {
@@ -294,13 +334,31 @@ public static partial class SpringSolver
                     .Select(k => ((int)body.Bones[k], body.Weights[k])).ToArray()).ToArray();
                 inverse = rig.Inverse;
             }
-            spheres = added.Where(c => c.Radius > 0 && joints.ContainsKey(c.Bone)).Select(c => (joints[c.Bone], c.Offset, c.Radius)).ToArray();
-            middle = new V[spheres.Length];
+            primitives = added
+                .Where(c => c.Radius > 0 && joints.ContainsKey(c.Bone))
+                .Select(c => (
+                    Joint: joints[c.Bone],
+                    A: c.Offset,
+                    B: c.IsCapsule ? c.Tail!.Value : c.Offset,
+                    c.Radius,
+                    c.IsCapsule,
+                    IsArm: IsArmBone(c.Bone)))
+                .ToArray();
+            worldA = new V[primitives.Length];
+            worldB = new V[primitives.Length];
+            worldRadius = new float[primitives.Length];
         }
 
         internal void Place(M[] world)
         {
-            for (int i = 0; i < spheres.Length; i++) middle[i] = V.Transform(spheres[i].Offset, world[spheres[i].Joint]);
+            for (int i = 0; i < primitives.Length; i++)
+            {
+                var p = primitives[i];
+                M w = world[p.Joint];
+                worldA[i] = V.Transform(p.A, w);
+                worldB[i] = p.IsCapsule ? V.Transform(p.B, w) : worldA[i];
+                worldRadius[i] = p.Radius * BoneWorldScale(w);
+            }
             if (rest.Length == 0) return;
             var skin = new M[inverse.Length];
             for (int i = 0; i < skin.Length; i++) skin[i] = inverse[i] * world[i];
@@ -338,10 +396,16 @@ public static partial class SpringSolver
             (wall, away) = (default, default);
             if (which >= bodyTubes)
             {
-                var (centre, radius) = (middle[which - bodyTubes], spheres[which - bodyTubes].Radius);
+                int idx = which - bodyTubes;
+                var prim = primitives[idx];
+                V centre = prim.IsCapsule ? ClosestPointOnSegment(p, worldA[idx], worldB[idx]) : worldA[idx];
                 V d = p - centre;
-                if (d.Length() - radius >= Reach || d.LengthSquared() < 1e-10f) return false;
-                away = V.Normalize(d);
+                float distSq = d.LengthSquared();
+                if (distSq < 1e-10f) return false;
+                float dist = MathF.Sqrt(distSq);
+                float radius = worldRadius[idx];
+                if (dist - radius >= Reach) return false;
+                away = d / dist;
                 wall = centre + away * radius;
                 return true;
             }

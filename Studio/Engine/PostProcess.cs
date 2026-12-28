@@ -1,10 +1,41 @@
+using System.Runtime.CompilerServices;
+
 namespace Studio;
 
-// Pure-C# post-processing pipeline: 2x SSAA, SSAO, creamy background bokeh orbs, DoF,
-// strict emissive bloom + warm analog halation, graphic cel halftone, filmic color grades,
-// edge chromatic aberration, optical vignette, and organic film grain.
+// Pure-C# post-processing pipeline: 2x SSAA, SSAO, creamy background bokeh orbs, Vogel-spiral DoF,
+// strict emissive bloom + warm analog halation, graphic cel halftone, ACES/AgX filmic tone mapping
+// + exposure, filmic color grades, edge chromatic aberration, optical vignette, and organic film grain.
 public static class PostProcess
 {
+    const int DofTapCount = 24;
+    static readonly (float Cos, float Sin)[] SsaoRotLut = BuildRotLut(16, 0.392699f);
+    static readonly (float Cos, float Sin)[] DofRotLut64 = BuildRotLut(64, MathF.Tau / 64f);
+    static readonly (float X, float Y)[] VogelDisk24 = BuildVogelDisk(DofTapCount);
+
+    static (float Cos, float Sin)[] BuildRotLut(int count, float stepRad)
+    {
+        var lut = new (float, float)[count];
+        for (int i = 0; i < count; i++)
+        {
+            float ang = i * stepRad;
+            lut[i] = (MathF.Cos(ang), MathF.Sin(ang));
+        }
+        return lut;
+    }
+
+    static (float X, float Y)[] BuildVogelDisk(int count)
+    {
+        const float GoldenAngle = 2.39996323f; // pi * (3 - sqrt(5))
+        var pts = new (float, float)[count];
+        for (int i = 0; i < count; i++)
+        {
+            float r = MathF.Sqrt((i + 0.5f) / count);
+            float theta = i * GoldenAngle;
+            pts[i] = (r * MathF.Cos(theta), r * MathF.Sin(theta));
+        }
+        return pts;
+    }
+
     public static void Downsample2x(
         int[] srcRgb, float[] srcDepth, int[] srcHit,
         int srcW, int srcH,
@@ -145,9 +176,8 @@ public static class PostProcess
                 bool usePlaneBias = normals != null && n0.Z > 0.18f;
                 float invNz = usePlaneBias ? 1f / MathF.Max(0.24f, n0.Z) : 0f;
 
-                // 4x4 per-pixel angle rotation eliminates directional banding.
-                float ang = (((x & 3) * 4 + (y & 3)) * 0.392699f);
-                float ca = MathF.Cos(ang), sa = MathF.Sin(ang);
+                // Precomputed 4x4 per-pixel angle rotation eliminates directional banding without per-pixel trig.
+                var (ca, sa) = SsaoRotLut[((x & 3) << 2) | (y & 3)];
 
                 float occ = 0f;
                 for (int k = 0; k < 12; k++)
@@ -236,23 +266,20 @@ public static class PostProcess
         else for (int y = 1; y < h - 1; y++) ApplyRow(y);
     }
 
-    // Depth-of-Field blur keeping the character's focal plane razor-sharp while softening background & far depths.
+    // Depth-of-Field blur keeping the median foreground focal plane razor-sharp while softening
+    // background & out-of-focus depths via a 24-tap per-pixel rotated Vogel golden-angle bokeh spiral.
     public static void ApplyDof(int[] rgb, float[] depth, int[] hit, int w, int h, float strength)
     {
         strength = Math.Clamp(strength, 0f, 1f);
         if (strength <= 0.005f || w < 8 || h < 8) return;
 
-        // Find median foreground depth (focal plane centered on the character).
-        float sumZ = 0f; int cnt = 0;
-        for (int i = 0; i < hit.Length; i += 4)
-        {
-            if (hit[i] != 0 && float.IsFinite(depth[i])) { sumZ += depth[i]; cnt++; }
-        }
-        float focusZ = cnt > 0 ? sumZ / cnt : 0f;
+        // True foreground depth median via 256-bin histogram so far outlier props never pull focus off the subject.
+        float focusZ = EstimateForegroundMedianDepth(depth, hit);
 
         var src = new int[rgb.Length];
         Array.Copy(rgb, src, rgb.Length);
-        int maxR = Math.Clamp((int)(MathF.Min(w, h) * 0.012f * strength) + 1, 1, 9);
+        float maxR = Math.Clamp(MathF.Min(w, h) * 0.015f * strength + 1.2f, 1.2f, 12f);
+        const float bokehBoost = 2.5f;
 
         void Row(int y)
         {
@@ -264,29 +291,54 @@ public static class PostProcess
                 float coc = isBg
                     ? maxR
                     : Math.Clamp((MathF.Abs(depth[i] - focusZ) - 0.14f) * 8.5f * strength * maxR, 0f, maxR * 0.65f);
-                int r = (int)MathF.Round(coc);
-                if (r < 1) continue;
+                if (coc < 0.65f) continue;
 
-                V acc = default;
-                float wSum = 0f;
-                int step = r > 4 ? 2 : 1;
-                for (int dy = -r; dy <= r; dy += step)
+                // Interleaved gradient noise per-pixel rotation quantized to 64-entry LUT.
+                float f1 = 0.06711056f * x + 0.00583715f * y;
+                f1 -= MathF.Floor(f1);
+                float f2 = 52.9829189f * f1;
+                float ign = f2 - MathF.Floor(f2);
+                var (ca, sa) = DofRotLut64[Math.Clamp((int)(ign * 64f), 0, 63)];
+
+                V c0 = AnimeShader.UnpackRgb(src[i]);
+                float lum0 = 0.2126f * c0.X + 0.7152f * c0.Y + 0.0722f * c0.Z;
+                float w0 = 1f + lum0 * lum0 * lum0 * bokehBoost;
+                V acc = c0 * w0;
+                float wSum = w0;
+                float zSelf = depth[i];
+
+                for (int k = 0; k < DofTapCount; k++)
                 {
-                    int sy = Math.Clamp(y + dy, 0, h - 1);
-                    int sr = sy * w;
-                    for (int dx = -r; dx <= r; dx += step)
+                    var tap = VogelDisk24[k];
+                    float dx = (tap.X * ca - tap.Y * sa) * coc;
+                    float dy = (tap.X * sa + tap.Y * ca) * coc;
+                    int sx = Math.Clamp(x + (int)MathF.Round(dx), 0, w - 1);
+                    int sy = Math.Clamp(y + (int)MathF.Round(dy), 0, h - 1);
+                    int si = sy * w + sx;
+
+                    // Foreground leakage guard: prevent sharp subject edges from bleeding into background
+                    // and prevent background haze or closer in-focus foreground from leaking into out-of-focus planes.
+                    if (isBg)
                     {
-                        if (dx * dx + dy * dy > r * r + 1) continue;
-                        int sx = Math.Clamp(x + dx, 0, w - 1);
-                        int si = sr + sx;
-                        // Prevent background blur from bleeding the sharp character edge outward into background.
-                        if (isBg && hit[si] != 0) continue;
-                        // Prevent sharp foreground pixels from bleeding background haze inward.
-                        if (!isBg && hit[si] == 0) continue;
-                        acc += AnimeShader.UnpackRgb(src[si]);
-                        wSum += 1f;
+                        if (hit[si] != 0) continue;
                     }
+                    else
+                    {
+                        if (hit[si] == 0) continue;
+                        if (depth[si] > zSelf + 0.04f)
+                        {
+                            float sampleCoc = Math.Clamp((MathF.Abs(depth[si] - focusZ) - 0.14f) * 8.5f * strength * maxR, 0f, maxR * 0.65f);
+                            if (sampleCoc < coc * 0.5f) continue;
+                        }
+                    }
+
+                    V sc = AnimeShader.UnpackRgb(src[si]);
+                    float luma = 0.2126f * sc.X + 0.7152f * sc.Y + 0.0722f * sc.Z;
+                    float wgt = 1f + luma * luma * luma * bokehBoost;
+                    acc += sc * wgt;
+                    wSum += wgt;
                 }
+
                 if (wSum > 0f)
                     rgb[i] = AnimeShader.PackRgb(acc / wSum);
             }
@@ -294,6 +346,62 @@ public static class PostProcess
 
         if (h >= 200) Parallel.For(0, h, Row);
         else for (int y = 0; y < h; y++) Row(y);
+    }
+
+    static float EstimateForegroundMedianDepth(float[] depth, int[] hit)
+    {
+        float minZ = float.MaxValue, maxZ = float.MinValue;
+        int cnt = 0;
+        int stride = 4;
+        for (int i = 0; i < hit.Length; i += stride)
+        {
+            if (hit[i] != 0 && float.IsFinite(depth[i]))
+            {
+                float z = depth[i];
+                if (z < minZ) minZ = z;
+                if (z > maxZ) maxZ = z;
+                cnt++;
+            }
+        }
+        if (cnt == 0)
+        {
+            stride = 1;
+            for (int i = 0; i < hit.Length; i++)
+            {
+                if (hit[i] != 0 && float.IsFinite(depth[i]))
+                {
+                    float z = depth[i];
+                    if (z < minZ) minZ = z;
+                    if (z > maxZ) maxZ = z;
+                    cnt++;
+                }
+            }
+        }
+        if (cnt == 0) return 0f;
+        float span = maxZ - minZ;
+        if (span < 1e-6f) return minZ;
+
+        const int Bins = 256;
+        Span<int> hist = stackalloc int[Bins];
+        hist.Clear();
+        float invSpan = (Bins - 1) / span;
+        for (int i = 0; i < hit.Length; i += stride)
+        {
+            if (hit[i] != 0 && float.IsFinite(depth[i]))
+            {
+                int b = Math.Clamp((int)((depth[i] - minZ) * invSpan), 0, Bins - 1);
+                hist[b]++;
+            }
+        }
+        int half = (cnt + 1) >> 1;
+        int cum = 0;
+        for (int b = 0; b < Bins; b++)
+        {
+            cum += hist[b];
+            if (cum >= half)
+                return minZ + (b + 0.5f) * (span / Bins);
+        }
+        return (minZ + maxZ) * 0.5f;
     }
 
     // Half-resolution emissive + extreme specular-peak bloom, plus optional warm analog halation fringe.
@@ -313,16 +421,22 @@ public static class PostProcess
         {
             int sy0 = Math.Min(h - 1, by * 2);
             int sy1 = Math.Min(h - 1, sy0 + 1);
+            int row0 = sy0 * w, row1 = sy1 * w;
             int dstRow = by * bw;
             for (int bx = 0; bx < bw; bx++)
             {
                 int sx0 = Math.Min(w - 1, bx * 2);
                 int sx1 = Math.Min(w - 1, sx0 + 1);
                 V sum = default, hSum = default;
-                int[] ids = [sy0 * w + sx0, sy0 * w + sx1, sy1 * w + sx0, sy1 * w + sx1];
                 for (int k = 0; k < 4; k++)
                 {
-                    int idx = ids[k];
+                    int idx = k switch
+                    {
+                        0 => row0 + sx0,
+                        1 => row0 + sx1,
+                        2 => row1 + sx0,
+                        _ => row1 + sx1
+                    };
                     V contribution = default;
                     if (emissive != null)
                         contribution += emissive[idx] * 1.25f;
@@ -429,16 +543,17 @@ public static class PostProcess
         else for (int y = 0; y < h; y++) CompositeRow(y);
     }
 
-    // Combined final filmic/optical pass: Graphic cel halftone dots, Color Grade, Edge Chromatic Aberration,
-    // Optical Vignette, and Organic Film Grain.
+    // Combined final filmic/optical pass: Graphic cel halftone dots, Exposure + ACES/AgX Filmic Tone Map,
+    // Color Grade, Edge Chromatic Aberration, Optical Vignette, and Organic Film Grain.
     public static void ApplyFilmAndOptics(int[] rgb, int[] hit, int w, int h, RenderSettings rs)
     {
         bool doHalftone = rs.Halftone > 0.005f;
+        bool doToneMap = rs.ToneMap != ToneMapMode.None || MathF.Abs(rs.ExposureEv) > 1e-4f;
         bool doGrade = rs.Grade != ColorGrade.Neutral;
         bool doCA = rs.ChromaticAberration > 0.005f;
         bool doVignette = rs.Vignette > 0.005f;
         bool doGrain = rs.Grain > 0.005f;
-        if (!doHalftone && !doGrade && !doCA && !doVignette && !doGrain) return;
+        if (!doHalftone && !doToneMap && !doGrade && !doCA && !doVignette && !doGrain) return;
 
         // 1. Edge Chromatic Aberration first (requires clean source snapshot for radial R/B tap).
         if (doCA)
@@ -473,8 +588,10 @@ public static class PostProcess
             else for (int y = 0; y < h; y++) CaRow(y);
         }
 
-        if (!doHalftone && !doGrade && !doVignette && !doGrain) return;
+        if (!doHalftone && !doToneMap && !doGrade && !doVignette && !doGrain) return;
 
+        float exposureScale = doToneMap ? MathF.Pow(2f, rs.ExposureEv) : 1f;
+        ToneMapMode toneMapMode = rs.ToneMap;
         float halfStrength = Math.Clamp(rs.Halftone, 0f, 1f);
         float vigStrength = Math.Clamp(rs.Vignette, 0f, 1f);
         float grainStrength = Math.Clamp(rs.Grain, 0f, 1f);
@@ -511,6 +628,10 @@ public static class PostProcess
                     }
                 }
 
+                // 2.5. Linear Exposure EV + ACES / AgX Filmic Tone Mapping.
+                if (doToneMap)
+                    c = ApplyToneMapSrgb(c, toneMapMode, exposureScale);
+
                 // 3. Filmic Color Grading Palettes.
                 if (doGrade)
                     c = ApplyColorGrade(c, rs.Grade);
@@ -540,6 +661,87 @@ public static class PostProcess
 
         if (h >= 200) Parallel.For(0, h, FinalRow);
         else for (int y = 0; y < h; y++) FinalRow(y);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static V ApplyToneMapSrgb(V srgb, ToneMapMode mode, float exposureScale)
+    {
+        V lin = new(SrgbToLinear(srgb.X), SrgbToLinear(srgb.Y), SrgbToLinear(srgb.Z));
+        lin = V.Max(lin * exposureScale, V.Zero);
+        if (mode == ToneMapMode.Aces)
+            lin = ToneMapAces(lin);
+        else if (mode == ToneMapMode.AgX)
+            lin = ToneMapAgX(lin);
+        return new(LinearToSrgb(lin.X), LinearToSrgb(lin.Y), LinearToSrgb(lin.Z));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static float SrgbToLinear(float c)
+    {
+        c = Math.Clamp(c, 0f, 1f);
+        return c <= 0.04045f ? c * (1f / 12.92f) : MathF.Pow((c + 0.055f) * (1f / 1.055f), 2.4f);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static float LinearToSrgb(float c)
+    {
+        c = Math.Clamp(c, 0f, 1f);
+        return c <= 0.0031308f ? c * 12.92f : 1.055f * MathF.Pow(c, 1f / 2.4f) - 0.055f;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static V ToneMapAces(V v)
+    {
+        // Stephen Hill's sRGB -> AP1 -> RRT+ODT fitted curve -> sRGB transform.
+        V a = new(
+            0.59719f * v.X + 0.35458f * v.Y + 0.04823f * v.Z,
+            0.07600f * v.X + 0.90834f * v.Y + 0.01566f * v.Z,
+            0.02840f * v.X + 0.13383f * v.Y + 0.83777f * v.Z);
+        V num = a * (a + new V(0.0245786f)) - new V(0.000090537f);
+        V den = a * (a * 0.983729f + new V(0.4329510f)) + new V(0.238081f);
+        V b = num / den;
+        V o = new(
+             1.60475f * b.X - 0.53108f * b.Y - 0.07367f * b.Z,
+            -0.10208f * b.X + 1.10813f * b.Y - 0.00605f * b.Z,
+            -0.00327f * b.X - 0.07276f * b.Y + 1.07602f * b.Z);
+        return V.Clamp(o, V.Zero, V.One);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static V ToneMapAgX(V v)
+    {
+        // Troy Sobotka's AgX default look: inset matrix -> log2 EV -> 6th-order sigmoid -> outset -> linear.
+        V val = new(
+            0.842479062f * v.X + 0.078433600f * v.Y + 0.079223745f * v.Z,
+            0.042328242f * v.X + 0.878468636f * v.Y + 0.079166127f * v.Z,
+            0.042375655f * v.X + 0.078433600f * v.Y + 0.879142974f * v.Z);
+        const float MinEv = -12.47393f;
+        const float InvSpan = 1f / 16.5f;
+        val = new(
+            Math.Clamp((MathF.Log2(MathF.Max(val.X, 1e-10f)) - MinEv) * InvSpan, 0f, 1f),
+            Math.Clamp((MathF.Log2(MathF.Max(val.Y, 1e-10f)) - MinEv) * InvSpan, 0f, 1f),
+            Math.Clamp((MathF.Log2(MathF.Max(val.Z, 1e-10f)) - MinEv) * InvSpan, 0f, 1f));
+        val = new(AgxSigmoid(val.X), AgxSigmoid(val.Y), AgxSigmoid(val.Z));
+        V o = new(
+             1.196879005f * val.X - 0.098020881f * val.Y - 0.099029744f * val.Z,
+            -0.052896852f * val.X + 1.151903130f * val.Y - 0.098961177f * val.Z,
+            -0.052971636f * val.X - 0.098043450f * val.Y + 1.151073673f * val.Z);
+        o = V.Clamp(o, V.Zero, V.One);
+        return new(MathF.Pow(o.X, 2.2f), MathF.Pow(o.Y, 2.2f), MathF.Pow(o.Z, 2.2f));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    static float AgxSigmoid(float x)
+    {
+        float x2 = x * x;
+        float x4 = x2 * x2;
+        return 15.5f * x4 * x2
+            - 40.14f * x4 * x
+            + 31.96f * x4
+            - 6.868f * x2 * x
+            + 0.4298f * x2
+            + 0.1191f * x
+            - 0.00232f;
     }
 
     static V ApplyColorGrade(V c, ColorGrade grade)

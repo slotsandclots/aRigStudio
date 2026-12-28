@@ -1,5 +1,6 @@
 namespace Studio.Tests;
 
+[Trait("Category", "Slow")]
 public class MaleHeadAndHandsTests
 {
     static Rig Man(string build, bool head, bool hands)

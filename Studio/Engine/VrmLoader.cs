@@ -30,6 +30,7 @@ public static class VrmLoader
         {
             string full = Path.GetFullPath(explicitPath);
             if (File.Exists(full)) return full;
+            throw new FileNotFoundException($"The selected base VRM is missing. Restore it at {full}.", full);
         }
         // A working directory can contain another project's vendor tree.
         // Prefer the exact base distributed with this build.
@@ -41,21 +42,39 @@ public static class VrmLoader
         throw new FileNotFoundException("Could not locate vendor/vroid-base-female/Base_Female.vrm from working directory or AppContext.BaseDirectory.");
     }
 
+    sealed record CachedVrm(DateTime LastWriteUtc, byte[] JsonBytes, byte[] Bin, System.Collections.Concurrent.ConcurrentDictionary<int, (int[] Pixels, int W, int H)> Images);
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, CachedVrm> VrmCache = new(StringComparer.Ordinal);
+
+    static CachedVrm LoadCachedVrm(string path)
+    {
+        DateTime stamp = File.GetLastWriteTimeUtc(path);
+        if (VrmCache.TryGetValue(path, out var cached) && cached.LastWriteUtc == stamp)
+            return cached;
+
+        byte[] bytes = File.ReadAllBytes(path);
+        if (bytes.Length < 20 || BitConverter.ToUInt32(bytes, 0) != 0x46546C67u)
+            throw new InvalidDataException("Invalid VRM/GLB header.");
+
+        int jsonLen = BitConverter.ToInt32(bytes, 12);
+        byte[] jsonBytes = bytes.AsSpan(20, jsonLen).ToArray();
+        int binOffset = 20 + jsonLen;
+        int binLen = BitConverter.ToInt32(bytes, binOffset);
+        byte[] bin = bytes.AsSpan(binOffset + 8, binLen).ToArray();
+
+        var fresh = new CachedVrm(stamp, jsonBytes, bin, new());
+        VrmCache[path] = fresh;
+        return fresh;
+    }
+
     public static Rig LoadBase(BodySpec? body = null, FaceSpec? face = null, string? vrmPath = null)
     {
         body ??= new BodySpec();
         face ??= new FaceSpec();
 
         string path = FindBaseVrm(vrmPath);
-        byte[] bytes = File.ReadAllBytes(path);
-        if (bytes.Length < 20 || BitConverter.ToUInt32(bytes, 0) != 0x46546C67u)
-            throw new InvalidDataException("Invalid VRM/GLB header.");
-
-        int jsonLen = BitConverter.ToInt32(bytes, 12);
-        var gltf = JsonNode.Parse(bytes.AsSpan(20, jsonLen))!;
-        int binOffset = 20 + jsonLen;
-        int binLen = BitConverter.ToInt32(bytes, binOffset);
-        byte[] bin = bytes.AsSpan(binOffset + 8, binLen).ToArray();
+        var vrm = LoadCachedVrm(path);
+        var gltf = JsonNode.Parse(vrm.JsonBytes)!;
+        byte[] bin = vrm.Bin;
 
         var nodes = gltf["nodes"]!.AsArray();
         var parentNode = new int[nodes.Count];
@@ -240,10 +259,14 @@ public static class VrmLoader
             int texIdx = Rig.Index(tex["index"]);
             int imgIdx = Rig.Index(gltf["textures"]![texIdx]!["source"]);
             int bvIdx = Rig.Index(gltf["images"]![imgIdx]!["bufferView"]);
-            var bv = gltf["bufferViews"]![bvIdx]!;
-            int off = bv["byteOffset"]?.GetValue<int>() ?? 0;
-            int len = Rig.Index(bv["byteLength"]);
-            return Png.Read(bin.AsSpan(off, len));
+            var decoded = vrm.Images.GetOrAdd(bvIdx, idx =>
+            {
+                var bv = gltf["bufferViews"]![idx]!;
+                int off = bv["byteOffset"]?.GetValue<int>() ?? 0;
+                int len = Rig.Index(bv["byteLength"]);
+                return Png.Read(bin.AsSpan(off, len));
+            });
+            return ((int[])decoded.Pixels.Clone(), decoded.W, decoded.H);
         }
 
         var rig = new Rig("Empty") { Procedural = true };
@@ -443,6 +466,7 @@ public static class VrmLoader
         FaceFinish.OpenMouth(rig);
 
         // Apply recipe body proportion scaling & smooth anatomical shaping BEFORE hair & garments
+        body.CheckHourglass();
         bool male = MaleBody.Wanted(body);
         ApplyBodyProportions(rig, boneWorld, boneIndex, male ? MaleBody.Neutral(body) : body);
         if (male)
@@ -468,6 +492,12 @@ public static class VrmLoader
             int decalRgb = RecipeColor.Parse(body.ArmDecalColor, 0x262838);
             StampLeftDeltoidDecal(decalBody, boneWorld, boneIndex, body.ArmDecal.Trim(), decalRgb);
         }
+
+        // Set joint centres before computing parent offsets, bind matrices and garment fits.
+        if (body.FitsArms)
+            ArmFit.Apply(rig.Parts.Single(p => p.Name == "skin_body"), boneWorld, boneIndex, boneParentName, body);
+        if (body.SocketSpacing != 1f)
+            FitPelvis(rig.Parts.Single(p => p.Name == "skin_body"), boneWorld, boneIndex, body.SocketSpacing);
 
         // Build final 55-bone Joint hierarchy with local offsets from shaped world positions
         rig.Base.Clear();
@@ -900,6 +930,34 @@ public static class VrmLoader
         }
     }
 
+    // Hip width sculpts the outline. Hip spacing moves the two leg sockets and the
+    // surrounding skin together, keeping the knees and feet in their rest positions.
+    static void FitPelvis(Surface skin, V[] joints, Dictionary<string, int> index, float spacing)
+    {
+        float amount = Math.Clamp(spacing, BodySpec.MinSpacing, BodySpec.MaxSpacing) - 1f;
+        float center = joints[index["hips"]].X, waist = joints[index["spine"]].Y;
+        foreach (string side in new[] { "left", "right" })
+        {
+            int joint = index[side + "UpperLeg"];
+            V hip = joints[joint];
+            float radius = hip.X - center, knee = joints[index[side + "LowerLeg"]].Y;
+            if (MathF.Abs(radius) < 1e-5f || knee >= hip.Y || hip.Y >= waist) continue;
+            float shift = radius * amount;
+            joints[joint].X += shift;
+            for (int i = 0; i < skin.Vertices.Length; i++)
+            {
+                V p = skin.Vertices[i];
+                float lateral = (p.X - center) / radius;
+                if (lateral <= 0 || p.Y <= knee || p.Y >= waist) continue;
+                // Use position, not per-vertex weights, so UV seam copies stay welded.
+                // Fade to zero at the midline and translate the outer hip as one piece.
+                float blend = SmoothStep(knee, hip.Y, p.Y) * SmoothStep(waist, hip.Y, p.Y);
+                skin.Vertices[i].X += shift * SmoothStep(0, 1, lateral) * blend;
+            }
+        }
+        RecomputeWeldedSmoothNormals(skin);
+    }
+
     static void ApplyBodyProportions(Rig rig, V[] boneWorld, Dictionary<string, int> bIdx, BodySpec spec)
     {
         float legScale = Math.Clamp(spec.LegLength, 0.85f, 1.28f);
@@ -1178,11 +1236,13 @@ public static class VrmLoader
             V rHip0 = boneWorld[bIdx["rightUpperLeg"]], rKnee = boneWorld[bIdx["rightLowerLeg"]], rAnkle = boneWorld[bIdx["rightFoot"]];
 
             // Conformal T-junction-free subdivision on bust AND curvy lower body (hips/glutes/upper thighs)
-            if (bustAmt > 0.25f || cleavage > 0.25f || bustDrop > 0.20f)
+            if (bustAmt > 0.25f || cleavage > 0.25f || bustDrop > 0.20f || spec.ChestStrength > 0)
                 SubdivideRegion(bodyPart, chestY - 0.050f * hRef, neckY - 0.012f * hRef, 0.165f * hRef, spineZ + 0.010f * hRef);
             if (bustAmt > 0.95f)
                 SubdivideRegion(bodyPart, chestY - 0.035f * hRef, neckY - 0.022f * hRef, 0.155f * hRef, spineZ + 0.025f * hRef);
-            if (hipsAmt > 0.16f || glutesAmt > 0.18f || thighsAmt > 0.18f || lumbar > 0.15f || Math.Abs(stomach) > 0.15f)
+            if (spec.WaistStrength > 0 || spec.HipStrength > 0 || spec.ThighStrength > 0)
+                SubdivideRegion(bodyPart, float.Lerp(lKnee.Y, lHip0.Y, .15f), chestY - .05f * hRef, .30f * hRef, float.NegativeInfinity);
+            else if (hipsAmt > 0.16f || glutesAmt > 0.18f || thighsAmt > 0.18f || lumbar > 0.15f || Math.Abs(stomach) > 0.15f)
                 SubdivideRegion(bodyPart, float.Lerp(lKnee.Y, lowY, 0.35f), spineY + 0.055f * hRef, 0.28f * hRef, float.NegativeInfinity);
 
             // Widen hip pivots gently on wide-hipped curvy designs when PelvisWidth wasn't explicitly set
@@ -1257,7 +1317,8 @@ public static class VrmLoader
                         {
                             float sm = near * near * (3f - 2f * near) * tw * (1f - 0.85f * bustProtect);
                             sx += waistAmt * sm;
-                            sz += waistAmt * sm * 0.76f;
+                            // Positive waist width expands the obliques/flanks primarily in X so wider waists stay sleek in side profile.
+                            sz += waistAmt * sm * (waistAmt > 0f ? 0.28f : 0.72f);
                         }
                     }
                     if (tw > 0.01f && Math.Abs(ribcageAmt) > 1e-4f)
@@ -1266,7 +1327,7 @@ public static class VrmLoader
                         float ribDn = 1f - SmoothStep(upperChestY + 0.02f * hRef, neckY - 0.01f * hRef, v0.Y);
                         float rSm = ribUp * ribDn * tw * (1f - 0.82f * bustProtect);
                         sx += ribcageAmt * rSm;
-                        sz += ribcageAmt * rSm * 0.55f;
+                        sz += ribcageAmt * rSm * 0.48f;
                     }
                     float dzBellyFull = 0f;
                     if (Math.Abs(stomach) > 1e-4f)
@@ -1278,9 +1339,9 @@ public static class VrmLoader
                         if (midNear > 0f && midW > 0.01f)
                         {
                             float midSm = midNear * midNear * (3f - 2f * midNear) * midW;
-                            // Softens narrow waist flanks/obliques and builds healthy midsection width & depth
+                            // Softens narrow waist flanks/obliques and builds healthy midsection width & gentle depth
                             sx += stomach * 0.34f * midSm;
-                            sz += stomach * 0.18f * midSm;
+                            sz += stomach * 0.12f * midSm;
                             if (midSm > 0.15f) hipSubVerts.Add(i);
                         }
                         // Soft natural lower-to-mid abdomen contour
@@ -1288,7 +1349,7 @@ public static class VrmLoader
                         float frontMaskS = SmoothStep(spineZ - 0.015f * hRef, spineZ + 0.042f * hRef, v0.Z);
                         float bellyYEnv = 1f - SmoothStep(0.018f * hRef, Math.Max(0.12f * hRef, (chestY - lowY) * 0.68f), MathF.Abs(v0.Y - bellyY));
                         float bellyXEnv = 1f - SmoothStep(0.025f * hRef, 0.155f * hRef, absX0);
-                        dzBellyFull = stomach * 0.014f * hRef * bellyYEnv * bellyXEnv * frontMaskS * midW;
+                        dzBellyFull = stomach * 0.012f * hRef * bellyYEnv * bellyXEnv * frontMaskS * midW;
                     }
                     v = new V(v.X * sx, v.Y, spineZ + (v.Z - spineZ) * sz + dzBellyFull);
                 }
@@ -1296,20 +1357,21 @@ public static class VrmLoader
                 // B) Feminine Lumbar S-Curve (Lordosis) + Subtle Lower-Belly Contour
                 if ((tw > 0.01f || sw > 0.01f) && lumbar > 0.001f)
                 {
-                    float backMask = SmoothStep(spineZ + 0.02f * hRef, spineZ - 0.045f * hRef, v0.Z);
+                    float backMask = SmoothStep(spineZ + 0.015f * hRef, spineZ - 0.045f * hRef, v0.Z);
                     float frontMaskL = SmoothStep(spineZ - 0.01f * hRef, spineZ + 0.055f * hRef, v0.Z);
                     float swayY = 1f - SmoothStep(0.015f * hRef, 0.145f * hRef, MathF.Abs(v0.Y - waistCentre));
-                    float dzSway = 0.017f * lumbar * hRef * swayY * (0.38f + 0.62f * backMask) * tw;
+                    // Keep lumbar arch focused cleanly on the back/flanks so the front abdomen stays sleek instead of protruding.
+                    float dzSway = 0.016f * lumbar * hRef * swayY * (0.10f + 0.90f * backMask) * tw;
 
                     // Subtle natural lower abdomen contour (gentle curve, never protruding)
                     float bellyY = float.Lerp(lowY, spineY, 0.22f);
                     float bellyEnv = (1f - SmoothStep(0.012f * hRef, 0.095f * hRef, MathF.Abs(v0.Y - bellyY)))
                         * (1f - SmoothStep(0.020f * hRef, 0.110f * hRef, absX0)) * frontMaskL * sw;
-                    float dzBelly = 0.0055f * lumbar * hRef * bellyEnv;
+                    float dzBelly = 0.0025f * lumbar * hRef * bellyEnv;
 
                     // Gentle pelvic/sacrum rearward tilt flowing into glutes
                     float sacrumEnv = (1f - SmoothStep(0.015f * hRef, 0.135f * hRef, MathF.Abs(v0.Y - (lowY - 0.03f * hRef)))) * sw;
-                    float dzSacrum = -0.014f * lumbar * hRef * sacrumEnv * (0.30f + 0.70f * backMask);
+                    float dzSacrum = -0.014f * lumbar * hRef * sacrumEnv * (0.20f + 0.80f * backMask);
 
                     v = v with { Z = v.Z + dzSway + dzBelly + dzSacrum };
                 }
@@ -1515,6 +1577,8 @@ public static class VrmLoader
             }
             ShapeArm(bodyPart, boneWorld, bIdx["leftUpperArm"], bIdx["leftLowerArm"], bIdx["leftHand"]);
             ShapeArm(bodyPart, boneWorld, bIdx["rightUpperArm"], bIdx["rightLowerArm"], bIdx["rightHand"]);
+            if (spec.HasSculpt)
+                Hourglass.Sculpt(bodyPart, boneWorld, bIdx, spec);
             RecomputeWeldedSmoothNormals(bodyPart);
         }
     }
@@ -1680,8 +1744,8 @@ public static class VrmLoader
         return t * t * (3f - 2f * t);
     }
 
-    // Conformal T-junction-free localized edge-midpoint subdivision (1-to-4 split on flagged triangles,
-    // 1-to-2 / 1-to-3 split on boundary neighbors — zero cracks, UV seams stay welded!)
+    // Split selected triangles into four and split their neighbors along shared edges,
+    // including edges duplicated at UV seams.
     static void SubdivideRegion(Surface s, float yMin, float yMax, float maxAbsX, float minZ)
     {
         int triCount = s.Indices.Length / 3;

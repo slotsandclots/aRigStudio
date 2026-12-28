@@ -15,9 +15,10 @@ public sealed partial class Scene
     // Older editors discard unknown fields on save. Use the earliest format
     // that preserves the recipe (3), any non-neutral face sculpt (4), and several clips, eased
     // keys or an object tree (5), non-neutral calf shaping (6), and male bodies, the later face sliders and the
-    // finishing options (7), mouth depth or curve (8), and drawn hair, painted layers or authored expressions (9).
+    // finishing options (7), mouth depth or curve (8), drawn hair, painted layers or authored expressions (9),
+    // non-neutral hip joint spacing (10), fitted arms (11), the hourglass base (12) and region curves (13).
     public const int StandardFormat = 2, RecipeFormat = 3, SculptFormat = 4, StudioFormat = 5, CalfFormat = 6, FinishFormat = 7,
-        MouthProfileFormat = 8, CreatorFormat = 9, Newest = CreatorFormat;
+        MouthProfileFormat = 8, CreatorFormat = 9, HipSpacingFormat = 10, ArmFitFormat = 11, HourglassFormat = 12, RegionCurveFormat = 13, Newest = RegionCurveFormat;
     static bool UsesMouthProfile(FaceSpec? face) => face != null &&
         (face.MouthDepth != 0 || face.MouthCurve != 0 || UsesMouthProfile(face.Own));
     static bool UsesFinish(CharacterRecipe d)
@@ -80,6 +81,8 @@ public sealed partial class Scene
     // Preserve simulated rotations through save and undo without adding data to neutral scenes.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HashSet<string>? PhysicsOwned { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WindField? Wind { get; set; }
     public const int Fps = 24;
     // The built-in characters, in the order the editor lists them. A project stores one of these
     // names (or "Empty"), so only ever add to this list: removing or renaming a name stops old
@@ -94,7 +97,12 @@ public sealed partial class Scene
         UsesClips(ref newer); UsesObjectTree(ref newer);
         bool creator = false;
         UsesDrawnHair(ref creator); UsesPaintLayers(ref creator); UsesOwnExpressions(ref creator);
-        Format = creator ? CreatorFormat : UsesMouthProfile(Design?.Face) ? MouthProfileFormat :
+        // Missing HipSpacing in older designs defaults to the original skeleton.
+        Format = Design?.Body.SplitCurves == true ? RegionCurveFormat :
+            Design != null && Design.Body.Hourglass != 0 ? HourglassFormat :
+            Design?.Body.FitsArms == true ? ArmFitFormat :
+            Design != null && Design.Body.HipSpacing != 1f ? HipSpacingFormat :
+            creator ? CreatorFormat : UsesMouthProfile(Design?.Face) ? MouthProfileFormat :
             Design != null && UsesFinish(Design) ? FinishFormat : Design != null && Design.Body.Calves != 1 ? CalfFormat : newer ? StudioFormat : Design == null ? StandardFormat :
             Design.Face == Design.Face.NeutralShape() ? RecipeFormat : SculptFormat;
         return JsonSerializer.Serialize(this, Options);
@@ -102,14 +110,33 @@ public sealed partial class Scene
     public static Scene Read(string json)
     {
         var s = JsonSerializer.Deserialize<Scene>(json, Options) ?? throw new InvalidDataException();
+        if (s.Props == null || s.Keys == null || s.Colors == null || s.Values == null || s.Joints == null)
+            throw new InvalidDataException("Incomplete project data.");
         if (s.Format is < 1 or > Newest || (s.Model != "Empty" && !Starters.Contains(s.Model)) ||
             s.End is < 1 or > 2400 || s.Keys.Any(k => k.Key < 0 || k.Key > s.End || k.Value == null || k.Value.Keys.Any(key => !Animated(key))))
             throw new InvalidDataException("Unsupported project version, model or timeline.");
-        foreach (var p in s.Props) p.Check();
-        if (s.Format < RecipeFormat && s.Design != null || s.Format is RecipeFormat or SculptFormat or CalfFormat or FinishFormat or MouthProfileFormat && s.Design == null ||
+        var jointMap = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var j in s.Joints)
+        {
+            if (j == null || string.IsNullOrWhiteSpace(j.Name) || !jointMap.TryAdd(j.Name, j.Parent ?? ""))
+                throw new InvalidDataException("Invalid or duplicate joint definition.");
+        }
+        foreach (var name in jointMap.Keys)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal) { name };
+            string cur = jointMap[name];
+            while (!string.IsNullOrEmpty(cur))
+            {
+                if (!seen.Add(cur)) throw new InvalidDataException("Cyclic joint hierarchy.");
+                if (!jointMap.TryGetValue(cur, out cur!)) break;
+            }
+        }
+        foreach (var p in s.Props) { if (p == null) throw new InvalidDataException("Null prop."); p.Check(); }
+        if (s.Format < RecipeFormat && s.Design != null || s.Format is RecipeFormat or SculptFormat or CalfFormat or FinishFormat or MouthProfileFormat or HipSpacingFormat or ArmFitFormat or HourglassFormat or RegionCurveFormat && s.Design == null ||
             s.Design != null && (string.IsNullOrWhiteSpace(s.Recipe) || s.Design.Body == null ||
             s.Design.Face?.Eyes == null || s.Design.Hair == null || s.Design.Outfit == null || s.Design.Accessories == null))
             throw new InvalidDataException("Incomplete character design.");
+        s.Design?.Body.CheckHourglass();
         s.CheckClips(); s.CheckObjectTree();
         s.CheckDrawnHair(); s.CheckPaintLayers(); s.CheckOwnExpressions();
         if (s.Format == 1) s.Format = StandardFormat;
@@ -384,6 +411,8 @@ public sealed partial class Prop
     public List<int[]> Faces { get; set; } = [];
     public void Check()
     {
+        if (Points == null || Faces == null)
+            throw new InvalidDataException("Missing mesh points or faces.");
         if (Hair != null && (Portrait == null || !Hair.Valid()))
             throw new InvalidDataException("Invalid hair settings.");
         if (Paint == null || (Portrait == null) != (FaceAnchors == null) ||
@@ -391,11 +420,23 @@ public sealed partial class Prop
             throw new InvalidDataException("Invalid face mapping.");
         if (Partners != null && (Partners.Length != Points.Count || Partners.Any(i => i < -1 || i >= Points.Count)))
             throw new InvalidDataException("Invalid symmetry pairs.");
-        if (Skin is { } skin && (skin.Weights.Count != Points.Count || skin.Names.Length != skin.Inverse.Length ||
+        if (Skin is { } skin && (skin.Weights == null || skin.Names == null || skin.Inverse == null ||
+            skin.Weights.Count != Points.Count || skin.Names.Length != skin.Inverse.Length ||
             skin.Weights.Any(w => w == null || !w.Valid(skin.Names.Length))))
             throw new InvalidDataException("Invalid joint weights.");
-        if (Points.Count == 0 || Faces.Count == 0 || Faces.Any(f => f.Length < 3 || f.Any(i => i < 0 || i >= Points.Count)) ||
+        if (Points.Count == 0 || Faces.Count == 0 || Faces.Any(f => f == null || f.Length < 3 || f.Any(i => i < 0 || i >= Points.Count)) ||
            Points.Any(p => !(p.Length() < 1e5f))) throw new InvalidDataException("Invalid mesh points or faces.");
+        if (!string.IsNullOrEmpty(PaintPng))
+        {
+            if (PaintPng.Length > 24 * 1024 * 1024) throw new InvalidDataException("Painted texture exceeds size limit.");
+            byte[] raw;
+            try { raw = Convert.FromBase64String(PaintPng); }
+            catch (FormatException) { throw new InvalidDataException("Invalid painted texture encoding."); }
+            if (raw.Length < 33) throw new InvalidDataException("Invalid painted PNG texture.");
+            int pw = (raw[16] << 24) | (raw[17] << 16) | (raw[18] << 8) | raw[19];
+            int ph = (raw[20] << 24) | (raw[21] << 16) | (raw[22] << 8) | raw[23];
+            if (pw < 1 || ph < 1 || pw > 4096 || ph > 4096) throw new InvalidDataException("Painted texture dimensions out of range.");
+        }
         SanitizeAfterTopologyChange();
     }
     public V Normal(int i, IReadOnlyList<V>? positions = null)

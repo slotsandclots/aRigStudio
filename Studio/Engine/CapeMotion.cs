@@ -141,9 +141,20 @@ internal static class CapeMotion
                 if (body != null) Move(world);
             }
 
+        var wind = scene.Wind is { Strength: > 0f } w && float.IsFinite(w.Strength) && w.Direction.LengthSquared() > 1e-10f
+            ? new
+            {
+                direction = new[] { w.Direction.X, w.Direction.Y, w.Direction.Z },
+                strength = w.Strength,
+                gust = float.IsFinite(w.Gust) ? Math.Clamp(w.Gust, 0f, 1f) : 0f,
+                turbulence = float.IsFinite(w.Turbulence) ? Math.Clamp(w.Turbulence, 0f, 1f) : 0f
+            }
+            : null;
+
         string json = simulate(JsonSerializer.Serialize(new
         {
             frames, width = Width, length = Length, cols = Cols, rows = Rows, steps = Steps, path,
+            wind,
             body = body == null ? null : new
             {
                 lead = Lead,

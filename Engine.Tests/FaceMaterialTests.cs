@@ -1,5 +1,6 @@
 namespace Studio.Tests;
 
+[Trait("Category", "Slow")]
 public class FaceMaterialTests
 {
     static string Mode(JsonNode material) => material["alphaMode"]?.ToString() ?? "OPAQUE";

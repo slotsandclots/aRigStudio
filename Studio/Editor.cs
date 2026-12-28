@@ -46,6 +46,9 @@ public partial class Editor : Window
         B(Library, "Vesper    /    Showcase", () => LoadRecipeCharacter("vesper"));
         B(Library, "Nyx    /    Showcase", () => LoadRecipeCharacter("nyx"));
         B(Library, "Lyra    /    Showcase", () => LoadRecipeCharacter("lyra"));
+        B(Library, "Momo    /    Curvy", () => LoadRecipeCharacter("momo"));
+        B(Library, "Nesemine    /    Curvy", () => LoadRecipeCharacter("nesemine"));
+        B(Library, "Elise    /    Curvy", () => LoadRecipeCharacter("elise"));
         B(Library, "Male base    /    Plain body", () => LoadRecipeCharacter("base-male-average"));
         foreach (string name in Scene.Starters) B(Library, name + "    /    Character", () => New(name));
         B(Library, "Empty studio", () => New("Empty"));
@@ -168,6 +171,7 @@ public partial class Editor : Window
         bool isVesper = key == "vesper";
         bool isNyx = key == "nyx";
         bool isLyra = key == "lyra";
+        bool isCurvyShowcase = key is "momo" or "nesemine" or "elise";
         bool darkReflect = isVesper || isLyra;
         var next = new Scene
         {
@@ -178,12 +182,12 @@ public partial class Editor : Window
             Colliders = built.Colliders,
             Render = new RenderSettings
             {
-                Look = (isVesper || isNyx || isLyra) ? RenderLook.Anime : RenderLook.Soft,
+                Look = (isVesper || isNyx || isLyra || isCurvyShowcase) ? RenderLook.Anime : RenderLook.Soft,
                 Camera = CameraMode.Perspective,
                 Fov = LensFov(85f),
                 Light = darkReflect ? LightPreset.Dramatic : LightPreset.Studio,
                 Outlines = true,
-                OutlineWidth = isVesper || isNyx ? 1.15f : isLyra ? 1.05f : 0.9f,
+                OutlineWidth = isVesper || isNyx ? 1.15f : isLyra || isCurvyShowcase ? 1.05f : 0.9f,
                 OutlineColor = isVesper || isLyra ? 0x14101A : isNyx ? 0x18131E : 0x261E34,
                 FloorShadow = !darkReflect,
                 CastShadow = !darkReflect,
@@ -204,6 +208,30 @@ public partial class Editor : Window
         LoadScene(next, null, built);
         Say($"Loaded {Pretty(name)} showcase recipe ({built.Base.Count} bones, {built.Springs.Count} spring chains).");
     }
+    void ApplyBodyArchetype(string preset)
+    {
+        if (scene.Design == null || MaleBody.Wanted(scene.Design.Body)) return;
+        var recipe = JsonSerializer.Deserialize<CharacterRecipe>(JsonSerializer.Serialize(scene.Design))!;
+        if (!BodyPresets.ApplyPreset(recipe.Body, preset)) return;
+        recipe.Height = null;
+        recipe.LegLength = null;
+        rig = LegShape.Refit(scene, rig, recipe, Remember, LegShape.PresetOverrides());
+        if (scene.Keys.Count == 0 && SpringSolver.AllChains(scene, rig).Count > 0)
+            SpringSolver.SolveStatic(scene, rig, 24);
+        Refresh();
+        Say($"Applied \"{preset}\" body archetype to {CharacterLabel}.");
+    }
+    void SwapOutfitFrom(string donorName)
+    {
+        if (scene.Design == null || string.IsNullOrWhiteSpace(donorName)) return;
+        var donor = CharacterRecipe.Load(CharacterRecipe.FindPath(donorName));
+        var recipe = BodyPresets.CloneWithOutfit(scene.Design, donor, includeAccessories: true);
+        rig = LegShape.Refit(scene, rig, recipe, Remember);
+        if (scene.Keys.Count == 0 && SpringSolver.AllChains(scene, rig).Count > 0)
+            SpringSolver.SolveStatic(scene, rig, 24);
+        Refresh();
+        Say($"Swapped outfit from {Pretty(donor.Name)} onto {CharacterLabel}.");
+    }
     void RebuildRecipeWithCurves()
     {
         if (scene.Design == null) return;
@@ -214,14 +242,18 @@ public partial class Editor : Window
         float waistMul = scene.Get("waist", 1f);
         float hipsMul = scene.Get("hips", 1f);
         float thighMul = scene.Get("s/leftUpperLeg/x", 1f);
-        recipe.Body.Bust = Math.Clamp(recipe.Body.Bust * bustMul, 0.70f, 2.20f);
-        recipe.Body.Waist = Math.Clamp(recipe.Body.Waist * waistMul, 0.68f, 1.25f);
-        recipe.Body.Hips = Math.Clamp(recipe.Body.Hips * hipsMul, 0.80f, 1.55f);
-        recipe.Body.LegThickness = Math.Clamp(recipe.Body.LegThickness * thighMul, 0.78f, 1.45f);
+        recipe.Body.Bust = Math.Clamp(recipe.Body.Bust * bustMul, 0.70f, 2.70f);
+        recipe.Body.Waist = Math.Clamp(recipe.Body.Waist * waistMul, 0.62f, 1.38f);
+        recipe.Body.Hips = Math.Clamp(recipe.Body.Hips * hipsMul, 0.80f, 1.65f);
+        recipe.Body.LegThickness = Math.Clamp(recipe.Body.LegThickness * thighMul, 0.80f, 1.40f);
+        if (scene.Values.TryGetValue("body_torso", out float torso)) recipe.Body.TorsoLength = Math.Clamp(torso, 0.78f, 1.20f);
+        if (scene.Values.TryGetValue("body_pelvis", out float pelvis)) recipe.Body.PelvisWidth = Math.Clamp(pelvis, 0.85f, 1.35f);
+        if (scene.Values.TryGetValue("body_stomach", out float stomach)) recipe.Body.Stomach = Math.Clamp(stomach, -0.40f, 1.00f);
+        if (scene.Values.TryGetValue("body_arms", out float arms)) recipe.Body.ArmThickness = Math.Clamp(arms, 0.80f, 1.45f);
+        if (scene.Values.TryGetValue("body_bustDrop", out float bdrop)) recipe.Body.BustDrop = Math.Clamp(bdrop, 0f, 1f);
         rig = LegShape.Refit(scene, rig, recipe, Remember);
-        scene.Values.Remove("chest");
-        scene.Values.Remove("waist");
-        scene.Values.Remove("hips");
+        foreach (var k in new[] { "chest", "waist", "hips", "body_torso", "body_pelvis", "body_stomach", "body_arms", "body_bustDrop" })
+            scene.Values.Remove(k);
         foreach (var leg in new[] { "leftUpperLeg", "rightUpperLeg" })
             foreach (char a in "xz") scene.Values.Remove("s/" + leg + "/" + a);
         if (scene.Keys.Count == 0 && SpringSolver.AllChains(scene, rig).Count > 0)

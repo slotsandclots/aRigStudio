@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 namespace Studio.Tests;
 
 // Objects on avatars, and the newer kind of avatar file.
+[Trait("Category", "Slow")]
 public class Vrm1Tests
 {
     static Session Character(string name, params string[] lines)

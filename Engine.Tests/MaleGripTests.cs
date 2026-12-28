@@ -1,6 +1,7 @@
 namespace Studio.Tests;
 
 /// <summary>How the new male hands close, measured on the posed skin itself, and proof that every other hand closes as it always did.</summary>
+[Trait("Category", "Slow")]
 public class MaleGripTests
 {
     static (Rig Rig, Scene Scene) Man(string build, string grip, bool hands = true)

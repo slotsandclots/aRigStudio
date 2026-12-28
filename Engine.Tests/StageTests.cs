@@ -1,6 +1,7 @@
 namespace Studio.Tests;
 
 // Two characters in one picture, and films (Stage.cs and BatchStage.cs).
+[Trait("Category", "Slow")]
 public class StageTests : IDisposable
 {
     readonly string folder = Path.Combine(Path.GetTempPath(), "arig-" + Guid.NewGuid().ToString("N"));
@@ -231,10 +232,16 @@ public class StageTests : IDisposable
         var s = Start("new Empty", "object add cube as Crate at 0 0 0", "film shots from 0 to 2 size 64 64");
         string to = In("shots");
         var old = Directory.GetFiles(to).Order().ToDictionary(f => f, File.ReadAllBytes);
-        // A folder where the note should go makes the very last step before the swap fail.
-        using var watch = new FileSystemWatcher(folder) { EnableRaisingEvents = true };
-        watch.Created += (_, e) => { if (e.Name!.Contains(".making-")) Directory.CreateDirectory(Path.Combine(e.FullPath, "film.txt")); };
-        Assert.ThrowsAny<Exception>(() => s.Run("film shots from 0 to 72 size 640 360"));
+        // Fail at the final write after rendering, independently of thread scheduling.
+        var failure = new IOException("Film marker write failed.");
+        var thrown = Assert.Throws<IOException>(() =>
+            s.RunFilm("film shots from 0 to 3 size 64 64".Split(' '), (path, _) =>
+            {
+                Assert.Equal("film.txt", Path.GetFileName(path));
+                Assert.Equal(4, Directory.GetFiles(Path.GetDirectoryName(path)!, "*.png").Length);
+                throw failure;
+            }));
+        Assert.Same(failure, thrown);
         Assert.Equal(old.Keys, Directory.GetFiles(to).Order());
         Assert.All(old, f => Assert.Equal(f.Value, File.ReadAllBytes(f.Key)));
         Assert.Equal([to], Directory.GetDirectories(folder));
