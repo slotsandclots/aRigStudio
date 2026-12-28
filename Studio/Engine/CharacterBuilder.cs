@@ -164,37 +164,52 @@ public static class CharacterBuilder
             Offset = m.SkullCenter - m.Bone("head"),
             Radius = MathF.Max(m.SkullRx, m.SkullRz) * 1.04f
         });
-        rig.Colliders.Add(new SpringCollider
-        {
-            Bone = "upperChest",
-            Offset = new V(0, 0.01f, 0.01f),
-            Radius = MathF.Max(0.085f, m.ChestRadiusX * 0.92f)
-        });
+
+        // Anatomical torso capsule spanning lower chest up through upperChest
+        V chestToUpper = m.Bone("upperChest") - m.Bone("chest");
         rig.Colliders.Add(new SpringCollider
         {
             Bone = "chest",
-            Offset = new V(0, 0.0f, 0.005f),
-            Radius = MathF.Max(0.080f, m.WaistRadiusX * 1.05f)
+            Offset = new V(0f, 0f, 0.005f),
+            Tail = new V(0f, MathF.Max(0.06f, chestToUpper.Y + 0.015f), 0.012f),
+            Radius = MathF.Max(0.085f, MathF.Max(m.ChestRadiusX * 0.90f, m.WaistRadiusX * 1.04f))
         });
+
         rig.Colliders.Add(new SpringCollider
         {
             Bone = "hips",
-            Offset = new V(0, -0.02f, -0.005f),
+            Offset = new V(0f, -0.02f, -0.005f),
             Radius = MathF.Max(0.095f, m.HipRadiusX * 0.88f)
         });
-        float thighR = MathF.Max(0.055f, m.ThighRadius * 1.04f);
-        rig.Colliders.Add(new SpringCollider
+
+        // Anatomical limb capsules (thighs, shins, upper arms, forearms)
+        float thighR = MathF.Max(0.055f, m.ThighRadius * 1.02f);
+        float shinR = MathF.Max(0.042f, m.ThighRadius * 0.72f);
+        float upperArmR = MathF.Max(0.030f, m.ArmRadius * 0.96f);
+        float lowerArmR = MathF.Max(0.024f, m.ArmRadius * 0.78f);
+
+        void AddLimbCapsule(string bone, string childBone, float radius, float startFrac, float endFrac)
         {
-            Bone = "leftUpperLeg",
-            Offset = new V(0, -m.ThighLength * 0.36f, 0),
-            Radius = thighR
-        });
-        rig.Colliders.Add(new SpringCollider
-        {
-            Bone = "rightUpperLeg",
-            Offset = new V(0, -m.ThighLength * 0.36f, 0),
-            Radius = thighR
-        });
+            if (!m.BoneWorld.TryGetValue(bone, out var a) || !m.BoneWorld.TryGetValue(childBone, out var b)) return;
+            V span = b - a;
+            if (span.LengthSquared() < 1e-4f) return;
+            rig.Colliders.Add(new SpringCollider
+            {
+                Bone = bone,
+                Offset = span * startFrac,
+                Tail = span * endFrac,
+                Radius = radius
+            });
+        }
+
+        AddLimbCapsule("leftUpperLeg", "leftLowerLeg", thighR, 0.14f, 0.88f);
+        AddLimbCapsule("rightUpperLeg", "rightLowerLeg", thighR, 0.14f, 0.88f);
+        AddLimbCapsule("leftLowerLeg", "leftFoot", shinR, 0.10f, 0.90f);
+        AddLimbCapsule("rightLowerLeg", "rightFoot", shinR, 0.10f, 0.90f);
+        AddLimbCapsule("leftUpperArm", "leftLowerArm", upperArmR, 0.22f, 0.92f);
+        AddLimbCapsule("rightUpperArm", "rightLowerArm", upperArmR, 0.22f, 0.92f);
+        AddLimbCapsule("leftLowerArm", "leftHand", lowerArmR, 0.10f, 0.92f);
+        AddLimbCapsule("rightLowerArm", "rightHand", lowerArmR, 0.10f, 0.92f);
     }
 }
 

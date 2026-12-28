@@ -153,11 +153,21 @@ public partial class Editor
 
         Section(Inspector, "Optics & finish");
         var fxRow = Row();
+        B(fxRow, "Self-Shadow", () => UpdateRender(r => r.SelfShadow = r.SelfShadow > 0.01f ? 0f : 0.72f), rs.SelfShadow > 0.01f);
         B(fxRow, "SSAO", () => UpdateRender(r => r.Ao = r.Ao > 0.01f ? 0f : 0.65f), rs.Ao > 0.01f);
         B(fxRow, "SSS", () => UpdateRender(r => r.Sss = r.Sss > 0.01f ? 0f : 0.70f), rs.Sss > 0.01f);
         B(fxRow, "Vignette", () => UpdateRender(r => r.Vignette = r.Vignette > 0.01f ? 0f : 0.35f), rs.Vignette > 0.01f);
         B(fxRow, "Bokeh BG", () => UpdateRender(r => r.BokehBackground = !r.BokehBackground), rs.BokehBackground);
         B(fxRow, "Silhouette", () => UpdateRender(r => r.Silhouette = !r.Silhouette), rs.Silhouette);
+
+        Section(Inspector, "Tone map & skinning");
+        var tmRow = Row();
+        B(tmRow, "No TM", () => UpdateRender(r => r.ToneMap = ToneMapMode.None), rs.ToneMap == ToneMapMode.None);
+        B(tmRow, "ACES", () => UpdateRender(r => r.ToneMap = ToneMapMode.Aces), rs.ToneMap == ToneMapMode.Aces);
+        B(tmRow, "AgX", () => UpdateRender(r => r.ToneMap = ToneMapMode.AgX), rs.ToneMap == ToneMapMode.AgX);
+        B(tmRow, "LBS", () => UpdateRender(r => { r.Skinning = SkinningMode.Lbs; rig.Update(scene); }), rs.Skinning == SkinningMode.Lbs);
+        B(tmRow, "Hybrid DQS", () => UpdateRender(r => { r.Skinning = SkinningMode.Hybrid; rig.Update(scene); }), rs.Skinning == SkinningMode.Hybrid);
+        B(tmRow, "DQS", () => UpdateRender(r => { r.Skinning = SkinningMode.Dqs; rig.Update(scene); }), rs.Skinning == SkinningMode.Dqs);
 
         if (rig.Base.Count > 0)
         {

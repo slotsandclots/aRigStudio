@@ -3,9 +3,9 @@ using System.Globalization;
 namespace Studio;
 
 // Headless CLI render commands hooked into Session via partial method RunRenderCommand.
-// Supports: look, camera, lens, light, light-angle, outline, floor, cast-shadow, reflection-blur,
-// ao, sss, bounce, env, ssaa, bilinear, bloom, halation, dof, bokeh-bg, vignette, grain,
-// aberration, halftone, grade, silhouette, bg, and render.
+// Supports: look, camera, lens, light, light-angle, self-shadow, outline, floor, cast-shadow,
+// reflection-blur, ao, sss, bounce, env, ssaa, bilinear, bloom, halation, dof, bokeh-bg,
+// tonemap, exposure, vignette, grain, aberration, halftone, grade, silhouette, bg, and render.
 public sealed partial class Session
 {
     RenderSettings EnsureRender() => Scene.Render ??= new RenderSettings();
@@ -182,6 +182,24 @@ public sealed partial class Session
                 Say($"Directional cast shadow {(cs ? "on" : "off")}.");
                 break;
 
+            case "self-shadow":
+            case "selfshadow":
+                handled = true;
+                if (w.Length != 2) throw Problem("Write it like this: self-shadow <0..1|on|off>");
+                float selfSh = Simple(w[1]) switch
+                {
+                    "on" or "true" => 0.85f,
+                    "off" or "false" => 0f,
+                    _ => Number(w[1])
+                };
+                if (selfSh < 0f || selfSh > 1f) throw Problem("Self-shadow strength goes from 0 to 1.");
+                Remember();
+                EnsureRender().SelfShadow = selfSh;
+                Say(selfSh > 0f
+                    ? $"Self-shadowing set to {selfSh.ToString("0.##", CultureInfo.InvariantCulture)}."
+                    : "Self-shadowing off.");
+                break;
+
             case "reflection-blur":
             case "reflectionblur":
                 handled = true;
@@ -276,6 +294,32 @@ public sealed partial class Session
             case "halftone":
                 handled = true;
                 SetUnitScalar("Cel halftone", w, "halftone <0..1>", (r, v) => r.Halftone = v);
+                break;
+
+            case "tonemap":
+            case "tone-map":
+                handled = true;
+                if (w.Length != 2) throw Problem("Write it like this: tonemap none|aces|agx");
+                var toneMap = Simple(w[1]) switch
+                {
+                    "none" or "off" => ToneMapMode.None,
+                    "aces" => ToneMapMode.Aces,
+                    "agx" => ToneMapMode.AgX,
+                    _ => throw Problem($"Unknown tone map \"{w[1]}\". Use: none, aces, or agx.")
+                };
+                Remember();
+                EnsureRender().ToneMap = toneMap;
+                Say($"Tone mapping set to {toneMap}.");
+                break;
+
+            case "exposure":
+                handled = true;
+                if (w.Length != 2) throw Problem("Write it like this: exposure <-4..4>");
+                float ev = Number(w[1]);
+                if (ev < -4f || ev > 4f) throw Problem("Exposure goes from -4 to 4 EV.");
+                Remember();
+                EnsureRender().ExposureEv = ev;
+                Say($"Exposure set to {ev.ToString("+0.##;-0.##;0", CultureInfo.InvariantCulture)} EV.");
                 break;
 
             case "grade":

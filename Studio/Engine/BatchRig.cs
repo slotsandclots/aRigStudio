@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Studio;
 
 // CLI batch commands for anime poses, showcase animation, spring physics, and grouped GLB export.
@@ -109,14 +111,203 @@ public sealed partial class Session
             return;
         }
 
+        if (cmd == "skinning")
+        {
+            if (w.Length is < 2 or > 3)
+                throw Problem("Use: skinning lbs | dqs | hybrid [0..1]");
+            string modeRaw = w[1].ToLowerInvariant();
+            SkinningMode mode = modeRaw switch
+            {
+                "lbs" or "linear" => SkinningMode.Lbs,
+                "hybrid" => SkinningMode.Hybrid,
+                "dqs" or "dual" or "dual-quaternion" => SkinningMode.Dqs,
+                _ => throw Problem($"Unknown skinning mode \"{w[1]}\". Use: lbs, hybrid, or dqs.")
+            };
+            float blend = 0f;
+            if (w.Length == 3)
+            {
+                if (mode != SkinningMode.Hybrid)
+                    throw Problem("Blend factor is only used with: skinning hybrid <0..1>");
+                blend = Within("Blend", w[2], 0.05f, 1f);
+            }
+            Remember();
+            Scene.Render ??= new RenderSettings();
+            Scene.Render.Skinning = mode;
+            Scene.Render.SkinningBlend = blend;
+            Rig.Update(Scene);
+            Say(mode == SkinningMode.Hybrid
+                ? $"Skinning set to Hybrid DQS ({(blend > 0f ? blend : 0.80f):0.##})."
+                : $"Skinning set to {mode}.");
+            handled = true;
+            return;
+        }
+
+        if (cmd == "ik")
+        {
+            if (w.Length < 5)
+                throw Problem("Use: ik <leftHand|rightHand|leftFoot|rightFoot> <x> <y> <z> [pole <px> <py> <pz>] [swivel <deg>] [keep-rot] [clavicle <0..1>] [from <f> to <f>] [ease <n>]");
+            NeedCharacter("ik");
+            string limb = w[1];
+            V target = new(Number(w[2]), Number(w[3]), Number(w[4]));
+            V? pole = null;
+            float swivel = 0f, clavicle = 0f;
+            bool keepRot = false;
+            int? fromF = null, toF = null;
+            int ease = 0;
+            for (int i = 5; i < w.Length; i++)
+            {
+                string opt = w[i].ToLowerInvariant();
+                if (opt == "pole" && i + 3 < w.Length)
+                {
+                    pole = new V(Number(w[i + 1]), Number(w[i + 2]), Number(w[i + 3]));
+                    i += 3;
+                }
+                else if (opt == "swivel" && i + 1 < w.Length) { swivel = Number(w[++i]); }
+                else if (opt is "keep-rot" or "keeprot") { keepRot = true; }
+                else if (opt == "clavicle" && i + 1 < w.Length) { clavicle = Within("Clavicle", w[++i], 0f, 1f); }
+                else if (opt == "from" && i + 1 < w.Length) { fromF = Math.Clamp((int)Number(w[++i]), 0, Scene.End); }
+                else if (opt == "to" && i + 1 < w.Length) { toF = Math.Clamp((int)Number(w[++i]), 0, Scene.End); }
+                else if (opt == "ease" && i + 1 < w.Length) { ease = Math.Clamp((int)Number(w[++i]), 0, 60); }
+                else throw Problem($"Unknown ik option \"{w[i]}\".");
+            }
+            var spec = new IkTarget(limb, target, pole, swivel, null, keepRot, clavicle);
+            if (fromF.HasValue || toF.HasValue)
+            {
+                int a = fromF ?? Scene.Playhead, b = toF ?? Scene.End;
+                IkSolver.SolveRange(Scene, Rig, spec, a, b, ease, Remember);
+                Rig.Update(Scene);
+                Say($"Applied 2-bone IK on {limb} across frames {a}..{b}.");
+            }
+            else
+            {
+                var res = IkSolver.SolveTwoBone(Scene, Rig, spec, Remember);
+                Posed();
+                Say($"Solved 2-bone IK on {limb} (miss {res.MissMeters * 1000f:0.#} mm).");
+            }
+            handled = true;
+            return;
+        }
+
+        if (cmd is "look-at" or "lookat")
+        {
+            if (w.Length < 2)
+                throw Problem("Use: look-at <x> <y> <z> | clear | <bone/prop> [eyes <0..1>] [head <0..1>] [neck <0..1>] [chest <0..1>] [additive] [from <f> to <f>] [ease <n>]");
+            NeedCharacter("look-at");
+            if (Same(w[1], "clear") || Same(w[1], "off"))
+            {
+                LookAtSolver.Clear(Scene, Rig, Remember);
+                Posed();
+                Say("Cleared look-at gaze rotations.");
+                handled = true;
+                return;
+            }
+            V target;
+            int argStart;
+            if (w.Length >= 4 && float.TryParse(w[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float tx)
+                && float.TryParse(w[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float ty)
+                && float.TryParse(w[3], NumberStyles.Float, CultureInfo.InvariantCulture, out float tz))
+            {
+                target = new V(tx, ty, tz);
+                argStart = 4;
+            }
+            else
+            {
+                Rig.Update(Scene);
+                if (Rig.World.TryGetValue(w[1], out var bm)) target = bm.Translation;
+                else if (Scene.Props.FirstOrDefault(p => Same(p.Name, w[1]) || Same(p.Id, w[1])) is { } prop && Rig.World.TryGetValue(prop.Id, out var pm))
+                    target = pm.Translation;
+                else throw Problem($"Could not parse look-at target \"{w[1]}\" as coordinates, bone, or prop.");
+                argStart = 2;
+            }
+            float eyesW = 1f, headW = 0.55f, neckW = 0.25f, chestW = 0.10f;
+            bool additive = false;
+            int? fromF = null, toF = null;
+            int ease = 4;
+            for (int i = argStart; i < w.Length; i++)
+            {
+                string opt = w[i].ToLowerInvariant();
+                if (opt == "eyes" && i + 1 < w.Length) eyesW = Within("Eyes", w[++i], 0f, 1f);
+                else if (opt == "head" && i + 1 < w.Length) headW = Within("Head", w[++i], 0f, 1f);
+                else if (opt == "neck" && i + 1 < w.Length) neckW = Within("Neck", w[++i], 0f, 1f);
+                else if (opt == "chest" && i + 1 < w.Length) chestW = Within("Chest", w[++i], 0f, 1f);
+                else if (opt == "additive") additive = true;
+                else if (opt == "from" && i + 1 < w.Length) fromF = Math.Clamp((int)Number(w[++i]), 0, Scene.End);
+                else if (opt == "to" && i + 1 < w.Length) toF = Math.Clamp((int)Number(w[++i]), 0, Scene.End);
+                else if (opt == "ease" && i + 1 < w.Length) ease = Math.Clamp((int)Number(w[++i]), 0, 60);
+                else throw Problem($"Unknown look-at option \"{w[i]}\".");
+            }
+            var spec = new LookAtSpec(target, eyesW, headW, neckW, chestW, additive);
+            if (fromF.HasValue || toF.HasValue)
+            {
+                int a = fromF ?? Scene.Playhead, b = toF ?? Scene.End;
+                LookAtSolver.ApplyRange(Scene, Rig, spec, a, b, ease, Remember);
+                Rig.Update(Scene);
+                Say($"Applied look-at across frames {a}..{b}.");
+            }
+            else
+            {
+                LookAtSolver.Apply(Scene, Rig, spec, Remember);
+                Posed();
+                Say($"Applied look-at toward ({target.X:0.##}, {target.Y:0.##}, {target.Z:0.##}).");
+            }
+            handled = true;
+            return;
+        }
+
         if (cmd == "physics")
         {
             if (w.Length < 2)
-                throw Problem("Try physics settle [steps], physics hair [soft|flow], physics hair-loop [soft|flow], physics skirt, physics cape, physics bake [warmup] or physics clear.");
+                throw Problem("Try physics settle [steps], physics wind <x y z strength [gust] [turb]|breeze|gale|off>, physics hair [soft|flow], physics hair-loop [soft|flow], physics skirt, physics cape, physics bake [warmup] or physics clear.");
             NeedCharacter("physics");
             string sub = w[1].ToLowerInvariant();
             switch (sub)
             {
+                case "wind":
+                {
+                    if (w.Length < 3)
+                        throw Problem("Use: physics wind <x> <y> <z> <strength> [gust] [turbulence]   (or: physics wind breeze|gale|left|right|back|off)");
+                    string arg = w[2].ToLowerInvariant();
+                    if (arg is "off" or "clear" or "none")
+                    {
+                        Remember();
+                        Scene.Wind = null;
+                        Say("Cleared scene wind.");
+                        handled = true;
+                        return;
+                    }
+                    WindField wind;
+                    if (w.Length == 3 && arg is "breeze" or "gale" or "left" or "right" or "back")
+                    {
+                        wind = arg switch
+                        {
+                            "breeze" => new WindField { Direction = new(1f, 0.05f, -0.2f), Strength = 1.4f, Gust = 0.35f, Turbulence = 0.25f },
+                            "gale" => new WindField { Direction = new(1f, 0.08f, -0.25f), Strength = 3.8f, Gust = 0.55f, Turbulence = 0.45f },
+                            "left" => new WindField { Direction = new(-1f, 0f, 0f), Strength = 2.0f, Gust = 0.30f, Turbulence = 0.20f },
+                            "right" => new WindField { Direction = new(1f, 0f, 0f), Strength = 2.0f, Gust = 0.30f, Turbulence = 0.20f },
+                            _ => new WindField { Direction = new(0f, 0.05f, -1f), Strength = 2.2f, Gust = 0.35f, Turbulence = 0.25f }
+                        };
+                    }
+                    else if (w.Length is >= 6 and <= 8)
+                    {
+                        V dir = new(Number(w[2]), Number(w[3]), Number(w[4]));
+                        if (dir.LengthSquared() < 1e-8f) throw Problem("Wind direction cannot be (0, 0, 0).");
+                        float strength = Within("Strength", w[5], 0f, 12f);
+                        float gust = w.Length >= 7 ? Within("Gust", w[6], 0f, 1f) : 0.25f;
+                        float turb = w.Length >= 8 ? Within("Turbulence", w[7], 0f, 1f) : 0.20f;
+                        wind = new WindField { Direction = V.Normalize(dir), Strength = strength, Gust = gust, Turbulence = turb };
+                    }
+                    else
+                    {
+                        throw Problem("Use: physics wind <x> <y> <z> <strength> [gust] [turbulence]   (or: physics wind breeze|gale|left|right|back|off)");
+                    }
+                    Remember();
+                    Scene.Wind = wind.Strength <= 1e-5f ? null : wind;
+                    Say(Scene.Wind == null
+                        ? "Cleared scene wind."
+                        : $"Set wind dir=({wind.Direction.X:0.##},{wind.Direction.Y:0.##},{wind.Direction.Z:0.##}) strength={wind.Strength:0.##} gust={wind.Gust:0.##} turb={wind.Turbulence:0.##}.");
+                    handled = true;
+                    return;
+                }
                 case "cape":
                     if (w.Length != 2) throw Problem("Use physics cape with no extra arguments.");
                     CapeMotion.Add(Scene, Rig, Remember);
@@ -185,7 +376,7 @@ public sealed partial class Session
                     return;
                 }
                 default:
-                    throw Problem($"Unknown physics action \"{w[1]}\". Try physics settle [steps], physics hair [soft|flow], physics skirt, physics bake [warmup] or physics clear.");
+                    throw Problem($"Unknown physics action \"{w[1]}\". Try physics settle [steps], physics wind <...>, physics hair [soft|flow], physics skirt, physics bake [warmup] or physics clear.");
             }
         }
 

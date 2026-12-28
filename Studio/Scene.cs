@@ -80,6 +80,8 @@ public sealed partial class Scene
     // Preserve simulated rotations through save and undo without adding data to neutral scenes.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HashSet<string>? PhysicsOwned { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WindField? Wind { get; set; }
     public const int Fps = 24;
     // The built-in characters, in the order the editor lists them. A project stores one of these
     // names (or "Empty"), so only ever add to this list: removing or renaming a name stops old

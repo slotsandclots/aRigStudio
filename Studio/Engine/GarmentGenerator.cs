@@ -64,6 +64,7 @@ public static class GarmentGenerator
             BuildShoes(rig, skinBody, weldedNormals, culledTris, shoes, m, sets, fitted);
 
         // 9) Apply geometric under-skin culling to skin_body (opaque garments only)
+        GarmentClearance.Resolve(rig);
         ApplyUnderSkinCulling(skinBody, culledTris);
     }
 
