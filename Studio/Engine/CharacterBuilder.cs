@@ -210,7 +210,7 @@ public sealed class BodyMetrics
     public float Height;
     public float NeckY, NeckRadius;
     public float ShoulderX, UpperChestY, ChestY, WaistY, HipsY, CrotchY;
-    public float BustFrontZ, BackSpineZ;
+    public float BustFrontZ, BackSpineZ, GluteRearZ;
     public float BustPeakX, BustPeakY, BustPeakZ, SternumZ;
     public float ChestRadiusX, WaistRadiusX, HipRadiusX;
     public float ThighLength, ThighRadius, KneeY, AnkleY;
@@ -285,21 +285,31 @@ public sealed class BodyMetrics
         m.WaistRadiusX = 0.088f;
         m.HipRadiusX = 0.135f;
         m.BustFrontZ = 0.10f;
+        m.GluteRearZ = m.BackSpineZ - 0.11f;
         m.ThighRadius = 0.065f;
         m.ArmRadius = 0.036f;
         m.CrotchY = m.Bone("leftUpperLeg").Y - 0.06f;
 
         if (bodySkin != null && bodySkin.Vertices.Length > 0)
         {
-            float MaxXBand(float y, float halfH, float maxAbsX = 0.25f)
+            var suitFallback = rig.Parts.Find(p => p.Name == "outfit_bodysuit");
+            float MaxXBandOn(Surface? surf, float y, float halfH, float maxAbsX)
             {
+                if (surf == null) return 0;
                 float best = 0;
-                foreach (var v in bodySkin.Vertices)
+                foreach (var v in surf.Vertices)
                     if (MathF.Abs(v.Y - y) < halfH && MathF.Abs(v.X) < maxAbsX)
                         best = MathF.Max(best, MathF.Abs(v.X));
                 return best;
             }
-            float MaxZBand(float y, float halfH, float maxAbsX = 0.16f)
+            float MaxXBand(float y, float halfH, float maxAbsX = 0.30f)
+            {
+                float best = MaxXBandOn(bodySkin, y, halfH, maxAbsX);
+                if (best <= 0.02f && suitFallback != null)
+                    best = MathF.Max(0f, MaxXBandOn(suitFallback, y, halfH, maxAbsX) - 0.0036f);
+                return best;
+            }
+            float MaxZBand(float y, float halfH, float maxAbsX = 0.20f)
             {
                 float best = -1f;
                 foreach (var v in bodySkin.Vertices)
@@ -312,14 +322,23 @@ public sealed class BodyMetrics
             float neckMidY = float.Lerp(m.NeckY, headP.Y, 0.55f);
             float nr = MaxXBand(neckMidY, 0.012f, 0.065f);
             if (nr > 0.02f) m.NeckRadius = nr;
-            float cr = MaxXBand(m.UpperChestY, 0.025f, 0.18f);
+            float cr = MaxXBand(m.UpperChestY, 0.025f, 0.24f);
             if (cr > 0.06f) m.ChestRadiusX = cr;
-            float wr = MaxXBand(m.WaistY, 0.025f, 0.18f);
+            float wr = MaxXBand(m.WaistY, 0.025f, 0.22f);
             if (wr > 0.05f) m.WaistRadiusX = wr;
-            float hr = MaxXBand(m.HipsY - 0.04f, 0.035f, 0.22f);
+            float hr = MaxXBand(m.HipsY - 0.05f, 0.045f, 0.30f);
             if (hr > 0.08f) m.HipRadiusX = hr;
-            float bz = MaxZBand(m.UpperChestY + 0.01f, 0.065f, 0.16f);
+            float bz = MaxZBand(m.UpperChestY + 0.01f, 0.065f, 0.20f);
             if (bz > 0.02f) m.BustFrontZ = bz;
+
+            // Measure actual furthest rear glute depth so skirts, hair, and tails clear curvy glutes
+            float minGluteZ = 10f;
+            foreach (var v in bodySkin.Vertices)
+            {
+                if (v.Y >= m.HipsY - 0.13f && v.Y <= m.HipsY + 0.03f && MathF.Abs(v.X) <= m.HipRadiusX + 0.02f && v.Z < minGluteZ)
+                    minGluteZ = v.Z;
+            }
+            if (minGluteZ < 5f) m.GluteRearZ = minGluteZ;
 
             // Measure sculpted dual-lobe bust peak & sternum valley directly from shaped skin_body
             m.BustPeakX = 0.060f;
@@ -329,7 +348,7 @@ public sealed class BodyMetrics
             float bestBustZ = -10f;
             foreach (var v in bodySkin.Vertices)
             {
-                if (v.Y >= m.ChestY - 0.02f && v.Y <= m.NeckY - 0.02f && v.X >= 0.025f && v.X <= 0.145f && v.Z > bestBustZ)
+                if (v.Y >= m.ChestY - 0.02f && v.Y <= m.NeckY - 0.02f && v.X >= 0.025f && v.X <= 0.175f && v.Z > bestBustZ)
                 {
                     bestBustZ = v.Z;
                     m.BustPeakX = v.X;
@@ -345,13 +364,13 @@ public sealed class BodyMetrics
             }
             if (bestSternumZ > -5f) m.SternumZ = bestSternumZ;
 
-            // Measure thigh radius around mid-left thigh (strictly within 15cm of leg centerline!)
+            // Measure thigh radius around mid-left thigh
             V lHip = m.Bone("leftUpperLeg"), lKnee = m.Bone("leftLowerLeg");
             float midThighY = (lHip.Y + lKnee.Y) * 0.52f;
             float midThighX = (lHip.X + lKnee.X) * 0.52f;
             float maxTr = 0;
             foreach (var v in bodySkin.Vertices)
-                if (v.X > 0.005f && MathF.Abs(v.X - midThighX) < 0.15f && MathF.Abs(v.Y - midThighY) < 0.025f)
+                if (v.X > 0.005f && MathF.Abs(v.X - midThighX) < 0.22f && MathF.Abs(v.Y - midThighY) < 0.025f)
                     maxTr = MathF.Max(maxTr, MathF.Sqrt((v.X - midThighX) * (v.X - midThighX) + (v.Z - lHip.Z) * (v.Z - lHip.Z)));
             if (maxTr > 0.03f) m.ThighRadius = maxTr;
 
