@@ -105,7 +105,7 @@ static class BodyFinish
                 float b = float.Lerp(back[r], back[r + 1], f), a = float.Lerp(front[r], front[r + 1], f), nb = float.Lerp(calmBack[r], calmBack[r + 1], f), na = float.Lerp(calmFront[r], calmFront[r + 1], f);
                 float share = Math.Clamp((p.Z - b) / MathF.Max(.01f, a - b), 0, 1);
                 // The kneecap stands a little proud, with a shallow dip above and below it.
-                float down = (knee.Y - p.Y) / shin, cap = .013f * Bell((down + .01f) / .060f) - .009f * Bell((down - .125f) / .055f) - .007f * Bell((down + .15f) / .06f);
+                float down = (knee.Y - p.Y) / shin, cap = .009f * Bell((down + .01f) / .085f) - .005f * Bell((down - .17f) / .10f) - .004f * Bell((down + .18f) / .09f) + .010f * Bell((down - .45f) / .22f);
                 float middle = Bell((p.X - knee.X) / (.095f * shin));
                 skin.Vertices[i] = p with { Z = p.Z + ends * (float.Lerp(nb - b, na - a, share) + cap * shin * middle * Smooth(.45f, .95f, share)) };
             }
@@ -124,12 +124,16 @@ static class BodyFinish
             float At(V p) => V.Dot(p - top, along) / length;
             V Axis(float t) => top + along * (t * length);
             bool Mine(int i) => arm[i] > .5f && skin.Vertices[i].X * top.X > 0;
-            for (int i = 0; i < skin.Vertices.Length; i++)
+            // Measured along the edges and not only at their ends, so the outline has no steps in it.
+            for (int q = 0; q < skin.Indices.Length; q += 3) for (int e = 0; e < 3; e++)
             {
-                if (!Mine(i)) continue;
-                float t = At(skin.Vertices[i]); int k = (int)MathF.Round(t * (bins - 1)); if (k < 0 || k >= bins) continue;
-                V d = skin.Vertices[i] - Axis(t);
-                for (int n = Math.Max(0, k - 1); n <= Math.Min(bins - 1, k + 1); n++) { low[n] = V.Min(low[n], d); high[n] = V.Max(high[n], d); }
+                int i = skin.Indices[q + e], j = skin.Indices[q + (e + 1) % 3]; if (!Mine(i) || !Mine(j)) continue;
+                float ti = At(skin.Vertices[i]) * (bins - 1), tj = At(skin.Vertices[j]) * (bins - 1); V di = skin.Vertices[i] - Axis(ti / (bins - 1)), dj = skin.Vertices[j] - Axis(tj / (bins - 1));
+                if (ti > tj) (ti, tj, di, dj) = (tj, ti, dj, di);
+                for (int k = Math.Max(0, (int)MathF.Ceiling(ti)); k < bins && k <= tj; k++)
+                {
+                    V d = V.Lerp(di, dj, tj - ti < 1e-6f ? 0 : (k - ti) / (tj - ti)); low[k] = V.Min(low[k], d); high[k] = V.Max(high[k], d);
+                }
             }
             V[] Calm(V[] a) => Enumerable.Range(0, bins).Select(k =>
             {
