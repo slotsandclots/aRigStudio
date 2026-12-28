@@ -446,10 +446,7 @@ public sealed class Painter
                         V na = smoothNorms?[ia] ?? faceNorm;
                         V nb = smoothNorms?[ib] ?? faceNorm;
                         V nc = smoothNorms?[ic] ?? faceNorm;
-                        var mat = hair ? propMat : (paint != null && paint == portrait ? new AnimeShader.PreparedMaterial(new MaterialStyle
-                        {
-                            Roughness = 0.72f, Specular = 0.05f, Rim = 0.28f, Sss = 0.55f, ShadowTint = 0xdfa6a8, ShadowShift = 0.08f
-                        }, "skin_face") : propMat);
+                        var mat = hair ? propMat : (paint != null && paint == portrait ? new AnimeShader.PreparedMaterial(AnimeShader.PortraitSkin, "skin_face") : propMat);
                         TriangleStyled(fb,
                             verts[ia], verts[ib], verts[ic],
                             camPos[ia], camPos[ib], camPos[ic],

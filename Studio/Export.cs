@@ -449,7 +449,7 @@ public static partial class Export
         // 3. Serialize custom Props.
         var bound = new HashSet<string>();
         var (clips, frames) = PrepareAnimation(s);
-        var shapes = AppendProps(s, g, nodes, materials, meshes, accessors, ids, bound, bufDel, PortraitTexture, AddNode);
+        var shapes = AppendProps(s, g, nodes, materials, meshes, accessors, ids, bound, bufDel, PortraitTexture, AddNode, avatar);
 
         // 4. Pose + 24 fps animations.
         var origins = rig.Base.Concat(s.Joints).ToDictionary(x => x.Name, x => x.Offset);
@@ -1691,7 +1691,8 @@ public static partial class Export
         HashSet<string> bound,
         BufferDelegate buf,
         Func<Surface, int> portraitTexture,
-        Action<string, string, string> addNode)
+        Action<string, string, string> addNode,
+        AvatarPaint? avatar = null)
     {
         var exportedMorphs = new List<Moving>();
         // Append only to the export copy, after the objects that parent unskinned hair.
@@ -1863,8 +1864,9 @@ public static partial class Export
             if (map != null)
             {
                 primitive["attributes"]!["TEXCOORD_0"] = buf.Vec2(uv!.ToArray(), "VEC2", 5126, 34962, null, null);
-                material["pbrMetallicRoughness"]!["baseColorTexture"] = J(new { index = portraitTexture(map) });
+                if (avatar == null) material["pbrMetallicRoughness"]!["baseColorTexture"] = J(new { index = portraitTexture(map) });
             }
+            if (avatar != null) PaintPropForAvatar(material, p, Convert.ToInt32(color, 16), map, hair: hairMap != null, portrait: portraitMap != null, avatar, portraitTexture);
             materials.Add(material);
             nodes[ids[p.Id]]!["mesh"] = meshes.Count;
             var meshObj = J(new { name = p.Name, primitives = new[] { primitive } });

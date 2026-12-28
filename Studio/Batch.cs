@@ -511,16 +511,18 @@ public sealed partial class Session
                 break;
             case "export":
                 Count(1, 99, "export my-character.glb   (or: export my-character.glb for unreal)");
-                if (Path.GetExtension(w[1]).Equals(".vrm", StringComparison.OrdinalIgnoreCase) || rest.Contains(".vrm by ", StringComparison.OrdinalIgnoreCase) || rest.EndsWith(".vrm", StringComparison.OrdinalIgnoreCase))
+                // "1.0" right after the file name asks for the newer kind of avatar file, and
+                // everything after "by" is the author written inside it.
+                var written = System.Text.RegularExpressions.Regex.Match(rest, @"^(.*?\.vrm)(\s+1\.0)?(\s+by\s+(.+))?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (written.Success || Path.GetExtension(w[1]).Equals(".vrm", StringComparison.OrdinalIgnoreCase) && !rest.Contains(".glb", StringComparison.OrdinalIgnoreCase))
                 {
-                    // Everything after "by" is the author written inside the avatar file.
-                    int by = rest.IndexOf(".vrm by ", StringComparison.OrdinalIgnoreCase);
-                    string avatar = by < 0 ? rest : rest[..(by + 4)];
-                    if (!avatar.EndsWith(".vrm", StringComparison.OrdinalIgnoreCase)) throw Problem("Write it like this: export my-character.vrm   (or: export my-character.vrm by Studio Name)");
+                    if (!written.Success) throw Problem("Write it like this: export my-character.vrm   (or: export my-character.vrm by Studio Name, or: export my-character.vrm 1.0 by Studio Name)");
+                    string avatar = written.Groups[1].Value, author = written.Groups[4].Success ? written.Groups[4].Value.Trim() : "aRigStudio";
+                    bool newer = written.Groups[2].Success;
                     Directory.CreateDirectory(Path.GetDirectoryName(PathOf(avatar))!);
-                    Scene.Write(PathOf(avatar), Export.Vrm(Scene, Rig, new VrmInfo(Path.GetFileNameWithoutExtension(avatar), by < 0 ? "aRigStudio" : rest[(by + 8)..].Trim())));
+                    Scene.Write(PathOf(avatar), Export.Vrm(Scene, Rig, new VrmInfo(Path.GetFileNameWithoutExtension(avatar), author), newer ? VrmVersion.New : VrmVersion.Old));
                     Rig.Update(Scene);
-                    Say("Exported " + avatar + " as an avatar for VTuber programs");
+                    Say("Exported " + avatar + " as an avatar for VTuber programs" + (newer ? " (VRM 1.0)" : ""));
                     break;
                 }
                 // "for unreal" or "for unity" at the end picks that engine's bone names and merged materials.
