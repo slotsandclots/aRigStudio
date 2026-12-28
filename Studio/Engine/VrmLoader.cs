@@ -262,7 +262,7 @@ public static class VrmLoader
         float skinSss = Math.Clamp(body.Sss, 0f, 1f);
         int skinSssRgb = RecipeColor.Parse(body.SssColor, 0xE86C58);
         float skinRough = Math.Clamp(body.SkinRoughness, 0.15f, 0.95f);
-        float skinSpec = Math.Clamp(body.SkinSpecular, 0f, 1.2f);
+        float skinSpec = Math.Clamp(body.SkinSpecular, 0f, 1.2f), skinGlow = .2f * Math.Clamp(body.SkinGlow, 0f, 1f);
         float skinCoat = Math.Clamp(body.SkinClearcoat, 0f, 0.8f);
         var eyeRgb = RecipeColor.Parse(face.Eyes.Color, 0x3AA0C8);
         var browRgb = RecipeColor.Parse(face.BrowColor, 0x4A3C54);
@@ -327,7 +327,7 @@ public static class VrmLoader
                     {
                         var mean = refSkinMean ?? SampleAverageSkin(tex.pixels, tex.w, tex.h);
                         refSkinMean ??= mean;
-                        CleanBodySkinTexture(tex.pixels, mean, targetSkinRgb, MaleBody.Wanted(body));
+                        CleanBodySkinTexture(tex.pixels, mean, targetSkinRgb, MaleBody.Wanted(body) || body.SkinGlow > 0);
                         bodySurf.Pixels = tex.pixels;
                         bodySurf.W = tex.w;
                         bodySurf.H = tex.h;
@@ -335,7 +335,7 @@ public static class VrmLoader
                     bodySurf.Style = new MaterialStyle
                     {
                         Roughness = skinRough,
-                        Specular = skinSpec,
+                        Specular = skinSpec, Emissive = skinGlow,
                         Clearcoat = skinCoat,
                         ClearcoatRoughness = 0.22f,
                         Rim = skinSpec > 0.30f ? 0.48f : 0.30f,
@@ -432,6 +432,7 @@ public static class VrmLoader
                     }
 
                     surf.Style = FaceStyleFor(shortName, skinShadowRgb, rimRgb, face.OverHairAlpha, skinSss, skinSssRgb, skinRough, skinSpec, skinCoat);
+                    if (shortName == "face_skin") surf.Style.Emissive = skinGlow;
                     rig.Parts.Add(surf);
                 }
             }

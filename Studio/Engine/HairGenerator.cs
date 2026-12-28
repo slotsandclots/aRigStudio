@@ -2,8 +2,8 @@ namespace Studio;
 
 public static class HairGenerator
 {
-    readonly record struct ChainInfo(string Name, float Azimuth, int[] BoneIndices, V[] BonePositions, float RootY, float TipY);
-    readonly record struct Skin4(int B0, float W0, int B1, float W1, int B2, float W2, int B3, float W3);
+    internal readonly record struct ChainInfo(string Name, float Azimuth, int[] BoneIndices, V[] BonePositions, float RootY, float TipY);
+    internal readonly record struct Skin4(int B0, float W0, int B1, float W1, int B2, float W2, int B3, float W3);
 
     public static void Generate(Rig rig, CharacterRecipe recipe, BodyMetrics m)
     {
@@ -457,7 +457,7 @@ public static class HairGenerator
         return new ChainInfo(name, side * azimuth, ids, at, root.Y, tip.Y);
     }
 
-    static List<ChainInfo> BuildPonytailChains(Rig rig, HairSpec spec, BodyMetrics m)
+    internal static List<ChainInfo> BuildPonytailChains(Rig rig, HairSpec spec, BodyMetrics m)
     {
         // 6x4 high cascading ponytail bone chains erupting from high back crown down past mid-thigh
         int segCount = Math.Clamp(spec.Springs.Segments, 3, 5);
@@ -515,6 +515,52 @@ public static class HairGenerator
         return chains;
     }
 
+    internal static void TwintailTies(Rig rig, HairSpec spec, BodyMetrics m)
+    {
+        V sc = m.SkullCenter;
+        int headBone = m.BoneIdx("head");
+        // Sculpted crimson-and-white ruffled scrunchies at both high crown twin-tail ties!
+        var scrunRedMb = new MeshBuilder();
+        var scrunWhiteMb = new MeshBuilder();
+        int redRgb = RecipeColor.Parse(spec.TieColor, 0xB81D32);
+        int whiteRgb = RecipeColor.Parse(spec.TieAccentColor, 0xF5F6FA);
+
+        for (int side = 1; side >= -1; side -= 2)
+        {
+            V tiePos = new(side * (m.SkullRx + 0.022f), m.CrownY - 0.022f, sc.Z - 0.018f);
+            V tieDir = V.Normalize(new V(side * 0.85f, 0.52f, -0.10f));
+            V tieUp = V.Normalize(V.Cross(V.UnitZ, tieDir));
+            V tieFwd = V.Normalize(V.Cross(tieDir, tieUp));
+
+            scrunRedMb.AddTorus(tiePos, tieUp, tieFwd, 0.032f, 0.013f, 24, 10, headBone);
+            if (spec.RuffledTie)
+            {
+                AddRuffledRing(scrunWhiteMb, tiePos + tieDir * 0.012f, tieDir, tieUp, tieFwd, 0.034f, 0.020f, 14, headBone);
+                AddRuffledRing(scrunWhiteMb, tiePos - tieDir * 0.008f, tieDir, tieUp, tieFwd, 0.030f, 0.015f, 14, headBone);
+            }
+            else // A plain tie: two smooth cords either side of the band.
+                foreach (float along in new[] { 0.013f, -0.013f })
+                    scrunWhiteMb.AddTorus(tiePos + tieDir * along, tieUp, tieFwd, 0.036f, 0.0045f, 28, 8, headBone);
+        }
+
+        var redStyle = new MaterialStyle { Roughness = 0.42f, Specular = 0.35f, Sheen = 0.60f, SheenColor = 0xFF889A, Rim = 0.45f, ShadowTint = RecipeColor.Scale(redRgb, 0.50f) };
+        var whiteStyle = new MaterialStyle { Roughness = 0.55f, Specular = 0.18f, Sheen = 0.62f, SheenColor = 0xFFFFFF, Rim = 0.40f, ShadowTint = 0xB8C0D0 };
+        rig.Parts.Add(scrunRedMb.ToSurface("acc_twintail_scrunchie_red", "Accessories", redRgb, redStyle, recomputeNormals: true));
+        rig.Parts.Add(scrunWhiteMb.ToSurface("acc_twintail_scrunchie_lace", "Accessories", whiteRgb, whiteStyle, twoSided: true, recomputeNormals: true));
+    }
+
+    internal static void PonytailTie(Rig rig, HairSpec spec, BodyMetrics m)
+    {
+        V tiePos = new(0f, m.CrownY - 0.016f, m.SkullCenter.Z - m.SkullRz * 0.78f - 0.015f);
+        var tieMb = new MeshBuilder();
+        int tieRgb = RecipeColor.Parse(spec.TieColor ?? spec.Band, 0x262234);
+        V tieAxisX = V.UnitX;
+        V tieAxisY = V.Normalize(new V(0f, 0.78f, 0.62f));
+        tieMb.AddTorus(tiePos + new V(0f, 0.002f, -0.010f), tieAxisX, tieAxisY, 0.029f, 0.0085f, 22, 8, m.BoneIdx("head"));
+        var tieStyle = new MaterialStyle { Roughness = 0.42f, Specular = 0.40f, Sheen = 0.50f, SheenColor = 0xD8C4F0, Rim = 0.42f };
+        rig.Parts.Add(tieMb.ToSurface("acc_ponytail_tie", "Accessories", tieRgb, tieStyle));
+    }
+
     static void GeneratePonytail(Rig rig, MeshBuilder mainMb, HairSpec spec, BodyMetrics m, int headBone, List<ChainInfo> chains, Random rng)
     {
         var bk = spec.Back;
@@ -527,13 +573,7 @@ public static class HairGenerator
 
         // Sculpted high hair-gather wrap bun & hair tie band at crown ponytail root
         mainMb.AddSphere(tiePos + new V(0f, 0.006f, -0.012f), 0.032f, 0.028f, 0.030f, 8, 12, headBone, new Vector2(0.5f, 0.08f));
-        var tieMb = new MeshBuilder();
-        int tieRgb = RecipeColor.Parse(spec.TieColor ?? spec.Band, 0x262234);
-        V tieAxisX = V.UnitX;
-        V tieAxisY = V.Normalize(new V(0f, 0.78f, 0.62f));
-        tieMb.AddTorus(tiePos + new V(0f, 0.002f, -0.010f), tieAxisX, tieAxisY, 0.029f, 0.0085f, 22, 8, headBone);
-        var tieStyle = new MaterialStyle { Roughness = 0.42f, Specular = 0.40f, Sheen = 0.50f, SheenColor = 0xD8C4F0, Rim = 0.42f };
-        rig.Parts.Add(tieMb.ToSurface("acc_ponytail_tie", "Accessories", tieRgb, tieStyle));
+        PonytailTie(rig, spec, m);
 
         // Pulled-back crown strands smoothly sweeping from temples & nape into the high ponytail tie!
         for (int k = 0; k < 8; k++)
@@ -627,7 +667,7 @@ public static class HairGenerator
         }
     }
 
-    static List<ChainInfo> BuildTwintailChains(Rig rig, HairSpec spec, BodyMetrics m)
+    internal static List<ChainInfo> BuildTwintailChains(Rig rig, HairSpec spec, BodyMetrics m)
     {
         // 2 x (3 x 4) voluminous arched sweeping twin-tail bone chains: twintail_l_0..2 & twintail_r_0..2
         int segCount = Math.Clamp(spec.Springs.Segments, 3, 5);
@@ -701,11 +741,7 @@ public static class HairGenerator
         float baseT = Math.Clamp(bk.Thick, 0.015f, 0.026f);
         V sc = m.SkullCenter;
 
-        // Sculpted crimson-and-white ruffled scrunchies at both high crown twin-tail ties!
-        var scrunRedMb = new MeshBuilder();
-        var scrunWhiteMb = new MeshBuilder();
-        int redRgb = RecipeColor.Parse(spec.TieColor, 0xB81D32);
-        int whiteRgb = RecipeColor.Parse(spec.TieAccentColor, 0xF5F6FA);
+        TwintailTies(rig, spec, m);
 
         for (int side = 1; side >= -1; side -= 2)
         {
@@ -714,15 +750,6 @@ public static class HairGenerator
             V tieUp = V.Normalize(V.Cross(V.UnitZ, tieDir));
             V tieFwd = V.Normalize(V.Cross(tieDir, tieUp));
 
-            scrunRedMb.AddTorus(tiePos, tieUp, tieFwd, 0.032f, 0.013f, 24, 10, headBone);
-            if (spec.RuffledTie)
-            {
-                AddRuffledRing(scrunWhiteMb, tiePos + tieDir * 0.012f, tieDir, tieUp, tieFwd, 0.034f, 0.020f, 14, headBone);
-                AddRuffledRing(scrunWhiteMb, tiePos - tieDir * 0.008f, tieDir, tieUp, tieFwd, 0.030f, 0.015f, 14, headBone);
-            }
-            else // A plain tie: two smooth cords either side of the band.
-                foreach (float along in new[] { 0.013f, -0.013f })
-                    scrunWhiteMb.AddTorus(tiePos + tieDir * along, tieUp, tieFwd, 0.036f, 0.0045f, 28, 8, headBone);
 
             mainMb.AddSphere(tiePos + tieDir * 0.022f, 0.034f, 0.034f, 0.034f, 8, 10, headBone, new Vector2(0.5f, 0.05f));
 
@@ -787,10 +814,6 @@ public static class HairGenerator
             }
         }
 
-        var redStyle = new MaterialStyle { Roughness = 0.42f, Specular = 0.35f, Sheen = 0.60f, SheenColor = 0xFF889A, Rim = 0.45f, ShadowTint = RecipeColor.Scale(redRgb, 0.50f) };
-        var whiteStyle = new MaterialStyle { Roughness = 0.55f, Specular = 0.18f, Sheen = 0.62f, SheenColor = 0xFFFFFF, Rim = 0.40f, ShadowTint = 0xB8C0D0 };
-        rig.Parts.Add(scrunRedMb.ToSurface("acc_twintail_scrunchie_red", "Accessories", redRgb, redStyle, recomputeNormals: true));
-        rig.Parts.Add(scrunWhiteMb.ToSurface("acc_twintail_scrunchie_lace", "Accessories", whiteRgb, whiteStyle, twoSided: true, recomputeNormals: true));
     }
 
     static void AddRuffledRing(MeshBuilder mb, V center, V axisDir, V axisU, V axisV, float innerR, float frillW, int ruffles, int bone)
@@ -1099,7 +1122,7 @@ public static class HairGenerator
     }
 
     // Blend the four strongest influences from the head and the spring chain.
-    static Skin4 SmoothSkinToChain(int headBone, ChainInfo chain, float vf)
+    internal static Skin4 SmoothSkinToChain(int headBone, ChainInfo chain, float vf)
     {
         if (vf <= 0.24f) return new Skin4(headBone, 1f, 0, 0, 0, 0, 0, 0);
         int segs = chain.BoneIndices.Length;

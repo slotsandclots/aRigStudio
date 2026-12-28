@@ -1224,6 +1224,7 @@ public static class AccessoryGenerator
         {
             Roughness = Math.Clamp(recipe.Body?.SkinRoughness ?? 0.30f, 0.14f, 0.90f),
             Specular = Math.Clamp(recipe.Body?.SkinSpecular ?? 0.65f, 0f, 1.2f),
+            Emissive = .2f * Math.Clamp(recipe.Body?.SkinGlow ?? 0f, 0f, 1f),
             Clearcoat = Math.Clamp(recipe.Body?.SkinClearcoat ?? 0.28f, 0f, 0.8f),
             ClearcoatRoughness = 0.24f,
             Sss = sss,

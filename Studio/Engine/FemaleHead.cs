@@ -45,29 +45,34 @@ static class FemaleHead
     static readonly (float, float)[] NoseWidth = [(40, 6f), (46, 6.2f), (51, 5.6f), (60, 5.4f), (72, 6f), (90, 8f)];
 
     /// <summary>Everything below works in millimetres from the chin; Unit is one of them on this head.</summary>
-    sealed class Form(float middle, float chin, float unit, float seam)
+    sealed class Form(float middle, float chin, float unit, float seam, FaceDesign look)
     {
+        // The tables above, bent to this face.
+        readonly (float, float)[] outline = Outline.Select(r => (r.Item1, r.Item2 * (1 + .42f * look.Chin * Smooth(18, 3, r.Item1) + .17f * look.Jaw * Bell((r.Item1 - 25) / 18) + .07f * look.Cheeks * Bell((r.Item1 - 58) / 20)))).ToArray();
+        readonly (float, float)[] front = Front.Select(r => (r.Item1, r.Item2 + 3.4f * look.ChinDepth * Bell((r.Item1 - 8) / 10))).ToArray();
+        readonly (float, float)[] nose = NoseHeight.Select(r => (r.Item1 + (r.Item1 is > 46 and < 57 ? 1.8f * look.NoseTurn : 0),
+            r.Item2 * (1 + .28f * look.Nose) + (r.Item1 is > 55 and < 82 ? -1.1f * look.NoseTurn * Bell((r.Item1 - 66) / 9) : 0))).ToArray();
         public V In(V p) => new((p.X - middle) / unit, (p.Y - chin) / unit, p.Z / unit);
         public V Out(V p) => new(p.X * unit + middle, p.Y * unit + chin, p.Z * unit);
 
         float Relief(float x, float y, float amount)
         {
             float a = MathF.Abs(x), d = 0;
-            if (y is > 40 and < 90) { float s = Along(NoseWidth, y); d += Along(NoseHeight, y) * Bell(a / s); }
+            if (y is > 40 and < 90) { float s = Along(NoseWidth, y); d += Along(nose, y) * Bell(a / s); }
             float lips = y - seam;
-            d += Bell(a / 9.5f) * (2.5f * Bell((lips - 3.0f) / 2.6f) + 2.2f * Bell((lips + 3.2f) / 2.5f) - 1.0f * Bell(lips / 1.5f));
+            d += (1 + .45f * look.Lips) * Bell(a / 9.5f) * (2.5f * Bell((lips - 3.0f) / 2.6f) + 2.2f * Bell((lips + 3.2f) / 2.5f) - 1.0f * Bell(lips / 1.5f));
             d -= .9f * Bell(a / 10f) * Bell((lips + 8.5f) / 3f);
             // The sockets sit a little back, beside the bridge.
             d -= 2.2f * Bell((a - 21) / 12f) * Bell((y - 84) / 12f);
             // The cheeks are fullest under the eyes.
-            d += 2.6f * Bell((a - 39) / 15f) * Bell((y - 56) / 13f) - .9f * Bell((a - 34) / 10f) * Bell((y - 33) / 9f);
+            d += (2.6f + 1.4f * look.Cheeks) * Bell((a - 39) / 15f) * Bell((y - 56) / 13f) - .9f * Bell((a - 34) / 10f) * Bell((y - 33) / 9f);
             return d * amount;
         }
 
         /// <summary>Below 0 inside the face, above 0 outside.</summary>
         public float At(V p, float relief)
         {
-            float a = MathF.Abs(p.X), w = Along(Outline, p.Y), f = Along(Front, p.Y);
+            float a = MathF.Abs(p.X), w = Along(outline, p.Y), f = Along(front, p.Y);
             float z = p.Z - (p.Z > 0 ? Relief(p.X, p.Y, relief) * Smooth(15, 45, p.Z) : 0), deep = z > 0 ? f : 95;
             float n = float.Lerp(2.15f, 2.4f, Smooth(8, 45, p.Y));
             float slice = (MathF.Pow(MathF.Pow(a / w, n) + MathF.Pow(MathF.Abs(z) / deep, n), 1 / n) - 1) * MathF.Min(w, deep);
@@ -124,7 +129,9 @@ static class FemaleHead
         if (seam.Length < 6) throw new InvalidDataException("The new face does not fit this base: its mouth could not be found.");
         float middle = (rig.Rest["leftEye"].X + rig.Rest["rightEye"].X) / 2, chin = used.Min(i => skin.Vertices[i].Y);
         float unit = (rig.Rest["leftEye"].Y - chin) / 85.4f;
-        var form = new Form(middle, chin, unit, seam.Average(p => p.Y - chin) / unit);
+        var look = face.Design ?? new FaceDesign();
+        var form = new Form(middle, chin, unit, seam.Average(p => p.Y - chin) / unit, look);
+        float clean = Math.Clamp(look.CleanShade, 0, 1);
         V[] lips = seam.Select(form.In).ToArray();
         V[] rim = white.Indices.Select(i => white.Vertices[i]).Where(points.Contains).Distinct().Select(form.In).ToArray();
         var left = new Eye(rim.Where(p => p.X > 0)); var right = new Eye(rim.Where(p => p.X < 0).Select(p => p with { X = -p.X }));
@@ -238,6 +245,12 @@ static class FemaleHead
                 V now = p + by; float mine = Smooth(2, 18, edge.Length == 0 ? 99 : edge.Min(q => V.Distance(p, q))) * Smooth(-4, 16, p.Z) * Smooth(150, 124, p.Y);
                 // Small relief is drawn, not shaded: it would break the one clean shadow edge an anime face has.
                 V plain = form.Facing(now, .12f, 5);
+                if (clean > 0)
+                {
+                    // Turned towards the front, the light sweeps over the face as one shape. The underside of the jaw keeps its own shade.
+                    float k = clean * Smooth(-.93f, -.60f, plain.Y) * Smooth(-10, 30, p.Z);
+                    plain = V.Normalize(new V(plain.X * (1 - .30f * k), plain.Y * (1 - .55f * k) + .10f * k, plain.Z + .42f * k));
+                }
                 part.Normals[i] = V.Normalize(V.Lerp(part.Normals[i], plain, mine));
             }
         }
@@ -545,6 +558,9 @@ static class FemaleHead
     static void Draw(Rig rig, BodySpec body, FaceSpec face, Form form, HashSet<int> ears)
     {
         Surface Part(string name) => rig.Parts.Find(p => p.Name == name)!;
+        var look = face.Design ?? new FaceDesign();
+        float blush = Math.Clamp(look.Blush, 0, 2), tint = Math.Clamp(look.LipTint, 0, 1), fold = Math.Clamp(look.Crease, 0, 2), lidTint = Math.Clamp(look.EyeShadow, 0, 1);
+        int lipColor = RecipeColor.Parse(look.LipColor, 0xE8707A), lidColor = RecipeColor.Parse(look.EyeShadowColor, 0xD98C88);
         var skin = Part("face_skin"); var mouth = Part("face_mouth"); var white = Part("face_eye_white");
         var points = skin.Indices.Select(i => skin.Vertices[i]).ToHashSet();
         V[] rim = white.Indices.Select(i => white.Vertices[i]).Where(points.Contains).Distinct().Select(form.In).ToArray();
@@ -556,7 +572,7 @@ static class FemaleHead
         var bins = Enumerable.Range(0, 17).Select(i => float.Lerp(lips[0].X, lips[^1].X, i / 16f)).ToArray();
         float Seam(float x) { float sum = 0, all = 0; foreach (V q in lips) { float k = Bell((q.X - x) / 1.4f) + 1e-6f; sum += k * q.Y; all += k; } return sum / all; }
 
-        int neck = Plain(rig.Parts.Find(p => p.Name == "skin_body"), form, RecipeColor.Parse(body.Skin, 0xFFE4D8)), bare = RecipeColor.Lerp(neck, RecipeColor.Parse(body.Skin, 0xFFE4D8), .6f), warm = RecipeColor.Lerp(bare, 0xF0808A, .62f), shade = RecipeColor.Lerp(bare, 0xD98C88, .75f);
+        int neck = Plain(rig.Parts.Find(p => p.Name == "skin_body"), form, RecipeColor.Parse(body.Skin, 0xFFE4D8)), bare = body.SkinGlow > 0 ? neck : RecipeColor.Lerp(neck, RecipeColor.Parse(body.Skin, 0xFFE4D8), .6f), warm = RecipeColor.Lerp(bare, 0xF0808A, .62f), shade = RecipeColor.Lerp(bare, 0xD98C88, .75f);
         int ink = RecipeColor.Lerp(RecipeColor.Scale(bare, .45f), 0x7A2F3A, .55f), line = RecipeColor.Parse(face.EyelineColor, 0x3A2A3A), soft = RecipeColor.Lerp(line, 0x9A4A5C, .55f);
 
         // Skin: plain colour with the few soft marks an anime face has drawn on.
@@ -565,39 +581,55 @@ static class FemaleHead
         Paint(skin, 2044, 2044, form, (p, old) =>
         {
             float a = MathF.Abs(p.X), y = p.Y; Vector2 q = new(a, y);
-            float own = Smooth(70, 50, a) * Smooth(2, 16, y) * Smooth(12, 34, p.Z);
+            float own = MathF.Max(body.SkinGlow > 0 ? .97f : 0, Smooth(70, 50, a) * Smooth(2, 16, y) * Smooth(12, 34, p.Z));
             int c = Over(Over(old, neck, .8f * Smooth(24, 6, y)), bare, own);
             if (p.Z < 20) return c;
-            c = Over(c, warm, .30f * MathF.Exp(-MathF.Pow((a - 43) / 13, 2) - MathF.Pow((y - 55) / 7.5f, 2)));
+            c = Over(c, warm, .30f * blush * MathF.Exp(-MathF.Pow((a - 43) / 13, 2) - MathF.Pow((y - 55) / 7.5f, 2)));
             Eye e = Of(p);
             float gap = e.Gap(p with { X = a });
             c = Over(c, warm, .34f * Bell(gap / 3.4f) * Smooth(e.In - 2, e.Out, a));
-            c = Over(c, ink, .46f * crease[p.X > 0 ? 0 : 1][q, .14f]);
+            // Eye shadow lies on the lid between the line and the fold, and gathers at the outer corner.
+            if (lidTint > 0 && y > e.Middle.Y - 2) c = Over(c, lidColor, lidTint * (.62f * Smooth(8.5f, 1.5f, gap) + .22f * Bell(gap / 6)) * Smooth(e.In + 2, e.Out - 4, a));
+            c = Over(c, ink, .46f * fold * crease[p.X > 0 ? 0 : 1][q, .14f]);
             // Under the tip of the nose, and a touch of light on it.
             c = Over(c, shade, .85f * Smooth(1.15f, .85f, MathF.Sqrt(MathF.Pow(p.X / 2.5f, 2) + MathF.Pow((y - 47.4f + .10f * p.X * p.X) / .85f, 2))));
             c = Over(c, 0xffffff, .55f * Smooth(1.3f, .7f, MathF.Sqrt(MathF.Pow((p.X - .7f) / .9f, 2) + MathF.Pow((y - 53.4f) / 1.5f, 2))));
             float below = y - Seam(p.X);
-            c = Over(c, 0xE8707A, .30f * Bell(p.X / 6.2f) * Smooth(-5.4f, -3.4f, below) * Smooth(.3f, -.9f, below));
-            c = Over(c, 0xE8707A, .16f * Bell(p.X / 6.2f) * Smooth(3.4f, 1.6f, below) * Smooth(-.3f, .5f, below));
+            c = Over(c, lipColor, (.30f + .38f * tint) * Bell(p.X / (6.2f + 1.6f * tint)) * Smooth(-5.4f, -3.4f, below) * Smooth(.3f, -.9f, below));
+            c = Over(c, lipColor, (.16f + .34f * tint) * Bell(p.X / 6.2f) * Smooth(3.4f, 1.6f, below) * Smooth(-.3f, .5f, below));
             c = Over(c, 0xffffff, .42f * Smooth(1.25f, .7f, MathF.Sqrt(MathF.Pow((p.X - 1.2f) / 2.1f, 2) + MathF.Pow((below + 2.7f) / .5f, 2))));
             c = Over(c, shade, .42f * Bell(p.X / 4.6f) * Bell((below + 7.2f) / 1.0f));
             return Over(c, ink, .92f * Smooth(.92f, .74f, MathF.Abs(p.X) / half) * seamLine[new(p.X, y), .16f]);
         }, ears.Contains);
 
-        if (skin.Style != null) skin.Style.QuietFolds = skin.Style.LargeIris = true;
+        if (skin.Style != null)
+        {
+            skin.Style.QuietFolds = skin.Style.LargeIris = true;
+            // A gloss lies in patches on so smooth a form, so a clean face keeps to a satin one.
+            skin.Style.Specular = float.Lerp(skin.Style.Specular, MathF.Min(skin.Style.Specular, .08f), Math.Clamp(look.CleanShade, 0, 1));
+            skin.Style.Clearcoat *= 1 - Math.Clamp(look.CleanShade, 0, 1);
+        }
 
         // The lid line: thin at the nose, full over the outer half, and drawn out into a wing.
+        float wing = Math.Clamp(look.Wing, 0, 2), heavy = Math.Clamp(look.LidWeight, .4f, 1.6f);
         var lids = eyes.Select(e =>
         {
-            Vector2 corner = e.Top(1), tip = corner + new Vector2(8.2f, 4.2f);
+            Vector2 corner = e.Top(1), tip = corner + new Vector2(8.2f * wing, 4.2f * wing + 5f * look.WingLift);
             var strokes = new List<Stroke>
             {
-                new(48, e.Top, t => 1.3f + 3.9f * MathF.Pow(Smooth(-.08f, .70f, t), .9f), _ => .9f),
-                new(16, Bend(e.Top(.84f) + new Vector2(0, 1.6f), corner + new Vector2(1.8f, 2.0f), tip), t => 2.5f * MathF.Pow(1 - t, .8f), t => 2.4f * MathF.Pow(1 - t, .75f)),
+                new(48, e.Top, t => heavy * (1.3f + 3.9f * MathF.Pow(Smooth(-.08f, .70f, t), .9f)), _ => .9f),
+                new(16, Bend(e.Top(.84f) + new Vector2(0, 1.6f), corner + new Vector2(1.8f, 2.0f + 1.2f * look.WingLift), tip), t => 2.5f * heavy * MathF.Pow(1 - t, .8f), t => 2.4f * MathF.Pow(1 - t, .75f)),
                 // The corner turns down a little into the lower lid.
                 new(12, Bend(corner + new Vector2(.4f, .4f), corner + new Vector2(.2f, -1.4f), e.Bottom(.84f) + new Vector2(.9f, -.3f)), t => 1.35f * (1 - t) + .15f, t => 2.3f * MathF.Pow(1 - t, .7f) + .15f)
             };
             var lower = new List<Stroke> { new(40, t => e.Bottom(.34f + .62f * t) - new Vector2(0, .25f), t => .55f * MathF.Pow(MathF.Sin(MathF.PI * Math.Clamp(t * .8f + .1f, 0, 1)), .7f)) };
+            // Short lashes under the outer half, in pairs like the points of a brush.
+            if (look.LowerLashes > 0)
+                foreach (float at in new[] { .60f, .73f, .85f })
+                {
+                    Vector2 root = e.Bottom(at) - new Vector2(0, .1f), end = root + new Vector2(1.0f + 1.6f * (at - .5f), -1.6f - 1.7f * look.LowerLashes);
+                    lower.Add(new(6, Bend(root, root + new Vector2(.1f, -1.2f), end), t => .62f * MathF.Pow(1 - t, .8f)));
+                }
             return (Upper: strokes, Lower: lower);
         }).ToArray();
         var liner = Part("face_eyeline");
@@ -613,16 +645,21 @@ static class FemaleHead
         // A few clear lashes, longest over the outer corner.
         if (rig.Parts.Find(p => p.Name == "face_eyelash") is { } lash)
         {
-            var hairs = eyes.Select(e => new[] { (.74f, 4.0f, 2.0f), (.88f, 4.6f, 3.6f) }.Select(l =>
+            (float, float, float)[] sets = Math.Clamp(look.Lashes, 0, 4) switch
+            {
+                0 => [], 1 => [(.86f, 4.6f, 3.4f)], 2 => [(.74f, 4.0f, 2.0f), (.88f, 4.6f, 3.6f)],
+                3 => [(.62f, 3.4f, 1.0f), (.76f, 4.4f, 2.3f), (.90f, 4.9f, 4.0f)], _ => [(.50f, 2.8f, .3f), (.64f, 3.7f, 1.2f), (.78f, 4.5f, 2.6f), (.91f, 5.1f, 4.4f)]
+            };
+            var hairs = eyes.Select(e => sets.Select(l =>
             {
                 Vector2 root = e.Top(l.Item1) + new Vector2(0, .6f), tip = root + new Vector2(l.Item3, l.Item2 + 1.2f);
                 return new Stroke(8, Bend(root, root + new Vector2(l.Item3 * .15f, l.Item2 * .75f), tip), k => 1.7f * MathF.Pow(1 - k, .75f));
             }).ToArray()).ToArray();
-            Paint(lash, 2044, 508, form, (p, _) => RecipeColor.WithAlpha(line, (byte)(255 * hairs[p.X > 0 ? 0 : 1].Max(s => s[Flat(p), .13f]))));
+            Paint(lash, 2044, 508, form, (p, _) => RecipeColor.WithAlpha(line, (byte)(255 * hairs[p.X > 0 ? 0 : 1].Select(s => s[Flat(p), .13f]).DefaultIfEmpty().Max())));
         }
 
-        if (Part("face_brow") is { Pixels: not null } brow) Brows(brow, RecipeColor.Parse(face.BrowColor, 0x4A3C54));
-        Iris(Part("face_eye_iris"), RecipeColor.Parse(face.Eyes.Color, 0x3AA0C8), face.Eyes.Glow is { } glow ? RecipeColor.Parse(glow, 0xffffff) : null);
+        if (Part("face_brow") is { Pixels: not null } brow) Brows(brow, RecipeColor.Parse(face.BrowColor, 0x4A3C54), look);
+        Iris(Part("face_eye_iris"), RecipeColor.Parse(face.Eyes.Color, 0x3AA0C8), face.Eyes.Glow is { } glow ? RecipeColor.Parse(glow, 0xffffff) : null, look.IrisLow is { } other ? RecipeColor.Parse(other, 0xffffff) : null);
         Lights(Part("face_eye_highlight"), RecipeColor.Parse(face.Eyes.Highlight, 0xffffff));
         // The upper lid shades the top of the white, with one soft edge.
         FaceFinish.Unwrap(white);
@@ -647,10 +684,11 @@ static class FemaleHead
     }
 
     /// <summary>One clean tapered stroke for each brow, where the base has a ragged one.</summary>
-    static void Brows(Surface s, int color)
+    static void Brows(Surface s, int color, FaceDesign look)
     {
+        float bend = Math.Clamp(look.BrowCurve, -1, 1), slant = Math.Clamp(look.BrowSlant, -1, 1), full = Math.Clamp(look.BrowWeight, .4f, 2);
         const int w = 2044, h = 508;
-        var stroke = new Stroke(40, Bend(new(74, -156), new(222, -92), new(408, -139)), t => 9.5f * MathF.Pow(Smooth(0, .55f, t), .8f) * Smooth(1.02f, .93f, t) + .3f, t => 8.5f * MathF.Pow(Smooth(0, .55f, t), .8f) * Smooth(1.04f, .97f, t) + .3f);
+        var stroke = new Stroke(40, Bend(new(74, -156 - 14 * slant), new(222, -92 + 34 * bend), new(408, -139 + 26 * slant)), t => full * 9.5f * MathF.Pow(Smooth(0, .55f, t), .8f) * Smooth(1.02f, .93f, t) + .3f, t => full * 8.5f * MathF.Pow(Smooth(0, .55f, t), .8f) * Smooth(1.04f, .97f, t) + .3f);
         var pixels = new int[w * h];
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
         {
@@ -677,13 +715,14 @@ static class FemaleHead
 
     static float Spot(float x, float y, float cx, float cy, float rx, float ry, float soft) => Smooth(1 + soft, 1 - soft, MathF.Sqrt(MathF.Pow((x - cx) / rx, 2) + MathF.Pow((y - cy) / ry, 2)));
 
-    static void Iris(Surface s, int color, int? glow)
+    static void Iris(Surface s, int color, int? glow, int? low)
     {
         int deep = RecipeColor.Lerp(RecipeColor.Scale(color, .34f), 0x4A1E3C, .42f), mid = RecipeColor.Lerp(color, 0xC8641E, .22f), bright = glow ?? RecipeColor.Lerp(color, 0xFFF3B8, .62f);
         Each(s, 2044, 1020, (x, y, old) =>
         {
             float r = MathF.Sqrt(x * x + y * y), a = MathF.Atan2(y, x);
             int c = RecipeColor.Lerp(RecipeColor.Lerp(deep, mid, .30f), color, Smooth(-.62f, .22f, y));
+            if (low is { } second) c = Over(c, second, .85f * Smooth(.02f, .62f, y));
             // Petals of light run in from the rim, each with its own length.
             float petal = .5f + .5f * MathF.Sin(a * 19 + 1.3f * MathF.Sin(a * 5)), length = .50f + .16f * MathF.Sin(a * 11 + .8f);
             c = Over(c, bright, .55f * Smooth(.55f, .95f, petal) * Smooth(length - .04f, length + .10f, r) * Smooth(.86f, .74f, r) * Smooth(-.25f, .45f, y));

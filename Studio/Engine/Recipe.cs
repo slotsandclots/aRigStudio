@@ -118,6 +118,9 @@ public sealed class BodySpec
     public float SkinRoughness { get; set; } = 0.72f;
     public float SkinSpecular { get; set; } = 0.06f;
     public float SkinClearcoat { get; set; } = 0f;
+    /// <summary>From 0 to 1: brighter, clearer skin that holds its colour in full light.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public float SkinGlow { get; set; }
     public string? ArmDecal { get; set; }
     public string? ArmDecalColor { get; set; }
 }
@@ -202,6 +205,9 @@ public sealed record FaceSpec
     public bool MaleHead { get; set; }
     /// <summary>Female bodies only: use the new, originally modelled and drawn face in place of the reshaped shared one. All expressions work on it.</summary>
     public bool FemaleHead { get; set; }
+    /// <summary>What sets one new female face apart from another. Only used with FemaleHead; left out, the face is as first drawn.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FaceDesign? Design { get; set; }
     /// <summary>Keeps the face as it is, but takes away stray outline specks where it folds and teeth that come through the chin.</summary>
     public bool TidyFolds { get; set; }
     /// <summary>From 0 to 1: draws the ears closer to the plain skin colour.</summary>
@@ -216,6 +222,55 @@ public sealed record FaceSpec
     public string BrowColor { get; set; } = "#4A3C54";
     public string? EyelineColor { get; set; }
     public float OverHairAlpha { get; set; } = 0.60f;
+}
+
+/// <summary>The design of a new female face. Shape settings go from -1 to 1 with 0 as first drawn; the others say their own range.</summary>
+public sealed record FaceDesign
+{
+    /// <summary>Width of the lower face, between the ears and the chin.</summary>
+    public float Jaw { get; set; }
+    /// <summary>Width of the tip of the chin: below 0 is finer.</summary>
+    public float Chin { get; set; }
+    /// <summary>Fullness beside the eyes and under them.</summary>
+    public float Cheeks { get; set; }
+    /// <summary>How far the nose stands out from the side.</summary>
+    public float Nose { get; set; }
+    /// <summary>Above 0 turns the tip of the nose up, below 0 gives a straighter bridge.</summary>
+    public float NoseTurn { get; set; }
+    /// <summary>How far the lips stand out from the side.</summary>
+    public float Lips { get; set; }
+    /// <summary>How far the chin stands out from the side.</summary>
+    public float ChinDepth { get; set; }
+    /// <summary>0 to 2: length of the wing the upper lid line is drawn out into.</summary>
+    public float Wing { get; set; } = 1;
+    /// <summary>Direction of that wing: above 0 up, below 0 down and gentle.</summary>
+    public float WingLift { get; set; }
+    /// <summary>0.4 to 1.6: weight of the upper lid line.</summary>
+    public float LidWeight { get; set; } = 1;
+    /// <summary>0 to 4 separate lashes over the outer corner.</summary>
+    public int Lashes { get; set; } = 2;
+    /// <summary>0 to 1: small lashes under the eye.</summary>
+    public float LowerLashes { get; set; }
+    /// <summary>0 to 2: strength of the fold above the eye.</summary>
+    public float Crease { get; set; } = 1;
+    /// <summary>0.4 to 2: weight of the brows.</summary>
+    public float BrowWeight { get; set; } = 1;
+    /// <summary>Above 0 bends the brows more, below 0 draws them straight.</summary>
+    public float BrowCurve { get; set; }
+    /// <summary>Above 0 raises the outer end of the brows, below 0 the inner end.</summary>
+    public float BrowSlant { get; set; }
+    /// <summary>0 to 2: colour in the cheeks.</summary>
+    public float Blush { get; set; } = 1;
+    /// <summary>0 to 1: painted colour on the lips.</summary>
+    public float LipTint { get; set; }
+    public string? LipColor { get; set; }
+    /// <summary>0 to 1: tinted shadow on the upper lid.</summary>
+    public float EyeShadow { get; set; }
+    public string? EyeShadowColor { get; set; }
+    /// <summary>A second colour that the iris fades into towards the bottom.</summary>
+    public string? IrisLow { get; set; }
+    /// <summary>0 to 1: turns the shading of the face towards one smooth form, so the shadow keeps to its edge and no fold breaks it.</summary>
+    public float CleanShade { get; set; }
 }
 
 public sealed class EyeSpec
@@ -258,6 +313,12 @@ public sealed class HairSpec
     public bool InnerCap { get; set; } = false;
     /// <summary>1 builds long hair in clumps from a whorl, with painted shading (HairFinish). 0 keeps the first build.</summary>
     public int Finish { get; set; } = 0;
+    /// <summary>Finished hair only: colour of the painted strand lines and hollows. Left out, it is the tip colour.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public string? ShadeColor { get; set; }
+    /// <summary>Finished hair only: colour the fringe fades to. Left out, it is the tip colour.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public string? FringeTip { get; set; }
     public BangsSpec Bangs { get; set; } = new();
     public SideLocksSpec Sides { get; set; } = new();
     public BackLocksSpec Back { get; set; } = new();
@@ -278,6 +339,12 @@ public sealed class BangsSpec
     public float Length { get; set; } = 0.145f;
     public bool Choppy { get; set; } = false;
     public bool Blunt { get; set; } = false;
+    /// <summary>Finished hair only, 0 to 1: a longer strand that falls between the eyes.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public float Center { get; set; }
+    /// <summary>Finished hair only, 0 to 8: extra fine strands over the fringe.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int Strands { get; set; }
 }
 
 public sealed class SideLocksSpec
@@ -288,6 +355,9 @@ public sealed class SideLocksSpec
     public float Curl { get; set; } = 0.55f;
     public float Flare { get; set; } = 0.0f;
     public float Thick { get; set; } = 0.014f;
+    /// <summary>Finished hair only: a wide lock down each cheek in front of the ear. 1 ends at the chin, 0 is none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public float Frame { get; set; }
 }
 
 public sealed class BackLocksSpec
