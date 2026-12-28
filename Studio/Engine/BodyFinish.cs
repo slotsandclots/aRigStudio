@@ -189,13 +189,14 @@ static class BodyFinish
         Knees(rig, skin, amount);
         var bones = rig.Base.Select((b, i) => (b.Name, i)).ToDictionary(b => b.Name, b => b.i);
         MaleBody.LiftShoulders(skin, rig.Base.Select(b => rig.Rest[b.Name]).ToArray(), bones, rig.Rest["neck"].Y / 1.45f);
+        Shoulders(rig, amount);
         Even(rig, skin, amount);
         Draw(rig, skin, body, amount);
         MaleHands.Apply(rig, body, .84f);
     }
 
-    /// <summary>Flat anime shading turns every wobble in the surface directions into a ragged shadow edge.</summary>
-    static void Even(Rig rig, Surface skin, float amount)
+    /// <summary>One number for every place on the skin, whatever the seams, and the places next to each.</summary>
+    static (int[] Number, HashSet<int>[] Near) Joined(Surface skin)
     {
         var number = new int[skin.Vertices.Length]; var known = new Dictionary<(int, int, int), int>();
         for (int i = 0; i < number.Length; i++)
@@ -203,13 +204,56 @@ static class BodyFinish
             V p = skin.Vertices[i]; var key = ((int)MathF.Round(p.X * 10000), (int)MathF.Round(p.Y * 10000), (int)MathF.Round(p.Z * 10000));
             if (!known.TryGetValue(key, out number[i])) known[key] = number[i] = known.Count;
         }
-        var near = new HashSet<int>[known.Count]; var normal = new V[known.Count]; var own = new V[known.Count]; var place = new V[known.Count];
-        for (int i = 0; i < number.Length; i++) { place[number[i]] = skin.Vertices[i]; normal[number[i]] += skin.Normals[i]; }
+        var near = new HashSet<int>[known.Count];
         for (int t = 0; t < skin.Indices.Length; t += 3) for (int e = 0; e < 3; e++)
         {
             int a = number[skin.Indices[t + e]], b = number[skin.Indices[t + (e + 1) % 3]]; if (a == b) continue;
             (near[a] ??= []).Add(b); (near[b] ??= []).Add(a);
         }
+        return (number, near);
+    }
+
+    /// <summary>Spreads the pull of the arm evenly over the back of the shoulder, so a lowered arm leaves no step there.</summary>
+    public static void Shoulders(Rig rig, float amount)
+    {
+        if (Skin(rig) is not { } skin) return;
+        var (number, near) = Joined(skin); int count = near.Length;
+        var share = new Dictionary<int, float>[count]; var hold = new float[count];
+        V arm = rig.Rest["leftUpperArm"]; float s = (rig.Rest["neck"].Y - rig.Rest["hips"].Y) / .40f;
+        for (int i = 0; i < number.Length; i++)
+        {
+            int n = number[i]; if (share[n] != null) continue;
+            var own = share[n] = [];
+            for (int k = 4 * i; k < 4 * i + 4; k++) if (skin.Weights[k] > 0) own[skin.Bones[k]] = own.GetValueOrDefault(skin.Bones[k]) + skin.Weights[k];
+            V p = skin.Vertices[i]; float away = V.Distance(new(MathF.Abs(p.X), p.Y, p.Z), arm + new V(-.015f * s, 0, -.03f * s)) / s;
+            hold[n] = amount * Smooth(.135f, .085f, away) * Smooth(.03f, -.02f, (p.Z - arm.Z) / s);
+        }
+        for (int round = 0; round < 24; round++)
+        {
+            var next = (Dictionary<int, float>[])share.Clone();
+            for (int n = 0; n < count; n++)
+            {
+                if (hold[n] <= 0 || near[n] == null) continue;
+                var mix = share[n].ToDictionary(w => w.Key, w => w.Value * (1 - .6f * hold[n])); float part = .6f * hold[n] / near[n].Count;
+                foreach (int o in near[n]) foreach (var (bone, w) in share[o]) mix[bone] = mix.GetValueOrDefault(bone) + w * part;
+                next[n] = mix;
+            }
+            share = next;
+        }
+        for (int i = 0; i < number.Length; i++)
+        {
+            if (hold[number[i]] <= 0) continue;
+            var best = share[number[i]].OrderByDescending(w => w.Value).ThenBy(w => w.Key).Take(4).ToArray(); float sum = best.Sum(w => w.Value);
+            for (int k = 0; k < 4; k++) { skin.Bones[4 * i + k] = k < best.Length ? (ushort)best[k].Key : (ushort)0; skin.Weights[4 * i + k] = k < best.Length ? best[k].Value / sum : 0; }
+        }
+    }
+
+    /// <summary>Flat anime shading turns every wobble in the surface directions into a ragged shadow edge.</summary>
+    static void Even(Rig rig, Surface skin, float amount)
+    {
+        var (number, near) = Joined(skin);
+        var normal = new V[near.Length]; var own = new V[near.Length]; var place = new V[near.Length];
+        for (int i = 0; i < number.Length; i++) { place[number[i]] = skin.Vertices[i]; normal[number[i]] += skin.Normals[i]; }
         for (int i = 0; i < normal.Length; i++) own[i] = normal[i] = normal[i].LengthSquared() > 1e-12f ? V.Normalize(normal[i]) : V.UnitY;
         // The neck keeps its directions where it meets the face, and the feet are inside shoes.
         float neck = rig.Rest["neck"].Y;

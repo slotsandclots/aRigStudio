@@ -21,7 +21,7 @@ public static class CharacterBuilder
             // A bald head shows every straight edge, so it gets a second round.
             SkinRefine.Apply(rig, rig.Rest["neck"].Y - .01f, finish: true);
             if (recipe.Face.MaleHead) MaleHead.Apply(rig, recipe.Body, recipe.Face);
-            if (recipe.Body.Finish > 0) BodyFinish.MaleArms(rig, Math.Clamp(recipe.Body.Finish, 0, 1));
+            if (recipe.Body.Finish > 0) { BodyFinish.MaleArms(rig, Math.Clamp(recipe.Body.Finish, 0, 1)); BodyFinish.Shoulders(rig, Math.Clamp(recipe.Body.Finish, 0, 1)); }
             if (recipe.Body.MaleHands) MaleHands.Apply(rig, recipe.Body);
         }
         else
