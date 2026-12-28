@@ -64,7 +64,7 @@ public static class AnimeShader
         public readonly float Anisotropy;
         public readonly int RenderLayer;
         public readonly float OverHairAlpha;
-        public readonly bool Outline;
+        public readonly bool Outline, SoftLines;
         public readonly bool ReceiveShadow;
         public readonly bool IsSkin;
 
@@ -97,7 +97,7 @@ public static class AnimeShader
             Anisotropy = Math.Clamp(style.Anisotropy, 0f, 1f);
             RenderLayer = style.RenderLayer;
             OverHairAlpha = Math.Clamp(style.OverHairAlpha, 0f, 1f);
-            Outline = style.Outline;
+            Outline = style.Outline; SoftLines = style.SoftLines;
             ReceiveShadow = style.ReceiveShadow;
             string low = name.ToLowerInvariant();
             IsSkin = low.Contains("skin") || low == "body" || low == "face"
@@ -1063,6 +1063,7 @@ public static class AnimeShader
                 {
                     targetInk = V.Lerp(clothInkBase, pxCol * 0.20f, silEdge > 0.5f ? 0.10f : 0.20f);
                 }
+                if (outlineMask[i] == 2) { targetInk = V.Lerp(pxCol * .40f, clothInkBase, .18f); alpha *= .88f; }
                 rgb[i] = PackRgb(V.Lerp(pxCol, targetInk, alpha));
             }
         }

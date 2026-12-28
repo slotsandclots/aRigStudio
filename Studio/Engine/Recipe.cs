@@ -342,6 +342,9 @@ public sealed class HairSpec
     /// <summary>0 to 1: how far the hair cap stops above the neck, for short cuts that show the nape.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public float NapeLift { get; set; }
+    /// <summary>Outlines in a darker shade of the hair itself, so thin tips do not turn black.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SoftLines { get; set; }
     /// <summary>1 builds long hair in clumps from a whorl, with painted shading (HairFinish). 0 keeps the first build.</summary>
     public int Finish { get; set; } = 0;
     /// <summary>Finished hair only: colour of the painted strand lines and hollows. Left out, it is the tip colour.</summary>
@@ -373,6 +376,9 @@ public sealed class BangsSpec
     /// <summary>Finished hair only, 0 to 1: a longer strand that falls between the eyes.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public float Center { get; set; }
+    /// <summary>Finished hair only, 0 to 1: draws a blunt fringe out to points of uneven length.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public float Points { get; set; }
     /// <summary>Finished hair only, 0 to 8: extra fine strands over the fringe.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int Strands { get; set; }
@@ -398,6 +404,9 @@ public sealed class BackLocksSpec
     public float Width { get; set; } = 0.058f;
     public float Curl { get; set; } = 0.65f;
     public float InnerLength { get; set; } = 1.12f;
+    /// <summary>Finished long hair only: extra width of the curtain behind the body, as a share. 0 leaves it as it is.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public float Open { get; set; }
     public float Thick { get; set; } = 0.018f;
     public float Vary { get; set; } = 0.25f;
     public int UnderCount { get; set; } = 0;

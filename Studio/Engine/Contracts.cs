@@ -84,6 +84,7 @@ public sealed class MaterialStyle
     public int TextureSize { get; set; } = 512;        // the longest side an exported atlas keeps
     public bool QuietFolds { get; set; }               // no outline in the avatar file where this skin folds, round the eyes and mouth corners
     public bool LargeIris { get; set; }                // on the face skin: the avatar file lets the eyes turn less far
+    public bool SoftLines { get; set; }                // outlines take a darker shade of the colour under them, so thin tips do not turn black
     public float OutlineTone { get; set; } = .5f;      // how light the avatar file's hair outline is, as a share of the hair's own colour
 
     public static MaterialStyle DefaultFor(string name)

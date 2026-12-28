@@ -26,7 +26,7 @@ public sealed partial class Scene
             f.NoseHeight != 0 || f.NoseWidth != 0 || f.MouthWidth != 0 || f.MouthHeight != 0 || f.BrowTilt != 0 || f.BrowArch != 0 || f.BrowThickness != 0 || f.BrowHeight != 0 ||
             f.Head != null || f.SmoothOutline || f.ChinShadow != 0 || f.LipLine != 0 || f.MaleHead || f.FemaleHead || f.Design != null || f.TidyFolds || f.SoftEars != 0 ||
             f.Eyes is { } e && (!e.Lashes || e.LineWeight != 1 || e.Depth != 0 || e.LidShadow != 0) || Face(f.Own));
-        return d.Body.Form != "female" || d.Body.Curves != 0 || d.Body.SkinGlow != 0 || d.Body.Finish != 0 || d.Body.Sculpt != null || d.Body.MaleHands || d.Hair.Finish != 0 || d.Hair.NapeLift != 0 || Face(d.Face);
+        return d.Body.Form != "female" || d.Body.Curves != 0 || d.Body.SkinGlow != 0 || d.Body.Finish != 0 || d.Body.Sculpt != null || d.Body.MaleHands || d.Hair.Finish != 0 || d.Hair.NapeLift != 0 || d.Hair.SoftLines || d.Hair.Back.Open != 0 || d.Hair.Bangs.Points != 0 || Face(d.Face);
     }
     // Each feature that older editors would lose says here whether this project uses it.
     partial void UsesClips(ref bool used);

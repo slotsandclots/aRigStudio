@@ -58,7 +58,7 @@ internal static partial class HairFinish
         {
             tipY = sc.Y - Math.Clamp(spec.Back.Length, .36f, 1.12f) * Math.Clamp(spec.Back.InnerLength, 1, 1.14f) - .050f;
             // Half the width the curtain opens to, and how far behind the spine it hangs.
-            float open = m.ChestRadiusX * 1.15f + .022f, spine = m.BackSpineZ, back0 = sc.Z - m.SkullRz - lift;
+            float open = (m.ChestRadiusX * 1.15f + .022f) * (1 + Math.Clamp(spec.Back.Open, 0, .6f)), spine = m.BackSpineZ, back0 = sc.Z - m.SkullRz - lift;
             sheet =
             [
                 (sc.Y + .055f, m.SkullRx + lift + .010f, sc.Z + .012f, back0 - .016f),
@@ -569,6 +569,7 @@ internal static partial class HairFinish
                 float nearPart = MathF.Exp(-22 * Sq(az - part));
                 float y = m.EyeY + (m.BrowY - m.EyeY) * .70f + (layer - .5f) * .010f + variation * .013f + nearPart * .010f - temple * .051f - (slim ? .009f : 0);
                 if (b.Blunt) y = m.EyeY + (m.BrowY - m.EyeY) * .62f + variation * .006f - temple * .022f;
+                float point = Math.Clamp(b.Points, 0, 1); y += point * (variation * .022f - (layer - .5f) * .012f - .005f);
                 y = MathF.Max(y, m.EyeY + .013f - temple * .055f) - drop;
                 float end = MathF.Acos(Math.Clamp((y - sc.Y) / (m.SkullRy + lift), -1, 1));
                 V Dir(float phi, float a) => new(MathF.Sin(phi) * MathF.Sin(a), MathF.Cos(phi), MathF.Sin(phi) * MathF.Cos(a));
@@ -595,8 +596,8 @@ internal static partial class HairFinish
                     Skin = _ => new(head, 1), Column = column, Front = slim ? 5 : 9, Steps = 30, Flip = flip, Round = .42f,
                     TexV = (t, _) => t,
                     // Each lock swells from its root and turns in to a slender point.
-                    Width = t => w * MathF.Sin(float.Lerp(.045f, end, t)) * (1 - MathF.Pow(t, slim ? 2.5f : b.Blunt ? 13 : 4.2f)),
-                    Thick = t => thick * (.30f + .42f * MathF.Sin(t * MathF.PI)) * (1 - MathF.Pow(t, slim ? 2.5f : b.Blunt ? 13 : 4.6f)) * (slim ? .6f : 1),
+                    Width = t => w * MathF.Sin(float.Lerp(.045f, end, t)) * (1 - MathF.Pow(t, slim ? 2.5f : b.Blunt ? float.Lerp(13, 2.6f, point) : 4.2f)),
+                    Thick = t => thick * (.30f + .42f * MathF.Sin(t * MathF.PI)) * (1 - MathF.Pow(t, slim ? 2.5f : b.Blunt ? float.Lerp(13, 3, point) : 4.6f)) * (slim ? .6f : 1),
                     Bend = _ => 1.35f / (m.SkullRx + lift), Twist = t => -side * .13f * t
                 });
             }
@@ -879,7 +880,7 @@ internal static partial class HairFinish
             Rim = .36f, RimColor = ring2, ShadowTint = RecipeColor.Scale(main, .56f), ShadowShift = .04f,
             // The ring is painted on the locks, so the renderer adds none of its own.
             HairRing = 0, HairRingColor = ring, HairRingSecondary = ring2,
-            RenderLayer = 1, Outline = true, ReceiveShadow = true, TextureSize = Size, OutlineTone = .5f
+            RenderLayer = 1, Outline = true, ReceiveShadow = true, TextureSize = Size, OutlineTone = .5f, SoftLines = spec.SoftLines
         }, Paint(spec, main, tip, ring, ring2), Size, Size));
     }
 }

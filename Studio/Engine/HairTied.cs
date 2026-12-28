@@ -32,7 +32,8 @@ internal static partial class HairFinish
             for (int i = 0; i < n; i++)
             {
                 float f = i / (n - 1f) * 2 - 1, az = MathF.PI - f * 2.02f;
-                Gather(az, Hairline(MathF.Abs(MathF.PI - MathF.Abs(MathF.PI - az))), tie, i % 2 == 0 ? 0 : .0042f, .050f, i % 2, f > 0);
+                // Every clump starts a little higher or lower than the next, so the edge is not a ruled line.
+                Gather(az, Hairline(MathF.Abs(MathF.PI - MathF.Abs(MathF.PI - az))) + ((i * 7) % 5 - 2) * .032f, tie, i % 2 == 0 ? 0 : .0042f, .050f, i % 2, f > 0);
             }
             // Short, fine hairs that escape at the nape and behind the ears, so the edge is not a straight cut.
             if (spec.Sides.Frame > 0)
