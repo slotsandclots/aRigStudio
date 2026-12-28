@@ -121,7 +121,7 @@ static class FemaleHead
         rig.JoinMouthLining();
         FaceFinish.MeetLips(rig, name => name is "MTH_Angry" or "MTH_Neutral" or "MTH_Up" or "MTH_Down");
         Tune(rig);
-        SkinRefine.Apply(rig, rig.Rest["neck"].Y - .01f);
+        SkinRefine.Apply(rig, BodyFinish.Wanted(body) ? float.NegativeInfinity : rig.Rest["neck"].Y - .01f);
         var used = skin.Indices.Distinct().ToArray();
         var points = used.Select(i => skin.Vertices[i]).ToHashSet();
         var ears = Ears(skin);

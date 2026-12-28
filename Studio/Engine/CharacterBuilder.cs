@@ -22,7 +22,14 @@ public static class CharacterBuilder
             if (recipe.Face.MaleHead) MaleHead.Apply(rig, recipe.Body, recipe.Face);
             if (recipe.Body.MaleHands) MaleHands.Apply(rig, recipe.Body);
         }
-        else if (recipe.Face.FemaleHead) FemaleHead.Apply(rig, recipe.Body, recipe.Face);
+        else
+        {
+            bool finished = BodyFinish.Wanted(recipe.Body);
+            if (finished) BodyFinish.Shape(rig, recipe.Body);
+            if (recipe.Face.FemaleHead) FemaleHead.Apply(rig, recipe.Body, recipe.Face);
+            else if (finished) SkinRefine.Apply(rig);
+            if (finished) BodyFinish.Finish(rig, recipe.Body);
+        }
         var metrics = BodyMetrics.Measure(rig);
 
         // Append damped soft-body bust bones (leftBust/rightBust) BEFORE garments so lifted bodysuits/corsets
@@ -36,8 +43,9 @@ public static class CharacterBuilder
         HairGenerator.Generate(rig, recipe, metrics);
         GarmentGenerator.Generate(rig, recipe, metrics);
         AccessoryGenerator.Generate(rig, recipe, metrics);
+        if (BodyFinish.Wanted(recipe.Body)) BodyFinish.TidyClothes(rig, metrics);
         // Hair, clothes and accessories are measured on the skin as it is, so they stay exactly the same.
-        if (recipe.Face.SmoothOutline && !MaleBody.Wanted(recipe.Body)) SkinRefine.Apply(rig, rig.Rest["neck"].Y - .01f, faceOnly: true);
+        if (recipe.Face.SmoothOutline && !MaleBody.Wanted(recipe.Body) && !BodyFinish.Wanted(recipe.Body)) SkinRefine.Apply(rig, rig.Rest["neck"].Y - .01f, faceOnly: true);
         // Last, so an edit can take the drawn hair off the end of the rig and put new hair on.
         DrawnHairBuilder.Add(rig, recipe, metrics);
 

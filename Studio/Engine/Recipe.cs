@@ -121,6 +121,9 @@ public sealed class BodySpec
     /// <summary>From 0 to 1: brighter, clearer skin that holds its colour in full light.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public float SkinGlow { get; set; }
+    /// <summary>Female bodies only, from 0 to 1: rounded outlines, one line from waist to knee, even shading, modelled hands, and drawn collarbones and knees.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public float Finish { get; set; }
     public string? ArmDecal { get; set; }
     public string? ArmDecalColor { get; set; }
 }
