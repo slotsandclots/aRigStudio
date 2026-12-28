@@ -632,6 +632,67 @@ public static partial class Export
         }
     }
 
+    // Lengyel / MikkTSpace-compatible per-vertex tangent frame (Gram-Schmidt orthonormalized
+    // against N with bitangent handedness w = ±1 and deterministic fallback on degenerate UVs).
+    internal static Vector4[] ComputeTangents(V[] pos, V[] normals, Vector2[] uvs, int[] indices)
+    {
+        int n = pos.Length;
+        if (n == 0) return [];
+        var tan1 = new V[n];
+        var tan2 = new V[n];
+
+        for (int t = 0; t + 2 < indices.Length; t += 3)
+        {
+            int i0 = indices[t], i1 = indices[t + 1], i2 = indices[t + 2];
+            if ((uint)i0 >= (uint)n || (uint)i1 >= (uint)n || (uint)i2 >= (uint)n) continue;
+
+            V p0 = pos[i0], p1 = pos[i1], p2 = pos[i2];
+            Vector2 w0 = uvs[i0], w1 = uvs[i1], w2 = uvs[i2];
+
+            V e1 = p1 - p0;
+            V e2 = p2 - p0;
+            float du1 = w1.X - w0.X, dv1 = w1.Y - w0.Y;
+            float du2 = w2.X - w0.X, dv2 = w2.Y - w0.Y;
+
+            float det = du1 * dv2 - du2 * dv1;
+            if (!float.IsFinite(det) || MathF.Abs(det) < 1e-12f) continue;
+
+            float scale = (det > 0f ? 1f : -1f) / MathF.Max(MathF.Abs(det), 1e-6f);
+            V sdir = (e1 * dv2 - e2 * dv1) * scale;
+            V tdir = (e2 * du1 - e1 * du2) * scale;
+            if (!float.IsFinite(sdir.X + sdir.Y + sdir.Z + tdir.X + tdir.Y + tdir.Z)) continue;
+
+            tan1[i0] += sdir; tan1[i1] += sdir; tan1[i2] += sdir;
+            tan2[i0] += tdir; tan2[i1] += tdir; tan2[i2] += tdir;
+        }
+
+        var result = new Vector4[n];
+        for (int i = 0; i < n; i++)
+        {
+            V nm = i < normals.Length ? normals[i] : V.UnitY;
+            float nLen2 = nm.LengthSquared();
+            nm = (nLen2 > 1e-12f && float.IsFinite(nLen2)) ? nm / MathF.Sqrt(nLen2) : V.UnitY;
+
+            V t = tan1[i];
+            V ortho = t - nm * V.Dot(nm, t);
+            float oLen2 = ortho.LengthSquared();
+            float w = 1f;
+            if (oLen2 > 1e-16f && float.IsFinite(oLen2))
+            {
+                ortho /= MathF.Sqrt(oLen2);
+                w = V.Dot(V.Cross(nm, ortho), tan2[i]) < 0f ? -1f : 1f;
+            }
+            else
+            {
+                V refAxis = MathF.Abs(nm.Y) < 0.9f ? V.UnitY : V.UnitX;
+                ortho = V.Normalize(V.Cross(refAxis, nm));
+                w = 1f;
+            }
+            result[i] = new Vector4(ortho.X, ortho.Y, ortho.Z, w);
+        }
+        return result;
+    }
+
     static JsonObject WriteSurfacePrimitive(
         Surface part,
         int materialIndex,
@@ -666,7 +727,10 @@ public static partial class Export
         };
 
         if (part.Uv.Length == n)
+        {
             attrs["TEXCOORD_0"] = buf.Vec2(part.Uv, "VEC2", 5126, 34962, null, null);
+            attrs["TANGENT"] = buf.Vec4(ComputeTangents(part.Vertices, normals, part.Uv, part.Indices), "VEC4", 5126, 34962, null, null);
+        }
         if (part.LookRow.Length == n)
             attrs["TEXCOORD_1"] = buf.Vec2(part.LookRow, "VEC2", 5126, 34962, null, null);
 
@@ -1464,13 +1528,16 @@ public static partial class Export
         foreach (var col in colliders)
         {
             if (!ids.TryGetValue(col.Bone, out int nIdx)) continue;
-            collidersJson.Add(J(new
+            var colObj = new JsonObject
             {
-                bone = renamedBones.GetValueOrDefault(col.Bone, col.Bone),
-                node = nIdx,
-                offset = XYZ(col.Offset),
-                radius = col.Radius
-            }));
+                ["bone"] = renamedBones.GetValueOrDefault(col.Bone, col.Bone),
+                ["node"] = nIdx,
+                ["offset"] = J(XYZ(col.Offset)),
+                ["radius"] = col.Radius
+            };
+            if (col.IsCapsule && col.Tail is { } tail)
+                colObj["tail"] = J(XYZ(tail));
+            collidersJson.Add(colObj);
         }
 
         if (chainsJson.Count == 0 && collidersJson.Count == 0) return;
@@ -1863,7 +1930,9 @@ public static partial class Export
             });
             if (map != null)
             {
-                primitive["attributes"]!["TEXCOORD_0"] = buf.Vec2(uv!.ToArray(), "VEC2", 5126, 34962, null, null);
+                var uvArr = uv!.ToArray();
+                primitive["attributes"]!["TEXCOORD_0"] = buf.Vec2(uvArr, "VEC2", 5126, 34962, null, null);
+                primitive["attributes"]!["TANGENT"] = buf.Vec4(ComputeTangents(pos.ToArray(), normals.ToArray(), uvArr, indices.ToArray()), "VEC4", 5126, 34962, null, null);
                 if (avatar == null) material["pbrMetallicRoughness"]!["baseColorTexture"] = J(new { index = portraitTexture(map) });
             }
             if (avatar != null) PaintPropForAvatar(material, p, Convert.ToInt32(color, 16), map, hair: hairMap != null, portrait: portraitMap != null, avatar, portraitTexture);

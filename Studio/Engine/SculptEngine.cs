@@ -554,15 +554,18 @@ public static class SculptEngine
         if (isMask)
         {
             var mask = p.EnsureMask();
+            var applied = new HashSet<int>();
             int touched = 0;
             for (int i = 0; i < p.Points.Count; i++)
             {
+                if (applied.Contains(i)) continue;
                 float t = V.Distance(p.Points[i], centerLocal) / radius;
                 if (t >= 1f) continue;
                 float w = (1f - t * t) * (1f - t * t) * strength;
                 mask[i] = Math.Clamp(mask[i] + w * sign, 0f, 1f);
+                applied.Add(i);
                 touched++;
-                if (partners != null && partners[i] >= 0 && partners[i] != i)
+                if (partners != null && partners[i] >= 0 && partners[i] != i && applied.Add(partners[i]))
                     mask[partners[i]] = mask[i];
             }
             return touched;
@@ -580,16 +583,14 @@ public static class SculptEngine
         }
         plane = plane.LengthSquared() > 1e-8f ? V.Normalize(plane) : V.UnitZ;
 
-        var changes = new Dictionary<int, (V delta, float weight)>();
+        var changes = new Dictionary<int, (V rawDelta, float weight)>();
         for (int i = 0; i < p.Points.Count; i++)
         {
-            float maskGuard = 1f - p.MaskAt(i);
-            if (maskGuard <= 1e-4f) continue;
             V offset = p.Points[i] - centerLocal;
             float t = offset.Length() / radius;
             if (t >= 1f) continue;
             float weight = (1f - t * t) * (1f - t * t);
-            float amount = strength * weight * maskGuard;
+            float amount = strength * weight;
             V delta = ComputeBrushDelta(brush, p.Points, normals, links, i, offset, plane, strokeDirLocal, radius, amount, sign);
             changes[i] = (delta, weight);
         }
@@ -600,16 +601,22 @@ public static class SculptEngine
             {
                 int m = partners[i];
                 if (m < 0) continue;
-                if (m == i) { changes[i] = (ch.delta with { X = 0f }, ch.weight); continue; }
+                if (m == i) { changes[i] = (ch.rawDelta with { X = 0f }, ch.weight); continue; }
                 if (!changes.TryGetValue(m, out var other) || ch.weight > other.weight || (ch.weight == other.weight && p.Points[i].X > 0f))
-                    changes[m] = (new V(-ch.delta.X, ch.delta.Y, ch.delta.Z), ch.weight);
+                    changes[m] = (new V(-ch.rawDelta.X, ch.rawDelta.Y, ch.rawDelta.Z), ch.weight);
             }
         }
 
+        int moved = 0;
         foreach (var (i, ch) in changes)
-            p.ApplyVertexDelta(i, ch.delta);
-        if (changes.Count > 0) p.Smooth = true;
-        return changes.Count;
+        {
+            float maskGuard = 1f - p.MaskAt(i);
+            if (maskGuard <= 1e-4f) continue;
+            p.ApplyVertexDelta(i, ch.rawDelta * maskGuard);
+            moved++;
+        }
+        if (moved > 0) p.Smooth = true;
+        return moved;
     }
 
     public static V ComputeBrushDelta(

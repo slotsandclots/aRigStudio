@@ -12,7 +12,7 @@ public static partial class Export
         ["LookUp"] = "lookUp", ["LookDown"] = "lookDown", ["LookLeft"] = "lookLeft", ["LookRight"] = "lookRight"
     };
 
-    static void WriteVrm1(JsonNode g, JsonNode old, VrmInfo info, Func<IEnumerable<(int Shape, float Weight)>, float> shut)
+    static void WriteVrm1(JsonNode g, JsonNode old, Scene s, Rig rig, VrmInfo info, Func<IEnumerable<(int Shape, float Weight)>, float> shut)
     {
         var nodes = g["nodes"]!.AsArray();
         int NodeOfMesh(int mesh) => Enumerable.Range(0, nodes.Count).First(i => nodes[i]!["mesh"] is { } m && Rig.Index(m) == mesh);
@@ -35,7 +35,7 @@ public static partial class Export
                 ["lookAt"] = NewLook(old["firstPerson"]!),
                 ["expressions"] = NewExpressions(old["blendShapeMaster"]!["blendShapeGroups"]!.AsArray(), NodeOfMesh, shut)
             },
-            ["VRMC_springBone"] = NewSprings(nodes, old["secondaryAnimation"]!)
+            ["VRMC_springBone"] = NewSprings(nodes, s, rig, old["secondaryAnimation"]!)
         };
         NewMaterials(g["materials"]!.AsArray(), old["materialProperties"]!.AsArray());
     }
@@ -134,7 +134,181 @@ public static partial class Export
         };
     }
 
-    static JsonNode NewSprings(JsonArray nodes, JsonNode old)
+    static (float Stiffness, float Gravity, float Drag, float HitRadius) Vrm1JointParams(
+        SpringChain chain, SpringChainKind kind, (float Stiff, float Weight)? hold, int index, int activeCount)
+    {
+        if (hold is { } h)
+            return (Math.Clamp(h.Stiff, 0f, 4f), Math.Clamp(h.Weight, 0f, 2f), Math.Clamp(chain.Drag + .1f, 0f, 1f), chain.Radius);
+
+        switch (kind)
+        {
+            case SpringChainKind.Bust:
+                return (
+                    Math.Clamp(chain.Stiffness * 2.4f, 0f, 4f),
+                    Math.Clamp(chain.Gravity * 0.14f, 0f, 2f),
+                    Math.Clamp(MathF.Max(chain.Drag, 0.72f), 0f, 1f),
+                    chain.Radius);
+
+            case SpringChainKind.Wing:
+                return index switch
+                {
+                    0 => (Math.Clamp(chain.Stiffness * 2.6f, 0f, 4f), Math.Clamp(chain.Gravity * 0.10f, 0f, 2f), Math.Clamp(MathF.Max(chain.Drag + 0.18f, 0.62f), 0f, 1f), chain.Radius * 0.75f),
+                    1 => (Math.Clamp(chain.Stiffness * 1.9f, 0f, 4f), Math.Clamp(chain.Gravity * 0.18f, 0f, 2f), Math.Clamp(MathF.Max(chain.Drag + 0.12f, 0.56f), 0f, 1f), chain.Radius),
+                    _ => (Math.Clamp(chain.Stiffness * 1.35f, 0f, 4f), Math.Clamp(chain.Gravity * 0.25f, 0f, 2f), Math.Clamp(MathF.Max(chain.Drag + 0.08f, 0.50f), 0f, 1f), chain.Radius * 1.15f)
+                };
+
+            case SpringChainKind.Cape:
+                return index switch
+                {
+                    0 => (Math.Clamp(chain.Stiffness * 1.85f, 0f, 4f), Math.Clamp(chain.Gravity * 0.75f, 0f, 2f), Math.Clamp(MathF.Max(chain.Drag + 0.18f, 0.50f), 0f, 1f), chain.Radius * 0.85f),
+                    1 => (Math.Clamp(chain.Stiffness * 1.30f, 0f, 4f), Math.Clamp(chain.Gravity * 1.20f, 0f, 2f), Math.Clamp(MathF.Max(chain.Drag + 0.12f, 0.45f), 0f, 1f), chain.Radius),
+                    _ => (Math.Clamp(chain.Stiffness * 0.85f, 0f, 4f), Math.Clamp(chain.Gravity * 1.65f, 0f, 2f), Math.Clamp(MathF.Max(chain.Drag + 0.08f, 0.40f), 0f, 1f), chain.Radius * 1.10f)
+                };
+
+            case SpringChainKind.Twintail:
+                return index switch
+                {
+                    0 => (Math.Clamp(chain.Stiffness * 2.8f, 0f, 4f), Math.Clamp(chain.Gravity * 0.10f, 0f, 2f), Math.Clamp(chain.Drag + 0.15f, 0f, 1f), chain.Radius),
+                    1 => (Math.Clamp(chain.Stiffness * 2.2f, 0f, 4f), Math.Clamp(chain.Gravity * 0.16f, 0f, 2f), Math.Clamp(chain.Drag + 0.12f, 0f, 1f), chain.Radius),
+                    _ => (Math.Clamp(chain.Stiffness * 1.65f, 0f, 4f), Math.Clamp(chain.Gravity * 0.24f, 0f, 2f), Math.Clamp(chain.Drag + 0.10f, 0f, 1f), chain.Radius)
+                };
+
+            case SpringChainKind.Ponytail:
+                return index == 0
+                    ? (Math.Clamp(chain.Stiffness * 2.0f, 0f, 4f), Math.Clamp(chain.Gravity * 0.20f, 0f, 2f), Math.Clamp(chain.Drag + 0.15f, 0f, 1f), chain.Radius)
+                    : (Math.Clamp(chain.Stiffness * 1.25f, 0f, 4f), Math.Clamp(chain.Gravity * 0.42f, 0f, 2f), Math.Clamp(chain.Drag + 0.10f, 0f, 1f), chain.Radius);
+
+            case SpringChainKind.Tail:
+            {
+                float t = activeCount > 1 ? Math.Clamp((float)index / (activeCount - 1), 0f, 1f) : 0f;
+                return (
+                    Math.Clamp(chain.Stiffness * float.Lerp(2.1f, 1.2f, t), 0f, 4f),
+                    Math.Clamp(chain.Gravity * float.Lerp(0.18f, 0.42f, t), 0f, 2f),
+                    Math.Clamp(chain.Drag + 0.12f, 0f, 1f),
+                    chain.Radius);
+            }
+
+            case SpringChainKind.Hair or SpringChainKind.HairSide:
+                return (Math.Clamp(chain.Stiffness * 0.8f, 0f, 4f), Math.Clamp(chain.Gravity * 2.2f, 0f, 2f), Math.Clamp(chain.Drag + 0.1f, 0f, 1f), chain.Radius);
+
+            default:
+                return (Math.Clamp(chain.Stiffness * 2.0f, 0f, 4f), Math.Clamp(chain.Gravity * 0.15f, 0f, 2f), Math.Clamp(chain.Drag + 0.1f, 0f, 1f), chain.Radius);
+        }
+    }
+
+    static JsonNode NewSprings(JsonArray nodes, Scene s, Rig rig, JsonNode old)
+    {
+        var chains = SpringSolver.AllChains(s, rig);
+        if (chains.Count == 0) return NewSpringsFromOld(nodes, old);
+
+        int TryNode(string name)
+        {
+            for (int i = 0; i < nodes.Count; i++)
+                if (nodes[i]!["name"]?.ToString() == name) return i;
+            return -1;
+        }
+
+        int Tip(int node)
+        {
+            var v = Rig.ArrayOf(nodes[node]!["translation"]!);
+            V along = new(v[0], v[1], v[2]);
+            along = along.LengthSquared() > 1e-12f ? V.Normalize(along) * .07f : new(0, -.07f, 0);
+            (nodes[node]!["children"] ??= new JsonArray()).AsArray().Add(nodes.Count);
+            nodes.Add(J(new { name = nodes[node]!["name"] + "_end", translation = XYZ(along) }));
+            return nodes.Count - 1;
+        }
+
+        var colliders = new JsonArray();
+        var groups = new JsonArray();
+        var groupBones = new List<string>();
+        foreach (var group in BuildVrmColliders(s, rig, TryNode).GroupBy(c => c.Bone))
+        {
+            int boneNode = TryNode(group.Key);
+            if (boneNode < 0) continue;
+            var mine = new List<int>();
+            foreach (var col in group)
+            {
+                mine.Add(colliders.Count);
+                // VRM 1.0 uses right-handed +Z-forward bone-local coordinates matching our rig directly.
+                if (col.IsCapsule && col.Tail is { } tail)
+                {
+                    colliders.Add(J(new
+                    {
+                        node = boneNode,
+                        shape = new { capsule = new { offset = XYZ(col.Offset), tail = XYZ(tail), radius = col.Radius } }
+                    }));
+                }
+                else
+                {
+                    colliders.Add(J(new
+                    {
+                        node = boneNode,
+                        shape = new { sphere = new { offset = XYZ(col.Offset), radius = col.Radius } }
+                    }));
+                }
+            }
+            if (mine.Count > 0)
+            {
+                groups.Add(J(new { name = group.Key, colliders = mine }));
+                groupBones.Add(group.Key);
+            }
+        }
+
+        var springs = new JsonArray();
+        var taken = new HashSet<int>();
+        foreach (var chain in chains)
+        {
+            var jointNodes = new List<int>(chain.Bones.Length + 1);
+            foreach (string bName in chain.Bones)
+            {
+                int idx = TryNode(bName);
+                if (idx < 0 || !taken.Add(idx)) continue;
+                jointNodes.Add(idx);
+            }
+            if (jointNodes.Count == 0) continue;
+
+            // VRM 1.0 rotates joint i using the vector to joint i+1, so append a tip node after the final bone.
+            int tipNode = Tip(jointNodes[^1]);
+            taken.Add(tipNode);
+            jointNodes.Add(tipNode);
+
+            var kind = ClassifySpringChain(chain);
+            var hold = HairFinish.Hold(rig, chain.Name);
+            int activeCount = jointNodes.Count - 1;
+            var jointsJson = new JsonArray();
+            for (int k = 0; k < jointNodes.Count; k++)
+            {
+                var (stiff, grav, drag, hitR) = Vrm1JointParams(chain, kind, hold, k, activeCount);
+                jointsJson.Add(J(new
+                {
+                    node = jointNodes[k],
+                    hitRadius = hitR,
+                    stiffness = stiff,
+                    gravityPower = grav,
+                    gravityDir = new[] { 0, -1, 0 },
+                    dragForce = drag
+                }));
+            }
+
+            var spring = new JsonObject
+            {
+                ["name"] = chain.Name,
+                ["joints"] = jointsJson
+            };
+            int centerNode = ResolveSpringCenterNode(kind, TryNode);
+            if (centerNode >= 0) spring["center"] = centerNode;
+            var touching = SelectVrmColliderGroups(chain, kind, groupBones);
+            if (touching.Length > 0) spring["colliderGroups"] = J(touching);
+            springs.Add(spring);
+        }
+
+        var made = new JsonObject { ["specVersion"] = "1.0" };
+        foreach (var (name, list) in new[] { ("colliders", colliders), ("colliderGroups", groups), ("springs", springs) })
+            if (list.Count > 0) made[name] = list;
+        return made;
+    }
+
+    static JsonNode NewSpringsFromOld(JsonArray nodes, JsonNode old)
     {
         var colliders = new JsonArray(); var groups = new JsonArray(); var springs = new JsonArray();
         foreach (var group in old["colliderGroups"]!.AsArray())
@@ -179,6 +353,7 @@ public static partial class Export
                         gravityPower = chain["gravityPower"]!.GetValue<float>(), gravityDir = new[] { 0, -1, 0 }, dragForce = chain["dragForce"]!.GetValue<float>()
                     })
                 });
+                if (chain["center"] is { } cNode && Rig.Index(cNode) >= 0) spring["center"] = Rig.Index(cNode);
                 if (chain["colliderGroups"] is JsonArray { Count: > 0 } touching) spring["colliderGroups"] = J(touching.Select(c => Rig.Index(c)));
                 springs.Add(spring);
             }

@@ -2,6 +2,7 @@ using System.Numerics;
 
 namespace Studio.Tests;
 
+[Trait("Category", "Slow")]
 public class MothPartsTests
 {
     [Fact]

@@ -65,29 +65,98 @@ public sealed partial class Session
         if (Same(w[0], "shape-body"))
         {
             handled = true;
-            if (Scene.Design is not { } man || !Rig.Procedural || !MaleBody.Wanted(man.Body))
-                throw Problem("Start with a male body, such as recipe base-male-average, before using shape-body.");
-            var updated = LegShape.Copy(man, null, null);
-            foreach (var (key, raw) in Options(w))
-                switch (key)
-                {
-                    case "build": updated.Body.Build = Within(key, raw, 0f, 1f); break;
-                    case "muscle": updated.Body.Muscle = Within(key, raw, 0f, 1f); break;
-                    case "shoulders": updated.Body.Shoulders = Within(key, raw, MaleBody.ShouldersLow, MaleBody.ShouldersHigh); break;
-                    case "waist": updated.Body.Waist = Within(key, raw, MaleBody.WaistLow, MaleBody.WaistHigh); break;
-                    default: throw Problem("Use build, muscle, shoulders or waist. Try shape-body build 0.7 muscle 0.5.");
-                }
-            bool waist = Options(w).Any(o => o.Item1 == "waist");
-            var (was, now) = (man.Body, updated.Body);
-            if (was.Build == now.Build && was.Muscle == now.Muscle && was.Shoulders == now.Shoulders && was.Waist == now.Waist && !(waist && Scene.Values.ContainsKey("waist")))
+            if (Scene.Design is not { } current || !Rig.Procedural)
+                throw Problem("Start with a recipe such as momo, nesemine, elise, or base-male-average before using shape-body.");
+            var updated = LegShape.Copy(current, null, null);
+            if (MaleBody.Wanted(current.Body))
             {
-                Say("The body is unchanged.");
+                foreach (var (key, raw) in Options(w))
+                    switch (key)
+                    {
+                        case "build": updated.Body.Build = Within(key, raw, 0f, 1f); break;
+                        case "muscle": updated.Body.Muscle = Within(key, raw, 0f, 1f); break;
+                        case "shoulders": updated.Body.Shoulders = Within(key, raw, MaleBody.ShouldersLow, MaleBody.ShouldersHigh); break;
+                        case "waist": updated.Body.Waist = Within(key, raw, MaleBody.WaistLow, MaleBody.WaistHigh); break;
+                        default: throw Problem("Use build, muscle, shoulders or waist. Try shape-body build 0.7 muscle 0.5.");
+                    }
+                bool waist = Options(w).Any(o => o.Item1 == "waist");
+                var (was, now) = (current.Body, updated.Body);
+                if (was.Build == now.Build && was.Muscle == now.Muscle && was.Shoulders == now.Shoulders && was.Waist == now.Waist && !(waist && Scene.Values.ContainsKey("waist")))
+                {
+                    Say("The body is unchanged.");
+                    return;
+                }
+                Rig = LegShape.Refit(Scene, Rig, updated, Remember);
+                if (waist && Scene.Values.Remove("waist")) Rig.Update(Scene);
+                Say("Updated the body and refitted clothing across the animation.");
                 return;
             }
+
+            bool clearedLive = false;
+            foreach (var (key, raw) in Options(w))
+            {
+                if (key == "preset")
+                {
+                    if (!BodyPresets.ApplyPreset(updated.Body, raw))
+                        throw Problem($"Unknown body preset \"{raw}\". Use one of: {string.Join(", ", BodyPresets.Names)}.");
+                    updated.Height = null;
+                    updated.LegLength = null;
+                    clearedLive = true;
+                    continue;
+                }
+                if (!BodyPresets.TryGetRange(key, out float low, out float high))
+                    throw Problem($"Unknown body option \"{key}\". Try preset, height, head, torso, neck, legs, pelvis, shoulders, arms, ribcage, waist, stomach, bust, bustDrop, bustLift, cleavage, lumbar, hips, thighs, calves, glutes, or curves.");
+                float val = Within(key, raw, low, high);
+                BodyPresets.ApplyOption(updated.Body, key, val);
+                if (key == "height") updated.Height = null;
+                if (key is "legs" or "leglength") updated.LegLength = null;
+                if (key is "bust" or "waist" or "hips" or "stomach" or "pelvis" or "pelviswidth") clearedLive = true;
+            }
             Rig = LegShape.Refit(Scene, Rig, updated, Remember);
-            // The waist asked for replaces the one from the Curves panel, as the Hips panel does.
-            if (waist && Scene.Values.Remove("waist")) Rig.Update(Scene);
-            Say("Updated the body and refitted clothing across the animation.");
+            if (clearedLive)
+            {
+                bool removed = Scene.Values.Remove("chest") | Scene.Values.Remove("waist") | Scene.Values.Remove("hips");
+                if (removed) Rig.Update(Scene);
+            }
+            Say("Updated skeletal & body proportions and refitted clothing.");
+            return;
+        }
+        if (Same(w[0], "outfit-from"))
+        {
+            handled = true;
+            if (Scene.Design is not { } current || !Rig.Procedural)
+                throw Problem("Start with a recipe character before using outfit-from.");
+            if (w.Length is < 2 or > 3)
+                throw Problem("Use: outfit-from <recipe>   (or: outfit-from <recipe> keep-accessories)");
+            bool keepAcc = w.Length == 3 && Same(w[2], "keep-accessories");
+            if (w.Length == 3 && !keepAcc)
+                throw Problem("Use: outfit-from <recipe>   (or: outfit-from <recipe> keep-accessories)");
+            var donor = CharacterRecipe.Load(CharacterRecipe.FindPath(w[1], Folder));
+            var updated = BodyPresets.CloneWithOutfit(current, donor, includeAccessories: !keepAcc);
+            Rig = LegShape.Refit(Scene, Rig, updated, Remember);
+            Say($"Swapped outfit from \"{donor.Name}\" and refitted it onto \"{current.Name}\".");
+            return;
+        }
+        if (Same(w[0], "base-vrm"))
+        {
+            handled = true;
+            if (Scene.Design is not { } current || !Rig.Procedural)
+                throw Problem("Start with a recipe character before using base-vrm.");
+            if (w.Length != 2)
+                throw Problem("Use: base-vrm <path/to/base.vrm>   (or: base-vrm default)");
+            var updated = LegShape.Copy(current, null, null);
+            if (Same(w[1], "default") || Same(w[1], "reset"))
+            {
+                updated.BaseVrmPath = null;
+            }
+            else
+            {
+                string full = PathOf(w[1]);
+                if (!File.Exists(full)) throw Problem($"Base VRM file not found: {full}");
+                updated.BaseVrmPath = full;
+            }
+            Rig = LegShape.Refit(Scene, Rig, updated, Remember);
+            Say(updated.BaseVrmPath == null ? "Restored default base VRM mesh." : $"Switched base VRM mesh to {Path.GetFileName(updated.BaseVrmPath)}.");
             return;
         }
         if (Same(w[0], "sculpt-face"))

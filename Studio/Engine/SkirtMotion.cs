@@ -62,12 +62,6 @@ internal static class SkirtMotion
         rig.Style(scene);
         var sample = new Scene { Values = scene.Values.Where(v => !own.Contains(v.Key)).ToDictionary() };
         var body = tracks.Where(t => !own.Contains(t)).ToArray();
-        var cloth = new Cloth(rig, free);
-        Cloth.Pose At(int frame)
-        {
-            Easing.Sample(scene.Keys, scene.Eases, frame, body, sample.Values);
-            return cloth.Read(sample);
-        }
 
         // As with hair, a clip that ends as it began is treated as going round.
         var (first, last) = (scene.Keys.First().Value, scene.Keys.Last().Value);
@@ -78,11 +72,19 @@ internal static class SkirtMotion
         });
 
         int end = scene.End, start = loop ? -2 * Scene.Fps : 0;
-        cloth.Start(At(((start % end) + end) % end));
+        float? loopPeriod = loop && end > 0 ? (float)end / Scene.Fps : null;
+        var cloth = new Cloth(rig, free, scene.Wind, loopPeriod);
+        Cloth.Pose At(int frame)
+        {
+            Easing.Sample(scene.Keys, scene.Eases, frame, body, sample.Values);
+            return cloth.Read(sample);
+        }
+
+        cloth.Start(At(((start % end) + end) % end), (float)start / Scene.Fps);
         var baked = new Quaternion[end + 1][];
         for (int frame = start; frame <= end; frame++)
         {
-            if (frame > start) cloth.Advance(At(((frame - 1) % end + end) % end), At(frame == end ? end : (frame % end + end) % end));
+            if (frame > start) cloth.Advance(At(((frame - 1) % end + end) % end), At(frame == end ? end : (frame % end + end) % end), frame);
             if (frame >= 0) baked[frame] = cloth.Turns();
         }
         if (loop)
@@ -92,7 +94,7 @@ internal static class SkirtMotion
             baked[0] = baked[end];
             for (int frame = 1; frame < overlap; frame++)
             {
-                cloth.Advance(At(frame - 1), At(frame));
+                cloth.Advance(At(frame - 1), At(frame), frame);
                 float weight = Easing.Share(Easing.Smooth, (float)frame / overlap);
                 baked[frame] = cloth.Turns().Zip(baked[frame], (a, b) => Quaternion.Slerp(a, b, weight)).ToArray();
             }
@@ -139,11 +141,15 @@ internal static class SkirtMotion
         readonly V[] wall, wallNormal, corner, cornerNormal, body, bodyNormal;
         readonly bool[] touching;
         readonly Dictionary<(int, int, int), List<int>> grid = [];
+        readonly WindField? wind;
+        readonly float? loopPeriod;
         M[] matrices;
         M hipSpace, fromHips;
 
-        internal Cloth(Rig rig, int[] chains)
+        internal Cloth(Rig rig, int[] chains, WindField? wind = null, float? loopPeriod = null)
         {
+            this.wind = wind;
+            this.loopPeriod = loopPeriod;
             // Only the joints that matter here: those the skirt and legs follow, and what they hang from.
             var surface = rig.Parts.First(p => p.Name == "outfit_skirt");
             var index = rig.Base.Select((b, i) => (b.Name, i)).ToDictionary(x => x.Name, x => x.i);
@@ -340,17 +346,20 @@ internal static class SkirtMotion
             }
         }
 
-        internal void Start(Pose pose)
+        internal void Start(Pose pose, float startTimeSec = 0f)
         {
             Place(pose, pose, 0);
             home.CopyTo(at, 0);
             Array.Clear(speed);
             // Let cloth that starts inside a leg find its way out before the clip begins.
-            for (int i = 0; i < Scene.Fps; i++) Advance(pose, pose);
+            for (int i = 0; i < Scene.Fps; i++) AdvanceAt(pose, pose, startTimeSec, startTimeSec);
             Array.Clear(speed);
         }
 
-        internal void Advance(Pose from, Pose to)
+        internal void Advance(Pose from, Pose to, int frame = 0)
+            => AdvanceAt(from, to, (frame - 1) / (float)Scene.Fps, frame / (float)Scene.Fps);
+
+        void AdvanceAt(Pose from, Pose to, float t0, float t1)
         {
             Place(from, from, 0);
             var (back, hipsWere) = (fromHips, V.Transform(belt[0], hipSpace));
@@ -370,10 +379,14 @@ internal static class SkirtMotion
             for (int i = 0; i < corner.Length; i++) far = MathF.Max(far, V.DistanceSquared(start[i], corner[i]));
             int steps = Math.Clamp((int)MathF.Ceiling(MathF.Sqrt(far) / .015f), 6, 40);
             Place(from, to, 0);
-            for (int step = 1; step <= steps; step++) Step(from, to, (float)step / steps, 1f / (Scene.Fps * steps));
+            for (int step = 1; step <= steps; step++)
+            {
+                float t = (float)step / steps;
+                Step(from, to, t, 1f / (Scene.Fps * steps), float.Lerp(t0, t1, t));
+            }
         }
 
-        void Step(Pose from, Pose to, float t, float dt)
+        void Step(Pose from, Pose to, float t, float dt, float timeSec)
         {
             home.CopyTo(was, 0);
             Place(from, to, t); PlaceBody();
@@ -382,11 +395,19 @@ internal static class SkirtMotion
             V down = V.Normalize(V.TransformNormal(-V.UnitY, hipSpace));
             V lean = (-V.UnitY - down) * Gravity * .6f;
             const float follow = .5f, air = 1.1f;
+            bool hasWind = wind is { Strength: > 1e-5f };
             for (int i = 0; i < count; i++)
             {
                 float k = tension[i] * tension[i], c = 2 * follow * tension[i];
                 V homeSpeed = (home[i] - was[i]) / dt;
-                speed[i] = (speed[i] + (k * (home[i] - at[i]) + c * homeSpeed + lean) * dt) / (1 + (c + air) * dt + k * dt * dt);
+                V accel = lean;
+                if (hasWind)
+                {
+                    int row = i / columns;
+                    float rowFrac = SkirtRing.Rows > 1 ? (float)row / (SkirtRing.Rows - 1) : 1f;
+                    accel += wind!.Evaluate(at[i], timeSec, loopPeriod) * (2.5f * (0.35f + 0.65f * rowFrac));
+                }
+                speed[i] = (speed[i] + (k * (home[i] - at[i]) + c * homeSpeed + accel) * dt) / (1 + (c + air) * dt + k * dt * dt);
                 before[i] = at[i];
                 at[i] += speed[i] * dt;
             }

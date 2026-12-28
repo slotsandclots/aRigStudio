@@ -2,6 +2,7 @@ using System.Text.Json;
 
 namespace Studio.Tests;
 
+[Trait("Category", "Slow")]
 public class LipSyncTests
 {
     [Theory]

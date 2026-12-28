@@ -577,7 +577,12 @@ public sealed partial class Rig
                 if (state.Layout?.Extra.Length > 0)
                 {
                     Replace(attributes["POSITION"], part.Original, 1); Replace(attributes["NORMAL"], part.OriginalNormals, 1);
-                    Replace(attributes["JOINTS_0"], part.Bones, 4); Replace(attributes["WEIGHTS_0"], part.Weights, 4);
+                    if (attributes["JOINTS_0"] is { } jAcc)
+                    {
+                        Replace(jAcc, part.Bones, 4);
+                        accessors[Index(jAcc)]!["componentType"] = 5123;
+                    }
+                    if (attributes["WEIGHTS_0"] is { } wAcc) Replace(wAcc, part.Weights, 4);
                 }
                 if (state.Layout?.Indices != null)
                 {

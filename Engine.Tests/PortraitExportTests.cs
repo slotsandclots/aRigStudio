@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace Studio.Tests;
 
+[Trait("Category", "Slow")]
 public class PortraitExportTests
 {
     [Theory]

@@ -200,17 +200,75 @@ internal static class SkinRefine
         static V Unit(V a, V b) => (a + b).LengthSquared() > 1e-12f ? V.Normalize(a + b) : a;
         var bones = new ushort[count * 4];
         var weights = new float[count * 4];
+        Span<ushort> uniqB = stackalloc ushort[8];
+        Span<float> uniqW = stackalloc float[8];
+        Span<ushort> topB = stackalloc ushort[4];
+        Span<float> topW = stackalloc float[4];
         for (int i = 0; i < count; i++)
         {
             var (a, b) = source[i];
-            var share = new Dictionary<ushort, float>();
-            foreach (int from in new[] { a, b })
-                for (int w = from * 4; w < from * 4 + 4; w++)
-                    if (s.Weights[w] > 0) share[s.Bones[w]] = share.GetValueOrDefault(s.Bones[w]) + s.Weights[w];
-            if (a == b) { Array.Copy(s.Bones, a * 4, bones, i * 4, 4); Array.Copy(s.Weights, a * 4, weights, i * 4, 4); continue; }
-            var best = share.OrderByDescending(w => w.Value).ThenBy(w => w.Key).Take(4).ToArray();
-            float sum = best.Sum(w => w.Value);
-            for (int w = 0; w < best.Length; w++) { bones[i * 4 + w] = best[w].Key; weights[i * 4 + w] = best[w].Value / sum; }
+            int dstOff = i * 4;
+            if (a == b)
+            {
+                Array.Copy(s.Bones, a * 4, bones, dstOff, 4);
+                Array.Copy(s.Weights, a * 4, weights, dstOff, 4);
+                continue;
+            }
+            int uCount = 0;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                int srcOff = (pass == 0 ? a : b) * 4;
+                for (int k = 0; k < 4; k++)
+                {
+                    float w = s.Weights[srcOff + k];
+                    if (!(w > 0f)) continue;
+                    ushort bone = s.Bones[srcOff + k];
+                    int found = -1;
+                    for (int u = 0; u < uCount; u++)
+                    {
+                        if (uniqB[u] == bone) { found = u; break; }
+                    }
+                    if (found >= 0) uniqW[found] += w;
+                    else
+                    {
+                        uniqB[uCount] = bone;
+                        uniqW[uCount] = w;
+                        uCount++;
+                    }
+                }
+            }
+            int topCount = 0;
+            for (int u = 0; u < uCount; u++)
+            {
+                ushort bone = uniqB[u];
+                float w = uniqW[u];
+                int pos = topCount;
+                while (pos > 0 && (w > topW[pos - 1] || (w == topW[pos - 1] && bone < topB[pos - 1])))
+                {
+                    if (pos < 4)
+                    {
+                        topB[pos] = topB[pos - 1];
+                        topW[pos] = topW[pos - 1];
+                    }
+                    pos--;
+                }
+                if (pos < 4)
+                {
+                    topB[pos] = bone;
+                    topW[pos] = w;
+                    if (topCount < 4) topCount++;
+                }
+            }
+            float sum = 0f;
+            for (int k = 0; k < topCount; k++) sum += topW[k];
+            if (sum > 0f)
+            {
+                for (int k = 0; k < topCount; k++)
+                {
+                    bones[dstOff + k] = topB[k];
+                    weights[dstOff + k] = topW[k] / sum;
+                }
+            }
         }
         s.Vertices = source.Select(e => e.A == e.B ? place[number[e.A]] : (place[number[e.A]] + place[number[e.B]]) / 2 + bulge(number[e.A], number[e.B])).ToArray();
         s.Normals = Each(s.Normals, Unit);

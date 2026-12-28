@@ -2,6 +2,7 @@ using System.Text.Json;
 
 namespace Studio.Tests;
 
+[Trait("Category", "Slow")]
 public class HairLoopTests
 {
     const string Sway = "t/head/x", Hair = "r/hair_free/z", Hand = "r/hair_posed/x", Blink = "f/EYE_Close";

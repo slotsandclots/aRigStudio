@@ -6,6 +6,7 @@ using Xunit;
 namespace Studio.Tests;
 
 // Roofs over the rooms of a place and on their own (Studio/Engine/PlaceRoofs.cs).
+[Trait("Category", "Slow")]
 public sealed class PlaceRoofTests
 {
     const string Look = """ "materials": { "slate": { "color": "#556070" }, "plaster": { "color": "#D8D2C4" }, "wood": { "color": "#8A6A52" } } """;

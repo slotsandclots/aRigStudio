@@ -1,5 +1,6 @@
 namespace Studio.Tests;
 
+[Trait("Category", "Slow")]
 public class FemaleFinishTests
 {
     static Rig Nyx(Action<CharacterRecipe>? change = null)

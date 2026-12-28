@@ -115,16 +115,23 @@ public static partial class Export
             ["humanoid"] = VrmHumanoid(rig, Node),
             ["firstPerson"] = VrmLook(meshes.Count, Node("head"), rig.Parts.Any(p => p.Name == "face_skin" && p.Style?.LargeIris == true)),
             ["blendShapeMaster"] = new JsonObject { ["blendShapeGroups"] = AddOwnClips(VrmClips(names, face), s, names, face) },
-            ["secondaryAnimation"] = VrmSprings(s, rig, Node),
+            ["secondaryAnimation"] = VrmSprings(s, rig, TryNode),
             ["materialProperties"] = VrmMaterials(g, rig, avatar, thin)
         };
-        if (version == VrmVersion.New) WriteVrm1(g, old, info, shut);
+        if (version == VrmVersion.New) WriteVrm1(g, old, s, rig, info, shut);
         else
         {
             g["extensionsUsed"] = J(new[] { "KHR_materials_unlit", "VRM" });
             g["extensions"] = new JsonObject { ["VRM"] = old };
         }
         return PackGlb(g, bin);
+
+        int TryNode(string name)
+        {
+            for (int i = 0; i < nodes.Count; i++)
+                if (nodes[i]!["name"]?.ToString() == name) return i;
+            return -1;
+        }
     }
 
     // 0.x swings everything below the first bone of a chain, so an object hung on hair would flap about
@@ -146,6 +153,11 @@ public static partial class Export
         {
             var a = accessors[Rig.Index(accessor)]!; var view = views[Rig.Index(a["bufferView"])]!;
             return MemoryMarshal.Cast<byte, V>(data.AsSpan((view["byteOffset"]?.GetValue<int>() ?? 0) + (a["byteOffset"]?.GetValue<int>() ?? 0), Rig.Index(a["count"]) * 12));
+        }
+        Span<Vector4> Tangents(JsonNode accessor)
+        {
+            var a = accessors[Rig.Index(accessor)]!; var view = views[Rig.Index(a["bufferView"])]!;
+            return MemoryMarshal.Cast<byte, Vector4>(data.AsSpan((view["byteOffset"]?.GetValue<int>() ?? 0) + (a["byteOffset"]?.GetValue<int>() ?? 0), Rig.Index(a["count"]) * 16));
         }
         void Bounds(JsonNode accessor)
         {
@@ -184,6 +196,10 @@ public static partial class Export
             M.Invert(place, out var back);
             M upright = M.Transpose(back);
             V Turned(V normal) => V.Normalize(V.TransformNormal(normal, upright));
+            float det3 = place.M11 * (place.M22 * place.M33 - place.M23 * place.M32)
+                       - place.M12 * (place.M21 * place.M33 - place.M23 * place.M31)
+                       + place.M13 * (place.M21 * place.M32 - place.M22 * place.M31);
+            float handFlip = det3 < 0f ? -1f : 1f;
             foreach (var part in g["meshes"]![Rig.Index(n["mesh"])]!["primitives"]!.AsArray())
             {
                 var with = part!["attributes"]!;
@@ -198,6 +214,27 @@ public static partial class Export
                 }
                 foreach (ref V point in points) point = V.Transform(point, place);
                 foreach (ref V normal in normals) normal = Turned(normal);
+                if (with["TANGENT"] is { } tanAcc)
+                {
+                    var tans = Tangents(tanAcc);
+                    for (int v = 0; v < tans.Length; v++)
+                    {
+                        Vector4 tv = tans[v];
+                        V nm = normals[v];
+                        V tDir = V.TransformNormal(new V(tv.X, tv.Y, tv.Z), place);
+                        V ortho = tDir - nm * V.Dot(nm, tDir);
+                        float len2 = ortho.LengthSquared();
+                        if (len2 > 1e-12f && float.IsFinite(len2))
+                            ortho /= MathF.Sqrt(len2);
+                        else
+                        {
+                            V refAxis = MathF.Abs(nm.Y) < 0.9f ? V.UnitY : V.UnitX;
+                            ortho = V.Normalize(V.Cross(refAxis, nm));
+                        }
+                        float w = (tv.W < 0f ? -1f : 1f) * handFlip;
+                        tans[v] = new Vector4(ortho.X, ortho.Y, ortho.Z, w);
+                    }
+                }
                 Bounds(with["POSITION"]!);
                 var weights = new Vector4[points.Length]; Array.Fill(weights, Vector4.UnitX);
                 with["JOINTS_0"] = Store(new byte[points.Length * 8], "VEC4", 5123, points.Length);
@@ -223,12 +260,19 @@ public static partial class Export
         {
             for (int i = 0; i + 2 < v.Length; i += 3) { v[i] = -v[i]; v[i + 2] = -v[i + 2]; }
         }
+        static void TurnVec4(Span<float> v)
+        {
+            for (int i = 0; i + 3 < v.Length; i += 4) { v[i] = -v[i]; v[i + 2] = -v[i + 2]; }
+        }
         var vectors = new HashSet<int>();
+        var tangents = new HashSet<int>();
         var used = g["meshes"]!.AsArray().SelectMany(m => m!["primitives"]!.AsArray());
         foreach (var part in used)
         {
-            vectors.Add(Rig.Index(part!["attributes"]!["POSITION"]));
-            vectors.Add(Rig.Index(part["attributes"]!["NORMAL"]));
+            var attrs = part!["attributes"]!;
+            vectors.Add(Rig.Index(attrs["POSITION"]));
+            vectors.Add(Rig.Index(attrs["NORMAL"]));
+            if (attrs["TANGENT"] is { } tanAcc) tangents.Add(Rig.Index(tanAcc));
             foreach (var target in part["targets"]?.AsArray() ?? [])
                 foreach (var (_, a) in target!.AsObject()) vectors.Add(Rig.Index(a));
         }
@@ -247,6 +291,13 @@ public static partial class Export
             var lo = Rig.ArrayOf(a["min"]); var hi = Rig.ArrayOf(a["max"]);
             a["min"] = J(new[] { -hi[0], lo[1], -hi[2] });
             a["max"] = J(new[] { -lo[0], hi[1], -lo[2] });
+        }
+        foreach (int i in tangents)
+        {
+            var a = accessors[i]!;
+            if (a["bufferView"] == null) continue;
+            if (done.Add((Rig.Index(a["bufferView"]), a["byteOffset"]?.GetValue<int>() ?? 0)))
+                TurnVec4(Floats(a, Rig.Index(a["count"]) * 4));
         }
         foreach (var skin in g["skins"]?.AsArray() ?? [])
         {
@@ -318,51 +369,210 @@ public static partial class Export
         void Mood(string mood, string preset) => Clip(mood, preset, ("EYE_" + mood, 100), ("BRW_" + mood, 100), ("MTH_" + mood, mood == "Surprised" ? 60 : 40));
     }
 
-    static JsonObject VrmSprings(Scene s, Rig rig, Func<string, int> node)
+    enum SpringChainKind { Other, Bust, Wing, Cape, Tail, Twintail, Ponytail, HairSide, Hair }
+
+    static SpringChainKind ClassifySpringChain(SpringChain chain)
     {
-        // Only the joints of a chain are stopped by the body, and long hair has few of them.
-        // Fill in the back between our own colliders so it cannot swing through.
+        string name = chain.Name ?? "";
+        string first = chain.Bones.Length > 0 ? chain.Bones[0] : "";
+        if (name.Contains("bust", StringComparison.OrdinalIgnoreCase) || first.Contains("bust", StringComparison.OrdinalIgnoreCase))
+            return SpringChainKind.Bust;
+        if (name.Contains("wing", StringComparison.OrdinalIgnoreCase) || first.StartsWith("wing", StringComparison.OrdinalIgnoreCase))
+            return SpringChainKind.Wing;
+        if (name.Contains("cape", StringComparison.OrdinalIgnoreCase) || first.StartsWith("cape", StringComparison.OrdinalIgnoreCase))
+            return SpringChainKind.Cape;
+        if (name.Contains("twintail", StringComparison.OrdinalIgnoreCase) || first.StartsWith("twintail", StringComparison.OrdinalIgnoreCase))
+            return SpringChainKind.Twintail;
+        if (name.Contains("pony", StringComparison.OrdinalIgnoreCase) || first.StartsWith("pony", StringComparison.OrdinalIgnoreCase))
+            return SpringChainKind.Ponytail;
+        if (name.StartsWith("hair_side", StringComparison.OrdinalIgnoreCase) || first.StartsWith("hair_side", StringComparison.OrdinalIgnoreCase))
+            return SpringChainKind.HairSide;
+        if (name.StartsWith("hair", StringComparison.OrdinalIgnoreCase) || first.StartsWith("hair", StringComparison.OrdinalIgnoreCase))
+            return SpringChainKind.Hair;
+        if (name.Contains("tail", StringComparison.OrdinalIgnoreCase) || first.Contains("tail", StringComparison.OrdinalIgnoreCase))
+            return SpringChainKind.Tail;
+        return SpringChainKind.Other;
+    }
+
+    static int ResolveSpringCenterNode(SpringChainKind kind, Func<string, int> tryNode) => kind switch
+    {
+        SpringChainKind.Bust or SpringChainKind.Wing =>
+            tryNode("upperChest") is int uc && uc >= 0 ? uc : tryNode("chest"),
+        SpringChainKind.Cape or SpringChainKind.Tail =>
+            tryNode("hips"),
+        _ => -1
+    };
+
+    // Builds the full collider list shared by VRM 0.x and VRM 1.0: preserves explicit spheres and
+    // capsules from SpringSolver.AllColliders(s, rig), adds back-torso coverage, thigh & upper-arm
+    // capsules (unless already present), and HairFinish colliders.
+    static List<SpringCollider> BuildVrmColliders(Scene s, Rig rig, Func<string, int> tryNode)
+    {
         var body = BodyMetrics.Measure(rig);
-        var back = new[] { "hips", "spine", "chest", "upperChest" }.SelectMany(bone =>
+        var baseCols = SpringSolver.AllColliders(s, rig);
+        var list = new List<SpringCollider>(baseCols.Count + 24);
+        foreach (var c in baseCols)
+            if (tryNode(c.Bone) >= 0) list.Add(c);
+
+        // Only the joints of a chain are stopped by the body, and long hair/capes have few of them.
+        // Fill in the back between our own colliders so they cannot swing through.
+        foreach (string bone in new[] { "hips", "spine", "chest", "upperChest" })
         {
+            if (tryNode(bone) < 0) continue;
             float width = bone == "hips" ? body.HipRadiusX : bone == "upperChest" ? body.ChestRadiusX : body.WaistRadiusX;
             float radius = MathF.Min(.10f, width * .78f);
-            return new[] { -1f, 0, 1 }.Select(side => new SpringCollider { Bone = bone, Offset = new(side * (width - radius), .02f, 0), Radius = radius });
-        });
-        var thighs = new[] { "leftUpperLeg", "rightUpperLeg" }.SelectMany(bone => new[] { .12f, .60f, .85f }.Select(down =>
-            new SpringCollider { Bone = bone, Offset = new(0, -body.ThighLength * down, 0), Radius = MathF.Min(.08f, body.ThighRadius * (1.1f - .3f * down)) }));
-        // Offsets are kept in Unity's handedness, which is our own with x mirrored.
-        var colliders = SpringSolver.AllColliders(s, rig).Concat(back).Concat(thighs).Concat(HairFinish.Colliders(rig, body)).GroupBy(c => c.Bone).Select(c => (Bone: c.Key, Group: J(new
+            foreach (float side in new[] { -1f, 0f, 1f })
+                list.Add(new SpringCollider { Bone = bone, Offset = new(side * (width - radius), .02f, 0), Radius = radius });
+        }
+
+        // Thigh capsules (emitted natively in VRM 1.0 and discretized to 3 spheres in VRM 0.x).
+        foreach (string bone in new[] { "leftUpperLeg", "rightUpperLeg" })
         {
-            node = node(c.Key),
-            colliders = c.Select(b => new { offset = new { x = -b.Offset.X, y = b.Offset.Y, z = b.Offset.Z }, radius = b.Radius })
-        }))).ToList();
+            if (tryNode(bone) < 0) continue;
+            if (baseCols.Any(c => c.Bone == bone && c.IsCapsule)) continue;
+            float r = MathF.Min(.08f, MathF.Max(.045f, body.ThighRadius * .95f));
+            float len = MathF.Max(.18f, body.ThighLength);
+            list.Add(new SpringCollider
+            {
+                Bone = bone,
+                Offset = new(0, -len * .12f, 0),
+                Tail = new(0, -len * .85f, 0),
+                Radius = r
+            });
+        }
+
+        // Upper-arm capsules (emitted natively in VRM 1.0 and discretized to 3 spheres in VRM 0.x).
+        foreach (var (upper, lower) in new[] { ("leftUpperArm", "leftLowerArm"), ("rightUpperArm", "rightLowerArm") })
+        {
+            if (tryNode(upper) < 0) continue;
+            if (baseCols.Any(c => c.Bone == upper && c.IsCapsule)) continue;
+            if (!body.BoneWorld.TryGetValue(upper, out var uPos) || !body.BoneWorld.TryGetValue(lower, out var lPos)) continue;
+            V span = lPos - uPos;
+            if (span.LengthSquared() < 1e-4f) continue;
+            float r = Math.Clamp(body.ArmRadius * 1.05f, .032f, .065f);
+            list.Add(new SpringCollider
+            {
+                Bone = upper,
+                Offset = span * .12f,
+                Tail = span * .88f,
+                Radius = r
+            });
+        }
+
+        foreach (var hc in HairFinish.Colliders(rig, body))
+            if (tryNode(hc.Bone) >= 0) list.Add(hc);
+
+        return list;
+    }
+
+    static int[] SelectVrmColliderGroups(SpringChain chain, SpringChainKind kind, IReadOnlyList<string> groupBones)
+    {
+        if (kind is SpringChainKind.Bust or SpringChainKind.Other)
+            return [];
+
+        string firstBone = chain.Bones.Length > 0 ? chain.Bones[0] : "";
+        var chainBones = chain.Bones.ToHashSet(StringComparer.Ordinal);
+        var indices = new List<int>();
+        for (int i = 0; i < groupBones.Count; i++)
+        {
+            string bone = groupBones[i];
+            if (chainBones.Contains(bone)) continue;
+            bool include = kind switch
+            {
+                SpringChainKind.HairSide => bone.EndsWith("Bust", StringComparison.Ordinal),
+                SpringChainKind.Hair or SpringChainKind.Ponytail or SpringChainKind.Twintail =>
+                    bone is not ("head" or "neck") && bone != firstBone,
+                SpringChainKind.Cape =>
+                    bone is "hips" or "spine" or "chest" or "upperChest" or "leftUpperLeg" or "rightUpperLeg" or "leftUpperArm" or "rightUpperArm",
+                SpringChainKind.Wing =>
+                    // Skip chest/upperChest colliders so wing roots behind the shoulder blades aren't pushed away.
+                    bone is "hips" or "spine" or "leftUpperLeg" or "rightUpperLeg" or "leftUpperArm" or "rightUpperArm",
+                SpringChainKind.Tail =>
+                    bone is "hips" or "spine" or "chest" or "leftUpperLeg" or "rightUpperLeg",
+                _ => false
+            };
+            if (include) indices.Add(i);
+        }
+        return indices.ToArray();
+    }
+
+    static JsonObject VrmSprings(Scene s, Rig rig, Func<string, int> tryNode)
+    {
+        // Offsets are kept in Unity's handedness, which is our own with x mirrored.
+        // Capsules are discretized into 3 evenly spaced VRM 0.x spheres along [Offset, Tail].
+        static IEnumerable<object> ToVrm0Spheres(SpringCollider b)
+        {
+            if (b.IsCapsule && b.Tail is { } tail)
+            {
+                for (int k = 0; k < 3; k++)
+                {
+                    V p = V.Lerp(b.Offset, tail, k * 0.5f);
+                    yield return new { offset = new { x = -p.X, y = p.Y, z = p.Z }, radius = b.Radius };
+                }
+                yield break;
+            }
+            yield return new { offset = new { x = -b.Offset.X, y = b.Offset.Y, z = b.Offset.Z }, radius = b.Radius };
+        }
+
+        var colliders = BuildVrmColliders(s, rig, tryNode)
+            .GroupBy(c => c.Bone)
+            .Select(c => (Bone: c.Key, Group: J(new
+            {
+                node = tryNode(c.Key),
+                colliders = c.SelectMany(ToVrm0Spheres).ToArray()
+            })))
+            .ToList();
+        var groupBones = colliders.Select(c => c.Bone).ToList();
+
         var groups = new JsonArray();
         foreach (var chain in SpringSolver.AllChains(s, rig))
         {
-            bool soft = chain.Name.Contains("Bust", StringComparison.OrdinalIgnoreCase);
-            bool hair = chain.Name.StartsWith("hair", StringComparison.OrdinalIgnoreCase) || chain.Name.StartsWith("pony", StringComparison.OrdinalIgnoreCase) || chain.Name.Contains("tail", StringComparison.OrdinalIgnoreCase);
-            bool beside = chain.Name.StartsWith("hair_side", StringComparison.Ordinal);
-            // Loose hair hangs from the head whichever way it tips. Bunches keep more of
-            // their styled arch, so they get less weight.
-            bool hangs = hair && (chain.Name.StartsWith("hair", StringComparison.OrdinalIgnoreCase) || chain.Name.StartsWith("pony", StringComparison.OrdinalIgnoreCase));
+            if (chain.Bones.Length == 0) continue;
+            int firstNode = tryNode(chain.Bones[0]);
+            if (firstNode < 0) continue;
+
+            var kind = ClassifySpringChain(chain);
             var hold = HairFinish.Hold(rig, chain.Name);
+            float stiff = hold?.Stiff ?? kind switch
+            {
+                SpringChainKind.Bust => Math.Clamp(chain.Stiffness * 3.0f, 0f, 4f),
+                SpringChainKind.Wing => Math.Clamp(chain.Stiffness * 2.2f, 0f, 4f),
+                SpringChainKind.Cape => Math.Clamp(chain.Stiffness * 1.4f, 0f, 4f),
+                SpringChainKind.Tail => Math.Clamp(chain.Stiffness * 1.8f, 0f, 4f),
+                SpringChainKind.Twintail => Math.Clamp(chain.Stiffness * 2.0f, 0f, 4f),
+                SpringChainKind.Hair or SpringChainKind.HairSide or SpringChainKind.Ponytail => Math.Clamp(chain.Stiffness * 0.8f, 0f, 4f),
+                _ => Math.Clamp(chain.Stiffness * 2.0f, 0f, 4f)
+            };
+            float grav = hold?.Weight ?? kind switch
+            {
+                SpringChainKind.Bust => Math.Clamp(chain.Gravity * 0.14f, 0f, 0.08f),
+                SpringChainKind.Wing => Math.Clamp(chain.Gravity * 0.18f, 0f, 0.25f),
+                SpringChainKind.Cape => Math.Clamp(chain.Gravity * 1.45f, 0f, 2f),
+                SpringChainKind.Tail => Math.Clamp(chain.Gravity * 0.25f, 0f, 1f),
+                SpringChainKind.Hair or SpringChainKind.HairSide or SpringChainKind.Ponytail => Math.Clamp(chain.Gravity * 2.2f, 0f, 2f),
+                _ => Math.Clamp(chain.Gravity * 0.15f, 0f, 2f)
+            };
+            float drag = kind switch
+            {
+                SpringChainKind.Bust => Math.Clamp(MathF.Max(chain.Drag + 0.28f, 0.72f), 0f, 1f),
+                SpringChainKind.Wing => Math.Clamp(MathF.Max(chain.Drag + 0.18f, 0.58f), 0f, 1f),
+                SpringChainKind.Cape => Math.Clamp(MathF.Max(chain.Drag + 0.15f, 0.45f), 0f, 1f),
+                _ => Math.Clamp(chain.Drag + 0.1f, 0f, 1f)
+            };
+            int centerNode = ResolveSpringCenterNode(kind, tryNode);
             groups.Add(J(new
             {
                 comment = chain.Name,
                 // Our stiffness is a share from 0 to 1; VRM's pulls harder as it grows, up to 4.
-                // Wings are light enough to show every movement of the body.
-                stiffiness = hold?.Stiff ?? chain.Stiffness * (soft ? 3f : hangs ? .8f : chain.Name.StartsWith("wing_") ? .9f : 2f),
-                gravityPower = hold?.Weight ?? (soft ? 0 : chain.Gravity * (hangs ? 2.2f : .15f)),
+                stiffiness = stiff,
+                gravityPower = grav,
                 gravityDir = new { x = 0, y = -1, z = 0 },
-                dragForce = Math.Clamp(chain.Drag + .1f, 0, 1),
-                center = -1,
+                dragForce = drag,
+                center = centerNode,
                 hitRadius = chain.Radius,
                 // VRM follows a chain from its first bone down.
-                bones = new[] { node(chain.Bones[0]) },
-                // Hair already lies against the head and neck it grows from.
-                colliderGroups = hair ? Enumerable.Range(0, colliders.Count).Where(i => beside ? colliders[i].Bone.EndsWith("Bust", StringComparison.Ordinal) :
-                    colliders[i].Bone is not ("head" or "neck") && colliders[i].Bone != chain.Bones[0]).ToArray() : []
+                bones = new[] { firstNode },
+                colliderGroups = SelectVrmColliderGroups(chain, kind, groupBones)
             }));
         }
         return new() { ["boneGroups"] = groups, ["colliderGroups"] = new JsonArray([.. colliders.Select(c => (JsonNode)c.Group)]) };

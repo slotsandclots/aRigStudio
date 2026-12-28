@@ -1,5 +1,6 @@
 namespace Studio.Tests;
 
+[Trait("Category", "Slow")]
 public class ContactTests : IDisposable
 {
     readonly string folder = Directory.CreateTempSubdirectory("arig-contact-").FullName;

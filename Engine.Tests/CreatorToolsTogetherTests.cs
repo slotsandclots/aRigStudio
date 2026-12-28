@@ -1,6 +1,7 @@
 namespace Studio.Tests;
 
 // Drawn hair, painted layers and own expressions on one character.
+[Trait("Category", "Slow")]
 public class CreatorToolsTogetherTests
 {
     static Session Celeste(params string[] lines)

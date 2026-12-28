@@ -2,6 +2,7 @@ using System.Text.Json;
 
 namespace Studio.Tests;
 
+[Trait("Category", "Slow")]
 public class HairSheenTests
 {
     static readonly AnimeShader.PreparedMaterial Hair = AnimeShader.PrepareProp("hair");

@@ -16,7 +16,11 @@ public static partial class SpringSolver
         public bool IsPonytail;      // High ponytail chains: strong crown arch + rearward back-clearing drape
         public bool IsTwintail;      // Sweeping twin-tails: arch-preserving roots (seg 0-1) + soft tip sway
         public bool IsSoftBody;      // Damped soft-body bust chains: <=2.5 deg static droop, <=6 deg dynamic follow-through
-        public float SideSign;       // +1 left (+X), -1 right (-X) for outward twin-tail escape
+        public bool IsWing;          // Spread wing chains: firm shoulder root lift + gentle feather tip flex
+        public bool IsTail;          // Tail chains: muscular base tapering to supple tip with gentle S-curve smoothing
+        public bool IsCape;          // Cape chains: structured collar tapering to flowing hem
+        public bool RestTipAboveFloor; // True when the unposed rest tip started above world floor clearance
+        public float SideSign;       // +1 left (+X), -1 right (-X) for outward twin-tail/wing escape
         public bool PreserveAuthored;
         public Quaternion BaseRot = Quaternion.Identity;
         public V LocalDir;           // Unit rest direction from this bone toward its child/tip in local space
@@ -46,17 +50,27 @@ public static partial class SpringSolver
         return list;
     }
 
-    // Collects all configured sphere colliders from both Rig and Scene (deduplicated).
+    // Collects all configured sphere and capsule colliders from both Rig and Scene (deduplicated).
     public static List<SpringCollider> AllColliders(Scene scene, Rig rig)
     {
         var list = new List<SpringCollider>(rig.Colliders.Count + (scene.Colliders?.Count ?? 0));
-        var seen = new HashSet<(string, int, int, int, int)>();
+        var seen = new HashSet<(string, int, int, int, int, bool, int, int, int)>();
         void AddRange(IEnumerable<SpringCollider> src)
         {
             foreach (var c in src)
             {
-                var key = (c.Bone, (int)MathF.Round(c.Offset.X * 1000f), (int)MathF.Round(c.Offset.Y * 1000f),
-                    (int)MathF.Round(c.Offset.Z * 1000f), (int)MathF.Round(c.Radius * 1000f));
+                bool hasTail = c.IsCapsule;
+                V tail = hasTail ? c.Tail!.Value : default;
+                var key = (
+                    c.Bone,
+                    (int)MathF.Round(c.Offset.X * 1000f),
+                    (int)MathF.Round(c.Offset.Y * 1000f),
+                    (int)MathF.Round(c.Offset.Z * 1000f),
+                    (int)MathF.Round(c.Radius * 1000f),
+                    hasTail,
+                    hasTail ? (int)MathF.Round(tail.X * 1000f) : 0,
+                    hasTail ? (int)MathF.Round(tail.Y * 1000f) : 0,
+                    hasTail ? (int)MathF.Round(tail.Z * 1000f) : 0);
                 if (seen.Add(key)) list.Add(c);
             }
         }
@@ -65,22 +79,44 @@ public static partial class SpringSolver
         return list;
     }
 
-    // Builds standard body sphere colliders (head, neck, chest, hips, thighs) for a humanoid rig.
+    // Builds standard body sphere and anatomical limb capsule colliders for a humanoid rig.
     public static List<SpringCollider> BuildDefaultColliders(Rig rig)
     {
         var names = rig.Base.Select(b => b.Name).ToHashSet();
         var list = new List<SpringCollider>();
-        void Add(string bone, V offset, float radius)
+        void AddSphere(string bone, V offset, float radius)
         {
             if (names.Contains(bone)) list.Add(new SpringCollider { Bone = bone, Offset = offset, Radius = radius });
         }
-        Add("head", new(0, 0.085f, 0.01f), 0.105f);
-        Add("neck", new(0, 0.03f, 0f), 0.055f);
-        Add("upperChest", new(0, 0.03f, 0.02f), 0.125f);
-        Add("chest", new(0, 0.02f, 0.01f), 0.115f);
-        Add("hips", new(0, 0.0f, 0f), 0.125f);
-        Add("leftUpperLeg", new(0, -0.14f, 0f), 0.085f);
-        Add("rightUpperLeg", new(0, -0.14f, 0f), 0.085f);
+        void AddCapsule(string bone, string childBone, V fallbackOffset, V fallbackTail, float radius, float startFrac, float endFrac)
+        {
+            if (!names.Contains(bone)) return;
+            V offset = fallbackOffset, tail = fallbackTail;
+            if (rig.Rest.TryGetValue(bone, out var a) && rig.Rest.TryGetValue(childBone, out var b))
+            {
+                V span = b - a;
+                if (span.LengthSquared() > 1e-4f)
+                {
+                    offset = span * startFrac;
+                    tail = span * endFrac;
+                }
+            }
+            list.Add(new SpringCollider { Bone = bone, Offset = offset, Tail = tail, Radius = radius });
+        }
+
+        AddSphere("head", new(0, 0.085f, 0.01f), 0.105f);
+        AddSphere("neck", new(0, 0.03f, 0f), 0.055f);
+        AddSphere("upperChest", new(0, 0.03f, 0.02f), 0.125f);
+        AddSphere("chest", new(0, 0.02f, 0.01f), 0.115f);
+        AddSphere("hips", new(0, 0.0f, 0f), 0.125f);
+        AddCapsule("leftUpperLeg", "leftLowerLeg", new(0, -0.06f, 0f), new(0, -0.34f, 0f), 0.075f, 0.14f, 0.88f);
+        AddCapsule("rightUpperLeg", "rightLowerLeg", new(0, -0.06f, 0f), new(0, -0.34f, 0f), 0.075f, 0.14f, 0.88f);
+        AddCapsule("leftLowerLeg", "leftFoot", new(0, -0.04f, 0f), new(0, -0.34f, 0f), 0.052f, 0.10f, 0.90f);
+        AddCapsule("rightLowerLeg", "rightFoot", new(0, -0.04f, 0f), new(0, -0.34f, 0f), 0.052f, 0.10f, 0.90f);
+        AddCapsule("leftUpperArm", "leftLowerArm", new(0.05f, 0f, 0f), new(0.22f, 0f, 0f), 0.038f, 0.22f, 0.92f);
+        AddCapsule("rightUpperArm", "rightLowerArm", new(-0.05f, 0f, 0f), new(-0.22f, 0f, 0f), 0.038f, 0.22f, 0.92f);
+        AddCapsule("leftLowerArm", "leftHand", new(0.03f, 0f, 0f), new(0.20f, 0f, 0f), 0.030f, 0.10f, 0.92f);
+        AddCapsule("rightLowerArm", "rightHand", new(-0.03f, 0f, 0f), new(-0.20f, 0f, 0f), 0.030f, 0.10f, 0.92f);
         return list;
     }
 
@@ -275,13 +311,16 @@ public static partial class SpringSolver
         ApplyBasePoseAt(SampleFrame(start));
         rig.Style(sample);
         // Open clips start from rest.
-        var motion = new Movement(rig, allBones, states, AllColliders(scene, rig), Movement.Read(sample, allBones, springSet));
-        motion.Settle(Math.Clamp(warmupFrames, 0, 120));
+        float? loopPeriodSec = loop && scene.End > 0 ? (float)scene.End / Scene.Fps : null;
+        var motion = new Movement(rig, allBones, states, AllColliders(scene, rig), Movement.Read(sample, allBones, springSet), scene.Wind, loopPeriodSec);
+        motion.Settle(Math.Clamp(warmupFrames, 0, 120), (float)start / Scene.Fps);
 
         void Advance(int frame)
         {
             ApplyBasePoseAt(SampleFrame(frame));
-            motion.Advance(Movement.Read(sample, allBones, springSet));
+            float t1 = (float)frame / Scene.Fps;
+            float t0 = (!loop && frame == start) ? t1 : (frame - 1) / (float)Scene.Fps;
+            motion.Advance(Movement.Read(sample, allBones, springSet), t0, t1);
         }
 
         if (requireLoop)
@@ -397,12 +436,20 @@ public static partial class SpringSolver
             bool isHair = !isSoftBody && (isPonytail || isTwintail ||
                           chain.Name.Contains("hair", StringComparison.OrdinalIgnoreCase) ||
                           firstBone.StartsWith("hair", StringComparison.OrdinalIgnoreCase));
+            bool isWing = !isSoftBody && !isHair && (chain.Name.Contains("wing", StringComparison.OrdinalIgnoreCase) ||
+                          firstBone.StartsWith("wing", StringComparison.OrdinalIgnoreCase));
+            bool isCape = !isSoftBody && !isHair && !isWing && (chain.Name.Contains("cape", StringComparison.OrdinalIgnoreCase) ||
+                          firstBone.StartsWith("cape", StringComparison.OrdinalIgnoreCase));
+            bool isTail = !isSoftBody && !isHair && !isWing && !isCape && (chain.Name.Contains("tail", StringComparison.OrdinalIgnoreCase) ||
+                          firstBone.Contains("tail", StringComparison.OrdinalIgnoreCase));
             float sideSign = 0f;
-            if (isTwintail)
+            if (isTwintail || isWing)
             {
-                if (chain.Name.Contains("_l", StringComparison.OrdinalIgnoreCase) || firstBone.Contains("_l", StringComparison.OrdinalIgnoreCase))
+                if (chain.Name.Contains("_l", StringComparison.OrdinalIgnoreCase) || firstBone.Contains("_l", StringComparison.OrdinalIgnoreCase) ||
+                    chain.Name.Contains("left", StringComparison.OrdinalIgnoreCase) || firstBone.Contains("left", StringComparison.OrdinalIgnoreCase))
                     sideSign = 1f;
-                else if (chain.Name.Contains("_r", StringComparison.OrdinalIgnoreCase) || firstBone.Contains("_r", StringComparison.OrdinalIgnoreCase))
+                else if (chain.Name.Contains("_r", StringComparison.OrdinalIgnoreCase) || firstBone.Contains("_r", StringComparison.OrdinalIgnoreCase) ||
+                         chain.Name.Contains("right", StringComparison.OrdinalIgnoreCase) || firstBone.Contains("right", StringComparison.OrdinalIgnoreCase))
                     sideSign = -1f;
                 else if (byName.TryGetValue(firstBone, out var fb))
                     sideSign = fb.Offset.X >= 0f ? 1f : -1f;
@@ -450,6 +497,9 @@ public static partial class SpringSolver
                     IsPonytail = isPonytail,
                     IsTwintail = isTwintail,
                     IsSoftBody = isSoftBody,
+                    IsWing = isWing,
+                    IsTail = isTail,
+                    IsCape = isCape,
                     SideSign = sideSign,
                     LocalDir = localVec / len,
                     Length = len
@@ -483,8 +533,18 @@ public static partial class SpringSolver
             st.CurrTip = head + restDir * st.Length;
             st.PrevTip = st.CurrTip;
             st.SolvedDir = restDir;
+            st.RestTipAboveFloor = st.CurrTip.Y >= MathF.Max(0f, st.Chain.Radius);
         }
     }
+
+    static bool IsArmBone(string bone) =>
+        bone.Contains("Arm", StringComparison.OrdinalIgnoreCase) ||
+        bone.Contains("Hand", StringComparison.OrdinalIgnoreCase) ||
+        bone.Contains("Shoulder", StringComparison.OrdinalIgnoreCase);
+
+    static bool IsSideHair(BoneState st) =>
+        st.Chain.Name.StartsWith("hair_side", StringComparison.OrdinalIgnoreCase) ||
+        st.Joint.Name.StartsWith("hair_side", StringComparison.OrdinalIgnoreCase);
 
     static void StepSimulation(
         Scene scene,
@@ -494,14 +554,23 @@ public static partial class SpringSolver
         int substeps,
         bool finalExactClearance)
     {
-        // Precompute collider world centers once (they live on non-spring body bones).
-        var colCenters = new V[colliders.Count];
+        // Precompute collider world endpoints & metadata once (they live on non-spring body bones).
+        var colA = new V[colliders.Count];
+        var colB = new V[colliders.Count];
+        var colRadius = new float[colliders.Count];
+        var colIsCapsule = new bool[colliders.Count];
+        var colIsArm = new bool[colliders.Count];
         var colActive = new bool[colliders.Count];
         for (int c = 0; c < colliders.Count; c++)
         {
             if (world.TryGetValue(colliders[c].Bone, out var cw))
             {
-                colCenters[c] = V.Transform(colliders[c].Offset, cw);
+                colA[c] = V.Transform(colliders[c].Offset, cw);
+                bool cap = colliders[c].IsCapsule;
+                colIsCapsule[c] = cap;
+                colB[c] = cap ? V.Transform(colliders[c].Tail!.Value, cw) : colA[c];
+                colRadius[c] = colliders[c].Radius * BoneWorldScale(cw);
+                colIsArm[c] = IsArmBone(colliders[c].Bone);
                 colActive[c] = true;
             }
         }
@@ -511,7 +580,7 @@ public static partial class SpringSolver
         {
             bool exactPass = finalExactClearance && sub == substeps - 1;
 
-            // Pass 1: Solve Verlet + stiffness + gravity + smooth tangential collider push-out per bone.
+            // Pass 1: Solve Verlet + stiffness + gravity + wind + smooth tangential collider push-out per bone.
             for (int i = 0; i < states.Count; i++)
             {
                 var st = states[i];
@@ -533,15 +602,21 @@ public static partial class SpringSolver
                 float baseStiff = st.PreserveAuthored ? MathF.Max(chain.Stiffness, 0.85f) : Math.Clamp(chain.Stiffness, 0f, 1.5f);
                 float baseGrav = st.PreserveAuthored ? chain.Gravity * 0.12f : chain.Gravity;
 
-                // Progressive root-to-tip arch preservation for twin-tails (preserving sculpted outward S-wave plumes),
-                // high ponytails (crisp crown lift transitioning into clean rearward drape),
+                // Progressive root-to-tip arch preservation for twin-tails, ponytails, wings, tails, capes,
                 // and damped soft-body bust chains (subtle natural weight droop <=2.5 deg).
                 float stiffScale = 1f;
                 float gravMult = st.IsHair ? 0.58f : 0.45f;
+                float u = st.ChainLength > 1 ? (float)st.ChainIndex / (st.ChainLength - 1) : 1f;
                 if (st.IsSoftBody)
                 {
                     stiffScale = 2.4f;
                     gravMult = 0.14f;
+                }
+                else if (st.IsWing)
+                {
+                    if (st.ChainIndex == 0) { stiffScale = 2.6f; gravMult = 0.10f; }
+                    else if (st.ChainIndex == 1) { stiffScale = 1.9f; gravMult = 0.18f; }
+                    else { stiffScale = 1.35f; gravMult = 0.25f; }
                 }
                 else if (st.IsTwintail)
                 {
@@ -554,6 +629,16 @@ public static partial class SpringSolver
                     if (st.ChainIndex == 0) { stiffScale = 2.0f; gravMult = 0.20f; }
                     else { stiffScale = 1.25f; gravMult = 0.42f; }
                 }
+                else if (st.IsTail)
+                {
+                    stiffScale = float.Lerp(1.30f, 0.85f, u);
+                    gravMult = float.Lerp(0.32f, 0.54f, u);
+                }
+                else if (st.IsCape)
+                {
+                    stiffScale = float.Lerp(1.55f, 0.85f, u);
+                    gravMult = float.Lerp(0.30f, 0.62f, u);
+                }
 
                 float stiffness = baseStiff * stiffScale;
                 float gravity = baseGrav;
@@ -564,7 +649,12 @@ public static partial class SpringSolver
                 // Restoring spring pulls toward rest orientation; gravity drapes smoothly downward (-Y).
                 V force = restDir * (stiffness * boneLen * 0.50f)
                         + new V(0f, -1f, 0f) * (gravity * boneLen * gravMult);
-                nextTip += force * dtScale;
+                if (scene.Wind is { Strength: > 1e-5f } wind && !st.IsSoftBody)
+                {
+                    float windWeight = (st.IsHair ? 0.55f : st.IsWing ? 0.22f : 0.45f) * (0.55f + 0.45f * u);
+                    force += wind.Evaluate(head, 0f) * (boneLen * windWeight);
+                }
+                nextTip += force * (dtScale * dtScale);
 
                 V dir = nextTip - head;
                 dir = dir.LengthSquared() > 1e-10f ? V.Normalize(dir) : restDir;
@@ -572,30 +662,41 @@ public static partial class SpringSolver
                 float segMaxDeg = SegmentMaxAngleDeg(st, true);
                 float maxRad = Math.Clamp(segMaxDeg, 0.5f, 179f) * (MathF.PI / 180f);
                 dir = ClampAngle(restDir, dir, maxRad);
+                if (st.IsSoftBody)
+                    dir = ClampSoftBodyInward(restDir, dir, parentWorld, maxRad);
 
-                // Smooth tangential sphere-collider push-out.
-                // Skip body colliders for internal soft-body bust bones (which sit inside the chest sphere!).
+                // Smooth tangential capsule & sphere collider push-out.
+                // Skip body colliders for internal soft-body bust bones (which sit inside the chest!),
+                // and for wing roots attached directly behind the shoulder blades.
                 // The strands beside the face start against the head and hang before the chest,
                 // where the push toward the back meant for long hair would fight them.
-                if (!st.IsSoftBody && !chain.Name.StartsWith("hair_side", StringComparison.Ordinal))
+                bool sideHair = IsSideHair(st);
+                if (!st.IsSoftBody && !(st.IsWing && st.ChainIndex == 0) && !sideHair)
                 {
                     float relax = st.IsPonytail ? 0.50f : st.IsHair ? 0.35f : (exactPass ? 1.0f : 0.72f);
+                    bool preferRearward = (st.IsHair && !st.IsTwintail) || st.IsCape;
+                    float outwardSign = (st.IsTwintail || st.IsWing) ? st.SideSign : 0f;
                     for (int pass = 0; pass < 2; pass++)
                     {
                         for (int c = 0; c < colliders.Count; c++)
                         {
                             if (!colActive[c]) continue;
+                            if (colIsArm[c] && sideHair) continue;
                             float minDist = st.IsHair && !st.IsPonytail
-                                ? colliders[c].Radius * 0.85f + chain.Radius * 0.45f
-                                : colliders[c].Radius + chain.Radius;
+                                ? colRadius[c] * 0.85f + chain.Radius * 0.45f
+                                : colRadius[c] + chain.Radius;
                             if (minDist <= 0f) continue;
-                            V pushed = PushDirOutsideSphere(head, dir, boneLen, colCenters[c], minDist,
-                                preferRearward: st.IsHair && !st.IsTwintail, outwardSign: st.IsTwintail ? st.SideSign : 0f);
+                            V pushed = colIsCapsule[c]
+                                ? PushDirOutsideCapsule(head, dir, boneLen, colA[c], colB[c], minDist, preferRearward, outwardSign)
+                                : PushDirOutsideSphere(head, dir, boneLen, colA[c], minDist, preferRearward, outwardSign);
                             if (pushed != dir)
                                 dir = V.Normalize(V.Lerp(dir, pushed, relax));
                         }
                     }
                 }
+
+                if (!st.IsSoftBody)
+                    dir = ClampFloorClearance(head, dir, restDir, boneLen, chain.Radius, st.RestTipAboveFloor);
 
                 // Hair chains strictly enforce post-collider cone limit so a tight shoulder/hip collider
                 // can NEVER snap a hair lock, ponytail, or twin-tail into a jagged spike!
@@ -606,41 +707,76 @@ public static partial class SpringSolver
                 }
 
                 st.SolvedDir = dir;
-                ApplyDirectionToBone(scene, st, dir, parentWorld, scale, world);
+                ApplyDirectionToBone(scene, st, dir, parentWorld, scale, world, updatePrev: true);
             }
 
-            // Pass 2: Inter-segment angular curvature smoothing on multi-bone hair chains (length >= 3)
+            // Pass 2: Inter-segment angular curvature smoothing on multi-bone chains (length >= 3)
             // so adjacent segments flow in a silky continuous C1 curve with zero sharp kinks.
             int idx = 0;
             V[] smoothedBuf = Array.Empty<V>();
             while (idx < states.Count)
             {
-                int len = states[idx].ChainLength;
-                if (states[idx].IsHair && len >= 3 && idx + len <= states.Count)
+                var first = states[idx];
+                int len = first.ChainLength;
+                bool smoothChain = first.IsHair || first.IsTail || first.IsWing || first.IsCape;
+                if (smoothChain && len >= 3 && idx + len <= states.Count)
                 {
                     if (smoothedBuf.Length < len) smoothedBuf = new V[len];
+                    float endShare = first.IsHair ? 0.20f : 0.14f;
+                    float midShare = first.IsHair ? 0.22f : 0.14f;
                     for (int k = 0; k < len; k++)
                     {
                         if (k == 0)
-                            smoothedBuf[k] = V.Normalize(states[idx].SolvedDir * 0.80f + states[idx + 1].SolvedDir * 0.20f);
+                            smoothedBuf[k] = V.Normalize(states[idx].SolvedDir * (1f - endShare) + states[idx + 1].SolvedDir * endShare);
                         else if (k == len - 1)
-                            smoothedBuf[k] = V.Normalize(states[idx + k - 1].SolvedDir * 0.20f + states[idx + k].SolvedDir * 0.80f);
+                            smoothedBuf[k] = V.Normalize(states[idx + k - 1].SolvedDir * endShare + states[idx + k].SolvedDir * (1f - endShare));
                         else
-                            smoothedBuf[k] = V.Normalize(states[idx + k - 1].SolvedDir * 0.22f + states[idx + k].SolvedDir * 0.56f + states[idx + k + 1].SolvedDir * 0.22f);
+                            smoothedBuf[k] = V.Normalize(states[idx + k - 1].SolvedDir * midShare + states[idx + k].SolvedDir * (1f - 2f * midShare) + states[idx + k + 1].SolvedDir * midShare);
                     }
 
                     for (int k = 0; k < len; k++)
                     {
                         var st = states[idx + k];
                         M parentWorld = st.Joint.Parent == "" ? M.Identity : world.GetValueOrDefault(st.Joint.Parent, M.Identity);
+                        V head = V.Transform(st.Joint.Offset + scene.Move(st.Joint.Name), parentWorld);
                         V localRestAim = V.Transform(st.LocalDir, st.BaseRot);
                         V restDir = V.TransformNormal(localRestAim, parentWorld);
                         restDir = restDir.LengthSquared() > 1e-10f ? V.Normalize(restDir) : -V.UnitY;
 
+                        V smoothDir = smoothedBuf[k];
+                        bool sideHair = IsSideHair(st);
+                        if (!st.IsSoftBody && !(st.IsWing && st.ChainIndex == 0) && !sideHair)
+                        {
+                            float relax = st.IsPonytail ? 0.50f : st.IsHair ? 0.35f : (exactPass ? 1.0f : 0.72f);
+                            bool preferRearward = (st.IsHair && !st.IsTwintail) || st.IsCape;
+                            float outwardSign = (st.IsTwintail || st.IsWing) ? st.SideSign : 0f;
+                            int colPasses = st.IsHair ? 1 : 2;
+                            for (int pass = 0; pass < colPasses; pass++)
+                            {
+                                for (int c = 0; c < colliders.Count; c++)
+                                {
+                                    if (!colActive[c]) continue;
+                                    if (colIsArm[c] && sideHair) continue;
+                                    float minDist = st.IsHair && !st.IsPonytail
+                                        ? colRadius[c] * 0.85f + st.Chain.Radius * 0.45f
+                                        : colRadius[c] + st.Chain.Radius;
+                                    if (minDist <= 0f) continue;
+                                    V pushed = colIsCapsule[c]
+                                        ? PushDirOutsideCapsule(head, smoothDir, st.Length, colA[c], colB[c], minDist, preferRearward, outwardSign)
+                                        : PushDirOutsideSphere(head, smoothDir, st.Length, colA[c], minDist, preferRearward, outwardSign);
+                                    if (pushed != smoothDir)
+                                        smoothDir = V.Normalize(V.Lerp(smoothDir, pushed, relax));
+                                }
+                            }
+                        }
+
+                        if (!st.IsSoftBody)
+                            smoothDir = ClampFloorClearance(head, smoothDir, restDir, st.Length, st.Chain.Radius, st.RestTipAboveFloor);
+
                         float capRad = Math.Clamp(SegmentPostColliderCapDeg(st, true), 1f, 179f) * (MathF.PI / 180f);
-                        V smoothDir = ClampAngle(restDir, smoothedBuf[k], capRad);
+                        smoothDir = ClampAngle(restDir, smoothDir, capRad);
                         st.SolvedDir = smoothDir;
-                        ApplyDirectionToBone(scene, st, smoothDir, parentWorld, scene.Scale(st.Joint.Name), world);
+                        ApplyDirectionToBone(scene, st, smoothDir, parentWorld, scene.Scale(st.Joint.Name), world, updatePrev: false);
                     }
                 }
                 idx += Math.Max(1, len);
@@ -648,11 +784,11 @@ public static partial class SpringSolver
         }
     }
 
-    static void ApplyDirectionToBone(Scene scene, BoneState st, V dir, M parentWorld, V scale, Dictionary<string, M> world)
+    static void ApplyDirectionToBone(Scene scene, BoneState st, V dir, M parentWorld, V scale, Dictionary<string, M> world, bool updatePrev = true)
     {
         V head = V.Transform(st.Joint.Offset + scene.Move(st.Joint.Name), parentWorld);
         V finalTip = head + dir * st.Length;
-        st.PrevTip = st.CurrTip;
+        if (updatePrev) st.PrevTip = st.CurrTip;
         st.CurrTip = finalTip;
 
         Quaternion localRot = st.BaseRot;
@@ -695,11 +831,68 @@ public static partial class SpringSolver
         return V.Normalize(restDir * cosMax + perp * MathF.Sin(maxRad));
     }
 
+    // Limits rearward (-Z in parent chest space) soft-body bust compression to 0.30x of the forward/vertical cone
+    // so sudden forward chest acceleration never collapses the bust inward into the ribcage.
+    static V ClampSoftBodyInward(V restDir, V dir, M parentWorld, float maxRad)
+    {
+        V chestFwd = V.TransformNormal(V.UnitZ, parentWorld);
+        if (chestFwd.LengthSquared() < 1e-10f) return dir;
+        chestFwd = V.Normalize(chestFwd);
+
+        float dot = Math.Clamp(V.Dot(restDir, dir), -1f, 1f);
+        V perp = dir - restDir * dot;
+        if (perp.LengthSquared() < 1e-10f) return dir;
+
+        V backTan = -chestFwd - restDir * V.Dot(-chestFwd, restDir);
+        float backTanLenSq = backTan.LengthSquared();
+        if (backTanLenSq <= 1e-6f) return dir;
+
+        V backHat = backTan / MathF.Sqrt(backTanLenSq);
+        float inward = V.Dot(perp, backHat);
+        float maxInward = MathF.Sin(maxRad * 0.30f);
+        if (inward <= maxInward) return dir;
+
+        V clampedPerp = perp - backHat * (inward - maxInward);
+        float cosA = MathF.Sqrt(MathF.Max(0f, 1f - MathF.Min(1f, clampedPerp.LengthSquared())));
+        return V.Normalize(restDir * cosA + clampedPerp);
+    }
+
+    // Keeps world-space tip at or above floorY (= radius) when the rest tip started above ground and head is above floorY.
+    static V ClampFloorClearance(V head, V dir, V restDir, float length, float radius, bool restTipAboveFloor)
+    {
+        float floorY = MathF.Max(0f, radius);
+        if (!restTipAboveFloor || head.Y < floorY - 1e-3f || length <= 1e-5f) return dir;
+        V tip = head + dir * length;
+        if (tip.Y >= floorY) return dir;
+
+        float targetY = Math.Clamp((floorY - head.Y) / length, -1f, 1f);
+        float targetHoriz = MathF.Sqrt(MathF.Max(0f, 1f - targetY * targetY));
+        float horizSq = dir.X * dir.X + dir.Z * dir.Z;
+        if (horizSq > 1e-10f)
+        {
+            float scale = targetHoriz / MathF.Sqrt(horizSq);
+            return V.Normalize(new V(dir.X * scale, targetY, dir.Z * scale));
+        }
+        float restHorizSq = restDir.X * restDir.X + restDir.Z * restDir.Z;
+        if (restHorizSq > 1e-10f)
+        {
+            float scale = targetHoriz / MathF.Sqrt(restHorizSq);
+            return V.Normalize(new V(restDir.X * scale, targetY, restDir.Z * scale));
+        }
+        return V.Normalize(new V(0f, targetY, -targetHoriz));
+    }
+
     static float SegmentMaxAngleDeg(BoneState st, bool staticSettle)
     {
         float max = st.Chain.MaxAngle;
         if (st.IsSoftBody)
             return MathF.Min(max, staticSettle ? 2.5f : 6.0f);
+        if (st.IsWing)
+        {
+            if (staticSettle)
+                return MathF.Min(max, st.ChainIndex == 0 ? 3.5f : st.ChainIndex == 1 ? 5.5f : 7.5f);
+            return MathF.Min(max, st.ChainIndex == 0 ? 8f : st.ChainIndex == 1 ? 14f : 20f);
+        }
         if (st.IsTwintail)
         {
             if (staticSettle)
@@ -712,6 +905,12 @@ public static partial class SpringSolver
                 return MathF.Min(max, st.ChainIndex == 0 ? 6.5f : 8.5f);
             return MathF.Min(max, st.ChainIndex == 0 ? 15f : 25f);
         }
+        if (st.IsCape)
+        {
+            if (staticSettle)
+                return MathF.Min(max, st.ChainIndex == 0 ? 7.5f : st.ChainIndex == 1 ? 14f : 20f);
+            return MathF.Min(max, st.ChainIndex == 0 ? 14f : st.ChainIndex == 1 ? 22f : 30f);
+        }
         if (st.IsHair)
             return MathF.Min(max, staticSettle ? 8f : 24f);
         return max;
@@ -720,6 +919,12 @@ public static partial class SpringSolver
     static float SegmentPostColliderCapDeg(BoneState st, bool staticSettle)
     {
         float max = st.Chain.MaxAngle;
+        if (st.IsWing)
+        {
+            if (staticSettle)
+                return MathF.Min(max, st.ChainIndex == 0 ? 4f : st.ChainIndex == 1 ? 6.5f : 8.5f);
+            return MathF.Min(max, st.ChainIndex == 0 ? 10f : st.ChainIndex == 1 ? 16f : 22f);
+        }
         if (st.IsTwintail)
         {
             if (staticSettle)
@@ -732,7 +937,54 @@ public static partial class SpringSolver
                 return MathF.Min(max, st.ChainIndex == 0 ? 7.5f : 10f);
             return MathF.Min(max, st.ChainIndex == 0 ? 17f : 28f);
         }
-        return MathF.Min(max, staticSettle ? 9f : 26f);
+        if (st.IsCape)
+        {
+            if (staticSettle)
+                return MathF.Min(max, st.ChainIndex == 0 ? 8.5f : st.ChainIndex == 1 ? 15f : 22f);
+            return MathF.Min(max, st.ChainIndex == 0 ? 16f : st.ChainIndex == 1 ? 24f : 32f);
+        }
+        if (st.IsHair)
+            return MathF.Min(max, staticSettle ? 9f : 26f);
+        return max;
+    }
+
+    static float BoneWorldScale(M m)
+    {
+        float sx = new V(m.M11, m.M12, m.M13).Length();
+        float sy = new V(m.M21, m.M22, m.M23).Length();
+        float sz = new V(m.M31, m.M32, m.M33).Length();
+        float avg = (sx + sy + sz) * (1f / 3f);
+        return avg > 1e-4f ? avg : 1f;
+    }
+
+    static V ClosestPointOnSegment(V p, V a, V b)
+    {
+        V ab = b - a;
+        float lenSq = ab.LengthSquared();
+        if (lenSq < 1e-10f) return a;
+        float t = Math.Clamp(V.Dot(p - a, ab) / lenSq, 0f, 1f);
+        return a + ab * t;
+    }
+
+    // Tests both mid-segment (0.55 * L) and tip (1.0 * L) against the closest point Q on [capA, capB],
+    // delegating exact chord push-out to PushDirOutsideSphere.
+    static V PushDirOutsideCapsule(V head, V dir, float L, V capA, V capB, float minDist, bool preferRearward = false, float outwardSign = 0f)
+    {
+        V cur = dir;
+        float minDistSq = minDist * minDist;
+
+        float midL = 0.55f * L;
+        V midPt = head + cur * midL;
+        V qMid = ClosestPointOnSegment(midPt, capA, capB);
+        if (V.DistanceSquared(midPt, qMid) < minDistSq)
+            cur = PushDirOutsideSphere(head, cur, midL, qMid, minDist, preferRearward, outwardSign);
+
+        V tipPt = head + cur * L;
+        V qTip = ClosestPointOnSegment(tipPt, capA, capB);
+        if (V.DistanceSquared(tipPt, qTip) < minDistSq)
+            cur = PushDirOutsideSphere(head, cur, L, qTip, minDist, preferRearward, outwardSign);
+
+        return cur;
     }
 
     // Rotates unit direction `dir` (with tip = head + dir * L) so that |tip - colCenter| >= minDist,
