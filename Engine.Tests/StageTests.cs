@@ -232,9 +232,19 @@ public class StageTests : IDisposable
         string to = In("shots");
         var old = Directory.GetFiles(to).Order().ToDictionary(f => f, File.ReadAllBytes);
         // A folder where the note should go makes the very last step before the swap fail.
-        using var watch = new FileSystemWatcher(folder) { EnableRaisingEvents = true };
-        watch.Created += (_, e) => { if (e.Name!.Contains(".making-")) Directory.CreateDirectory(Path.Combine(e.FullPath, "film.txt")); };
-        Assert.ThrowsAny<Exception>(() => s.Run("film shots from 0 to 72 size 640 360"));
+        // A thread of its own looks for the folder being made. A FileSystemWatcher hears of it through the
+        // shared pool of threads, which is too late when many tests are running: the film was done first.
+        bool done = false, blocked = false;
+        var block = new Thread(() =>
+        {
+            while (!Volatile.Read(ref done) && !blocked)
+                foreach (string making in Directory.GetDirectories(folder, "*.making-*"))
+                    try { Directory.CreateDirectory(Path.Combine(making, "film.txt")); blocked = true; } catch (IOException) { }
+        }) { IsBackground = true };
+        block.Start();
+        try { Assert.ThrowsAny<Exception>(() => s.Run("film shots from 0 to 72 size 640 360")); }
+        finally { Volatile.Write(ref done, true); block.Join(); }
+        Assert.True(blocked);
         Assert.Equal(old.Keys, Directory.GetFiles(to).Order());
         Assert.All(old, f => Assert.Equal(f.Value, File.ReadAllBytes(f.Key)));
         Assert.Equal([to], Directory.GetDirectories(folder));
