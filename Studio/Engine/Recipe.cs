@@ -140,6 +140,9 @@ public sealed class BodySpec
     /// <summary>Female bodies only, from 0 to 1: rounded outlines, one line from waist to knee, even shading, modelled hands, and drawn collarbones and knees.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public float Finish { get; set; }
+    /// <summary>A silhouette sculpted for this character, as rings up the body and along the arm.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SculptSpec? Sculpt { get; set; }
     public string? ArmDecal { get; set; }
     public string? ArmDecalColor { get; set; }
 }

@@ -166,7 +166,7 @@ static class MaleBody
     /// Hands the top of the shoulder from the arm to the collarbone. When an arm goes up, the slope
     /// then rises with it. Tied to the arm instead, it is pushed down into a square shelf.
     /// </summary>
-    static void LiftShoulders(Surface skin, V[] joints, Dictionary<string, int> index, float s)
+    internal static void LiftShoulders(Surface skin, V[] joints, Dictionary<string, int> index, float s)
     {
         foreach (string side in new[] { "left", "right" })
         {

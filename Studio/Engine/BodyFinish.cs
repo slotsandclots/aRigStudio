@@ -16,7 +16,7 @@ static class BodyFinish
 
     static bool Arm(string bone) => bone.Contains("Arm") || bone.Contains("Hand") || bone.Contains("Thumb") || bone.Contains("Index") || bone.Contains("Middle") || bone.Contains("Ring") || bone.Contains("Little");
 
-    static float[] ArmShare(Rig rig, Surface skin)
+    internal static float[] ArmShare(Rig rig, Surface skin)
     {
         var arm = rig.Base.Select(b => Arm(b.Name)).ToArray(); var share = new float[skin.Vertices.Length];
         for (int i = 0; i < share.Length; i++) for (int k = 0; k < 4; k++) if (arm[skin.Bones[4 * i + k]]) share[i] += skin.Weights[4 * i + k];
@@ -187,6 +187,8 @@ static class BodyFinish
         if (Skin(rig) is not { } skin) return;
         float amount = Math.Clamp(body.Finish, 0, 1);
         Knees(rig, skin, amount);
+        var bones = rig.Base.Select((b, i) => (b.Name, i)).ToDictionary(b => b.Name, b => b.i);
+        MaleBody.LiftShoulders(skin, rig.Base.Select(b => rig.Rest[b.Name]).ToArray(), bones, rig.Rest["neck"].Y / 1.45f);
         Even(rig, skin, amount);
         Draw(rig, skin, body, amount);
         MaleHands.Apply(rig, body, .84f);

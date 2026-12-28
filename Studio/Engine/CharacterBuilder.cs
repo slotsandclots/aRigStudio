@@ -12,6 +12,7 @@ public static class CharacterBuilder
             EyeShape.Apply(rig, own);
             BrowShape.Apply(rig, own, recipe.Face.Head?.BrowRidge ?? 0);
         }
+        if (recipe.Body.Sculpt is { } sculpt) BodySculpt.Apply(rig, sculpt);
         if (MaleBody.Wanted(recipe.Body))
         {
             rig.JoinMouthLining();
