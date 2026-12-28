@@ -2,6 +2,7 @@ using System.Text.Json;
 
 namespace Studio.Tests;
 
+[Trait("Category", "Slow")]
 public class LegCommandTests
 {
     static V[] Outfit(Rig rig) => rig.Parts.Where(p => p.MaterialGroup == "Outfit")

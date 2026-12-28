@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 namespace Studio.Tests;
 
 // What the reviews of the hands-on character tools found: limits, odd files and changes from outside the tool.
+[Trait("Category", "Slow")]
 public class CreatorToolsLimitsTests
 {
     static Session Start(params string[] lines)

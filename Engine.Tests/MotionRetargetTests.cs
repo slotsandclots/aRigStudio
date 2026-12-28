@@ -3,6 +3,7 @@ using System.Text;
 
 namespace Studio.Tests;
 
+[Trait("Category", "Slow")]
 public class MotionRetargetTests
 {
     static readonly string Walk = Path.Combine(AppContext.BaseDirectory, "Fixtures", "walk-and-wave.bvh");

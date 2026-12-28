@@ -114,7 +114,9 @@ public class HipSpacingTests
         {
             var collider = s.Scene.Colliders!.Single(c => c.Bone == side + "UpperLeg");
             var thigh = s.Rig.Rest[side + "LowerLeg"] - s.Rig.Rest[side + "UpperLeg"];
-            Assert.True(V.Distance(collider.Offset, thigh * .36f) < .00001f);
+            Assert.True(collider.IsCapsule);
+            Assert.True(V.Distance(collider.Offset, thigh * .14f) < .00001f);
+            Assert.True(V.Distance(collider.Tail!.Value, thigh * .88f) < .00001f);
         }
         foreach (var profile in new[] { ExportProfiles.Unreal, ExportProfiles.Unity })
         {

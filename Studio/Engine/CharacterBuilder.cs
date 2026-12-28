@@ -4,7 +4,7 @@ public static class CharacterBuilder
 {
     public static Rig Build(CharacterRecipe recipe, string? vrmPath = null)
     {
-        var rig = VrmLoader.LoadBase(recipe.Body, recipe.Face, vrmPath);
+        var rig = VrmLoader.LoadBase(recipe.Body, recipe.Face, vrmPath ?? recipe.BaseVrmPath);
         HeadShape.Apply(rig, recipe.Face.Head);
         if (recipe.Face.Own is { } own)
         {
@@ -27,7 +27,7 @@ public static class CharacterBuilder
 
         // Append damped soft-body bust bones (leftBust/rightBust) BEFORE garments so lifted bodysuits/corsets
         // inherit exact bust weights with ZERO sternum tearing or poke-through!
-        if (recipe.Body.Bust >= 1.25f && !MaleBody.Wanted(recipe.Body))
+        if ((recipe.Body.Bust >= 1.25f || recipe.Body.ChestStrength > 0) && !MaleBody.Wanted(recipe.Body))
         {
             AddSoftBodyBustBones(rig, recipe.Body, metrics);
             metrics = BodyMetrics.Measure(rig, recipe.Body.GarmentStrength);
@@ -167,29 +167,26 @@ public static class CharacterBuilder
             Offset = m.SkullCenter - m.Bone("head"),
             Radius = MathF.Max(m.SkullRx, m.SkullRz) * 1.04f
         });
-        rig.Colliders.Add(new SpringCollider
-        {
-            Bone = "upperChest",
-            Offset = new V(0, 0.01f, 0.01f),
-            Radius = MathF.Max(0.085f, m.ChestRadiusX * 0.92f)
-        });
+
+        // Anatomical torso capsule spanning lower chest up through upperChest
+        V chestToUpper = m.Bone("upperChest") - m.Bone("chest");
         rig.Colliders.Add(new SpringCollider
         {
             Bone = "chest",
-            Offset = new V(0, 0.0f, 0.005f),
-            Radius = MathF.Max(0.080f, m.WaistRadiusX * 1.05f)
+            Offset = new V(0f, 0f, 0.005f),
+            Tail = new V(0f, MathF.Max(0.06f, chestToUpper.Y + 0.015f), 0.012f),
+            Radius = MathF.Max(0.085f, MathF.Max(m.ChestRadiusX * 0.90f, m.WaistRadiusX * 1.04f))
         });
+
         rig.Colliders.Add(new SpringCollider
         {
             Bone = "hips",
-            Offset = new V(0, -0.02f, -0.005f),
+            Offset = new V(0f, -0.02f, -0.005f),
             Radius = MathF.Max(0.095f, m.HipRadiusX * 0.88f)
         });
-        float thighR = MathF.Max(0.055f, m.ThighRadius * 1.04f);
-        bool refitThighs = body.SocketSpacing != 1f || body.ThighStrength > 0;
         foreach (string side in new[] { "left", "right" })
         {
-            // The torso sphere can end well behind the sculpted front. Fit a
+            // The torso capsule can end well behind the sculpted front. Fit a
             // separate stop at each existing pivot so locks can slide around it
             // without pushing hair away from the back or shoulders.
             string bust = side + "Bust";
@@ -211,17 +208,36 @@ public static class CharacterBuilder
                 float radius = MathF.Min(depth + .022f, MathF.Sqrt(radiusSquared) + .003f);
                 if (depth > 0) rig.Colliders.Add(new SpringCollider { Bone = bust, Radius = radius });
             }
-            // The knees stay put when the hip sockets move. Follow the new thigh
-            // axis for edited rigs and keep the exact original fit for old projects.
-            V axis = refitThighs ? m.Bone(side + "LowerLeg") - m.Bone(side + "UpperLeg")
-                : new V(0, -m.ThighLength, 0);
+        }
+
+        // Anatomical limb capsules (thighs, shins, upper arms, forearms)
+        float thighR = MathF.Max(0.055f, m.ThighRadius * 1.02f);
+        float shinR = MathF.Max(0.042f, m.ThighRadius * 0.72f);
+        float upperArmR = MathF.Max(0.030f, m.ArmRadius * 0.96f);
+        float lowerArmR = MathF.Max(0.024f, m.ArmRadius * 0.78f);
+
+        void AddLimbCapsule(string bone, string childBone, float radius, float startFrac, float endFrac)
+        {
+            if (!m.BoneWorld.TryGetValue(bone, out var a) || !m.BoneWorld.TryGetValue(childBone, out var b)) return;
+            V span = b - a;
+            if (span.LengthSquared() < 1e-4f) return;
             rig.Colliders.Add(new SpringCollider
             {
-                Bone = side + "UpperLeg",
-                Offset = axis * .36f,
-                Radius = thighR
+                Bone = bone,
+                Offset = span * startFrac,
+                Tail = span * endFrac,
+                Radius = radius
             });
         }
+
+        AddLimbCapsule("leftUpperLeg", "leftLowerLeg", thighR, 0.14f, 0.88f);
+        AddLimbCapsule("rightUpperLeg", "rightLowerLeg", thighR, 0.14f, 0.88f);
+        AddLimbCapsule("leftLowerLeg", "leftFoot", shinR, 0.10f, 0.90f);
+        AddLimbCapsule("rightLowerLeg", "rightFoot", shinR, 0.10f, 0.90f);
+        AddLimbCapsule("leftUpperArm", "leftLowerArm", upperArmR, 0.22f, 0.92f);
+        AddLimbCapsule("rightUpperArm", "rightLowerArm", upperArmR, 0.22f, 0.92f);
+        AddLimbCapsule("leftLowerArm", "leftHand", lowerArmR, 0.10f, 0.92f);
+        AddLimbCapsule("rightLowerArm", "rightHand", lowerArmR, 0.10f, 0.92f);
     }
 }
 

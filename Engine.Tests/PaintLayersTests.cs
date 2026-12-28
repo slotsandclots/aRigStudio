@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 namespace Studio.Tests;
 
 // Painting on the character's own surfaces in layers (PaintLayers.cs, PaintUnwrap.cs, PaintBrush.cs, PaintDesk.cs, BatchPaintLayers.cs).
+[Trait("Category", "Slow")]
 public class PaintLayersTests : IDisposable
 {
     readonly string folder = Path.Combine(Path.GetTempPath(), "arig-paint-" + Guid.NewGuid().ToString("N"));

@@ -59,7 +59,9 @@ public partial class Prop
     // interpolation for joint weights as for the positions.
     public void Subdivide()
     {
+        bool hasUvs = FaceUvs != null && FaceUvs.Count == Faces.Count;
         var prepared = new List<int[]>();
+        var preparedUvs = hasUvs ? new List<Vector2[]>() : null;
         for (int i = 0; i < Faces.Count; i++)
         {
             var f = Faces[i]; var n = Normal(i);
@@ -69,12 +71,27 @@ public partial class Prop
                 var a = Points[f[j]]; var b = Points[f[(j + 1) % f.Length]]; var c = Points[f[(j + 2) % f.Length]];
                 if (V.Dot(n, V.Cross(b - a, c - b)) < 0) { convex = false; break; }
             }
-            if (convex) prepared.Add(f);
-            else foreach (var (a, b, c) in Polygon.Triangles(this, i)) prepared.Add([f[a], f[b], f[c]]);
+            if (convex)
+            {
+                prepared.Add(f);
+                if (hasUvs) preparedUvs!.Add(FaceUvs![i]);
+            }
+            else
+            {
+                var fuv = hasUvs && FaceUvs![i].Length == f.Length ? FaceUvs[i] : null;
+                foreach (var (a, b, c) in Polygon.Triangles(this, i))
+                {
+                    prepared.Add([f[a], f[b], f[c]]);
+                    if (hasUvs)
+                        preparedUvs!.Add(fuv != null ? [fuv[a], fuv[b], fuv[c]] : [Vector2.Zero, Vector2.UnitX, Vector2.UnitY]);
+                }
+            }
         }
         var original = Faces;
+        var originalUvs = FaceUvs;
         Faces = prepared;
-        try { Refine(); } catch { Faces = original; throw; }
+        if (hasUvs) FaceUvs = preparedUvs;
+        try { Refine(); } catch { Faces = original; FaceUvs = originalUvs; throw; }
     }
     void Refine()
     {

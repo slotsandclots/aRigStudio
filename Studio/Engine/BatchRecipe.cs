@@ -30,6 +30,9 @@ internal static class LegShape
                 foreach (char axis in "xz") yield return $"s/{leg}/{axis}";
     }
 
+    internal static IEnumerable<string> PresetOverrides() =>
+        [.. Overrides(true, true, true, true), "chest", "body_torso", "body_pelvis", "body_stomach", "body_arms", "body_bustDrop"];
+
     internal static Rig Refit(Scene scene, Rig current, CharacterRecipe design, Action remember,
         IEnumerable<string>? overrides = null)
     {
@@ -37,7 +40,7 @@ internal static class LegShape
         var places = HairEdit.Places(current);
         // Replace generated body colliders, keeping any additional project colliders.
         var extra = scene.Colliders?.Where(c => !current.Colliders.Any(old =>
-            old.Bone == c.Bone && old.Offset == c.Offset && old.Radius == c.Radius)).ToArray();
+            old.Bone == c.Bone && old.Offset == c.Offset && old.Radius == c.Radius && old.Tail == c.Tail)).ToArray();
         remember();
         if (overrides != null) foreach (string key in overrides) scene.Values.Remove(key);
         scene.Design = design;
@@ -89,8 +92,15 @@ public sealed partial class Session
             var body = updated.Body;
             var edits = new HashSet<string>();
             float? all = null, chestCurve = null, waistCurve = null, hipCurve = null, thighCurve = null;
-            foreach (var (key, raw) in Options(w))
+            // Apply a preset first so explicit measurements win in any order.
+            foreach (var (option, raw) in Options(w).OrderBy(o => o.name != "preset"))
             {
+                string key = option switch
+                {
+                    "arms" => "armthickness", "seat" => "glutes", "leglength" => "legs",
+                    "torsolength" => "torso", "necklength" => "neck", "pelviswidth" => "pelvis",
+                    _ => option
+                };
                 if (!edits.Add(key)) throw Problem($"Use {key} only once per shape-body command.");
                 float Value(float low, float high) => Within(key, raw, low, high);
                 switch (key)
@@ -102,25 +112,38 @@ public sealed partial class Session
                     case "waistcurve" when !male: waistCurve = Value(0, 1); break;
                     case "hipcurve" when !male: hipCurve = Value(0, 1); break;
                     case "thighcurve" when !male: thighCurve = Value(0, 1); break;
-                    case "seat" when !male: body.Glutes = Value(.8f, 1.55f); break;
-                    case "shoulders": body.Shoulders = male ? Value(MaleBody.ShouldersLow, MaleBody.ShouldersHigh) : Value(.85f, 1.18f); break;
-                    case "waist": body.Waist = male ? Value(MaleBody.WaistLow, MaleBody.WaistHigh) : Value(.68f, 1.25f); break;
-                    case "hips": body.Hips = male ? Value(MaleBody.HipsLow, MaleBody.HipsHigh) : Value(.8f, 1.55f); break;
-                    case "thighs": body.Thighs = Value(.8f, male ? MaleBody.ThighsHigh : 1.5f); break;
+                    case "preset" when !male:
+                        if (!BodyPresets.ApplyPreset(body, raw))
+                            throw Problem($"Unknown body preset \"{raw}\". Choose {string.Join(", ", BodyPresets.Names)}.");
+                        updated.Height = updated.LegLength = null;
+                        break;
+                    case "shoulders" when male: body.Shoulders = Value(MaleBody.ShouldersLow, MaleBody.ShouldersHigh); break;
+                    case "waist" when male: body.Waist = Value(MaleBody.WaistLow, MaleBody.WaistHigh); break;
+                    case "hips" when male: body.Hips = Value(MaleBody.HipsLow, MaleBody.HipsHigh); break;
+                    case "thighs" when male: body.Thighs = Value(.8f, MaleBody.ThighsHigh); break;
                     case "upperarm": body.UpperArmLength = Value(BodySpec.MinArm, BodySpec.MaxArm); break;
                     case "forearm": body.ForearmLength = Value(BodySpec.MinArm, BodySpec.MaxArm); break;
                     case "armthickness": body.ArmThickness = Value(.8f, male ? 1.2f : 1.45f); break;
                     case "shoulderblend": body.ShoulderBlend = Value(0, 1); break;
                     case "hipspacing": body.HipSpacing = Value(BodySpec.MinSpacing, BodySpec.MaxSpacing); break;
-                    default: throw Problem("Use shoulders, shoulder-blend, upper-arm, forearm, arm-thickness, waist, hips, hip-spacing, thighs" + (male ? ", build or muscle." : ", seat, hourglass, chest-curve, waist-curve, hip-curve or thigh-curve."));
+                    default:
+                        if (male || !BodyPresets.TryGetRange(key, out float low, out float high))
+                            throw Problem($"Unknown body option \"{key}\" for this character.");
+                        BodyPresets.ApplyOption(body, key, Value(low, high));
+                        if (key == "height") updated.Height = null;
+                        if (key == "legs") updated.LegLength = null;
+                        break;
                 }
             }
             // Apply the common strength first regardless of argument order.
             if ((all ?? chestCurve ?? waistCurve ?? hipCurve ?? thighCurve).HasValue)
                 body.SetCurves(all, chestCurve, waistCurve, hipCurve, thighCurve);
             bool reach = edits.Contains("upperarm") || edits.Contains("forearm");
-            var overrides = LegShape.Overrides(edits.Contains("waist"), edits.Contains("hips"), edits.Contains("thighs"), reach);
-            if (JsonSerializer.Serialize(design.Body) == JsonSerializer.Serialize(body) && !overrides.Any(Scene.Values.ContainsKey))
+            var overrides = LegShape.Overrides(edits.Contains("waist"), edits.Contains("hips"), edits.Contains("thighs"), reach).ToHashSet();
+            if (edits.Contains("preset")) overrides.UnionWith(LegShape.PresetOverrides());
+            if (edits.Contains("bust")) overrides.Add("chest");
+            if (design.Height == updated.Height && design.LegLength == updated.LegLength &&
+                JsonSerializer.Serialize(design.Body) == JsonSerializer.Serialize(body) && !overrides.Any(Scene.Values.ContainsKey))
             {
                 Say("The body is unchanged.");
                 return;
@@ -130,6 +153,44 @@ public sealed partial class Session
             Say(body.SocketSpacing != design.Body.SocketSpacing && Scene.Keys.Count > 0
                 ? "Refitted clothing. For a stationary clip, run hold-feet again after changing hip joint spacing."
                 : "Updated the body and refitted clothing across the animation.");
+            return;
+        }
+        if (Same(w[0], "outfit-from"))
+        {
+            handled = true;
+            if (Scene.Design is not { } current || !Rig.Procedural)
+                throw Problem("Start with a recipe character before using outfit-from.");
+            if (w.Length is < 2 or > 3)
+                throw Problem("Use: outfit-from <recipe>   (or: outfit-from <recipe> keep-accessories)");
+            bool keepAcc = w.Length == 3 && Same(w[2], "keep-accessories");
+            if (w.Length == 3 && !keepAcc)
+                throw Problem("Use: outfit-from <recipe>   (or: outfit-from <recipe> keep-accessories)");
+            var donor = CharacterRecipe.Load(CharacterRecipe.FindPath(w[1], Folder));
+            var updated = BodyPresets.CloneWithOutfit(current, donor, includeAccessories: !keepAcc);
+            Rig = LegShape.Refit(Scene, Rig, updated, Remember);
+            Say($"Swapped outfit from \"{donor.Name}\" and refitted it onto \"{current.Name}\".");
+            return;
+        }
+        if (Same(w[0], "base-vrm"))
+        {
+            handled = true;
+            if (Scene.Design is not { } current || !Rig.Procedural)
+                throw Problem("Start with a recipe character before using base-vrm.");
+            if (w.Length != 2)
+                throw Problem("Use: base-vrm <path/to/base.vrm>   (or: base-vrm default)");
+            var updated = LegShape.Copy(current, null, null);
+            if (Same(w[1], "default") || Same(w[1], "reset"))
+            {
+                updated.BaseVrmPath = null;
+            }
+            else
+            {
+                string full = PathOf(w[1]);
+                if (!File.Exists(full)) throw Problem($"Base VRM file not found: {full}");
+                updated.BaseVrmPath = full;
+            }
+            Rig = LegShape.Refit(Scene, Rig, updated, Remember);
+            Say(updated.BaseVrmPath == null ? "Restored default base VRM mesh." : $"Switched base VRM mesh to {Path.GetFileName(updated.BaseVrmPath)}.");
             return;
         }
         if (Same(w[0], "sculpt-face"))

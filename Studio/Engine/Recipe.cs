@@ -7,6 +7,8 @@ public sealed partial class CharacterRecipe
 {
     public string Name { get; set; } = "character";
     public string Base { get; set; } = "vroid-female";
+    /// <summary>Optional path to a custom base .vrm mesh overriding the bundled Base_Female.vrm.</summary>
+    public string? BaseVrmPath { get; set; }
     public float? Height { get; set; }
     public float? LegLength { get; set; }
     public BodySpec Body { get; set; } = new();

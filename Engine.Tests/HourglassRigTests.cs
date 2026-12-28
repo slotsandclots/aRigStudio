@@ -50,7 +50,9 @@ public class HourglassRigTests
         {
             var thigh = fitted.Colliders.Single(c => c.Bone == side + "UpperLeg");
             var axis = fitted.Rest[side + "LowerLeg"] - fitted.Rest[side + "UpperLeg"];
-            Assert.True(V.Distance(thigh.Offset, axis * .36f) < .00001f);
+            Assert.True(thigh.IsCapsule);
+            Assert.True(V.Distance(thigh.Offset, axis * .14f) < .00001f);
+            Assert.True(V.Distance(thigh.Tail!.Value, axis * .88f) < .00001f);
         }
     }
 }

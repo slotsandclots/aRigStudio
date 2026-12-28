@@ -1,5 +1,6 @@
 namespace Studio.Tests;
 
+[Trait("Category", "Slow")]
 public class MaleBodyTests
 {
     static Rig Base(string build) => CharacterBuilder.BuildByName("base-male-" + build);

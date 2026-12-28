@@ -1,6 +1,7 @@
 namespace Studio.Tests;
 
 // Two characters in one picture, and films (Stage.cs and BatchStage.cs).
+[Trait("Category", "Slow")]
 public class StageTests : IDisposable
 {
     readonly string folder = Path.Combine(Path.GetTempPath(), "arig-" + Guid.NewGuid().ToString("N"));
@@ -231,20 +232,16 @@ public class StageTests : IDisposable
         var s = Start("new Empty", "object add cube as Crate at 0 0 0", "film shots from 0 to 2 size 64 64");
         string to = In("shots");
         var old = Directory.GetFiles(to).Order().ToDictionary(f => f, File.ReadAllBytes);
-        // A folder where the note should go makes the very last step before the swap fail.
-        // A thread of its own looks for the folder being made. A FileSystemWatcher hears of it through the
-        // shared pool of threads, which is too late when many tests are running: the film was done first.
-        bool done = false, blocked = false;
-        var block = new Thread(() =>
-        {
-            while (!Volatile.Read(ref done) && !blocked)
-                foreach (string making in Directory.GetDirectories(folder, "*.making-*"))
-                    try { Directory.CreateDirectory(Path.Combine(making, "film.txt")); blocked = true; } catch (IOException) { }
-        }) { IsBackground = true };
-        block.Start();
-        try { Assert.ThrowsAny<Exception>(() => s.Run("film shots from 0 to 72 size 640 360")); }
-        finally { Volatile.Write(ref done, true); block.Join(); }
-        Assert.True(blocked);
+        // Fail at the final write after rendering, independently of thread scheduling.
+        var failure = new IOException("Film marker write failed.");
+        var thrown = Assert.Throws<IOException>(() =>
+            s.RunFilm("film shots from 0 to 3 size 64 64".Split(' '), (path, _) =>
+            {
+                Assert.Equal("film.txt", Path.GetFileName(path));
+                Assert.Equal(4, Directory.GetFiles(Path.GetDirectoryName(path)!, "*.png").Length);
+                throw failure;
+            }));
+        Assert.Same(failure, thrown);
         Assert.Equal(old.Keys, Directory.GetFiles(to).Order());
         Assert.All(old, f => Assert.Equal(f.Value, File.ReadAllBytes(f.Key)));
         Assert.Equal([to], Directory.GetDirectories(folder));

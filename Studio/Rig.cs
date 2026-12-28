@@ -73,23 +73,115 @@ public sealed class Surface
             Normals[i] = V.Normalize(new V(n.X / scale, (n.Y - slope * (v.X * n.X + v.Z * n.Z) / scale) / height, n.Z / scale));
         }
     }
-    public void Pose(M[] matrices, float[] face)
+    public void Pose(M[] matrices, float[] face, DualQuaternion[]? dqs = null, bool[]? rigid = null, float dqsBlend = 0f)
     {
-        var morphs = Enumerable.Range(0, Morphs.Length).Where(i => face[i] != 0).ToArray();
-        for (int i = 0; i < Vertices.Length; i++)
+        int count = Vertices.Length;
+        if (count == 0) return;
+
+        int morphLen = Math.Min(Morphs.Length, face.Length);
+        int activeCount = 0;
+        for (int m = 0; m < morphLen; m++)
+            if (face[m] != 0f) activeCount++;
+
+        float blend = dqs != null && dqsBlend > 0f ? Math.Clamp(dqsBlend, 0f, 1f) : 0f;
+
+        if (count < 1024)
         {
-            V v = Vertices[i], p = default, n = default;
-            foreach (var m in morphs) v += Morphs[m][i] * face[m];
-            for (int k = i * 4; k < i * 4 + 4; k++)
+            PoseRange(0, count, matrices, face, morphLen, activeCount, dqs, rigid, blend);
+            return;
+        }
+
+        int chunkSize = Math.Max(256, (count + Environment.ProcessorCount * 2 - 1) / (Environment.ProcessorCount * 2));
+        int chunks = (count + chunkSize - 1) / chunkSize;
+        Parallel.For(0, chunks, c =>
+        {
+            int start = c * chunkSize;
+            int end = Math.Min(count, start + chunkSize);
+            PoseRange(start, end, matrices, face, morphLen, activeCount, dqs, rigid, blend);
+        });
+    }
+
+    void PoseRange(int start, int end, M[] matrices, float[] face, int morphLen, int activeCount,
+        DualQuaternion[]? dqs, bool[]? rigid, float dqsBlend)
+    {
+        Span<int> activeMorphs = activeCount <= 256
+            ? stackalloc int[activeCount]
+            : new int[activeCount];
+        if (activeCount > 0)
+        {
+            int idx = 0;
+            for (int m = 0; m < morphLen; m++)
+                if (face[m] != 0f) activeMorphs[idx++] = m;
+        }
+
+        bool useDqs = dqs != null && dqsBlend > 0f;
+        bool pureDqs = dqsBlend >= 0.9999f;
+
+        for (int i = start; i < end; i++)
+        {
+            V v = Vertices[i];
+            for (int mi = 0; mi < activeCount; mi++)
             {
-                var w = Weights[k];
-                if (w == 0) continue;
-                ref var mat = ref matrices[Bones[k]];
-                p += V.Transform(v, mat) * w;
-                n += V.TransformNormal(Normals[i], mat) * w;
+                int m = activeMorphs[mi];
+                v += Morphs[m][i] * face[m];
             }
+            V n0 = Normals[i];
+            int o = i * 4;
+            float w0 = Weights[o];
+
+            // Single-influence fast path: exact for both rigid and scaled bones without blending.
+            if (w0 >= 0.9999f)
+            {
+                ref var mat = ref matrices[Bones[o]];
+                World[i] = V.Transform(v, mat);
+                V nSingle = V.TransformNormal(n0, mat);
+                Directions[i] = nSingle.LengthSquared() > 1e-20f ? V.Normalize(nSingle) : V.Zero;
+                continue;
+            }
+
+            int b0 = Bones[o], b1 = Bones[o + 1], b2 = Bones[o + 2], b3 = Bones[o + 3];
+            float w1 = Weights[o + 1], w2 = Weights[o + 2], w3 = Weights[o + 3];
+
+            bool canDqs = useDqs
+                && (rigid == null
+                    || ((w0 == 0f || rigid[b0])
+                        && (w1 == 0f || rigid[b1])
+                        && (w2 == 0f || rigid[b2])
+                        && (w3 == 0f || rigid[b3])));
+
+            if (canDqs && DualQuaternionSkinning.Blend4(dqs!, b0, w0, b1, w1, b2, w2, b3, w3, out var dq))
+            {
+                V pDqs = dq.TransformPoint(v);
+                V nDqs = dq.TransformNormal(n0);
+                V nDqsU = nDqs.LengthSquared() > 1e-20f ? V.Normalize(nDqs) : V.Zero;
+
+                if (pureDqs)
+                {
+                    World[i] = pDqs;
+                    Directions[i] = nDqsU;
+                    continue;
+                }
+
+                V pLbs = default, nLbs = default;
+                if (w0 != 0f) { ref var mat = ref matrices[b0]; pLbs += V.Transform(v, mat) * w0; nLbs += V.TransformNormal(n0, mat) * w0; }
+                if (w1 != 0f) { ref var mat = ref matrices[b1]; pLbs += V.Transform(v, mat) * w1; nLbs += V.TransformNormal(n0, mat) * w1; }
+                if (w2 != 0f) { ref var mat = ref matrices[b2]; pLbs += V.Transform(v, mat) * w2; nLbs += V.TransformNormal(n0, mat) * w2; }
+                if (w3 != 0f) { ref var mat = ref matrices[b3]; pLbs += V.Transform(v, mat) * w3; nLbs += V.TransformNormal(n0, mat) * w3; }
+
+                World[i] = V.Lerp(pLbs, pDqs, dqsBlend);
+                V nLbsU = nLbs.LengthSquared() > 1e-20f ? V.Normalize(nLbs) : V.Zero;
+                V nMix = V.Lerp(nLbsU, nDqsU, dqsBlend);
+                Directions[i] = nMix.LengthSquared() > 1e-20f ? V.Normalize(nMix) : nDqsU;
+                continue;
+            }
+
+            V p = default, n = default;
+            if (w0 != 0f) { ref var mat = ref matrices[b0]; p += V.Transform(v, mat) * w0; n += V.TransformNormal(n0, mat) * w0; }
+            if (w1 != 0f) { ref var mat = ref matrices[b1]; p += V.Transform(v, mat) * w1; n += V.TransformNormal(n0, mat) * w1; }
+            if (w2 != 0f) { ref var mat = ref matrices[b2]; p += V.Transform(v, mat) * w2; n += V.TransformNormal(n0, mat) * w2; }
+            if (w3 != 0f) { ref var mat = ref matrices[b3]; p += V.Transform(v, mat) * w3; n += V.TransformNormal(n0, mat) * w3; }
             World[i] = p;
-            Directions[i] = V.Normalize(n);
+            Directions[i] = n.LengthSquared() > 1e-20f ? V.Normalize(n) : V.Zero;
         }
     }
 }
@@ -296,10 +388,20 @@ public sealed partial class Rig
         }
         var face = Face(s);
         Style(s);
+        float dqsBlend = (s.Render?.Skinning ?? SkinningMode.Lbs) switch
+        {
+            SkinningMode.Dqs => 1f,
+            SkinningMode.Hybrid => s.Render!.SkinningBlend > 0f ? s.Render.SkinningBlend : 0.80f,
+            _ => 0f
+        };
+        DualQuaternion[]? dqs = null;
+        bool[]? rigid = null;
+        if (dqsBlend > 0f)
+            DualQuaternionSkinning.BuildBoneDualQuaternions(matrices, out dqs, out rigid);
         foreach (var part in Parts)
         {
             part.Tint = !IsPainted(part) && s.TintFor(part.Name) is { } col ? Convert.ToInt32(col, 16) : part.Color;
-            part.Pose(matrices, face);
+            part.Pose(matrices, face, dqs, rigid, dqsBlend);
         }
         ShowExpressionPreview(s, matrices);
     }

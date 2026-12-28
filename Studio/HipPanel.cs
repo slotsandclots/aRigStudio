@@ -80,23 +80,23 @@ public partial class Editor
                 ? new(strength, (float)chest.Value, (float)taper.Value, (float)hip.Value, (float)thigh.Value)
                 : new(null, ChangeTo(chest), ChangeTo(taper), ChangeTo(hip), ChangeTo(thigh));
         }
-        var waist = Shape("Waist", body.Waist * scene.Get("waist", 1), male ? MaleBody.WaistLow : .68f, male ? MaleBody.WaistHigh : 1.25f);
-        var width = Shape("Hip width", body.Hips * scene.Get("hips", 1), male ? MaleBody.HipsLow : .80f, male ? MaleBody.HipsHigh : 1.55f);
+        var waist = Shape("Waist", body.Waist * scene.Get("waist", 1), male ? MaleBody.WaistLow : .62f, male ? MaleBody.WaistHigh : 1.38f);
+        var width = Shape("Hip width", body.Hips * scene.Get("hips", 1), male ? MaleBody.HipsLow : .80f, male ? MaleBody.HipsHigh : 1.65f);
         var spacing = Shape("Hip joint spacing", body.HipSpacing, BodySpec.MinSpacing, BodySpec.MaxSpacing);
         Hint("Hip width shapes the outline. Joint spacing moves the leg pivots and nearby skin while keeping the knees and feet in place at rest.");
         // A male body has its own back and takes a build instead of a seat depth.
-        var seat = male ? null : Shape("Seat depth", body.Glutes, .80f, 1.55f);
+        var seat = male ? null : Shape("Seat depth", body.Glutes, .80f, 1.75f);
         var build = male ? Shape("Build, slim to broad", body.Build, 0, 1) : null;
         var muscle = male ? Shape("Muscle", body.Muscle, 0, 1) : null;
         Section(Inspector, "Shoulders and arms");
-        var shoulders = Shape("Shoulders", body.Shoulders, male ? MaleBody.ShouldersLow : .85f, male ? MaleBody.ShouldersHigh : 1.18f);
+        var shoulders = Shape("Shoulders", body.Shoulders, male ? MaleBody.ShouldersLow : .82f, male ? MaleBody.ShouldersHigh : 1.24f);
         var blend = Shape("Underarm smoothing", body.ShoulderBlend, 0, 1);
         var upper = Shape("Upper arm length", body.UpperArmLength, BodySpec.MinArm, BodySpec.MaxArm);
         var lower = Shape("Forearm length", body.ForearmLength, BodySpec.MinArm, BodySpec.MaxArm);
         var thickness = Shape("Arm thickness", body.ArmThickness, .8f, male ? 1.2f : 1.45f);
         Hint("Length changes move the joints and replace the Arm length scale on both sides. Check hand contacts after refitting.");
         Section(Inspector, "Legs");
-        var thighs = Shape("Upper thighs", body.Thighs * scene.Get("s/leftUpperLeg/x", 1), .80f, male ? MaleBody.ThighsHigh : 1.50f);
+        var thighs = Shape("Upper thighs", body.Thighs * scene.Get("s/leftUpperLeg/x", 1), .80f, male ? MaleBody.ThighsHigh : 1.65f);
         var length = Shape("Leg length", body.LegLength, .85f, 1.28f);
         var calves = Shape("Calves", body.Calves, .80f, 1.20f);
         Section(Inspector, male ? "Build only (height and face stay)" : "Hip and thigh presets");

@@ -3,6 +3,7 @@ namespace Studio.Tests;
 // Unit tests covering the Anime/Soft/Classic renderer, perspective projection,
 // bilinear sampling, brow-over-hair compositing, sheer BLEND sorting, outlines,
 // floor shadow/reflection, 2x SSAA, bloom, and BatchRender CLI commands.
+[Trait("Category", "Slow")]
 public class RenderTests : IDisposable
 {
     readonly string folder = Path.Combine(Path.GetTempPath(), "arig-render-" + Guid.NewGuid().ToString("N"));

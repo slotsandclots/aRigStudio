@@ -463,7 +463,10 @@ Each command refits the clothes in one undo step. Use only the settings you want
 | --- | --- |
 | `shape-legs length 1.06 calves 1.12` | Refit a recipe character and clothes. Length accepts 0.85–1.28 and calves accepts 0.8–1.2. Omit either to leave it alone. Check foot contact again after changing length. |
 | `shape-body hip-spacing 1.12` | Any recipe body. Joint spacing accepts 0.85–1.20. |
-| `shape-body shoulders .94 waist .90 hips 1.14 thighs 1.12 seat 1.15` | Female recipes such as `recipe vesper` accept shoulders 0.85–1.18, waist 0.68–1.25, hips and seat depth 0.80–1.55, and thighs 0.80–1.50. |
+| `shape-body shoulders .94 waist .90 hips 1.14 thighs 1.12 seat 1.15` | Female recipes such as `recipe vesper` accept shoulders 0.82–1.24, waist 0.62–1.38, hips and thighs 0.80–1.65, and seat depth 0.80–1.75. |
+| `shape-body preset balanced forearm 1.05 hip-curve 0.4` | Apply a female preset first, then any measurements on the same line. Presets reset earlier body curves, arm fit and hip spacing. Individual edits without a preset preserve other adjustments. |
+| `outfit-from vesper keep-accessories` | Refit the donor outfit and keep the current accessories. |
+| `base-vrm default` | Restore the bundled base. A custom base is linked by file path. Keep it in place for reopening and export. |
 | `shape-body build 0.7 muscle 0.5` | Male recipes such as `recipe base-male-average` accept build and muscle 0–1, shoulders 0.82–1.15, waist 0.78–1.06, hips 0.90–1.25 and thighs 0.80–1.25. |
 | `mirror-pose left` | Copy the character's left limb offsets and rotations to the right. Use `right` for the reverse or `swap` for both. Includes paired fingers and toes. |
 | `lower-hips 10` | Move the hips down another 10 cm at the current frame. Accepts 1–20 cm. The knees bend forward while both foot joints keep their position and orientation. |

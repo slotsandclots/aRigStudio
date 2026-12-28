@@ -476,7 +476,7 @@ public static class PlaceBuilder
 
     const string LayoutFile = "layout.json", InUnreal = "place_in_unreal.py";
     static string UnrealScript(string? baseDir) =>
-        CharacterRecipe.SearchRoots(baseDir).Select(root => Path.Combine(root, "Unreal", InUnreal)).FirstOrDefault(File.Exists)
+        CharacterRecipe.SearchRoots(baseDir).Prepend(AppContext.BaseDirectory).Select(root => Path.Combine(root, "Unreal", InUnreal)).FirstOrDefault(File.Exists)
         ?? throw new FileNotFoundException($"Could not find Unreal/{InUnreal}, which comes with aRigStudio. Reinstall aRigStudio or run it from its own folder.");
     static string PieceFile(string id) => $"pieces/{id}.glb";
 

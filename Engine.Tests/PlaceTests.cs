@@ -4,6 +4,7 @@ namespace Studio.Tests;
 
 // Places put together from rooms, props and ground (Studio/Engine/Place*.cs). These run without
 // Blender: they check the plan it would be handed and what is done with the files it gives back.
+[Trait("Category", "Slow")]
 public class PlaceTests : IDisposable
 {
     readonly string folder = Path.Combine(Path.GetTempPath(), "arig-" + Guid.NewGuid().ToString("N"));

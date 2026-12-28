@@ -1,6 +1,7 @@
 namespace Studio.Tests;
 
 // The no-mouse mode: instruction files, pictures and turnaround sheets (Batch.cs and Picture.cs).
+[Trait("Category", "Slow")]
 public class NoMouseTests : IDisposable
 {
     readonly string folder = Path.Combine(Path.GetTempPath(), "arig-" + Guid.NewGuid().ToString("N"));

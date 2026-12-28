@@ -65,7 +65,7 @@ public static class BlenderBridge
     // One of the scripts in the Blender folder, found next to the instructions, the working
     // folder or the program, the same way character recipes are found.
     public static string Script(string name, string? baseDir = null) =>
-        CharacterRecipe.SearchRoots(baseDir).Select(root => Path.Combine(root, "Blender", name)).FirstOrDefault(File.Exists)
+        CharacterRecipe.SearchRoots(baseDir).Prepend(AppContext.BaseDirectory).Select(root => Path.Combine(root, "Blender", name)).FirstOrDefault(File.Exists)
         ?? throw new FileNotFoundException($"Could not find Blender/{name}, which comes with aRigStudio. Reinstall aRigStudio or run it from its own folder.");
 
     // Explains what went wrong when Blender did not finish the job it was given.
