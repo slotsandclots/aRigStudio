@@ -32,7 +32,7 @@ FORMAT = "aRigStudio prop 1"
 FORMAT_2 = "aRigStudio prop 2"
 SHAPES = ("box", "cylinder", "text")
 # These need "aRigStudio prop 2", so an older aRigStudio says it can't read them.
-NEW_SHAPES = ("sphere", "cone", "spin", "sweep")
+NEW_SHAPES = ("sphere", "cone", "spin", "sweep", "hull")
 # Points closer than this (metres) count as the same point.
 TINY = 1e-5
 
@@ -479,6 +479,23 @@ def sweep_mesh(bm, spec, what):
             raise RecipeError(f"{what} runs into itself near [{p.x:.3g}, {p.y:.3g}, {p.z:.3g}]. Move its path apart or make it thinner.")
 
 
+def hull_mesh(bm, spec, what):
+    """The solid that a skin stretched tight round some points would enclose."""
+    points = point_list(spec.get("points"), 3, 4, f"{what} points", "[[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]]")
+    for p in {tuple(round(v, 5) for v in p): p for p in points}.values():
+        bm.verts.new(p)
+    if len(bm.verts) >= 4:
+        bmesh.ops.convex_hull(bm, input=list(bm.verts))
+        # Points inside the solid are not corners of it, and flat sides are one face, not triangles.
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+        bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(0.1), verts=list(bm.verts), edges=list(bm.edges))
+        bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+        if bm.calc_volume(signed=True) < 0:
+            bmesh.ops.reverse_faces(bm, faces=list(bm.faces))
+    if len(bm.faces) < 4 or bm.calc_volume(signed=True) < 1e-9:
+        raise RecipeError(f"{what} points are all in one flat plane or line, which encloses nothing. Move one of them out of it.")
+
+
 def shape_mesh(spec, what):
     """The bare shape, centred on the origin in the recipe frame."""
     shape = spec.get("shape")
@@ -526,6 +543,8 @@ def shape_mesh(spec, what):
         spin_mesh(bm, spec, what)
     elif shape == "sweep":
         sweep_mesh(bm, spec, what)
+    elif shape == "hull":
+        hull_mesh(bm, spec, what)
     else:
         raise RecipeError(f'{what}: "shape" has to be one of {", ".join(SHAPES + NEW_SHAPES)}.')
     return bm
@@ -594,7 +613,7 @@ def build_part(spec, index, newer):
         shapes = ("box", "cylinder") + (NEW_SHAPES if newer else ())
         if not isinstance(cut, dict) or cut.get("shape") not in shapes:
             raise RecipeError(f"{what}: cut {i + 1} has to be a box or a cylinder"
-                              + (", or a sphere, cone, spin or sweep." if newer else "."))
+                              + (", or a sphere, cone, spin, sweep or hull." if newer else "."))
         cutter = build_object(cut, f"{what} cut {i + 1}", f"{name} cut {i + 1}")
         cutters.append(cutter)
         if newer:
@@ -715,6 +734,11 @@ def build_prop(recipe, make=make_material):
 
     solid, glass = (bmesh.new(), []), (bmesh.new(), [])
     for i, spec in enumerate(parts):
+        if isinstance(spec, dict) and spec.get("collision", "auto") not in ("auto", "none", "only"):
+            raise RecipeError(f'Part {i + 1}: "collision" can be "auto", "none" or "only".')
+        if isinstance(spec, dict) and spec.get("collision") == "only":
+            # Felt but never seen, like the ramp that carries feet up a stair (collision.py).
+            continue
         obj = build_part(spec, i, newer)
         key = spec.get("material")
         if key is not None and key not in materials:
@@ -749,6 +773,8 @@ def build_prop(recipe, make=make_material):
                 prop.parent = props[0]
             props.append(prop)
         whole.free()
+    if not props:
+        raise RecipeError('Every part has "collision": "only", so there is nothing to see.')
     return props, name
 
 

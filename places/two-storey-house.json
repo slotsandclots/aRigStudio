@@ -1,0 +1,52 @@
+{
+  "format": "aRigStudio place 1",
+  "name": "Two-storey house",
+  "about": "A plain test house with two floors. It shows how stairs, stacked rooms, a pitched roof and an open porch go together. The surfaces are flat colours, not a finished design.",
+  "settings": [
+    { "name": "width", "label": "House width in metres", "default": 6, "low": 5, "high": 8 },
+    { "name": "depth", "label": "House depth in metres", "default": 7.5, "low": 7, "high": 10 },
+    { "name": "pitch", "label": "Roof slope in degrees", "default": 35, "low": 15, "high": 55 }
+  ],
+  "materials": {
+    "wall":  { "color": "#D8D2C4", "rough": 0.9 },
+    "floor": { "color": "#8A6A52", "rough": 0.8 },
+    "roof":  { "color": "#6E5A54", "rough": 0.85 },
+    "rail":  { "color": "#5C5F66", "rough": 0.6 },
+    "grass": { "color": "#7F9A6A", "rough": 1 },
+    "glass": { "color": "#CFE3EA", "rough": 0.05, "clear": 0.85 }
+  },
+  "pieces": {
+    "bedside table": { "recipe": "bedside-table" },
+    "post": { "parts": [ { "name": "Post", "shape": "box", "size": [0.12, 2.3, 0.12], "at": [0, 1.15, 0], "material": "floor" } ] }
+  },
+  "ground": { "size": [18, 20], "step": 1, "material": "grass" },
+  "rooms": [
+    { "name": "Downstairs", "at": [0, 0.05, 0], "size": ["=width", "=depth"], "walls": "wall", "floor": "floor", "ceiling": "wall",
+      "openings": [
+        { "wall": "front", "kind": "door", "at": 0.6, "width": 1, "height": 2.05 },
+        { "wall": "left", "kind": "window", "at": 0, "width": 1.6, "height": 1.2, "glass": "glass" }
+      ] },
+    { "name": "Upstairs", "on": "Downstairs", "size": ["=width", "=depth"], "walls": "wall", "floor": "floor", "ceiling": "wall",
+      "openings": [
+        { "wall": "front", "kind": "window", "at": 0.6, "width": 1.6, "height": 1.2, "glass": "glass" },
+        { "wall": "left", "kind": "window", "at": 0, "width": 1.6, "height": 1.2, "glass": "glass" }
+      ] }
+  ],
+  "stairs": [
+    { "name": "Stairs", "from": "Downstairs", "to": "Upstairs", "at": ["=-width / 2 + 0.55", 0, "=depth / 2 - 1.4"], "material": "floor", "rail": "rail", "guard": "rail" }
+  ],
+  "roofs": [
+    { "name": "Roof", "kind": "gable", "over": ["Downstairs", "Upstairs"], "pitch": "=pitch", "material": "roof", "gable": "wall" },
+    { "name": "Porch roof", "kind": "flat", "at": [0.6, 2.3, "=depth / 2 + 1.02"], "size": [2.4, 1.8], "overhang": 0, "material": "roof" }
+  ],
+  "place": [
+    { "piece": "bedside table", "name": "Table upstairs", "on": "Upstairs", "at": ["=width / 2 - 0.5", 0, "=-depth / 2 + 0.3"] },
+    { "piece": "post", "name": "Porch post", "onGround": true, "at": [-0.5, 0, "=depth / 2 + 1.8"], "repeat": { "count": 2, "step": [2.2, 0, 0] } }
+  ],
+  "views": [
+    { "name": "Outside", "at": [8.5, 2.5, 13], "look": [0, 3.2, 0] },
+    { "name": "Foot of the stairs", "at": ["=width / 2 - 0.6", 1.65, "=depth / 2 - 0.6"], "look": ["=-width / 2 + 0.6", 1.5, -0.5] },
+    { "name": "Upstairs", "at": ["=width / 2 - 0.6", 4.5, "=depth / 2 - 0.6"], "look": ["=-width / 2 + 0.8", 3.2, -0.5] },
+    { "name": "Top of the stairs", "at": ["=-width / 2 + 0.6", 4.5, "=-depth / 2 + 0.5"], "look": ["=-width / 2 + 1.2", 2.6, 2] }
+  ]
+}

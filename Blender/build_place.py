@@ -12,7 +12,8 @@
 # The plan is what aRigStudio makes of a place recipe: a list of pieces, each an ordinary prop
 # recipe with plain numbers, where every copy of them stands, and the ground as a grid of heights.
 # This builds each piece once, places linked copies of it, and saves the whole place as one GLB
-# plus one GLB per piece. With --unreal the piece files also carry collision (see collision.py).
+# plus one GLB per piece. With --unreal the piece files also carry collision (see collision.py),
+# and detailed pieces get lighter versions for far away (see lods.py).
 # A problem is printed on a line that starts with ARIG-ERROR, as in build_prop.py.
 
 import argparse
@@ -100,6 +101,10 @@ class Piece:
         low, high = recipe_box(self.points)
         self.about = {"id": name, "points": len(self.points), "triangles": self.triangles,
                       "low": [round(float(v), 4) for v in low], "high": [round(float(v), 4) for v in high], "collision": hulls}
+        # Unreal has to draw these another way (place_in_unreal.py).
+        clear = [mesh.name for mesh in meshes if any(m and m.surface_render_method == "BLENDED" for m in mesh.materials)]
+        if clear:
+            self.about["seeThrough"] = clear
 
 
 def lamps_of(meshes):
@@ -149,6 +154,40 @@ def build_piece(spec, index, materials, folder, unreal):
     for obj in props:
         bpy.data.objects.remove(obj)
     return Piece(name, meshes, len(hulls), spec.get("role", ""))
+
+
+def add_lods(listed, pieces, folder):
+    """Saves the lighter versions of detailed pieces, once every full one is safely saved.
+
+    They work from the recipe and leave the scene as empty as they found it. A piece can do without them,
+    so nothing that goes wrong here stops the place. Returns what to tell about the ones that got none.
+    """
+    taken, notes = {GROUND, *pieces}, []
+    for spec in listed:
+        piece, saved, made = pieces[spec["id"]], [], []
+
+        def save(name):
+            saved.append(os.path.join(folder, name + ".glb"))
+            save_glb(saved[-1])
+        try:
+            import lods
+            with lods.tidy():
+                made = lods.add_lods(spec["recipe"], piece.meshes, piece.name, taken, save)
+                if bpy.data.objects:
+                    raise RuntimeError("something was left in the scene")
+        except Exception as problem:  # Blender's own errors come in many kinds.
+            made = []
+            for path in saved:
+                if os.path.exists(path):
+                    os.remove(path)
+            for obj in list(bpy.data.objects):
+                bpy.data.objects.remove(obj)
+            notes.append(f'Piece "{piece.name}" got no lighter versions for far away ({" ".join(str(problem).split()) or type(problem).__name__}). The full one is fine.')
+            say(notes[-1])
+        if made:
+            piece.about["lods"] = made
+            say(f"{piece.name}: {piece.triangles} triangles, then " + ", ".join(str(one["triangles"]) for one in made))
+    return notes
 
 
 def build_ground(spec, materials, folder):
@@ -302,10 +341,14 @@ def render_place(plan, placed, ground, folder, width, height):
     clouds = [moved(piece.points, obj.matrix_world) for piece, obj in placed]
     if ground:
         clouds.append(ground[0].points)
-    everything = np.concatenate(clouds)
+    # Roofs are off in the pictures from outside, so those don't leave room for them.
+    kept = [c for (piece, _), c in zip(placed, clouds) if piece.role != "roof"] + clouds[len(placed):]
+    everything = np.concatenate(kept or clouds)
     low, high = everything.min(axis=0), everything.max(axis=0)
     centre, reach = Vector((low + high) / 2), float(np.linalg.norm(high - low))
-    ceilings = [o for piece, obj in placed if piece.role == "ceiling" for o in (obj, *obj.children)]
+    lids = [o for piece, obj in placed if kept and piece.role in ("ceiling", "roof") for o in (obj, *obj.children)]
+    # How many floors are under each copy.
+    levels = [int(spec.get("level", 0)) for spec in plan["instances"]]
     glows = [(obj.matrix_world @ where, power * obj.matrix_world.to_scale().x ** 2, tint)
              for piece, obj in placed for where, power, tint in piece.lamps]
 
@@ -355,12 +398,12 @@ def render_place(plan, placed, ground, folder, width, height):
         return turn, (everything - np.array(centre)) @ np.array(turn, dtype=np.float64)
 
     # Seen from outside, with the lids off.
-    for obj in ceilings:
+    for obj in lids:
         obj.hide_render = True
     margin, half = 1.06, 18.0 / 50.0
     tan_x, tan_y = (half, half / aspect) if aspect >= 1 else (half * aspect, half)
     # Rooms are looked into from higher up, so the near walls hide less.
-    tilt = 0.85 if ceilings else 0.55
+    tilt = 0.85 if lids else 0.55
     turn, local = fit((math.sin(0.6) * math.cos(tilt), math.sin(tilt), math.cos(0.6) * math.cos(tilt)), (0, 1, 0))
     data.lens = 50
     data.clip_start = 0.05
@@ -371,6 +414,14 @@ def render_place(plan, placed, ground, folder, width, height):
     distance = max((right + left) / 2 / tan_x, (top + bottom) / 2 / tan_y) * margin
     camera.matrix_world = Matrix.Translation(centre + turn @ Vector(((right - left) / 2, (top - bottom) / 2, distance))) @ turn.to_4x4()
     take("overview", None, centre)
+    # The floors above hide the lower ones, so the lowest three are also seen without them.
+    for level in range(min(3, max(levels, default=0))):
+        above = [o for (_, obj), at in zip(placed, levels) if at > level for o in (obj, *obj.children)]
+        for obj in above:
+            obj.hide_render = True
+        take(f"floor{level + 1}", None, centre)
+        for obj in above:
+            obj.hide_render = obj in lids
 
     # Straight down, with the front at the bottom of the picture.
     turn, local = fit((0, 1, 0), (0, 0, -1))
@@ -380,8 +431,8 @@ def render_place(plan, placed, ground, folder, width, height):
     camera.matrix_world = Matrix.Translation(centre + Vector((0, 0, reach + 1))) @ turn.to_4x4()
     take("plan", None, centre)
 
-    # From where a person might stand, with the ceilings back on and the sky showing.
-    for obj in ceilings:
+    # From where a person might stand, with the ceilings and roofs back on and the sky showing.
+    for obj in lids:
         obj.hide_render = False
     scene.render.film_transparent = False
     data.type = "PERSP"
@@ -443,6 +494,9 @@ def main():
             raise RecipeError(f'Two pieces are called "{piece.name}".')
         pieces[piece.name] = piece
         say(f"piece {i + 1} of {len(listed)}: {piece.name}")
+    notes = []
+    if options.unreal:
+        notes = add_lods(listed, pieces, folder)
     ground = build_ground(plan["ground"], materials, folder) if plan.get("ground") else None
     placed = place_copies(plan, pieces)
     if not placed and not ground:
@@ -471,6 +525,8 @@ def main():
         "size": [round(float(v), 4) for v in size],
         "views": files,
     }
+    if notes:
+        report["notes"] = notes
     if options.report:
         with open(options.report, "w", encoding="utf-8") as file:
             json.dump(report, file, indent=2)

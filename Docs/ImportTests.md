@@ -52,6 +52,11 @@ Not tried in Unreal yet. The cloud checks the script's arithmetic against a stan
 4. **Collision:** press Play, walk through both doors, and try to walk through a wall, a window and a bedside table.
 5. In the market lane, walk up a hill. You should neither sink in nor float.
 6. **Again:** run the script a second time. Nothing should be doubled, and anything else in the level should be untouched.
+7. **Lighter versions:** in the market lane, open the mesh `lantern` from the Content Browser. Under **LOD Settings** it should have 3 LODs, with 11,496, 1,876 and 1,064 triangles, and the same 10 materials as before, with none listed twice. There should be no folder called `_lighter_versions` in `/Game/aRigStudio/Market_lane`. Note any line in the Output Log that ends in "far away" or mentions lighter versions.
+8. Turn **Nanite** off on that mesh, apply, and check that its collision is unchanged (Show > Simple Collision). In the level, set the view to **Level of Detail Coloration > Mesh LOD Coloration** and walk away from a lantern: the colour should change at about 10 and 56 metres (at a 90 degree field of view). Back in the normal view, walk the same way again: you should not see it change shape, colour or shading.
+9. Turn Nanite on again. The lantern should look the same at every distance and Unreal should pick the detail by itself.
+10. Run the script a second time and open `lantern` again. It should still have 3 LODs, not 5.
+11. **Stairs, floors and roofs:** in the two-storey house, press Play and walk in at the front door, up the stairs and across the upper floor, then down again. You should glide up without catching on a step or on the edge at the top, not bump your head, and not get through the railing. Go outside and check that the roof has no gaps where it meets the walls.
 
 ## Unity test
 

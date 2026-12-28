@@ -24,6 +24,8 @@ If none is found, the `build-prop` instruction says so in plain words and nothin
 | `build_place.py` | Builds a whole place (`places/*.json`, see `places/README.md`) from the plan aRigStudio works out. |
 | `collision.py` | Works out simple collision shapes for the two above. |
 | `check_collision.py` | Checks those shapes on test props. Run it after changing `collision.py`. |
+| `lods.py` | Makes lighter versions of a place's detailed pieces for far away, for `build_place.py`. |
+| `check_lods.py` | Checks those versions on test pieces, and on built places given after `--`. Run it after changing `lods.py`. |
 | `blender_from_pip.py` | Stands in for the Blender program on a Linux or Mac machine that has only Blender's Python module. |
 | `drape_cape.py` | Simulates a cape pinned across the upper back using Blender Cloth. |
 | `edit_mesh.py` | Cuts, joins or overlaps two objects, or makes one simpler. |

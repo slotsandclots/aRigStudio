@@ -38,11 +38,12 @@ public sealed partial class Session
         foreach (string warning in plan.Warnings) Say("Check: " + warning);
 
         var made = PlaceBuilder.Build(plan, folder, blender, Folder, unreal);
+        foreach (string note in made.Notes ?? []) Say("Check: " + note);
         string size = string.Join(" x ", made.Size.Select(s => s.ToString("0.##", CultureInfo.InvariantCulture)));
         string changed = asked.Count == 0 ? "" : " with " + string.Join(", ", asked.Select(a => $"{a.Key} {PropSettings.Named(place.Settings, a.Key).Show(a.Value)}"));
         string stem = Path.GetFileName(folder);
         Say($"Built \"{plan.Name}\"{changed} in Blender {made.Blender}: {Counted(plan)}, {made.Triangles.ToString("N0", CultureInfo.InvariantCulture)} triangles, " +
-            $"{size} m (wide x tall x deep). Saved in the folder {output}: {stem}.glb, the separate pieces{(unreal ? " with collision for Unreal" : "")}, the picture sheet {stem}-sheet.png and layout.json.{(unreal ? " Run place_in_unreal.py from that folder inside Unreal to put the place in a level." : "")}");
+            $"{size} m (wide x tall x deep). Saved in the folder {output}: {stem}.glb, the separate pieces{(unreal ? " with collision for Unreal" : "")}{Lighter(made)}, the picture sheet {stem}-sheet.png and layout.json.{(unreal ? " Run place_in_unreal.py from that folder inside Unreal to put the place in a level." : "")}");
     }
 
     static bool FoundPlace(string name, string folder)
@@ -55,6 +56,13 @@ public sealed partial class Session
     {
         static string Many(int n, string one, string more) => $"{n.ToString("N0", CultureInfo.InvariantCulture)} {(n == 1 ? one : more)}";
         return $"{Many(plan.Pieces.Count, "different piece", "different pieces")} used {Many(plan.Instances.Count, "time", "times")}{(plan.Ground == null ? "" : ", and ground")}";
+    }
+
+    // Detailed pieces also come lighter, for far away.
+    static string Lighter(PlaceReport made)
+    {
+        int pieces = made.Pieces.Count(p => p.Lods is { Length: > 0 });
+        return pieces == 0 ? "" : $" and lighter versions of {pieces} of them for far away";
     }
 
     void ListPlaces()

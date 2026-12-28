@@ -17,21 +17,24 @@ public static class PlaceRecipe
     // The fields each kind of item may have.
     static readonly Dictionary<string, string[]> Fields = new()
     {
-        ["place"] = ["format", "name", "about", "settings", "materials", "pieces", "rooms", "ground", "place", "scatter", "views"],
+        ["place"] = ["format", "name", "about", "settings", "materials", "pieces", "rooms", "stairs", "roofs", "ground", "place", "scatter", "views"],
         ["material"] = ["color", "metal", "rough", "glow", "clear"],
         ["piece"] = ["recipe", "with", "parts", "when"],
-        ["room"] = ["name", "at", "size", "height", "wall", "module", "walls", "floor", "ceiling", "openings", "skip", "when"],
+        ["room"] = ["name", "on", "at", "size", "height", "wall", "module", "walls", "floor", "ceiling", "openings", "holes", "skip", "when"],
         ["opening"] = ["wall", "kind", "at", "width", "height", "sill", "glass", "when"],
+        ["hole"] = ["in", "at", "size", "when"],
+        ["stairs"] = ["name", "at", "turn", "width", "from", "to", "height", "steps", "tread", "landing", "material", "under", "rail", "guard", "when"],
+        ["roof"] = ["name", "over", "at", "size", "kind", "pitch", "overhang", "thick", "ridge", "low", "material", "gable", "when"],
         ["ground"] = ["size", "at", "step", "material", "hills", "hillSize", "seed", "flat", "paths", "when"],
         ["flat"] = ["at", "size", "height", "blend", "when"],
         ["path"] = ["points", "width", "material", "blend", "when"],
-        ["item"] = ["piece", "name", "at", "turn", "scale", "onGround", "repeat", "when"],
+        ["item"] = ["piece", "name", "on", "at", "turn", "scale", "onGround", "repeat", "when"],
         ["repeat"] = ["count", "step"],
         ["scatter"] = ["name", "pieces", "count", "seed", "at", "size", "spacing", "scale", "turn", "avoid", "maxSlope", "offPaths", "when"],
         ["view"] = ["name", "at", "look", "when"],
     };
     // What a part of an inline piece may have, whatever its shape, and what each shape adds.
-    static readonly string[] PartFields = ["name", "shape", "material", "at", "turn", "bevel", "bevelSegments", "repeat", "mirror", "cuts", "when", "note", "about"];
+    static readonly string[] PartFields = ["name", "shape", "material", "at", "turn", "bevel", "bevelSegments", "repeat", "mirror", "cuts", "collision", "when", "note", "about"];
     static readonly string[] CutFields = ["name", "shape", "at", "turn", "repeat", "mirror", "when", "note", "about"];
     static readonly Dictionary<string, string[]> ShapeFields = new()
     {
@@ -42,9 +45,11 @@ public static class PlaceRecipe
         ["cone"] = ["radius", "topRadius", "length", "axis", "sides"],
         ["spin"] = ["profile", "smooth", "loop", "axis", "sides"],
         ["sweep"] = ["path", "radius", "size", "smooth", "loop", "bend", "sides"],
+        ["hull"] = ["points"],
     };
     // Fields that hold words, which are never read as formulas.
-    static readonly string[] Words = ["format", "name", "about", "color", "recipe", "piece", "pieces", "walls", "floor", "ceiling", "skip", "kind", "glass", "material"];
+    static readonly string[] Words = ["format", "name", "about", "color", "recipe", "piece", "pieces", "walls", "floor", "ceiling", "skip", "kind", "glass", "material",
+        "on", "in", "from", "to", "landing", "under", "rail", "guard", "over", "ridge", "low", "gable"];
 
     public static string FindPath(string nameOrPath, string? baseDir = null)
     {
@@ -94,8 +99,15 @@ public static class PlaceRecipe
             Item(node, "material", $"Material \"{name}\"");
         foreach (var (name, node) in Group(plain, "pieces").ToList())
             if (!Item(node, "piece", $"Piece \"{name}\"")) { off.Add(name); ((JsonObject)plain["pieces"]!).Remove(name); }
+        List<string> Names() => [.. (plain["rooms"] as JsonArray ?? []).Select(r => PropSettings.Text((r as JsonObject)?["name"])).OfType<string>()];
+        var listed = Names();
         Each(plain, "rooms", "", (_, i, item) => Named("Room", item, i), "room", (room, what) =>
-            Each(room, "openings", what, (owner, i, item) => $"{owner} opening {i + 1}" + (PropSettings.Text(item["kind"]) is { Length: > 0 } kind ? $" ({kind})" : ""), "opening"));
+        {
+            Each(room, "openings", what, (owner, i, item) => $"{owner} opening {i + 1}" + (PropSettings.Text(item["kind"]) is { Length: > 0 } kind ? $" ({kind})" : ""), "opening");
+            Each(room, "holes", what, (owner, i, _) => $"{owner} hole {i + 1}", "hole");
+        });
+        Each(plain, "stairs", "", (_, i, item) => Named("Stairs", item, i), "stairs");
+        Each(plain, "roofs", "", (_, i, item) => Named("Roof", item, i), "roof");
         if (plain.ContainsKey("ground"))
         {
             if (!Item(plain["ground"], "ground", "Ground")) plain.Remove("ground");
@@ -110,7 +122,7 @@ public static class PlaceRecipe
             : PropSettings.Text(item["piece"]) is { Length: > 0 } piece ? $"Placed piece {i + 1} (\"{piece}\")" : $"Placed piece {i + 1}", "item");
         Each(plain, "scatter", "", (_, i, item) => Named("Scatter", item, i), "scatter");
         Each(plain, "views", "", (_, i, item) => Named("View", item, i), "view");
-        return new(plain, labels, off, values);
+        return new(plain, labels, off, values) { RoomsOff = [.. listed.Except(Names())] };
 
         // Checks one item and works out its own numbers. False means its "when" switches it off.
         bool Item(JsonNode? node, string kind, string what)
@@ -128,7 +140,7 @@ public static class PlaceRecipe
             foreach (var (key, child) in item.ToList())
             {
                 // These hold items of their own, or parts, which PropSettings works out.
-                if (key is "openings" or "flat" or "paths" or "parts" || Words.Contains(key)) continue;
+                if (key is "openings" or "holes" or "flat" or "paths" or "parts" || Words.Contains(key)) continue;
                 if (key == "repeat" && child is JsonObject repeat) CheckFields(repeat, "repeat", $"{what} repeat");
                 if (key == "with" && child is not JsonObject) throw new InvalidDataException($"{what}: \"with\" should be a group such as {{ \"width\": 0.6 }}.");
                 WorkOut(item, key, $"{what} {key}");
@@ -160,7 +172,8 @@ public static class PlaceRecipe
             {
                 if (list[i] is not JsonObject item) throw new InvalidDataException($"{field} item {i + 1} should be a group in {{ }}.");
                 string what = label(ownerName, i, item);
-                if (!Item(item, kind, what)) continue;
+                // A roof can name a room, so say when one is only switched off.
+                if (!Item(item, kind, what)) { if (kind == "room") off.Add(what); continue; }
                 then?.Invoke(item, what);
                 keep.Add(item);
             }
@@ -213,6 +226,8 @@ public static class PlaceRecipe
 // A place recipe with its formulas worked out, and what to call each item in a message.
 internal sealed record PlaceSource(JsonObject Recipe, ConditionalWeakTable<JsonObject, string> Labels, HashSet<string> SwitchedOff, IReadOnlyDictionary<string, double> Values)
 {
+    // The names of rooms that their "when" switches off.
+    public HashSet<string> RoomsOff { get; init; } = [];
     public IEnumerable<PlaceItem> Items(string key) => Items(Recipe, key);
     public IEnumerable<PlaceItem> Items(JsonObject owner, string key) =>
         (owner[key] as JsonArray ?? []).Select(node => new PlaceItem((JsonObject)node!, Labels.TryGetValue((JsonObject)node!, out var what) ? what : key));

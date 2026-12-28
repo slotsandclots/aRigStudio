@@ -17,7 +17,12 @@ public sealed record PlacePlan(string Name, List<PlacePiece> Pieces, List<PlaceI
         ["format"] = "aRigStudio place plan 1",
         ["name"] = Name,
         ["pieces"] = List(Pieces.Select(p => new JsonObject { ["id"] = p.Id, ["recipe"] = p.Recipe.DeepClone(), ["role"] = p.Role })),
-        ["instances"] = List(Instances.Select(i => new JsonObject { ["piece"] = i.Piece, ["name"] = i.Name, ["at"] = Point(i.At), ["turn"] = Point(i.Turn), ["scale"] = i.Scale })),
+        ["instances"] = List(Instances.Select(i =>
+        {
+            var one = new JsonObject { ["piece"] = i.Piece, ["name"] = i.Name, ["at"] = Point(i.At), ["turn"] = Point(i.Turn), ["scale"] = i.Scale };
+            if (i.Level > 0) one["level"] = i.Level;
+            return one;
+        })),
         ["ground"] = Ground is not { } g ? null : new JsonObject
         {
             ["origin"] = new JsonArray(g.X, g.Z), ["step"] = g.Step, ["columns"] = g.Columns, ["rows"] = g.Rows,
@@ -32,18 +37,29 @@ public sealed record PlacePlan(string Name, List<PlacePiece> Pieces, List<PlaceI
         ["views"] = List(Views.Select(v => new JsonObject { ["name"] = v.Name, ["at"] = Point(v.At), ["look"] = Point(v.Look) }))
     };
 
+    // The picture sheet shows the lowest few floors one by one, since the ones above hide them.
+    internal int LowerFloors => Math.Min(3, Instances.Select(i => i.Level).DefaultIfEmpty().Max());
+
     static JsonArray List(IEnumerable<JsonNode> nodes) => new([.. nodes]);
     internal static JsonArray Point(V v) => new(v.X, v.Y, v.Z);
 }
 
 // Recipe is a prop recipe with only numbers in it. Low and High are its size, from PropBounds.
 public sealed record PlacePiece(string Id, JsonObject Recipe, string Role, V Low, V High);
-public sealed record PlaceInstance(string Piece, string Name, V At, V Turn, float Scale);
+public sealed record PlaceInstance(string Piece, string Name, V At, V Turn, float Scale)
+{
+    // How many floors are under it. The pictures use it to look at one floor at a time.
+    public int Level { get; init; }
+}
 public sealed record PlaceView(string Name, V At, V Look);
 
 // What Blender reports about a place it built.
-public sealed record PlaceReport(string Name, string Blender, PlacePieceReport[] Pieces, int Instances, long Triangles, float[] Size, string[]? Views);
-public sealed record PlacePieceReport(string Id, int Points, int Triangles, float[] Low, float[] High, int Collision);
+public sealed record PlaceReport(string Name, string Blender, PlacePieceReport[] Pieces, int Instances, long Triangles, float[] Size, string[]? Views, string[]? Notes = null);
+// SeeThrough names those of its meshes that are glass.
+public sealed record PlacePieceReport(string Id, int Points, int Triangles, float[] Low, float[] High, int Collision, PlaceLod[]? Lods = null, string[]? SeeThrough = null);
+// A lighter version of a piece (Blender/lods.py). Error is how far, in metres, it is from the full one, and
+// Screen how tall the piece is on the screen, as a share of the screen's height, where it takes over.
+public sealed record PlaceLod(string File, int Triangles, double Error, double Screen);
 
 public static class PlaceBuilder
 {
@@ -85,27 +101,45 @@ public static class PlaceBuilder
 
         var instances = new List<PlaceInstance>();
         var called = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        void Add(string piece, string name, V at, V turn, float scale, string what)
+        void Add(string piece, string name, V at, V turn, float scale, string what, int level = 0)
         {
             if (instances.Count == MostInstances)
                 throw new InvalidDataException($"{what} brings the place past {MostInstances} pieces standing in it, which is the most one place can have. Use fewer, or longer wall modules, or split the place in two.");
-            instances.Add(new(piece, Unique(called, name, " "), Clean(at), Clean(turn), scale));
+            instances.Add(new(piece, Unique(called, name, " "), Clean(at), Clean(turn), scale) { Level = level });
         }
 
         var warnings = new List<string>();
         var rooms = new List<PlaceRooms.Room>();
-        foreach (var item in source.Items("rooms"))
+        foreach (var item in source.Items("rooms")) rooms.Add(PlaceRooms.Build(item, source, rooms));
+        // The stairs cut their openings before anything is made of the rooms.
+        var stairs = PlaceStairs.Read(source, rooms);
+        foreach (var room in rooms)
         {
-            var room = PlaceRooms.Build(item, source, rooms.Count + 1);
-            rooms.Add(room);
+            // A ceiling that the room above has for a floor belongs to that floor, so it stays in the pictures of it.
+            bool floored = rooms.Any(r => r.On == room && !r.HasFloor);
             foreach (var module in room.Modules)
             {
                 string id = $"{module.Kind}-{Slug(module.Material)}-{Slug(module.Title.Split(' ', 2)[1].Replace("wall ", "").Replace(" x ", "x").Replace(" cm", ""))}";
-                var piece = library.Shared(id, Prop(module.Title, module.Parts, materials), module.Kind == "ceiling" ? "ceiling" : "", room.What);
-                Add(piece.Id, module.Label, module.At, new(0, module.Turn, 0), 1, room.What);
+                var piece = library.Shared(id, Prop(module.Title, module.Parts, materials), module.Kind == "ceiling" && !floored ? "ceiling" : "", room.What);
+                Add(piece.Id, module.Label, module.At, new(0, module.Turn, 0), 1, room.What, room.Level + (module.Kind == "ceiling" && floored ? 1 : 0));
             }
             if (room.HasFloor && ground != null && Highest(ground, room) > room.At.Y - .005f)
                 warnings.Add($"{room.What}: the ground comes up to or through its floor and will show there. Raise the room a little with \"at\", or lower the ground there with a \"flat\".");
+        }
+
+        foreach (var stair in stairs)
+        {
+            var piece = library.Shared($"stairs-{Slug(stair.Material)}-{stair.Steps}x{PlaceRooms.Cm(stair.Width)}", Prop(stair.Title, stair.Parts, materials), "", stair.What);
+            Add(piece.Id, stair.Name, stair.At, new(0, stair.Turn, 0), 1, stair.What, stair.Level);
+        }
+        int LevelAt(V p) => rooms.Where(r => r.Level > 0 && p.Y > r.At.Y - .3f && r.Inside.Holds(p.X, p.Z)).Select(r => r.Level).DefaultIfEmpty().Max();
+
+        var roofs = new List<PlaceRoofs.Roof>();
+        foreach (var item in source.Items("roofs"))
+        {
+            var roof = PlaceRoofs.Build(item, source, rooms);
+            roofs.Add(roof);
+            Add(library.Shared(roof.Id, Prop(roof.Title, roof.Parts, materials), "roof", roof.What).Id, roof.Name, roof.At, new(0, roof.Turn, 0), 1, roof.What);
         }
 
         // Where every hand-placed copy stands, to see what it runs into.
@@ -118,6 +152,11 @@ public static class PlaceBuilder
             V at = item.Point("at"), turn = item.Spec["turn"] is JsonArray ? item.Point("turn") : new(0, (float)item.Number("turn", -10000, 10000, 0), 0), step = default;
             float scale = (float)item.Number("scale", .01, 100, 1);
             bool onGround = item.Flag("onGround");
+            if (item.Word("on") is { } floor)
+            {
+                if (onGround) throw new InvalidDataException($"{item.What} has both \"on\" and \"onGround\". Use one of them.");
+                at.Y += PlaceRooms.Find(floor, $"{item.What} stands on", rooms, source).At.Y;
+            }
             var feet = PropBounds.Feet(piece.Recipe);
             var parts = PropBounds.Parts(piece.Recipe);
             if (onGround && ground == null) throw new InvalidDataException($"{item.What} has \"onGround\", but the place has no \"ground\".");
@@ -142,24 +181,27 @@ public static class PlaceBuilder
                     if (!ground!.Contains(spot.X, spot.Z)) throw new InvalidDataException($"{item.What}{(count > 1 ? $" copy {i + 1}" : "")} has \"onGround\", but [{PropSettings.Plain(spot.X)}, {PropSettings.Plain(spot.Z)}] is outside the ground. Move it, or make the ground larger.");
                     spot.Y += ground.HeightAt(spot.X, spot.Z);
                 }
-                Add(piece.Id, name, spot, turn, scale, item.What);
+                Add(piece.Id, name, spot, turn, scale, item.What, LevelAt(spot));
                 solids.Add(new(instances[^1].Name, Solid.Of(piece.Low, piece.High, spot, turn, scale), Solid.Of(feet.Low, feet.High, spot, turn, scale),
                     [.. parts.Select(p => Solid.Of(p.Low, p.High, spot, turn, scale))], onGround));
             }
         }
-        PlaceChecks.Look(rooms, solids, ground, warnings);
+        PlaceChecks.Look(rooms, stairs, roofs, solids, ground, warnings);
 
         // Each scatter keeps clear of the rooms, of what was placed by hand and of the scatters before it.
-        // It also leaves room to walk through each door.
-        var placed = solids.Select(s => s.Body.Footprint).ToList();
-        var doorways = PlaceChecks.Doors(rooms).Select(d => d.Way.Footprint).ToList();
+        // It also leaves room to walk through each door and to get on the stairs. What stands upstairs is
+        // not in its way, since it only ever puts things on the ground.
+        var placed = solids.Where((_, i) => LevelAt(solids[i].Body.Centre) == 0).Select(s => s.Body.Footprint).ToList();
+        var doorways = PlaceChecks.Doors(rooms).Where(d => d.Room.On == null).Select(d => d.Way.Footprint)
+            .Concat(stairs.Where(s => s.Level == 0).SelectMany(s => s.Footprints())).ToList();
         foreach (var item in source.Items("scatter"))
         {
             var names = item.WordList("pieces");
             if (names.Length == 0) throw new InvalidDataException($"{item.What} needs \"pieces\", a list of the pieces to spread out, like [\"bush\", \"rock\"].");
             foreach (string name in names) Find(name, item.What);
             var keys = names.Distinct().ToList();
-            var taken = rooms.SelectMany(room => Taken(room, item)).Concat(doorways).Concat(placed).ToList();
+            var taken = rooms.Where(room => room.On == null).SelectMany(room => Taken(room, item)).Concat(doorways).Concat(placed)
+                .Concat(roofs.Count == 0 ? [] : PlaceRoofs.Taken(roofs, item, ground, keys.Max(k => named[k].High.Y) * Largest(item))).ToList();
             var spots = PlaceScatter.Fill((JsonObject)item.Spec.DeepClone(), item.What, [.. keys.Select(k => (k, named[k].Low, named[k].High))], ground, taken,
                 keys.ToDictionary(k => k, k => PropBounds.Feet(named[k].Recipe)));
             if (PropSettings.Number(item.Spec["count"]) is { } wanted && spots.Count < wanted)
@@ -370,6 +412,10 @@ public static class PlaceBuilder
         });
     }
 
+    // The largest scale a scatter may give a piece. PlaceScatter explains one it can't use.
+    static float Largest(PlaceItem scatter) =>
+        (float)(PropSettings.Number(scatter.Spec["scale"] is JsonArray { Count: > 0 } range ? range[^1] : scatter.Spec["scale"]) ?? 1);
+
     static float Highest(Ground ground, PlaceRooms.Room room)
     {
         float highest = float.MinValue, wide = (float)room.Width / 2, deep = (float)room.Depth / 2;
@@ -409,18 +455,20 @@ public static class PlaceBuilder
                 ?? throw new InvalidDataException("Blender's report was empty.");
 
             string whole = Path.Combine(built, stem + ".glb"), blenders = Path.Combine(built, "place.glb");
-            var files = PieceFiles(plan);
-            foreach (string file in files.Prepend("place.glb"))
+            // Only Blender knows how many lighter versions each piece has, so their names could not be checked before.
+            var targets = Targets(stem, plan, unreal, made);
+            Refuse(targets, folder, stem);
+            foreach (string file in PieceFiles(plan).Concat(LodFiles(plan, made)).Prepend("place.glb"))
                 if (!File.Exists(Path.Combine(built, file))) throw new InvalidOperationException($"Blender finished without saving {file}. Nothing was changed; try again.");
             if (whole != blenders) File.Move(blenders, whole);
 
             (int[], int, int) Picture(string name) => Png.Read(File.ReadAllBytes(Path.Combine(views, name + ".png")));
-            var (sheet, w, h) = Compose(Picture("overview"), Picture("plan"), [.. plan.Views.Select((v, i) => (v.Name, Picture($"view{i + 1}")))]);
+            var (sheet, w, h) = Compose(Picture("overview"), Picture("plan"), [.. Enumerable.Range(1, plan.LowerFloors).Select(n => ($"FLOOR {n} FROM THE BOTTOM", Picture($"floor{n}"))), .. plan.Views.Select((v, i) => (v.Name, Picture($"view{i + 1}")))]);
             Scene.Write(Path.Combine(built, stem + "-sheet.png"), Png.Write(sheet, w, h));
-            File.WriteAllText(Path.Combine(built, LayoutFile), Layout(plan, made, id => MeshIn(Path.Combine(built, PieceFile(id))), Targets(stem, plan, unreal).Concat(Kept(folder)).Distinct()).ToJsonString(new() { WriteIndented = true }));
+            File.WriteAllText(Path.Combine(built, LayoutFile), Layout(plan, made, id => MeshIn(Path.Combine(built, PieceFile(id))), targets.Concat(Kept(folder)).Distinct()).ToJsonString(new() { WriteIndented = true }));
             // Puts the pieces together in Unreal. It travels with the place, since it reads the layout next to it.
             if (unreal) File.Copy(UnrealScript(baseDir), Path.Combine(built, InUnreal));
-            Install(built, folder, Targets(stem, plan, unreal));
+            Install(built, folder, targets);
             return made;
         }
         finally { Remove(work); }
@@ -433,9 +481,19 @@ public static class PlaceBuilder
     static string PieceFile(string id) => $"pieces/{id}.glb";
 
     static List<string> PieceFiles(PlacePlan plan) => [.. plan.Pieces.Select(p => PieceFile(p.Id)), .. plan.Ground == null ? Array.Empty<string>() : [PieceFile("ground")]];
+    // The lighter versions Blender made. A name it could not have given would be written outside "pieces" or over a piece.
+    static List<string> LodFiles(PlacePlan plan, PlaceReport made)
+    {
+        var taken = PieceFiles(plan).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var files = made.Pieces.SelectMany(p => p.Lods ?? []).Select(l => l.File).ToList();
+        if (files.Find(f => !Regex.IsMatch(f, @"^pieces/[a-z0-9-]+\.glb\z") || !taken.Add(f)) is { } odd)
+            throw new InvalidOperationException($"Blender's report gives a lighter version the name \"{odd}\", which can't be used. Nothing was changed.");
+        return files;
+    }
     // Every file a build leaves in the folder. The layout goes last, so it never lists a file that isn't there yet.
-    static List<string> Targets(string stem, PlacePlan plan, bool unreal) =>
-        [stem + ".glb", stem + "-sheet.png", .. unreal ? [InUnreal] : Array.Empty<string>(), .. PieceFiles(plan), LayoutFile];
+    // Without a report, the lighter versions are missing, since only Blender knows which there are.
+    static List<string> Targets(string stem, PlacePlan plan, bool unreal, PlaceReport? made = null) =>
+        [stem + ".glb", stem + "-sheet.png", .. unreal ? [InUnreal] : Array.Empty<string>(), .. PieceFiles(plan), .. made == null ? [] : LodFiles(plan, made), LayoutFile];
 
     // Refuses a folder the place can't go in, before any time is spent. Returns what to call its files.
     internal static string CheckOutput(string folder, PlacePlan plan, bool unreal)
@@ -444,11 +502,16 @@ public static class PlaceBuilder
         if (stem.Length == 0) throw new InvalidDataException("Name a folder for the place, like this: build-place my-room as motel-room");
         if (File.Exists(folder)) throw new InvalidDataException($"The place needs a folder called {stem}, but there is a file with that name. Pick another with \"as\".");
         if (File.Exists(Path.Combine(folder, "pieces"))) throw new InvalidDataException($"{stem} has a file called \"pieces\", where the place needs a folder. Move it or pick another folder with \"as\".");
-        // Only files an earlier build made may be replaced. Anything else there is someone's own work.
-        var ours = ReadLayout(folder).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (Targets(stem, plan, unreal).Find(file => !ours.Contains(file) && Path.Exists(Path.Combine(folder, file))) is { } theirs)
-            throw new InvalidDataException($"{stem} already has a file called {theirs} that aRigStudio did not make for this place. Move it, or pick another folder with \"as\".");
+        Refuse(Targets(stem, plan, unreal), folder, stem);
         return stem;
+    }
+
+    // Only files an earlier build made may be replaced. Anything else there is someone's own work.
+    static void Refuse(List<string> targets, string folder, string stem)
+    {
+        var ours = ReadLayout(folder).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (targets.Find(file => !ours.Contains(file) && Path.Exists(Path.Combine(folder, file))) is { } theirs)
+            throw new InvalidDataException($"{stem} already has a file called {theirs} that aRigStudio did not make for this place. Move it, or pick another folder with \"as\".");
     }
 
     // What an earlier build made under another name, before the folder was renamed. It stays, and stays listed.
@@ -554,12 +617,16 @@ public static class PlaceBuilder
             ["pieces"] = new JsonArray([.. plan.Pieces.Select(p =>
             {
                 var size = sizes.GetValueOrDefault(p.Id) ?? throw new InvalidOperationException($"Blender's report leaves out piece \"{p.Id}\".");
-                return new JsonObject
+                var piece = new JsonObject
                 {
                     ["id"] = p.Id, ["file"] = PieceFile(p.Id), ["mesh"] = mesh(p.Id),
                     ["low"] = new JsonArray([.. size.Low.Select(v => (JsonNode)v)]), ["high"] = new JsonArray([.. size.High.Select(v => (JsonNode)v)]),
                     ["collision"] = size.Collision
                 };
+                if (size.SeeThrough is { Length: > 0 } clear) piece["seeThrough"] = new JsonArray([.. clear.Select(m => (JsonNode)m)]);
+                if (size.Lods is { Length: > 0 } lods)
+                    piece["lods"] = new JsonArray([.. lods.Select(l => new JsonObject { ["file"] = l.File, ["triangles"] = l.Triangles, ["error"] = l.Error, ["screen"] = l.Screen })]);
+                return piece;
             })]),
             ["instances"] = new JsonArray([.. plan.Instances.Select(i =>
             {

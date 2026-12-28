@@ -114,7 +114,7 @@ public class PropBoundsTests
     [Theory]
     [InlineData("""{ }""", "The prop recipe needs a list of \"parts\".")]
     [InlineData("""{ "parts": [ 3 ] }""", "Part 1 should be a group in { }.")]
-    [InlineData("""{ "parts": [ { "shape": "blob" } ] }""", "Part 1 has shape \"blob\". Shapes: box, cylinder, text, sphere, cone, spin, sweep.")]
+    [InlineData("""{ "parts": [ { "shape": "blob" } ] }""", "Part 1 has shape \"blob\". Shapes: box, cylinder, text, sphere, cone, spin, sweep, hull.")]
     public void MistakesInTheRecipeAreExplained(string recipe, string expected) =>
         Assert.Equal(expected, Assert.Throws<InvalidDataException>(() => PropBounds.Of(JsonNode.Parse(recipe)!.AsObject())).Message);
 }

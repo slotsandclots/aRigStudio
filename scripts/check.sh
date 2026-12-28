@@ -14,6 +14,9 @@ dotnet test Engine.Tests/aRigStudio.Engine.Tests.csproj -c Release
 echo "== Checking the Unreal placement script (without Unreal)"
 if command -v python3 >/dev/null; then python3 Unreal/check_place.py; else echo "Python is not installed here, so this was skipped."; fi
 
+echo "== Checking the walk through a built place (on made-up places)"
+if python3 -c "import numpy" 2>/dev/null; then python3 Unreal/check_walk.py; else echo "Python with numpy is not installed here, so this was skipped."; fi
+
 echo "== Running the no-mouse examples (pictures land in output/no-mouse)"
 rm -rf output/no-mouse && mkdir -p output/no-mouse
 cp Docs/examples/*.txt Docs/examples/*.bvh output/no-mouse/
