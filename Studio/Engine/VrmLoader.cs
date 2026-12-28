@@ -442,6 +442,7 @@ public static class VrmLoader
         FaceFinish.OpenMouth(rig);
 
         // Apply recipe body proportion scaling & smooth anatomical shaping BEFORE hair & garments
+        body.CheckHourglass();
         bool male = MaleBody.Wanted(body);
         ApplyBodyProportions(rig, boneWorld, boneIndex, male ? MaleBody.Neutral(body) : body);
         if (male)
@@ -467,6 +468,12 @@ public static class VrmLoader
             int decalRgb = RecipeColor.Parse(body.ArmDecalColor, 0x262838);
             StampLeftDeltoidDecal(decalBody, boneWorld, boneIndex, body.ArmDecal.Trim(), decalRgb);
         }
+
+        // Set joint centres before computing parent offsets, bind matrices and garment fits.
+        if (body.FitsArms)
+            ArmFit.Apply(rig.Parts.Single(p => p.Name == "skin_body"), boneWorld, boneIndex, boneParentName, body);
+        if (body.SocketSpacing != 1f)
+            FitPelvis(rig.Parts.Single(p => p.Name == "skin_body"), boneWorld, boneIndex, body.SocketSpacing);
 
         // Build final 55-bone Joint hierarchy with local offsets from shaped world positions
         rig.Base.Clear();
@@ -899,6 +906,34 @@ public static class VrmLoader
         }
     }
 
+    // Hip width sculpts the outline. Hip spacing moves the two leg sockets and the
+    // surrounding skin together, keeping the knees and feet in their rest positions.
+    static void FitPelvis(Surface skin, V[] joints, Dictionary<string, int> index, float spacing)
+    {
+        float amount = Math.Clamp(spacing, BodySpec.MinSpacing, BodySpec.MaxSpacing) - 1f;
+        float center = joints[index["hips"]].X, waist = joints[index["spine"]].Y;
+        foreach (string side in new[] { "left", "right" })
+        {
+            int joint = index[side + "UpperLeg"];
+            V hip = joints[joint];
+            float radius = hip.X - center, knee = joints[index[side + "LowerLeg"]].Y;
+            if (MathF.Abs(radius) < 1e-5f || knee >= hip.Y || hip.Y >= waist) continue;
+            float shift = radius * amount;
+            joints[joint].X += shift;
+            for (int i = 0; i < skin.Vertices.Length; i++)
+            {
+                V p = skin.Vertices[i];
+                float lateral = (p.X - center) / radius;
+                if (lateral <= 0 || p.Y <= knee || p.Y >= waist) continue;
+                // Use position, not per-vertex weights, so UV seam copies stay welded.
+                // Fade to zero at the midline and translate the outer hip as one piece.
+                float blend = SmoothStep(knee, hip.Y, p.Y) * SmoothStep(waist, hip.Y, p.Y);
+                skin.Vertices[i].X += shift * SmoothStep(0, 1, lateral) * blend;
+            }
+        }
+        RecomputeWeldedSmoothNormals(skin);
+    }
+
     static void ApplyBodyProportions(Rig rig, V[] boneWorld, Dictionary<string, int> bIdx, BodySpec spec)
     {
         float legScale = Math.Clamp(spec.LegLength, 0.85f, 1.28f);
@@ -1177,11 +1212,13 @@ public static class VrmLoader
             V rHip0 = boneWorld[bIdx["rightUpperLeg"]], rKnee = boneWorld[bIdx["rightLowerLeg"]], rAnkle = boneWorld[bIdx["rightFoot"]];
 
             // Conformal T-junction-free subdivision on bust AND curvy lower body (hips/glutes/upper thighs)
-            if (bustAmt > 0.25f || cleavage > 0.25f || bustDrop > 0.20f)
+            if (bustAmt > 0.25f || cleavage > 0.25f || bustDrop > 0.20f || spec.ChestStrength > 0)
                 SubdivideRegion(bodyPart, chestY - 0.050f * hRef, neckY - 0.012f * hRef, 0.165f * hRef, spineZ + 0.010f * hRef);
             if (bustAmt > 0.95f)
                 SubdivideRegion(bodyPart, chestY - 0.035f * hRef, neckY - 0.022f * hRef, 0.155f * hRef, spineZ + 0.025f * hRef);
-            if (hipsAmt > 0.16f || glutesAmt > 0.18f || thighsAmt > 0.18f || lumbar > 0.15f || Math.Abs(stomach) > 0.15f)
+            if (spec.WaistStrength > 0 || spec.HipStrength > 0 || spec.ThighStrength > 0)
+                SubdivideRegion(bodyPart, float.Lerp(lKnee.Y, lHip0.Y, .15f), chestY - .05f * hRef, .30f * hRef, float.NegativeInfinity);
+            else if (hipsAmt > 0.16f || glutesAmt > 0.18f || thighsAmt > 0.18f || lumbar > 0.15f || Math.Abs(stomach) > 0.15f)
                 SubdivideRegion(bodyPart, float.Lerp(lKnee.Y, lowY, 0.35f), spineY + 0.055f * hRef, 0.28f * hRef, float.NegativeInfinity);
 
             // Widen hip pivots gently on wide-hipped curvy designs when PelvisWidth wasn't explicitly set
@@ -1514,6 +1551,8 @@ public static class VrmLoader
             }
             ShapeArm(bodyPart, boneWorld, bIdx["leftUpperArm"], bIdx["leftLowerArm"], bIdx["leftHand"]);
             ShapeArm(bodyPart, boneWorld, bIdx["rightUpperArm"], bIdx["rightLowerArm"], bIdx["rightHand"]);
+            if (spec.HasSculpt)
+                Hourglass.Sculpt(bodyPart, boneWorld, bIdx, spec);
             RecomputeWeldedSmoothNormals(bodyPart);
         }
     }
@@ -1679,8 +1718,8 @@ public static class VrmLoader
         return t * t * (3f - 2f * t);
     }
 
-    // Conformal T-junction-free localized edge-midpoint subdivision (1-to-4 split on flagged triangles,
-    // 1-to-2 / 1-to-3 split on boundary neighbors — zero cracks, UV seams stay welded!)
+    // Split selected triangles into four and split their neighbors along shared edges,
+    // including edges duplicated at UV seams.
     static void SubdivideRegion(Surface s, float yMin, float yMax, float maxAbsX, float minZ)
     {
         int triCount = s.Indices.Length / 3;

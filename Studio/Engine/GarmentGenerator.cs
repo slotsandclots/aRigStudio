@@ -428,20 +428,46 @@ public static class GarmentGenerator
             // Sculpted 3D Gold Star-Clasp Emblem & Waist Chevron Accents projected flush onto lifted bodysuit (Celeste)
             var trimMb = new MeshBuilder();
             float dipY = bustTop - (curvyBust ? (0.038f + 0.034f * cleav) : 0.036f);
-            var claspHit = ProjectOntoSurface(suitSurf ?? skin, new V(0f, dipY, m.BustFrontZ + 0.04f));
-            V claspPos = new V(0f, claspHit.Point.Y, claspHit.Point.Z) + claspHit.Normal * 0.0045f;
-            AddStarClasp(trimMb, claspPos, 0.017f, 0.005f, uChestBone);
+            // A nearest point can jump to the underside of a cup from the waist.
+            // Cast out through the fabric at the designed x and y instead.
+            float FrontZ(float x, float y)
+            {
+                V start = new(x, y, m.BackSpineZ);
+                return OuterSurface(suitSurf ?? skin, start, start + V.UnitZ * .14f, float.PositiveInfinity).Point.Z;
+            }
+            const float starRadius = .017f;
+            V claspPos;
+            if (body.ChestStrength > 0)
+            {
+                // Bridge the neckline at the two tips. A single nearest normal
+                // would push the clasp off centre toward whichever cup wins.
+                float z = Math.Max(FrontZ(0, dipY), Math.Max(FrontZ(-starRadius, dipY), FrontZ(starRadius, dipY)));
+                claspPos = new V(0, dipY, z + .001f);
+            }
+            else
+            {
+                var claspHit = ProjectOntoSurface(suitSurf ?? skin, new V(0f, dipY, m.BustFrontZ + 0.04f));
+                claspPos = new V(0f, claspHit.Point.Y, claspHit.Point.Z) + claspHit.Normal * 0.0045f;
+            }
+            AddStarClasp(trimMb, claspPos, starRadius, 0.005f, uChestBone);
             for (int s = -1; s <= 1; s += 2)
             {
-                for (int k = 0; k < 5; k++)
+                // Share a single centre pearl on the fitted chevron.
+                for (int k = body.GarmentStrength > 0 && s > 0 ? 1 : 0; k < 5; k++)
                 {
                     float f = k / 4f;
                     float ang = s * f * 0.44f;
                     float y = float.Lerp(m.WaistY - 0.030f, m.WaistY - 0.002f, f);
                     float x = MathF.Sin(ang) * (m.WaistRadiusX + 0.005f);
-                    // Query near waist Z (NOT bust Z) so pearls hug the cinched waist cleanly!
-                    var pHit = ProjectOntoSurface(suitSurf ?? skin, new V(x, y, m.BackSpineZ + 0.14f));
-                    trimMb.AddSphere(pHit.Point + pHit.Normal * 0.0030f, 0.0038f, 0.0038f, 0.0038f, 6, 8, chestBone);
+                    V pearl;
+                    if (body.GarmentStrength > 0)
+                        pearl = new V(x, y, FrontZ(x, y) + .003f);
+                    else
+                    {
+                        var pHit = ProjectOntoSurface(suitSurf ?? skin, new V(x, y, m.BackSpineZ + 0.14f));
+                        pearl = pHit.Point + pHit.Normal * .003f;
+                    }
+                    trimMb.AddSphere(pearl, 0.0038f, 0.0038f, 0.0038f, 6, 8, chestBone);
                 }
             }
             var metalStyle = new MaterialStyle
@@ -2128,7 +2154,7 @@ public static class GarmentGenerator
     }
 
     /// <summary>The outermost skin met on the way from a middle point toward another.</summary>
-    static SurfaceHit OuterSurface(Surface mesh, V middle, V toward)
+    static SurfaceHit OuterSurface(Surface mesh, V middle, V toward, float maxDistance = .15f)
     {
         V dir = V.Normalize(toward - middle);
         float best = 0;
@@ -2141,7 +2167,7 @@ public static class GarmentGenerator
             if (MathF.Abs(det) < 1e-12f) continue;
             V s = middle - a, q = V.Cross(s, ab);
             float u = V.Dot(s, h) / det, v = V.Dot(dir, q) / det, t = V.Dot(ac, q) / det;
-            if (u < 0 || v < 0 || u + v > 1 || t <= best || t > .15f) continue; // Farther than this is the head.
+            if (u < 0 || v < 0 || u + v > 1 || t <= best || t > maxDistance) continue;
             best = t;
             normal = V.Normalize(mesh.Normals[ia] * (1 - u - v) + mesh.Normals[ib] * u + mesh.Normals[ic] * v);
         }

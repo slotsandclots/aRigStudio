@@ -1,0 +1,8 @@
+recipe vesper
+look anime
+pose relax
+sheet hip-fit-before.png
+shape-body shoulders .94 waist .90 hips 1.14 hip-spacing 1.12 thighs 1.12 seat 1.15
+sheet hip-fit-after.png
+lower-hips 12
+sheet hip-fit-bend.png

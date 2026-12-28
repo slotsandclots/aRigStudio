@@ -15,7 +15,23 @@ internal static class LegShape
         return copy;
     }
 
-    internal static Rig Refit(Scene scene, Rig current, CharacterRecipe design, Action remember)
+    // Absolute dimensions replace only the matching adjustments from the Curves panel.
+    internal static IEnumerable<string> Overrides(bool waist, bool hips, bool thighs, bool armLength)
+    {
+        if (waist) yield return "waist";
+        if (hips) yield return "hips";
+        if (armLength)
+        {
+            yield return "s/leftUpperArm/x";
+            yield return "s/rightUpperArm/x";
+        }
+        if (thighs)
+            foreach (var leg in new[] { "leftUpperLeg", "rightUpperLeg" })
+                foreach (char axis in "xz") yield return $"s/{leg}/{axis}";
+    }
+
+    internal static Rig Refit(Scene scene, Rig current, CharacterRecipe design, Action remember,
+        IEnumerable<string>? overrides = null)
     {
         var rebuilt = CharacterBuilder.Build(design);
         var places = HairEdit.Places(current);
@@ -23,6 +39,7 @@ internal static class LegShape
         var extra = scene.Colliders?.Where(c => !current.Colliders.Any(old =>
             old.Bone == c.Bone && old.Offset == c.Offset && old.Radius == c.Radius)).ToArray();
         remember();
+        if (overrides != null) foreach (string key in overrides) scene.Values.Remove(key);
         scene.Design = design;
         scene.Colliders = [.. rebuilt.Colliders, .. extra ?? []];
         HairEdit.Settle(scene, rebuilt, places);
@@ -65,29 +82,54 @@ public sealed partial class Session
         if (Same(w[0], "shape-body"))
         {
             handled = true;
-            if (Scene.Design is not { } man || !Rig.Procedural || !MaleBody.Wanted(man.Body))
-                throw Problem("Start with a male body, such as recipe base-male-average, before using shape-body.");
-            var updated = LegShape.Copy(man, null, null);
+            if (Scene.Design is not { } design || !Rig.Procedural)
+                throw Problem("Start with a recipe such as Vesper or base-male-average before using shape-body.");
+            bool male = MaleBody.Wanted(design.Body);
+            var updated = LegShape.Copy(design, null, null);
+            var body = updated.Body;
+            var edits = new HashSet<string>();
+            float? all = null, chestCurve = null, waistCurve = null, hipCurve = null, thighCurve = null;
             foreach (var (key, raw) in Options(w))
+            {
+                if (!edits.Add(key)) throw Problem($"Use {key} only once per shape-body command.");
+                float Value(float low, float high) => Within(key, raw, low, high);
                 switch (key)
                 {
-                    case "build": updated.Body.Build = Within(key, raw, 0f, 1f); break;
-                    case "muscle": updated.Body.Muscle = Within(key, raw, 0f, 1f); break;
-                    case "shoulders": updated.Body.Shoulders = Within(key, raw, MaleBody.ShouldersLow, MaleBody.ShouldersHigh); break;
-                    case "waist": updated.Body.Waist = Within(key, raw, MaleBody.WaistLow, MaleBody.WaistHigh); break;
-                    default: throw Problem("Use build, muscle, shoulders or waist. Try shape-body build 0.7 muscle 0.5.");
+                    case "build" when male: body.Build = Value(0, 1); break;
+                    case "muscle" when male: body.Muscle = Value(0, 1); break;
+                    case "hourglass" when !male: all = Value(0, 1); break;
+                    case "chestcurve" when !male: chestCurve = Value(0, 1); break;
+                    case "waistcurve" when !male: waistCurve = Value(0, 1); break;
+                    case "hipcurve" when !male: hipCurve = Value(0, 1); break;
+                    case "thighcurve" when !male: thighCurve = Value(0, 1); break;
+                    case "seat" when !male: body.Glutes = Value(.8f, 1.55f); break;
+                    case "shoulders": body.Shoulders = male ? Value(MaleBody.ShouldersLow, MaleBody.ShouldersHigh) : Value(.85f, 1.18f); break;
+                    case "waist": body.Waist = male ? Value(MaleBody.WaistLow, MaleBody.WaistHigh) : Value(.68f, 1.25f); break;
+                    case "hips": body.Hips = male ? Value(MaleBody.HipsLow, MaleBody.HipsHigh) : Value(.8f, 1.55f); break;
+                    case "thighs": body.Thighs = Value(.8f, male ? MaleBody.ThighsHigh : 1.5f); break;
+                    case "upperarm": body.UpperArmLength = Value(BodySpec.MinArm, BodySpec.MaxArm); break;
+                    case "forearm": body.ForearmLength = Value(BodySpec.MinArm, BodySpec.MaxArm); break;
+                    case "armthickness": body.ArmThickness = Value(.8f, male ? 1.2f : 1.45f); break;
+                    case "shoulderblend": body.ShoulderBlend = Value(0, 1); break;
+                    case "hipspacing": body.HipSpacing = Value(BodySpec.MinSpacing, BodySpec.MaxSpacing); break;
+                    default: throw Problem("Use shoulders, shoulder-blend, upper-arm, forearm, arm-thickness, waist, hips, hip-spacing, thighs" + (male ? ", build or muscle." : ", seat, hourglass, chest-curve, waist-curve, hip-curve or thigh-curve."));
                 }
-            bool waist = Options(w).Any(o => o.Item1 == "waist");
-            var (was, now) = (man.Body, updated.Body);
-            if (was.Build == now.Build && was.Muscle == now.Muscle && was.Shoulders == now.Shoulders && was.Waist == now.Waist && !(waist && Scene.Values.ContainsKey("waist")))
+            }
+            // Apply the common strength first regardless of argument order.
+            if ((all ?? chestCurve ?? waistCurve ?? hipCurve ?? thighCurve).HasValue)
+                body.SetCurves(all, chestCurve, waistCurve, hipCurve, thighCurve);
+            bool reach = edits.Contains("upperarm") || edits.Contains("forearm");
+            var overrides = LegShape.Overrides(edits.Contains("waist"), edits.Contains("hips"), edits.Contains("thighs"), reach);
+            if (JsonSerializer.Serialize(design.Body) == JsonSerializer.Serialize(body) && !overrides.Any(Scene.Values.ContainsKey))
             {
                 Say("The body is unchanged.");
                 return;
             }
-            Rig = LegShape.Refit(Scene, Rig, updated, Remember);
-            // The waist asked for replaces the one from the Curves panel, as the Hips panel does.
-            if (waist && Scene.Values.Remove("waist")) Rig.Update(Scene);
-            Say("Updated the body and refitted clothing across the animation.");
+            Rig = LegShape.Refit(Scene, Rig, updated, Remember, overrides);
+            if (reach && Scene.Keys.Count > 0) Say("Arm lengths changed. Check hand contacts on the clip.");
+            Say(body.SocketSpacing != design.Body.SocketSpacing && Scene.Keys.Count > 0
+                ? "Refitted clothing. For a stationary clip, run hold-feet again after changing hip joint spacing."
+                : "Updated the body and refitted clothing across the animation.");
             return;
         }
         if (Same(w[0], "sculpt-face"))

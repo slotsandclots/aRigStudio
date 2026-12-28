@@ -32,6 +32,7 @@ public sealed partial class CharacterRecipe
         recipe.Body.Form = string.IsNullOrWhiteSpace(recipe.Body.Form) ? "female" : recipe.Body.Form.Trim().ToLowerInvariant();
         if (recipe.Body.Form is not ("female" or "male"))
             throw new InvalidDataException($"The body form \"{recipe.Body.Form}\" is not known. Use \"female\" or \"male\".");
+        recipe.Body.CheckHourglass();
         if (recipe.Height is > 0.5f and < 2.6f && Math.Abs(recipe.Body.Height - 1.66f) < 1e-4f)
             recipe.Body.Height = recipe.Height.Value;
         return recipe;
@@ -116,12 +117,55 @@ public sealed class BodySpec
     /// <summary>From 0 to 1: feminine lumbar S-curve (inward waist back curve, subtle lower-belly contour, and rearward pelvic sweep).</summary>
     public float Lumbar { get; set; } = 0.0f;
     public float Hips { get; set; } = 1.05f;
+    /// <summary>Spacing of the two upper-leg pivots relative to the base skeleton.</summary>
+    public float HipSpacing { get; set; } = 1f;
+    /// <summary>Blend the original female rest shape toward the hourglass base, from 0 to 1.</summary>
+    public float Hourglass { get; set; }
+    // Missing regions inherit the single blend used by format 12 projects.
+    public float? ChestCurve { get; set; }
+    public float? WaistCurve { get; set; }
+    public float? HipCurve { get; set; }
+    public float? ThighCurve { get; set; }
+    internal float ChestStrength => ChestCurve ?? Hourglass;
+    internal float WaistStrength => WaistCurve ?? Hourglass;
+    internal float HipStrength => HipCurve ?? Hourglass;
+    internal float ThighStrength => ThighCurve ?? Hourglass;
+    internal float GarmentStrength => Math.Max(ChestStrength, WaistStrength);
+    internal bool SplitCurves => (ChestCurve ?? WaistCurve ?? HipCurve ?? ThighCurve).HasValue;
+    internal bool HasSculpt => GarmentStrength > 0 || HipStrength > 0 || ThighStrength > 0;
+    internal float SocketSpacing => Math.Clamp(HipSpacing * (1 + .12f * HipStrength), MinSpacing, MaxSpacing);
+
+    internal void SetCurves(float? all, float? chest, float? waist, float? hip, float? thigh)
+    {
+        float c = chest ?? all ?? ChestStrength, w = waist ?? all ?? WaistStrength;
+        float h = hip ?? all ?? HipStrength, t = thigh ?? all ?? ThighStrength;
+        // Rejoin equal channels so a uniform shape can open in older builds.
+        Hourglass = c == w && w == h && h == t ? c : all ?? Hourglass;
+        ChestCurve = c == Hourglass ? null : c;
+        WaistCurve = w == Hourglass ? null : w;
+        HipCurve = h == Hourglass ? null : h;
+        ThighCurve = t == Hourglass ? null : t;
+    }
+
+    internal void CheckHourglass()
+    {
+        static bool Invalid(float x) => !float.IsFinite(x) || x is < 0 or > 1;
+        if (Invalid(Hourglass) || Invalid(ChestStrength) || Invalid(WaistStrength) || Invalid(HipStrength) ||
+            Invalid(ThighStrength) || (Hourglass != 0 || SplitCurves) && MaleBody.Wanted(this))
+            throw new InvalidDataException("Hourglass curves must be between 0 and 1 and are available on female bodies only.");
+    }
+    internal const float MinSpacing = .85f, MaxSpacing = 1.2f;
     public float Thighs { get; set; } = 1.0f;
     public float Calves { get; set; } = 1.0f;
     public float Glutes { get; set; } = 1.0f;
     public float Shoulders { get; set; } = 0.96f;
-    /// <summary>Upper-arm and forearm fullness (0.80 to 1.45), tapering cleanly at the wrist so arms match curvy torsos.</summary>
-    public float ArmThickness { get; set; } = 1.0f;
+    public float UpperArmLength { get; set; } = 1;
+    public float ForearmLength { get; set; } = 1;
+    /// <summary>Upper-arm and forearm fullness, tapering at the wrist.</summary>
+    public float ArmThickness { get; set; } = 1;
+    public float ShoulderBlend { get; set; }
+    internal const float MinArm = .85f, MaxArm = 1.15f;
+    internal bool FitsArms => UpperArmLength != 1 || ForearmLength != 1 || ArmThickness != 1 || ShoulderBlend != 0;
     /// <summary>From 0 to 1: hips that flow into the thighs in one curve, and legs with shaped knees, calves and ankles.</summary>
     public float Curves { get; set; }
     /// <summary>Uses the original male hands, with separate fingers modelled on the finger joints.</summary>

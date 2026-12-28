@@ -407,14 +407,64 @@ figure's painted face) stays with it.
 
 `undo` takes back the last change. `undo 3` takes back the last three. Every instruction above counts as one change. Saving and making pictures do not.
 
+### Arm proportions and shoulder rigging
+
+For a recipe character, open **Character → Body & legs → Shoulders and arms** or use one command to change both sides.
+
+```text
+recipe vesper
+shape-body upper-arm 108% forearm 104% arm-thickness 110% shoulder-blend 100%
+pose overhead
+sheet reach.png
+```
+
+- `upper-arm` and `forearm` each accept 85–115%. They change the distance between joints. The hands and fingers move with the wrists and keep their size. Setting either length replaces the earlier `set armLength` scale on both sides. Recheck hand contacts after changing reach.
+- `arm-thickness` accepts 80–145% on female bodies and 80–120% on male bodies. It shapes both segments and tapers off at the wrist.
+- `shoulder-blend` accepts 0–100%. The **Underarm smoothing** slider softens the transition in skin weights where a raised arm meets the chest. Try it with the [arm fit example](examples/arm-fit.txt) and compare the overhead and bent poses.
+
+These settings are stored in the recipe body as `upperArmLength`, `forearmLength`, `armThickness` and `shoulderBlend`. Projects with a non-default arm fit use format 11. Use `shape-body upper-arm 1 forearm 1 arm-thickness 1 shoulder-blend 0` to return to the original fit. Older projects start with those values.
+
+### Hourglass body shape
+
+Start with a female recipe. Open **Character → Body & legs** and use **Set all curves** or expand **Adjust individual curves**. Choose **Apply and refit clothing** to rebuild the rig and outfit together in one undo step.
+
+| Preset | Chest fullness | Waist taper | Hip and seat curve | Thigh curve |
+| --- | ---: | ---: | ---: | ---: |
+| Original | 0% | 0% | 0% | 0% |
+| Soft | 50% | 50% | 50% | 50% |
+| Hourglass | 100% | 100% | 100% | 100% |
+| Rounded | 100% | 55% | 75% | 90% |
+
+To try Rounded from the CLI, run the following commands.
+
+```text
+recipe celeste
+pose relax
+shape-body chest-curve 100% waist-curve 55% hip-curve 75% thigh-curve 90%
+save custom.arig
+```
+
+The sculpt adds detail to the mesh, rounds the chest, tapers the waist and fills out the hips, seat and upper thighs. The existing chest joints and weights follow the new shape. At full strength the hip pivots spread by 12% before the usual 85–120% joint spacing limits apply. Fine-tune with e.g. `shape-body hourglass 75% hip-spacing .98 thighs 1.08`. Recheck hand clearance and foot contact after changing proportions on an animated character.
+
+Each curve accepts 0–100%. A command like `shape-body waist-curve 40%` changes just the waist. Use `shape-body hourglass 50% hip-curve 85%` to set the hips to 85% and the other three curves to 50%. Individual settings take precedence in either order. Only the hip curve changes socket spacing. Use `shape-body hourglass 0` to clear all four curves while keeping the other body edits.
+
+In recipes, `body.chestCurve`, `body.waistCurve`, `body.hipCurve` and `body.thighCurve` each default to `body.hourglass` (0–1, initially 0). A single nonzero blend uses project format 12. Separate strengths require format 13. The [curve comparison](examples/hourglass-curves.txt) saves the Hourglass and Rounded projects plus four turnaround sheets, including a 12 cm hip drop. The [single-slider example](examples/hourglass.txt) saves the original, full and bent-knee views.
+
 ### Leg proportions and standing poses
 
 Use [the stance example](examples/stance.txt) for an editable bend and two GLB exports.
+The [hip fit example](examples/hip-fit.txt) shows the same recipe before refitting, after refitting and with the knees bent.
+
+In **Character → Body & legs**, or with `shape-body`, adjust **hip width** for the silhouette and **hip joint spacing** for the distance between the two leg pivots. Spacing also moves the nearby skin, tapering off toward the waist and knees. The knees and feet stay in place at rest. Check foot contact in existing animation after changing the pivots and run `hold-feet` again for a stationary clip.
+
+Each command refits the clothes in one undo step. Use only the settings you want to change. Explicit waist, hips and thighs values replace their corresponding Curves adjustments. The recipe field `body.hipSpacing` defaults to 1. Changing it from 1 requires project format 10. Reset it with `shape-body hip-spacing 100%` to return to the earliest compatible format.
 
 | Instruction | Effect |
 | --- | --- |
 | `shape-legs length 1.06 calves 1.12` | Refit a recipe character and clothes. Length accepts 0.85–1.28 and calves accepts 0.8–1.2. Omit either to leave it alone. Check foot contact again after changing length. |
-| `shape-body build 0.7 muscle 0.5` | Male bodies only. Start with `recipe base-male-slim`, `recipe base-male-average` or `recipe base-male-broad`, which are plain bodies in shorts to dress. Build goes from 0 (slim) to 1 (broad) and muscle from 0 to 1. Also takes `shoulders` (0.82–1.15) and `waist` (0.78–1.06). |
+| `shape-body hip-spacing 1.12` | Any recipe body. Joint spacing accepts 0.85–1.20. |
+| `shape-body shoulders .94 waist .90 hips 1.14 thighs 1.12 seat 1.15` | Female recipes such as `recipe vesper` accept shoulders 0.85–1.18, waist 0.68–1.25, hips and seat depth 0.80–1.55, and thighs 0.80–1.50. |
+| `shape-body build 0.7 muscle 0.5` | Male recipes such as `recipe base-male-average` accept build and muscle 0–1, shoulders 0.82–1.15, waist 0.78–1.06, hips 0.90–1.25 and thighs 0.80–1.25. |
 | `mirror-pose left` | Copy the character's left limb offsets and rotations to the right. Use `right` for the reverse or `swap` for both. Includes paired fingers and toes. |
 | `lower-hips 10` | Move the hips down another 10 cm at the current frame. Accepts 1–20 cm. The knees bend forward while both foot joints keep their position and orientation. |
 | `hold-feet` | Use the first keyed pose as the anchor. Solve both legs on every frame through the last key. If a pose is unreachable the clip stays unchanged. Undo restores the sparse keys. |

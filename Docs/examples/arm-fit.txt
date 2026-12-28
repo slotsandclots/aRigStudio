@@ -1,0 +1,11 @@
+recipe vesper
+look anime
+raise left 90
+raise right 90
+sheet arm-fit-before.png
+shape-body shoulder-blend 100% upper-arm 108% forearm 104% arm-thickness 110%
+sheet arm-fit-after.png
+pose relax
+turn leftLowerArm 0 -100 0
+mirror-pose left
+sheet arm-fit-bent.png

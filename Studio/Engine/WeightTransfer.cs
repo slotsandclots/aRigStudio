@@ -264,7 +264,7 @@ public static class WeightTransfer
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    static void AccumulateVertex(Dictionary<int, float> mix, Surface src, int vertex, float scale)
+    internal static void AccumulateVertex(Dictionary<int, float> mix, Surface src, int vertex, float scale)
     {
         if (scale <= 0f) return;
         int offset = vertex * 4;
@@ -277,7 +277,7 @@ public static class WeightTransfer
         }
     }
 
-    static void WriteTop4(Dictionary<int, float> mix, ushort[] bones, float[] weights, int offset)
+    internal static void WriteTop4(Dictionary<int, float> mix, ushort[] bones, float[] weights, int offset)
     {
         // Select top 4 entries without allocating LINQ closures.
         Span<int> topB = stackalloc int[4];
