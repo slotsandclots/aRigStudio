@@ -176,11 +176,13 @@ The quality target for proportions and finish is the main cast of Trails and of 
 - Three plain male bodies in shorts, ready to dress: `base-male-slim`, `base-male-average` and `base-male-broad`. Build, muscle, shoulders and waist are adjustable.
 - A **new male head** (`"maleHead": true` under `face`) with its own skull, jaw, nose, eyes and ears, and **new male hands** (`"maleHands": true` under `body`) shaped on the finger joints, with nails. Both are off by default and no shipped character uses them yet. The head has a mouth that opens onto teeth and a tongue, blinks and winks, the five vowels, five moods and its own 52 face tracking shapes (Engine/MaleExpressions.cs). The hands close into a proper fist and pinch.
 - **Finishing options for women's faces and bodies**, also off by default: `curves` under `body` (hips and legs in one flowing line), `lidShadow` under `eyes` (the upper lid shades the eye) and `lipLine` under `face` (drawn lips).
+- **Finished bodies and tied hair** (Dec 28), off by default. `finish` from 0 to 1 under `body` rounds the whole outline, gives the leg one long curve with a real knee, models the hands and evens the shading; on a man it evens the arms. It leaves the face exactly as it was, which a test checks (Engine/BodyFinish.cs). `finish` under `hair` now also builds ponytails and twin tails (Engine/HairTied.cs), with `frame`, `strands`, `center`, `shadeColor`, `fringeTip`, `ringDrop` and `ringSoft` to adjust them. `napeLift` shows more of the neck on short cuts.
+- **A new female head** can be adjusted with `design` under `face`. Noble decided on Dec 28 that the faces stay as they are, so no preview uses it.
 
 **Waiting for Noble:**
 
 - Whether the new male faces are the right direction.
-- Whether the four previews with different builds replace the current Celeste, Nyx, Lyra and Vesper. Until then those four stay exactly as they are.
+- Whether the previews with finished bodies and hair (`output/new-designs/bodies-and-hair`, Dec 28), all with their old faces, replace the current Celeste, Nyx, Lyra and Vesper. Until then those four stay exactly as they are.
 
 **Next, once the faces are approved:** sliders for the new male head, then hair and clothes for the men.
 
