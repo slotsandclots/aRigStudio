@@ -26,7 +26,6 @@ internal static class FaceFinish
             }
     }
 
-    /// <summary>A layered anime iris: dark lid shadow, clear colour, a bright pool at the bottom.</summary>
     /// <summary>Draws the lid line finer. It thins towards the edge of the lid, so it stays on the lashes' root.</summary>
     public static void ThinLidLine(int[] pixels, int w, int h, float weight)
     {
@@ -157,7 +156,8 @@ internal static class FaceFinish
         }
     }
 
-    public static void PaintIris(int[] pixels, int w, int h, int rgb, int? glow, float depth = 0)
+    /// <summary>A layered anime iris: dark lid shadow, clear colour, a bright pool at the bottom.</summary>
+    public static void PaintIris(int[] pixels, int w, int h, int rgb, int? glow, float depth = 0, float detail = 0)
     {
         int deep = RecipeColor.Lerp(RecipeColor.Scale(rgb, .30f), 0x241A3C, .35f);
         int bright = glow ?? RecipeColor.Lerp(rgb, 0xFFFFFF, .50f);
@@ -176,6 +176,27 @@ internal static class FaceFinish
             c = RecipeColor.Lerp(c, RecipeColor.Scale(deep, .62f), 1 - Smooth(.86f, 1.10f, pupil));
             c = RecipeColor.Lerp(c, deep, .90f * Smooth(.84f, .95f, r));
             c = RecipeColor.Lerp(c, deep, .55f * (1 - Smooth(-.80f, -.42f, y)));
+            if (detail > 0 && pupil > 1.10f && r < .95f && (old >>> 24) != 0)
+            {
+                // Keep the original pupil edge. Shade the upper bowl and frame the colour with a soft dark rim.
+                float shade = 1 - Smooth(-.20f, -.06f, y + .24f * x * x + .05f * x);
+                float rim = Smooth(.76f, .87f, r);
+                float collar = 1 - Smooth(1.26f, 1.64f, pupil);
+                int finish = RecipeColor.Lerp(c, deep, MathF.Max(.52f * shade, MathF.Max(.72f * rim, .35f * collar)));
+
+                // Break the lower pool into tapered strokes. Borrow its colour, without adding light.
+                if (y > 0)
+                {
+                    float wave = MathF.Sin(7 * a + .6f);
+                    float strokes = Smooth(-.9f, .95f, MathF.Sin(17 * a + 1.6f * wave + 3 * r));
+                    float lower = Smooth(0, .52f, y);
+                    float arc = Smooth(.60f - .13f * strokes + .04f * wave, .71f, r) * (1 - Smooth(.71f, .81f, r));
+                    finish = RecipeColor.Lerp(finish, rgb, .46f * lower * (1 - arc) * (1 - rim));
+                    finish = RecipeColor.Lerp(finish, bright, lower * arc * (.15f + .62f * strokes));
+                }
+                float mask = Smooth(1.10f, 1.35f, pupil) * (1 - Smooth(.87f, .95f, r));
+                c = RecipeColor.Lerp(c, finish, detail * mask);
+            }
             return RecipeColor.WithAlpha(c, (byte)(old >>> 24));
         });
     }

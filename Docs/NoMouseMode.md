@@ -72,6 +72,8 @@ colour such as `#6C96F3`. Capital letters do not matter, and `hairLength`, `hair
 
 Use `recipe celeste`, `recipe vesper` or `recipe my-character.json`. These commands start a new scene. Saving an `.arig` captures the design, so editing the JSON later does not change the saved character. Reopen it with the matching app and its bundled vendor folder.
 
+For [four portrait studies](examples/studio-editions.txt) use `recipe celeste-studio`, `recipe vesper-studio`, `recipe nyx-studio` or `recipe lyra-studio`. In a recipe, `face.eyes.detail` ranges from 0 (original eye texture) to 1 (full iris detail). Vesper uses `"style": "layered-bob"` with `"finish": 1` under `hair`. Vary the tip lengths with `hair.back.vary` and turn the ends out with `hair.sides.flare`.
+
 Use `sculpt-face` on a recipe character. Each setting goes from −1 to 1. Try
 `eyeTilt`, `eyeOpening`, `eyeSize`, `jawWidth`, `cheeks`, `chinLength`, `chinRoundness`, `chinDepth`,
 `noseDepth`, `noseBridge`, `noseHeight`, `noseWidth`, `mouthWidth`, `mouthHeight`, `mouthDepth`, `mouthCurve`, `lipFullness`,

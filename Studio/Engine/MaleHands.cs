@@ -25,7 +25,7 @@ static class MaleHands
 
     sealed class Form
     {
-        public Finger[] Fingers = []; public Vector3 Wrist; public float Slim = 1, K, Cut, Middle, Depth; public Func<float, float> WristRadius = _ => .03f;
+        public Finger[] Fingers = []; public Vector3 Wrist; public float Slim = 1, K, Cut, Middle, Depth, RadiusY, RadiusZ; public Func<float, float> WristRadius = _ => .03f;
 
         public float Chain(int f, Vector3 p)
         {
@@ -57,7 +57,7 @@ static class MaleHands
         public float Arm(Vector3 p)
         {
             float t = Smooth(-.004f, .070f, (p.X - Cut) / K); Vector3 knuckles = (Fingers[1].Joint[0] + Fingers[4].Joint[0]) / 2;
-            float high = float.Lerp(1, .0112f * K * Slim / WristRadius(0), t), wide = float.Lerp(1, .025f * K * MathF.Sqrt(Slim) / WristRadius(MathF.PI / 2), t);
+            float high = float.Lerp(1, .0112f * K * Slim / RadiusY, t), wide = float.Lerp(1, .025f * K * MathF.Sqrt(Slim) / RadiusZ, t);
             float y = (p.Y - float.Lerp(Middle, knuckles.Y - .0030f * K, t)) / high, z = (p.Z - float.Lerp(Depth, knuckles.Z, t)) / wide;
             return MathF.Max((MathF.Sqrt(y * y + z * z) - WristRadius(MathF.Atan2(z, y))) * MathF.Min(high, wide), p.X - Cut - .082f * K);
         }
@@ -135,6 +135,9 @@ static class MaleHands
             foreach (var (a, r) in polar) { float d = MathF.Abs(a - angle); d = MathF.Min(d, MathF.Tau - d) / .09f; float w = MathF.Exp(-d * d) + 1e-7f; sum += w * r; all += w; }
             return sum / all;
         };
+        // The rim is fixed for this hand. Sample both axes once, outside the distance field.
+        form.RadiusY = form.WristRadius(0);
+        form.RadiusZ = form.WristRadius(MathF.PI / 2);
         form.Fingers = Names.Select((name, f) =>
         {
             Vector3 a = Rest(name + "Proximal"), b = Rest(name + "Intermediate"), c = Rest(name + "Distal");

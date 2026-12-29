@@ -65,6 +65,7 @@ public partial class Editor
     }
     void Inspect()
     {
+        pendingPortrait = null;
         Inspector.Children.Clear();
         if (creatorPanel != null && mode == "Character") { creatorPanel(); return; }
         if (mode == "Sculpt" && Blocked(Current)) { Heading.Text = "Sculpt"; BlockedPanel(Current!); return; }
@@ -113,12 +114,20 @@ public partial class Editor
     {
         var rs = scene.Render ?? new RenderSettings();
 
-        Section(Inspector, "Showcase recipes");
-        var recRow = Row();
-        B(recRow, "Celeste", () => LoadRecipeCharacter("celeste"), string.Equals(scene.Recipe, "celeste", StringComparison.OrdinalIgnoreCase));
-        B(recRow, "Vesper", () => LoadRecipeCharacter("vesper"), string.Equals(scene.Recipe, "vesper", StringComparison.OrdinalIgnoreCase));
-        B(recRow, "Nyx", () => LoadRecipeCharacter("nyx"), string.Equals(scene.Recipe, "nyx", StringComparison.OrdinalIgnoreCase));
-        B(recRow, "Lyra", () => LoadRecipeCharacter("lyra"), string.Equals(scene.Recipe, "lyra", StringComparison.OrdinalIgnoreCase));
+        void Editions(string label, string suffix)
+        {
+            Section(Inspector, label);
+            var row = Row();
+            foreach (var name in new[] { "celeste", "vesper", "nyx", "lyra" })
+            {
+                string recipe = name + suffix;
+                B(row, Pretty(name), () => LoadRecipeCharacter(recipe),
+                    string.Equals(scene.Recipe, recipe, StringComparison.OrdinalIgnoreCase),
+                    $"Start a new project with {Pretty(name)} · {label}");
+            }
+        }
+        Editions("Studio editions", "-studio");
+        Editions("Original editions", "");
 
         SceneLighting();
 

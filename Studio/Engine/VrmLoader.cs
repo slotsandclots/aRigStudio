@@ -425,7 +425,9 @@ public static class VrmLoader
                         }
                         else if (shortName == "face_eye_iris")
                         {
-                            FaceFinish.PaintIris(tex.pixels, tex.w, tex.h, eyeRgb, face.Eyes.Glow is { } glow ? RecipeColor.Parse(glow, eyeRgb) : null, Math.Clamp(face.Eyes.Depth, 0, 1));
+                            FaceFinish.PaintIris(tex.pixels, tex.w, tex.h, eyeRgb,
+                                face.Eyes.Glow is { } glow ? RecipeColor.Parse(glow, eyeRgb) : null,
+                                Math.Clamp(face.Eyes.Depth, 0, 1), face.Eyes.Detail);
                             surf.Color = 0xffffff;
                             surf.Tint = 0xffffff;
                         }

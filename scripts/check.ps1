@@ -44,6 +44,8 @@ function Test-PortableRecipes($exe, $work) {
     foreach ($asset in 'vendor/vroid-base-female/Base_Female.vrm', 'vendor/vroid-base-female/LICENSE-NOTE.md',
                        'characters/LICENSE-NOTE.md', 'characters/celeste.json', 'characters/vesper.json',
                        'characters/nyx.json', 'characters/lyra.json', 'characters/base-male-slim.json',
+                       'characters/celeste-studio.json', 'characters/vesper-studio.json',
+                       'characters/nyx-studio.json', 'characters/lyra-studio.json',
                        'characters/base-male-average.json', 'characters/base-male-broad.json') {
         $source = if ($asset -eq 'characters/LICENSE-NOTE.md') { 'Studio/Characters/LICENSE-NOTE.md' } else { $asset }
         $copy = Join-Path $package $asset

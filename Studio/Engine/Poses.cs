@@ -413,6 +413,18 @@ public static class Poses
         Rot(scene, bones, "rightLowerLeg", 92f, 0f, 2f);
         Rot(scene, bones, "rightFoot", 18f, 0f, 2f);
 
+        // The asymmetric skirt without lap coverage follows the thighs. Lift
+        // and spread its front panels over the bent legs, leaving the back free.
+        if (scene.Design?.Outfit.Bottom is { LapCover: false } bottom &&
+            string.Equals(bottom.Type, "asymSkirt", StringComparison.OrdinalIgnoreCase))
+        {
+            Rot(scene, bones, "skirt_00_0", -55, 0, 0);
+            Rot(scene, bones, "skirt_01_0", -55, 0, 35);
+            Rot(scene, bones, "skirt_02_0", -55, 0, 35);
+            Rot(scene, bones, "skirt_10_0", -55, 0, -35);
+            Rot(scene, bones, "skirt_11_0", -55, 0, -35);
+        }
+
         // Arms braced naturally downward beside the hips/ledge, flaring just enough to clear wide hips
         float hipClear = 5.5f * c.HipExtra;
         float bustClear = 3f * c.BustExtra;

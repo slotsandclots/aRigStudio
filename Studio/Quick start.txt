@@ -2,6 +2,12 @@ aRigStudio   |   Windows preview
 
 Start here
 
+In Character, choose a Studio edition of Celeste, Vesper, Nyx or Lyra.
+The originals are on the next row. Save your work before switching.
+Choose Sculpt face, then Portrait details. Move the sliders, then click
+Apply portrait to see the result. Undo restores the whole previous face.
+Cancel or leave the panel to discard changes you have not applied.
+
 Choose Vesper in Character, then Sculpt face and Model study.
 Pin the starting view and adjust Mouth depth and Mouth curve.
 Try Mesh to see the skin triangles. For moving hair highlights, use

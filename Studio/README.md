@@ -2,6 +2,12 @@
 
 The Windows app uses C# and WPF on .NET 10. Mira, Nova and Aria in Characters are a fixed snapshot of the retired generator's neutral output. Wren is the fourth built-in character: an original test character, copied from `art/test-characters/wren/wren.glb`, where the script that builds her lives. Keep those assets with the source. Replacing them can change existing projects because .arig stores model names and edits. The built-in names are listed once, in `Scene.Starters`; only ever add to that list, because a project whose model name is missing from it will not open. When the artist updates Wren, copy the new file over `Characters/wren.glb` and check that a saved Wren project still opens and looks right. New figures and studies are generated locally in C# and saved as geometry in the project.
 
+## Studio editions
+
+Under Character, the Studio editions of Celeste, Vesper, Nyx and Lyra use separate recipes. The original editions and embedded models remain available. Each Studio edition has its own head shape, eye shading, body proportions and finished hair. Vesper wears a layered bob. The seated pose also turns the front panels of her asymmetric skirt so they clear her legs.
+
+In **Sculpt face → Portrait details**, use **Model study** to pin the current portrait before changing the sliders. **Apply portrait** rebuilds the character in one undo step. Leaving the panel discards unapplied changes. Projects with iris detail or a layered bob require an editor that understands format 14. Other designs still save in their earliest compatible format.
+
 ## Build
 
 From the repository root on Windows x64, install the .NET 10 SDK and run

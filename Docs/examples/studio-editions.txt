@@ -1,0 +1,20 @@
+recipe celeste-studio
+look anime
+ssaa on
+pose relax
+study styled celeste-studio.png 300
+recipe nyx-studio
+look anime
+ssaa on
+pose relax
+study styled nyx-studio.png 300
+recipe lyra-studio
+look anime
+ssaa on
+pose relax
+study styled lyra-studio.png 300
+recipe vesper-studio
+look anime
+ssaa on
+pose relax
+study styled vesper-studio.png 300

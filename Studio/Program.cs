@@ -269,6 +269,23 @@ public partial class Editor
         Capture("face-design-quarter");
         scene.Save("checks/Vesper.arig");
         Scene.Write("checks/Vesper.glb", Export.Glb(scene, rig, ExportProfiles.Unreal, groupMaterials: true));
+        // The portrait editor stages a copy. Dragging and cancelling must not
+        // change the current recipe or add an undo step.
+        PortraitDetails(scene.Design!);
+        var detail = Inspector.Children.OfType<Slider>().Single(s =>
+            System.Windows.Automation.AutomationProperties.GetName(s) == "Iris detail");
+        detail.Value = .72;
+        Require(scene.Design!.Face.Eyes.Detail == 0, "Unapplied portrait leaked into the character");
+        Require(!Save(false), "Save should wait for a portrait decision");
+        int steps = undo.Count;
+        History(undo, redo);
+        Require(undo.Count == steps, "Undo discarded an earlier edit during portrait design");
+        Capture("portrait-details");
+        Inspector.Children.OfType<WrapPanel>().SelectMany(p => p.Children.OfType<Button>())
+            .First(b => b.Content as string == "Apply portrait").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(scene.Design.Face.Eyes.Detail == .72f && scene.Design.Face.MouthDepth == .5f, "Apply portrait");
+        History(undo, redo);
+        Require(scene.Design!.Face.Eyes.Detail == 0 && scene.Design.Face.MouthDepth == .5f, "Undo portrait");
         Switch("Sculpt");
         Require(!Previewing && rig.Procedural, "Sculpt replaced the recipe character");
         File.WriteAllText("checks/result.txt", "PASS");
