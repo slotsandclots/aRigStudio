@@ -37,11 +37,17 @@ internal static class LegShape
         IEnumerable<string>? overrides = null)
     {
         var rebuilt = CharacterBuilder.Build(design);
+        var removed = JointSupport.CheckRefit(scene, current, rebuilt);
         var places = HairEdit.Places(current);
         // Replace generated body colliders, keeping any additional project colliders.
         var extra = scene.Colliders?.Where(c => !current.Colliders.Any(old =>
             old.Bone == c.Bone && old.Offset == c.Offset && old.Radius == c.Radius && old.Tail == c.Tail)).ToArray();
         remember();
+        foreach (string id in removed)
+        {
+            foreach (var prop in scene.Props) prop.Skin?.Forget(id);
+            scene.Drop(id);
+        }
         if (overrides != null) foreach (string key in overrides) scene.Values.Remove(key);
         scene.Design = design;
         scene.Colliders = [.. rebuilt.Colliders, .. extra ?? []];
@@ -124,6 +130,9 @@ public sealed partial class Session
                     case "upperarm": body.UpperArmLength = Value(BodySpec.MinArm, BodySpec.MaxArm); break;
                     case "forearm": body.ForearmLength = Value(BodySpec.MinArm, BodySpec.MaxArm); break;
                     case "armthickness": body.ArmThickness = Value(.8f, male ? 1.2f : 1.45f); break;
+                    case "bendsupport": body.BendSupport = Value(0, 1); break;
+                    case "twistsupport": body.TwistSupport = Value(0, 1); break;
+                    case "jointvolume": body.JointVolume = Value(0, 1); break;
                     case "shoulderblend": body.ShoulderBlend = Value(0, 1); break;
                     case "hipspacing": body.HipSpacing = Value(BodySpec.MinSpacing, BodySpec.MaxSpacing); break;
                     default:

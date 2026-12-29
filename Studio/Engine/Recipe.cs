@@ -34,7 +34,7 @@ public sealed partial class CharacterRecipe
         recipe.Body.Form = string.IsNullOrWhiteSpace(recipe.Body.Form) ? "female" : recipe.Body.Form.Trim().ToLowerInvariant();
         if (recipe.Body.Form is not ("female" or "male"))
             throw new InvalidDataException($"The body form \"{recipe.Body.Form}\" is not known. Use \"female\" or \"male\".");
-        recipe.Body.CheckHourglass();
+        recipe.Body.CheckFit();
         if (recipe.Height is > 0.5f and < 2.6f && Math.Abs(recipe.Body.Height - 1.66f) < 1e-4f)
             recipe.Body.Height = recipe.Height.Value;
         return recipe;
@@ -149,9 +149,16 @@ public sealed class BodySpec
         ThighCurve = t == Hourglass ? null : t;
     }
 
-    internal void CheckHourglass()
+    public float BendSupport { get; set; }
+    public float TwistSupport { get; set; }
+    public float JointVolume { get; set; }
+    internal bool HasMotionFit => BendSupport != 0 || TwistSupport != 0 || JointVolume != 0;
+
+    internal void CheckFit()
     {
         static bool Invalid(float x) => !float.IsFinite(x) || x is < 0 or > 1;
+        if (Invalid(BendSupport) || Invalid(TwistSupport) || Invalid(JointVolume))
+            throw new InvalidDataException("Bend support, twist support and joint volume must each be between 0 and 1.");
         if (Invalid(Hourglass) || Invalid(ChestStrength) || Invalid(WaistStrength) || Invalid(HipStrength) ||
             Invalid(ThighStrength) || (Hourglass != 0 || SplitCurves) && MaleBody.Wanted(this))
             throw new InvalidDataException("Hourglass curves must be between 0 and 1 and are available on female bodies only.");

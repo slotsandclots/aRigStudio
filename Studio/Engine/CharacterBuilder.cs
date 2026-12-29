@@ -51,6 +51,7 @@ public static class CharacterBuilder
         // Hair, clothes and accessories are measured on the skin as it is, so they stay exactly the same.
         if (recipe.Face.SmoothOutline && !MaleBody.Wanted(recipe.Body) && !(BodyFinish.Wanted(recipe.Body) && recipe.Face.FemaleHead)) SkinRefine.Apply(rig, rig.Rest["neck"].Y - .01f, faceOnly: true);
         // Last, so an edit can take the drawn hair off the end of the rig and put new hair on.
+        if (recipe.Body.JointVolume > 0) JointSupport.Add(rig, recipe.Body.JointVolume);
         DrawnHairBuilder.Add(rig, recipe, metrics);
 
         if (recipe.Face.TidyFolds) FemaleHead.Tidy(rig);
