@@ -452,14 +452,15 @@ public static partial class Export
         var shapes = AppendProps(s, g, nodes, materials, meshes, accessors, ids, bound, bufDel, PortraitTexture, AddNode, avatar);
 
         // 4. Pose + 24 fps animations.
-        var origins = rig.Base.Concat(s.Joints).ToDictionary(x => x.Name, x => x.Offset);
+        var joints = rig.Base.Concat(s.Joints).ToDictionary(x => x.Name);
         var moving = new List<Moving>();
         void Moves(int node, string path, Func<float[]> read) => moving.Add(new(node, path, read, read()));
         foreach (var (id, i) in ids)
         {
             if (bound.Contains(id)) continue;
-            float[] Position() => XYZ(origins.GetValueOrDefault(id) + s.Move(id));
-            float[] Rotation() => XYZW(s.Rotation(id));
+            var joint = joints.GetValueOrDefault(id);
+            float[] Position() => XYZ(joint?.Place(s) ?? s.Move(id));
+            float[] Rotation() => XYZW(joint?.Turn(s) ?? s.Rotation(id));
             nodes[i]!["translation"] = J(Position());
             nodes[i]!["rotation"] = J(Rotation());
             nodes[i]!["scale"] = J(XYZ(s.Scale(id)));

@@ -54,6 +54,14 @@ public sealed partial class Session
             handled = true;
             return;
         }
+        if (cmd == "motion-check")
+        {
+            if (w.Length != 1) throw Problem("Use motion-check with no arguments.");
+            MotionCheck.Create(Scene, Rig, Remember);
+            Say($"Created {Scene.Clip}. Play the clip or inspect frames 104, 140, 176, 198 and 210.");
+            handled = true;
+            return;
+        }
         if (cmd == "hold-feet")
         {
             if (w.Length != 1) throw Problem("Use hold-feet with no arguments.");

@@ -450,6 +450,7 @@ public static class GarmentGenerator
                 var claspHit = ProjectOntoSurface(suitSurf ?? skin, new V(0f, dipY, m.BustFrontZ + 0.04f));
                 claspPos = new V(0f, claspHit.Point.Y, claspHit.Point.Z) + claspHit.Normal * 0.0045f;
             }
+            var anchors = new List<(V Center, int First)> { (claspPos, trimMb.Vertices.Count) };
             AddStarClasp(trimMb, claspPos, starRadius, 0.005f, uChestBone);
             for (int s = -1; s <= 1; s += 2)
             {
@@ -468,6 +469,7 @@ public static class GarmentGenerator
                         var pHit = ProjectOntoSurface(suitSurf ?? skin, new V(x, y, m.BackSpineZ + 0.14f), sliceY: m.Finished ? true : null);
                         pearl = pHit.Point + pHit.Normal * .003f;
                     }
+                    anchors.Add((pearl, trimMb.Vertices.Count));
                     trimMb.AddSphere(pearl, 0.0038f, 0.0038f, 0.0038f, 6, 8, chestBone);
                 }
             }
@@ -482,7 +484,23 @@ public static class GarmentGenerator
                 Outline = true
             };
             var trimSurf = trimMb.ToSurface("outfit_bodysuit_trim", "Outfit", trimRgb, metalStyle);
-            CopyNearestSkinWeights(trimSurf, suitSurf ?? skin);
+            if (body.GarmentStrength > 0)
+            {
+                // Each piece of hardware should follow one point on the suit.
+                // Per-vertex nearest weights shear a bead across the waist crease.
+                var mounts = new Surface { Vertices = anchors.Select(a => a.Center).ToArray() };
+                WeightTransfer.Transfer(suitSurf ?? skin, mounts);
+                for (int i = 0; i < anchors.Count; i++)
+                {
+                    int end = i + 1 < anchors.Count ? anchors[i + 1].First : trimSurf.Vertices.Length;
+                    for (int v = anchors[i].First; v < end; v++)
+                    {
+                        Array.Copy(mounts.Bones, 4 * i, trimSurf.Bones, 4 * v, 4);
+                        Array.Copy(mounts.Weights, 4 * i, trimSurf.Weights, 4 * v, 4);
+                    }
+                }
+            }
+            else CopyNearestSkinWeights(trimSurf, suitSurf ?? skin);
             rig.Parts.Add(trimSurf);
         }
 

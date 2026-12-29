@@ -57,7 +57,7 @@ public sealed partial class Rig
     {
         Bones = [.. Base, .. s.Joints];
         World.Clear();
-        foreach (var b in Bones) World.Add(b.Name, s.Local(b.Name, b.Offset) * Parent(b.Parent));
+        foreach (var b in Bones) World.Add(b.Name, b.Local(s) * Parent(b.Parent));
         // An object can be attached to another one, whose place has to be known first.
         foreach (var p in s.Ordered()) World.Add(p.Id, s.Local(p.Id, default) * Parent(p.Parent));
     }

@@ -516,7 +516,7 @@ public static partial class SpringSolver
         foreach (var b in allBones)
         {
             M parent = b.Parent == "" ? M.Identity : world.GetValueOrDefault(b.Parent, M.Identity);
-            world[b.Name] = scene.Local(b.Name, b.Offset) * parent;
+            world[b.Name] = b.Local(scene) * parent;
         }
         return world;
     }
