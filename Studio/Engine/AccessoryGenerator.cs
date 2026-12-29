@@ -691,7 +691,9 @@ public static class AccessoryGenerator
                 float midY = (skinPart.Vertices[ia].Y + skinPart.Vertices[ib].Y + skinPart.Vertices[ic].Y) * (1f / 3f);
                 float midX = (skinPart.Vertices[ia].X + skinPart.Vertices[ib].X + skinPart.Vertices[ic].X) * (1f / 3f);
                 if (MathF.Abs(midY - centerY) > 0.08f) continue;
-                if ((left && midX <= 0.002f) || (!left && midX >= -0.002f)) continue;
+                // Full thighs meet in the middle, where the weights still tell which leg a triangle belongs to.
+                float past = m.Finished ? -0.030f : 0.002f;
+                if ((left && midX <= past) || (!left && midX >= -past)) continue;
                 if (BodyMetrics.BoneWeightSum(skinPart, ia, legSet) < 0.45f) continue;
                 legTris.Add(ia); legTris.Add(ib); legTris.Add(ic);
             }
@@ -773,9 +775,12 @@ public static class AccessoryGenerator
                 var strapSurf = strapMb.ToSurface("acc_thigh_garter", "Accessories", strapRgb, strapStyle, recomputeNormals: true);
                 var gemSurf = gemMb.ToSurface("acc_garter_gems", "Accessories", gemRgb, gemStyle);
                 var metalSurf = metalMb.ToSurface("acc_garter_metal", "Accessories", metalRgb, metalStyle);
-                CopyNearestWeights(strapSurf, skinPart);
-                CopyNearestWeights(gemSurf, skinPart);
-                CopyNearestWeights(metalSurf, skinPart);
+                // Where full thighs touch, the nearest skin can be the other leg, which would pull the strap apart.
+                int other = m.BoneIdx(left ? "rightUpperLeg" : "leftUpperLeg");
+                var own = m.Finished ? legTris.Distinct().Where(i => BodyMetrics.BoneWeightSum(skinPart, i, [other]) < .02f).ToArray() : null;
+                CopyNearestWeights(strapSurf, skinPart, own);
+                CopyNearestWeights(gemSurf, skinPart, own);
+                CopyNearestWeights(metalSurf, skinPart, own);
                 rig.Parts.Add(strapSurf);
                 rig.Parts.Add(gemSurf);
                 rig.Parts.Add(metalSurf);
@@ -802,15 +807,16 @@ public static class AccessoryGenerator
         rig.Parts.Add(metalMb.ToSurface("acc_garter_metal", "Accessories", metalRgb, metalStyle));
     }
 
-    static void CopyNearestWeights(Surface dst, Surface skin)
+    static void CopyNearestWeights(Surface dst, Surface skin, int[]? from = null)
     {
         for (int i = 0; i < dst.Vertices.Length; i++)
         {
             V p = dst.Vertices[i];
             int best = 0;
             float bestD2 = float.MaxValue;
-            for (int j = 0; j < skin.Vertices.Length; j++)
+            for (int c = 0; c < (from?.Length ?? skin.Vertices.Length); c++)
             {
+                int j = from?[c] ?? c;
                 float d2 = (skin.Vertices[j] - p).LengthSquared();
                 if (d2 < bestD2) { bestD2 = d2; best = j; }
             }
@@ -1233,6 +1239,7 @@ public static class AccessoryGenerator
         {
             Roughness = Math.Clamp(recipe.Body?.SkinRoughness ?? 0.30f, 0.14f, 0.90f),
             Specular = Math.Clamp(recipe.Body?.SkinSpecular ?? 0.65f, 0f, 1.2f),
+            Emissive = .2f * Math.Clamp(recipe.Body?.SkinGlow ?? 0f, 0f, 1f),
             Clearcoat = Math.Clamp(recipe.Body?.SkinClearcoat ?? 0.28f, 0f, 0.8f),
             ClearcoatRoughness = 0.24f,
             Sss = sss,

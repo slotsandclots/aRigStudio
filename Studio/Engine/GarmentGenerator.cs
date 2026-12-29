@@ -56,7 +56,7 @@ public static class GarmentGenerator
             bool shorts = bottom.Type.Equals("shorts", StringComparison.OrdinalIgnoreCase);
             if (outfit.Bodysuit == null || shorts)
                 BuildUnderShorts(rig, skinBody, weldedNormals, culledTris, m, sets, shorts ? bottom : null);
-            if (!shorts) BuildSkirt(rig, bottom, m);
+            if (!shorts) BuildSkirt(rig, bottom, m, BodyFinish.Wanted(recipe.Body));
         }
 
         // 8) Sculpted Footwear (High-Heeled Pointed Pumps / Contoured Split-Wedge Platform Heels)
@@ -465,7 +465,7 @@ public static class GarmentGenerator
                         pearl = new V(x, y, FrontZ(x, y) + .003f);
                     else
                     {
-                        var pHit = ProjectOntoSurface(suitSurf ?? skin, new V(x, y, m.BackSpineZ + 0.14f));
+                        var pHit = ProjectOntoSurface(suitSurf ?? skin, new V(x, y, m.BackSpineZ + 0.14f), sliceY: m.Finished ? true : null);
                         pearl = pHit.Point + pHit.Normal * .003f;
                     }
                     trimMb.AddSphere(pearl, 0.0038f, 0.0038f, 0.0038f, 6, 8, chestBone);
@@ -731,7 +731,7 @@ public static class GarmentGenerator
                 : isCuffs
                     ? m.WristX - armLen * 0.22f
                     : m.WristX - armLen * Math.Clamp(spec.Length, 0.35f, 0.86f);
-        float xMax = (isCuffs || isForearmFingerless) ? m.WristX + 0.042f : 10f;
+        float xMax = (isCuffs || isForearmFingerless) ? m.WristX + (m.Finished ? 0.030f : 0.042f) : 10f;
 
         bool Eligible(int i, V v, V n) => BodyMetrics.BoneWeightSum(skin, i, sets.Arms) >= 0.72f;
         float GloveSdf(int i, V v, V n)
@@ -953,7 +953,7 @@ public static class GarmentGenerator
         }
     }
 
-    static void BuildSkirt(Rig rig, BottomSpec spec, BodyMetrics m)
+    static void BuildSkirt(Rig rig, BottomSpec spec, BodyMetrics m, bool finished)
     {
         int mainRgb = RecipeColor.Parse(spec.Color, 0x2C3140);
         int patRgb = RecipeColor.Parse(spec.PatternColor, 0x535D75);
@@ -983,6 +983,21 @@ public static class GarmentGenerator
         float topRz = float.Lerp(m.WaistRadiusX * 0.84f, MathF.Max(0.115f, MathF.Max(m.HipRadiusX * 0.74f, gluteBackExtent * 0.88f)), 0.42f) + 0.010f;
         float hipRx = m.HipRadiusX + 0.018f;
         float hipRz = MathF.Max(MathF.Max(0.132f, m.HipRadiusX * 0.88f), gluteBackExtent + 0.008f) + 0.018f;
+        if (finished)
+        {
+            // A finished body is rounder than its measurements. Let the waistband out until it clears everything worn under it.
+            float grow = 1;
+            foreach (var under in rig.Parts.Where(p => p.Name is "skin_body" or "outfit_under_shorts" or "outfit_corset" or "outfit_top"))
+                foreach (int i in under.Indices.Distinct())
+                {
+                    V p = under.Vertices[i]; float drop = topY - p.Y;
+                    if (drop < -.012f || drop > .12f || MathF.Abs(p.X) > m.HipRadiusX * 1.25f) continue;
+                    float t = MathF.Sin(Math.Clamp(drop / .125f, 0, 1) * MathF.PI * .5f);
+                    float x = p.X / float.Lerp(topRx, hipRx, t), z = (p.Z - m.BackSpineZ) / float.Lerp(topRz, hipRz, t);
+                    grow = MathF.Max(grow, MathF.Sqrt(x * x + z * z) + .035f);
+                }
+            grow = MathF.Min(grow, 1.22f); topRx *= grow; topRz *= grow; hipRx *= grow; hipRz *= grow;
+        }
 
         float HemDropAt(float az, int segment)
         {
@@ -2132,6 +2147,14 @@ public static class GarmentGenerator
                 // Query well outside side hip at front (+15mm Z) and back (-15mm Z), then project EXACTLY onto lifted bodysuit triangles!
                 var hFront = ProjectOntoSurface(suit, new V(side * 0.24f, y, m.BackSpineZ + 0.024f));
                 var hBack = ProjectOntoSurface(suit, new V(side * 0.24f, y, m.BackSpineZ - 0.010f));
+                if (m.Finished)
+                {
+                    // On a curved side the nearest point is always the same ridge, higher or lower. Stay at this height
+                    // and start close by, so the two rows keep their distance.
+                    var ridge = ProjectOntoSurface(suit, new V(side * 0.24f, y, m.BackSpineZ + 0.007f), sliceY: true).Point;
+                    hFront = ProjectOntoSurface(suit, new V(ridge.X + side * .004f, y, ridge.Z + .017f), sliceY: true);
+                    hBack = ProjectOntoSurface(suit, new V(ridge.X + side * .004f, y, ridge.Z - .017f), sliceY: true);
+                }
                 frontPts[i] = hFront.Point + hFront.Normal * 0.0022f;
                 backPts[i] = hBack.Point + hBack.Normal * 0.0022f;
 

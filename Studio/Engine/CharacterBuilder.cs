@@ -12,6 +12,7 @@ public static class CharacterBuilder
             EyeShape.Apply(rig, own);
             BrowShape.Apply(rig, own, recipe.Face.Head?.BrowRidge ?? 0);
         }
+        if (recipe.Body.Sculpt is { } sculpt) BodySculpt.Apply(rig, sculpt);
         if (MaleBody.Wanted(recipe.Body))
         {
             rig.JoinMouthLining();
@@ -20,9 +21,18 @@ public static class CharacterBuilder
             // A bald head shows every straight edge, so it gets a second round.
             SkinRefine.Apply(rig, rig.Rest["neck"].Y - .01f, finish: true);
             if (recipe.Face.MaleHead) MaleHead.Apply(rig, recipe.Body, recipe.Face);
+            if (recipe.Body.Finish > 0) { BodyFinish.MaleArms(rig, Math.Clamp(recipe.Body.Finish, 0, 1)); BodyFinish.Shoulders(rig, Math.Clamp(recipe.Body.Finish, 0, 1)); }
             if (recipe.Body.MaleHands) MaleHands.Apply(rig, recipe.Body);
         }
-        else if (recipe.Face.FemaleHead) FemaleHead.Apply(rig, recipe.Body, recipe.Face);
+        else
+        {
+            bool finished = BodyFinish.Wanted(recipe.Body);
+            if (finished) BodyFinish.Shape(rig, recipe.Body);
+            if (recipe.Face.FemaleHead) FemaleHead.Apply(rig, recipe.Body, recipe.Face);
+            // Without the new head the face is left exactly as it was, and only the body below it is rounded.
+            else if (finished) SkinRefine.Apply(rig, below: rig.Rest["neck"].Y - .01f);
+            if (finished) BodyFinish.Finish(rig, recipe.Body);
+        }
         var metrics = BodyMetrics.Measure(rig, recipe.Body.GarmentStrength);
 
         // Append damped soft-body bust bones (leftBust/rightBust) BEFORE garments so lifted bodysuits/corsets
@@ -33,11 +43,13 @@ public static class CharacterBuilder
             metrics = BodyMetrics.Measure(rig, recipe.Body.GarmentStrength);
         }
 
+        metrics.Finished = BodyFinish.Wanted(recipe.Body);
         HairGenerator.Generate(rig, recipe, metrics);
         GarmentGenerator.Generate(rig, recipe, metrics);
         AccessoryGenerator.Generate(rig, recipe, metrics);
+        if (BodyFinish.Wanted(recipe.Body)) BodyFinish.TidyClothes(rig, metrics);
         // Hair, clothes and accessories are measured on the skin as it is, so they stay exactly the same.
-        if (recipe.Face.SmoothOutline && !MaleBody.Wanted(recipe.Body)) SkinRefine.Apply(rig, rig.Rest["neck"].Y - .01f, faceOnly: true);
+        if (recipe.Face.SmoothOutline && !MaleBody.Wanted(recipe.Body) && !(BodyFinish.Wanted(recipe.Body) && recipe.Face.FemaleHead)) SkinRefine.Apply(rig, rig.Rest["neck"].Y - .01f, faceOnly: true);
         // Last, so an edit can take the drawn hair off the end of the rig and put new hair on.
         DrawnHairBuilder.Add(rig, recipe, metrics);
 
@@ -251,6 +263,8 @@ public sealed class BodyMetrics
     public float CrownY, BrowY, EyeY, ChinY, ForeheadZ;
 
     public float Height;
+    /// <summary>The body has the finished outline, whose curves are stronger than the ones the clothes were first drawn for.</summary>
+    public bool Finished;
     public float NeckY, NeckRadius;
     public float ShoulderX, UpperChestY, ChestY, WaistY, HipsY, CrotchY;
     public float BustFrontZ, BackSpineZ, GluteRearZ;

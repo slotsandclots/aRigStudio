@@ -495,7 +495,7 @@ public static class DrawnHairBuilder
             {
                 Roughness = .42f, Specular = .24f + spec.Gloss * .16f, Anisotropy = Math.Clamp(spec.Anisotropy, 0, 1),
                 Rim = .44f, RimColor = second != 0 ? second : 0xFFFFFF, ShadowTint = RecipeColor.Scale(color, .56f), ShadowShift = .04f,
-                HairRing = Math.Clamp(spec.HairRing, 0, 1), HairRingColor = ring, HairRingSecondary = second, RenderLayer = 1
+                HairRing = Math.Clamp(spec.HairRing, 0, 1), HairRingColor = ring, HairRingSecondary = second, RenderLayer = 1, SoftLines = spec.SoftLines
             }, pixels, w, h));
         }
         foreach (var (name, strand) in placed) rig.DrawnStrands.Add(strand with { Part = rig.Parts.Find(p => p.Name == name)! });

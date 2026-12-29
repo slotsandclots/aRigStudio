@@ -25,7 +25,7 @@ static class MaleHands
 
     sealed class Form
     {
-        public Finger[] Fingers = []; public Vector3 Wrist; public float K, Cut, Middle, Depth; public Func<float, float> WristRadius = _ => .03f;
+        public Finger[] Fingers = []; public Vector3 Wrist; public float Slim = 1, K, Cut, Middle, Depth; public Func<float, float> WristRadius = _ => .03f;
 
         public float Chain(int f, Vector3 p)
         {
@@ -41,12 +41,12 @@ static class MaleHands
             for (int f = 1; f < 5; f++)
             {
                 Vector3 knuckle = Fingers[f].Joint[0], root = Wrist + new Vector3(.020f * K, -.001f * K, (knuckle.Z - Wrist.Z) * .60f);
-                d = Min(d, Rod(p, root, knuckle + new Vector3(0, -.0025f * K, 0), .0088f * K, .0104f * K), .012f * K);
+                d = Min(d, Rod(p, root, knuckle + new Vector3(0, -.0025f * K, 0), .0088f * K * Slim, .0104f * K * Slim), .012f * K);
             }
             // The two pads of the palm.
             var thumb = Fingers[0].Joint; Vector3 little = Fingers[4].Joint[0];
-            d = Min(d, Rod(p, thumb[0] + new Vector3(.018f, .000f, -.002f) * K, Vector3.Lerp(thumb[0], thumb[1], .85f) + new Vector3(0, -.001f * K, 0), .0118f * K, .0112f * K), .013f * K);
-            d = Min(d, Rod(p, Wrist + new Vector3(.030f * K, -.007f * K, (little.Z - Wrist.Z) * .66f), little + new Vector3(-.018f, -.007f, .003f) * K, .0098f * K, .0100f * K), .012f * K);
+            d = Min(d, Rod(p, thumb[0] + new Vector3(.018f, .000f, -.002f) * K, Vector3.Lerp(thumb[0], thumb[1], .85f) + new Vector3(0, -.001f * K, 0), .0118f * K * Slim, .0112f * K * Slim), .013f * K);
+            d = Min(d, Rod(p, Wrist + new Vector3(.030f * K, -.007f * K, (little.Z - Wrist.Z) * .66f), little + new Vector3(-.018f, -.007f, .003f) * K, .0098f * K * Slim, .0100f * K * Slim), .012f * K);
             // The skin between the thumb and the first finger.
             Vector3 index = Fingers[1].Joint[0];
             d = Min(d, Rod(p, Vector3.Lerp(thumb[0], thumb[1], .62f), Vector3.Lerp(Wrist, index, .74f) + new Vector3(0, -.003f * K, .004f * K), .0085f * K, .0080f * K), .016f * K);
@@ -57,7 +57,7 @@ static class MaleHands
         public float Arm(Vector3 p)
         {
             float t = Smooth(-.004f, .070f, (p.X - Cut) / K); Vector3 knuckles = (Fingers[1].Joint[0] + Fingers[4].Joint[0]) / 2;
-            float high = float.Lerp(1, .0112f * K / WristRadius(0), t), wide = float.Lerp(1, .025f * K / WristRadius(MathF.PI / 2), t);
+            float high = float.Lerp(1, .0112f * K * Slim / WristRadius(0), t), wide = float.Lerp(1, .025f * K * MathF.Sqrt(Slim) / WristRadius(MathF.PI / 2), t);
             float y = (p.Y - float.Lerp(Middle, knuckles.Y - .0030f * K, t)) / high, z = (p.Z - float.Lerp(Depth, knuckles.Z, t)) / wide;
             return MathF.Max((MathF.Sqrt(y * y + z * z) - WristRadius(MathF.Atan2(z, y))) * MathF.Min(high, wide), p.X - Cut - .082f * K);
         }
@@ -68,7 +68,7 @@ static class MaleHands
             for (int f = 0; f < 5; f++) fingers = MathF.Min(fingers, Chain(f, p));
             float hand = Min(Palm(p), fingers, .0075f * K);
             // Knuckles, just enough to catch the light.
-            for (int f = 1; f < 5; f++) hand = Min(hand, Vector3.Distance(p, Fingers[f].Joint[0] + new Vector3(-.001f, -.0022f, 0) * K) - .0098f * K, .008f * K);
+            for (int f = 1; f < 5; f++) hand = Min(hand, Vector3.Distance(p, Fingers[f].Joint[0] + new Vector3(-.001f, -.0022f, 0) * K) - .0098f * K * Slim, .008f * K);
             return Min(hand, Arm(p), .012f * K);
         }
 
@@ -90,12 +90,13 @@ static class MaleHands
         }
     }
 
-    public static void Apply(Rig rig, BodySpec body)
+    /// <param name="slim">Below 1 gives a finer hand: thinner fingers that taper more, and a flatter palm.</param>
+    public static void Apply(Rig rig, BodySpec body, float slim = 1)
     {
         if (rig.Parts.Find(p => p.Name == "skin_body") is not { } skin) return;
         var nails = new List<(Vector3 P, Vector3 N, ushort Bone)>(); var nailIds = new List<int>();
         foreach (string side in new[] { "left", "right" })
-            if (Names.All(n => Segments.All(s => rig.Rest.ContainsKey(side + n + s)))) Replace(rig, skin, side, nails, nailIds);
+            if (Names.All(n => Segments.All(s => rig.Rest.ContainsKey(side + n + s)))) Replace(rig, skin, side, nails, nailIds, slim);
         MaleHead.Compact(skin);
         if (nails.Count == 0) return;
         int colour = RecipeColor.Lerp(RecipeColor.Parse(body.Skin, 0xFFDCCF), 0xEFA99C, .55f);
@@ -109,7 +110,7 @@ static class MaleHands
         rig.Parts.Insert(rig.Parts.IndexOf(skin) + 1, part);
     }
 
-    static void Replace(Rig rig, Surface skin, string side, List<(Vector3, Vector3, ushort)> nails, List<int> nailIds)
+    static void Replace(Rig rig, Surface skin, string side, List<(Vector3, Vector3, ushort)> nails, List<int> nailIds, float slim)
     {
         // The right hand is worked out as a left one and turned over at the end.
         float sign = side == "left" ? 1 : -1;
@@ -123,7 +124,7 @@ static class MaleHands
         var ring = Cut(skin, sign, cut);
         if (ring.Count < 6) throw new InvalidDataException("The new male hands do not fit this body: its wrist could not be found.");
 
-        var form = new Form { Wrist = wrist, K = k, Cut = cut };
+        var form = new Form { Slim = slim, Wrist = wrist, K = k, Cut = cut };
         var rim = ring.Select(i => Turn(skin.Vertices[i])).ToArray();
         form.Middle = (rim.Min(p => p.Y) + rim.Max(p => p.Y)) / 2; form.Depth = (rim.Min(p => p.Z) + rim.Max(p => p.Z)) / 2;
         float Angle(Vector3 p) => MathF.Atan2(p.Z - form.Depth, p.Y - form.Middle);
@@ -137,12 +138,12 @@ static class MaleHands
         form.Fingers = Names.Select((name, f) =>
         {
             Vector3 a = Rest(name + "Proximal"), b = Rest(name + "Intermediate"), c = Rest(name + "Distal");
-            float last = f switch { 0 => .026f, 2 => .024f, 4 => .019f, _ => .022f } * k;
-            float r = f switch { 0 => 1.18f, 1 => 1f, 2 => 1.02f, 3 => .97f, _ => .86f } * thick;
+            float last = (2 - slim) * f switch { 0 => .026f, 2 => .024f, 4 => .019f, _ => .022f } * k;
+            float r = f switch { 0 => 1.18f, 1 => 1f, 2 => 1.02f, 3 => .97f, _ => .86f } * thick * slim;
             Vector3 along = Vector3.Normalize(c - b), top = f == 0 ? Vector3.Normalize(new Vector3(-along.Z, 0, along.X) * .75f + Vector3.UnitY * .66f) : Vector3.UnitY;
             return new Finger
             {
-                Joint = [a, b, c, c + along * last], Thick = [.0095f * r, .0087f * r, .0074f * r, .0057f * r], Nail = Vector3.Normalize(top - along * Vector3.Dot(top, along)),
+                Joint = [a, b, c, c + along * last], Thick = [.0095f * r, .0087f * r, .0074f * r, .0057f * r * MathF.Sqrt(slim)], Nail = Vector3.Normalize(top - along * Vector3.Dot(top, along)),
                 Bone = [Bone(name + "Proximal"), Bone(name + "Intermediate"), Bone(name + "Distal")]
             };
         }).ToArray();

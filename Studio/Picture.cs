@@ -1718,7 +1718,7 @@ public sealed class Painter
         float maskLowF = MathF.Max(0.02f, maskCutF - 0.14f);
         float maskHighF = MathF.Min(0.99f, maskCutF + 0.14f);
         byte layerByte = (byte)mat.RenderLayer;
-        byte outlineByte = (byte)(mat.Outline ? 1 : 0);
+        byte outlineByte = (byte)(mat.Outline ? mat.SoftLines ? 2 : 1 : 0);
         byte skinByte = (byte)(mat.IsSkin ? 1 : 0);
         bool writeDepth = !blendMode && !overHairMode;
         bool hasEm = fb.Emissive != null;
