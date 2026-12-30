@@ -312,7 +312,12 @@ public static partial class SpringSolver
         rig.Style(sample);
         // Open clips start from rest.
         float? loopPeriodSec = loop && scene.End > 0 ? (float)scene.End / Scene.Fps : null;
-        var motion = new Movement(rig, allBones, states, AllColliders(scene, rig), Movement.Read(sample, allBones, springSet), scene.Wind, loopPeriodSec);
+        var colliders = AllColliders(scene, rig);
+        // Use exactly the strands this bake owns, after the loop's hand-pose filter.
+        var sweep = states.Where(s => s.ChainIndex == 0 && s.IsHair && !s.IsPonytail && !s.IsTwintail &&
+            !IsSideHair(s) && !DrawnHairBuilder.OwnsChain(s.Chain) &&
+            s.ChainLength >= SweepArc.Length && s.ChainLength == s.Chain.Bones.Length).ToArray();
+        var motion = new Movement(rig, allBones, states, colliders, Movement.Read(sample, allBones, springSet), scene.Wind, loopPeriodSec);
         motion.Settle(Math.Clamp(warmupFrames, 0, 120), (float)start / Scene.Fps);
 
         void Advance(int frame)
@@ -365,6 +370,7 @@ public static partial class SpringSolver
                     key[prefix + "z"] = float.Lerp(st.EulerDeg.Z, key[prefix + "z"], weight);
                 }
             }
+            SweepHair(rig, sweep, colliders, baked, baseValues, baseTracks, loop);
             beforeApply?.Invoke();
             scene.Keys = baked;
             scene.Eases = eases.Count == 0 ? null : eases;
@@ -384,6 +390,7 @@ public static partial class SpringSolver
 
             // Match the seam exactly without changing any authored tracks.
             if (loop) WriteEulerToDict(scene.Keys[0], states);
+            SweepHair(rig, sweep, colliders, scene.Keys, baseValues, baseTracks, loop);
         }
         (scene.PhysicsOwned ??= []).UnionWith(springSet);
 
