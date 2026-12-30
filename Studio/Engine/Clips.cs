@@ -264,7 +264,18 @@ public sealed partial class Scene
     // eased like a newly recorded key.
     public void PasteKey(int frame, Dictionary<string, float> pose, string? ease)
     {
-        foreach (string k in Tracks()) Values.Remove(k);
+        var tracks = Tracks();
+        if (PhysicsOwned is { } owned && owned.Any(SkirtRing.Owns))
+        {
+            // A copied pose has no ownership metadata. Protect deliberate changes
+            // without freezing panels that the paste leaves at their sampled pose.
+            var before = new Dictionary<string, float>(Values);
+            Easing.Sample(Keys, Eases, frame, tracks, before);
+            var changed = owned.Where(SkirtRing.Owns).Where(joint => ClipMoves.SkirtTracks(joint).Any(track =>
+                pose.TryGetValue(track, out float value) && value != before.GetValueOrDefault(track))).ToArray();
+            SpringSolver.MarkAuthored(this, changed);
+        }
+        foreach (string k in tracks) Values.Remove(k);
         ease ??= EaseFor(frame);
         Keys[frame] = new(pose);
         SetEase(frame, ease);
