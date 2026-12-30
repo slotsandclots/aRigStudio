@@ -6,15 +6,16 @@ same two-tone or soft shading, the same hair shine, and an ink outline. It
 works in the Universal Render Pipeline and in the Built-in one, but not in the
 High Definition one (HDRP).
 
-It has been checked outside Unity, but not yet in Unity itself. If something
-looks wrong, tell us your Unity version and what you see.
+The Studio edition characters imported with their anime materials in Unity
+6000.7.0f1 with glTFast 6.22.0. Check the final lighting in your own scene.
 
 
 ONCE FOR EACH PROJECT
 ---------------------
 1. Install Unity's free glTFast package, which reads GLB files: open the
    Package Manager, click +, choose "Install package by name" and enter
-   com.unity.cloud.gltfast
+   com.unity.cloud.gltfast and version 6.22.0. If an older importer reports
+   SortAndNormalizeBoneWeightsJob, update it and reimport the GLB.
 2. Drag this whole folder into the Project window. One copy is enough for all
    your characters. A second copy gives errors.
 
