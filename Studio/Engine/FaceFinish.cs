@@ -298,17 +298,20 @@ internal static class FaceFinish
             return sum / all;
         }
         float bottom = lips.Min(p => p.Y) - half, top = lips.Max(p => p.Y) + half * .5f;
-        int deep = RecipeColor.Lerp(RecipeColor.Scale(bodyRgb, .42f), 0x6A2430, .45f), tint = RecipeColor.Lerp(RecipeColor.Scale(bodyRgb, .86f), 0xC8505A, .35f);
+        // Carry the crease to the smile corners. Keep enough coverage for it to
+        // survive texture filtering when a face occupies only part of the frame.
+        int deep = RecipeColor.Lerp(RecipeColor.Scale(bodyRgb, .32f), 0x641C2B, .62f);
+        int tint = RecipeColor.Lerp(RecipeColor.Scale(bodyRgb, .84f), 0xCB5062, .48f);
         MaleBody.PaintSkin(face, pixels, p =>
         {
             float across = MathF.Abs(p.X - mid) / half, below = (Line(p.X) - p.Y) / half;
-            return p.Z < lips[0].Z - .02f ? 0 : amount * .55f * Smooth(.80f, .35f, across) * Smooth(.02f, .10f, below) * Smooth(.36f, .20f, below);
+            return p.Z < lips[0].Z - .02f ? 0 : amount * .68f * Smooth(.94f, .38f, across) * Smooth(.02f, .10f, below) * Smooth(.36f, .20f, below);
         }, _ => false, bottom, top, tint);
         MaleBody.PaintSkin(face, pixels, p =>
         {
             float across = MathF.Abs(p.X - mid) / half, off = MathF.Abs(Line(p.X) - p.Y) / half;
-            float thick = .050f * (1 - .55f * across * across);
-            return p.Z < lips[0].Z - .02f ? 0 : amount * .9f * Smooth(1.02f, .90f, across) * Smooth(thick * 1.6f, thick * .6f, off);
+            float thick = .075f * (1 - .30f * MathF.Min(1, across * across));
+            return p.Z < lips[0].Z - .02f ? 0 : amount * Smooth(1.06f, .92f, across) * Smooth(thick * 1.6f, thick * .6f, off);
         }, _ => false, bottom, top, deep);
     }
 

@@ -6,6 +6,137 @@ namespace Studio.Tests;
 public class FacialMotionTests
 {
     const string Blink = "f/EYE_Close";
+    const string Joy = "f/EYE_Joy";
+
+    static float Warmth(Dictionary<string, float> pose, string side) =>
+        pose.GetValueOrDefault(Joy) + pose.GetValueOrDefault(Joy + side);
+
+    [Fact]
+    public void StudyKeepsTheOpenEyeSmilingThroughoutTheWink()
+    {
+        var scene = new Scene { Model = "Empty", Recipe = "vesper-studio" };
+        var rig = scene.BuildRig();
+        Assert.Contains("EYE_Joy_L", rig.Expressions);
+        Assert.Contains("EYE_Joy_R", rig.Expressions);
+        var lids = rig.Parts.Single(p => p.Name == "face_eyeline");
+        foreach (string side in new[] { "_L", "_R" })
+        {
+            var delta = lids.Morphs[Array.IndexOf(rig.Expressions, "EYE_Joy" + side)];
+            bool OnSide(int i) => (lids.Vertices[i].X > 0) == (side == "_L");
+            Assert.Contains(lids.Indices, i => OnSide(i) && delta[i].Length() > .001f);
+            Assert.DoesNotContain(lids.Indices, i => !OnSide(i) && delta[i].Length() > .0001f);
+        }
+        FacialMotion.Example(scene, rig);
+
+        for (int frame = 63; frame <= 76; frame++)
+        {
+            var pose = scene.Keys[frame];
+            // The smile holds through 73, then eases out over 24 frames.
+            float u = Math.Max(0, frame - 73) / 24f;
+            float smile = .24f * .9f * (1 - u * u * (3 - 2 * u));
+            Assert.Equal(smile, Warmth(pose, "_R"), .00001f);
+            Assert.Equal(smile * (1 - pose[Blink + "_L"]), Warmth(pose, "_L"), .00001f);
+        }
+        foreach (int frame in new[] { 0, 120 })
+        {
+            scene.Seek(frame);
+            Assert.All(rig.Face(scene), value => Assert.Equal(0, value));
+        }
+    }
+
+    [Theory]
+    [InlineData("wink-left", "_L", "_R", true)]
+    [InlineData("wink-left", "_L", "_R", false)]
+    [InlineData("wink-right", "_R", "_L", true)]
+    [InlineData("wink-right", "_R", "_L", false)]
+    public void SmileAndWinkRespectEachLidInEitherOrder(string wink, string shut, string open, bool smileFirst)
+    {
+        var scene = new Scene();
+        var rig = scene.BuildRig();
+        Assert.Contains("EYE_Joy" + open, rig.Expressions);
+        foreach (var cue in smileFirst ? new[] { "smile", wink } : new[] { wink, "smile" })
+        {
+            scene.Seek(cue == "smile" ? 0 : 10);
+            FacialMotion.Add(scene, rig, cue, 1);
+        }
+        for (int frame = 10; frame <= 23; frame++)
+        {
+            var pose = scene.Keys[frame];
+            float u = frame < 12 ? (frame - 4) / 8f : Math.Min(1, (30 - frame) / 12f);
+            float smile = .24f * u * u * (3 - 2 * u);
+            Assert.Equal(smile, Warmth(pose, open), .00001f);
+            Assert.Equal(smile * (1 - pose.GetValueOrDefault(Blink + shut)), Warmth(pose, shut), .00001f);
+        }
+        scene.Seek(13);
+        FacialMotion.Add(scene, rig, "blink", 1);
+        Assert.Equal(1, scene.Keys[15][Blink]);
+        Assert.Equal(0, Warmth(scene.Keys[15], shut));
+        Assert.Equal(0, Warmth(scene.Keys[15], open));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PairedSmileStillYieldsToWinksWithoutSideShapes(bool smileFirst)
+    {
+        var scene = new Scene();
+        var rig = scene.BuildRig();
+        rig.Expressions = rig.Expressions.Where(name => name is not ("EYE_Joy_L" or "EYE_Joy_R")).ToArray();
+        foreach (var cue in smileFirst ? new[] { "smile", "wink-left" } : new[] { "wink-left", "smile" })
+        {
+            scene.Seek(cue == "smile" ? 0 : 10);
+            FacialMotion.Add(scene, rig, cue, 1);
+        }
+        Assert.Equal(0, scene.Keys[15][Joy]);
+        Assert.DoesNotContain(Joy + "_L", scene.Tracks());
+        Assert.DoesNotContain(Joy + "_R", scene.Tracks());
+    }
+
+    [Fact]
+    public void SmileUsesOnlyTheSpaceLeftByAuthoredWarmthAndABlink()
+    {
+        var scene = new Scene();
+        var rig = scene.BuildRig();
+        scene.Values[Joy] = .2f;
+        scene.Values[Joy + "_R"] = .75f;
+        scene.Seek(13);
+        FacialMotion.Add(scene, rig, "blink", 1);
+        scene.Seek(10);
+        FacialMotion.Add(scene, rig, "wink-left", 1);
+        scene.Seek(0);
+        FacialMotion.Add(scene, rig, "smile", 1);
+        for (int frame = 13; frame <= 17; frame++)
+        {
+            var pose = scene.Keys[frame];
+            Assert.Equal(0, Warmth(pose, "_L"), .00001f);
+            Assert.Equal((.95f + .05f * .24f) * (1 - pose[Blink]), Warmth(pose, "_R"), .00001f);
+        }
+    }
+
+    [Fact]
+    public void WinkTransfersOnlySharedWarmthAndKeepsAuthoredTracks()
+    {
+        var scene = new Scene();
+        var rig = scene.BuildRig();
+        foreach (int frame in new[] { 0, 6, 13 })
+        {
+            scene.Values[Joy] = .2f;
+            scene.Values[Joy + "_L"] = .1f;
+            scene.Values[Joy + "_R"] = frame * .02f;
+            scene.Values["f/EYE_Highlight_Hide"] = .4f;
+            scene.Values["f/BRW_Angry"] = frame * .05f;
+            scene.Key(frame);
+        }
+        scene.Seek(0);
+        FacialMotion.Add(scene, rig, "wink-left", 1);
+        foreach (var (frame, pose) in scene.Keys)
+        {
+            Assert.Equal(.2f + frame * .02f, Warmth(pose, "_R"), .00001f);
+            Assert.Equal(.3f * (1 - pose[Blink + "_L"]), Warmth(pose, "_L"), .00001f);
+            Assert.Equal(.4f, pose["f/EYE_Highlight_Hide"]);
+            Assert.Equal(frame * .05f, pose["f/BRW_Angry"], .00001f);
+        }
+    }
 
     [Fact]
     public void StudyStartsNeutralAndKeepsTheOriginalUnkeyedExpression()
