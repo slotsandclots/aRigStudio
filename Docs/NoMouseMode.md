@@ -426,6 +426,34 @@ sheet reach.png
 
 These settings are stored in the recipe body as `upperArmLength`, `forearmLength`, `armThickness` and `shoulderBlend`. Projects with a non-default arm fit use format 11. Use `shape-body upper-arm 1 forearm 1 arm-thickness 1 shoulder-blend 0` to return to the original fit. Older projects start with those values.
 
+### Motion fitting and pose checks
+
+Choose **Character → Body & legs → Motion fitting**, adjust the sliders and select **Apply and refit clothing**. **Full support** raises all three to 100%. **Off** restores the original weights and skeleton for these controls. Existing projects start at zero.
+
+| Control | Effect |
+| --- | --- |
+| `bend-support` | Spreads hip flexion across the rear hip crease. Check the seated pose and high steps. |
+| `twist-support` | Shares some hand rotation with the end of the forearm. Finger weights stay intact. |
+| `joint-volume` | Adds four helper joints to reduce flattening at bent elbows and knees. Vertices already using four influences keep them. |
+
+Each setting accepts 0–100%. A nonzero setting uses project format 14. Recipe JSON uses `bendSupport`, `twistSupport` and `jointVolume` on the body, each from 0 to 1.
+
+Choose **Rig → Motion check** or run the [complete example](examples/motion-check.txt). The command creates a separate nine-second clip at 24 fps. It leaves the previous take in the project and works with or without the fitting controls.
+
+```text
+recipe celeste
+shape-body hourglass 75% bend-support 100% twist-support 75% joint-volume 100%
+motion-check
+frame 140
+picture left seated.png
+```
+
+- Frames 0–88 cycle through walking and running in place. These are fitting poses without root travel.
+- Both feet stay planted from frame 88. Inspect the squat at 104, seated pose at 140, overhead reach at 176 and opposite wrist turns at 198 and 210.
+- Record or discard any pending pose first. Reset manual leg scales to 100% and use the body controls to change leg dimensions. Generate another check after changing proportions to solve the contacts again.
+
+The helper joints follow half the local rotation of the lower arm or shin. Unreal and Unity GLB exports bake their tracks with the clip. If you retarget a different animation in another tool, drive those four extra joints there or bake the new clip in Studio. For a skeleton without extra joints, set `joint-volume` to zero before export.
+
 ### Hourglass body shape
 
 Start with a female recipe. Open **Character → Body & legs** and use **Set all curves** or expand **Adjust individual curves**. Choose **Apply and refit clothing** to rebuild the rig and outfit together in one undo step.

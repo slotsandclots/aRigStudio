@@ -78,8 +78,8 @@ public static partial class SpringSolver
         }
 
         internal static BodyPose Read(Scene scene, List<Joint> bones, HashSet<string> springs) => new(
-            [.. bones.Select(b => springs.Contains(b.Name) ? Quaternion.Identity : scene.Rotation(b.Name))],
-            [.. bones.Select(b => b.Offset + scene.Move(b.Name))], [.. bones.Select(b => scene.Scale(b.Name))]);
+            [.. bones.Select(b => springs.Contains(b.Name) ? Quaternion.Identity : b.Turn(scene))],
+            [.. bones.Select(b => b.Place(scene))], [.. bones.Select(b => scene.Scale(b.Name))]);
 
         void Place(BodyPose a, BodyPose b, float t)
         {

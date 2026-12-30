@@ -6,7 +6,7 @@ The Windows app uses C# and WPF on .NET 10. Mira, Nova and Aria in Characters ar
 
 Under Character, the Studio editions of Celeste, Vesper, Nyx and Lyra use separate recipes. The original editions and embedded models remain available. Each Studio edition has its own head shape, eye shading, body proportions and finished hair. Vesper wears a layered bob. The seated pose also turns the front panels of her asymmetric skirt so they clear her legs.
 
-In **Sculpt face → Portrait details**, use **Model study** to pin the current portrait before changing the sliders. **Apply portrait** rebuilds the character in one undo step. Leaving the panel discards unapplied changes. Projects with iris detail or a layered bob require an editor that understands format 14. Other designs still save in their earliest compatible format.
+In **Sculpt face → Portrait details**, use **Model study** to pin the current portrait before changing the sliders. **Apply portrait** rebuilds the character in one undo step. Leaving the panel discards unapplied changes. Projects with iris detail or a layered bob require an editor that understands format 15. Other designs still save in their earliest compatible format.
 
 ## Build
 

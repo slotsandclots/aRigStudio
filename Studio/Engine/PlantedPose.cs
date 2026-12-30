@@ -72,8 +72,8 @@ internal static class PlantedPose
         scene.Seek(scene.Playhead);
     }
 
-    static Dictionary<string, float> Solve(Scene scene, Dictionary<string, Joint> bones,
-        Dictionary<string, M> fixedFeet, M parent, float metres)
+    internal static Dictionary<string, float> Solve(Scene scene, Dictionary<string, Joint> bones,
+        Dictionary<string, M> fixedFeet, M parent, float metres, bool followKnee = true)
     {
         var values = new Dictionary<string, float>(scene.Values);
         var pose = new Scene { Values = values };
@@ -108,7 +108,7 @@ internal static class PlantedPose
             V axis = line / d;
             V forward = V.TransformNormal(V.UnitZ, pelvis);
             V bend = forward - axis * V.Dot(forward, axis);
-            if (metres == 0)
+            if (metres == 0 && followKnee)
             {
                 V old = currentShin.Translation - hip;
                 V projected = old - axis * V.Dot(old, axis);

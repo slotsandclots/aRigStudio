@@ -88,6 +88,14 @@ public partial class Editor
         var seat = male ? null : Shape("Seat depth", body.Glutes, .80f, 1.75f);
         var build = male ? Shape("Build, slim to broad", body.Build, 0, 1) : null;
         var muscle = male ? Shape("Muscle", body.Muscle, 0, 1) : null;
+        Section(Inspector, "Motion fitting");
+        var bend = Shape("Hip bend support", body.BendSupport, 0, 1);
+        var twist = Shape("Forearm twist support", body.TwistSupport, 0, 1);
+        var volume = Shape("Knee and elbow volume", body.JointVolume, 0, 1);
+        var fit = Row();
+        B(fit, "Off", () => (bend.Value, twist.Value, volume.Value) = (0, 0, 0));
+        B(fit, "Full support", () => (bend.Value, twist.Value, volume.Value) = (1, 1, 1));
+        Hint("Volume adds four helper joints. Export animations from this rig to keep their motion.");
         Section(Inspector, "Shoulders and arms");
         var shoulders = Shape("Shoulders", body.Shoulders, male ? MaleBody.ShouldersLow : .82f, male ? MaleBody.ShouldersHigh : 1.24f);
         var blend = Shape("Underarm smoothing", body.ShoulderBlend, 0, 1);
@@ -122,12 +130,13 @@ public partial class Editor
                 ChangeTo(length), ChangeTo(calves), build == null ? null : ChangeTo(build), muscle == null ? null : ChangeTo(muscle),
                 ChangeTo(shoulders), ChangeTo(spacing),
                 new ArmChanges(ChangeTo(upper), ChangeTo(lower), ChangeTo(thickness), ChangeTo(blend)),
-                curveEdits());
+                curveEdits(), new MotionChanges(ChangeTo(bend), ChangeTo(twist), ChangeTo(volume)));
             HipPanel();
         }, true);
         Hint("Apply to refit clothing across the animation. Only sliders you change replace their matching Curves adjustments. Ctrl+Z restores your previous shape.");
     }
 
+    readonly record struct MotionChanges(float? Bend, float? Twist, float? Volume);
     readonly record struct CurveChanges(float? All, float? Chest, float? Waist, float? Hip, float? Thigh);
     readonly record struct ArmChanges(float? Upper, float? Lower, float? Thickness, float? Blend);
 
@@ -135,11 +144,15 @@ public partial class Editor
         => ApplyHipAndLegShape(waist, width, seat, thighs, null, null);
 
     void ApplyHipAndLegShape(float? waist, float? width, float? seat, float? thighs, float? length, float? calves,
-        float? build = null, float? muscle = null, float? shoulders = null, float? spacing = null, ArmChanges arms = default, CurveChanges curves = default)
+        float? build = null, float? muscle = null, float? shoulders = null, float? spacing = null, ArmChanges arms = default, CurveChanges curves = default,
+        MotionChanges motion = default)
     {
         if (scene.Design == null) return;
-        if (curves == default && arms == default && (waist ?? width ?? seat ?? thighs ?? length ?? calves ?? build ?? muscle ?? shoulders ?? spacing) == null) return;
+        if (motion == default && curves == default && arms == default && (waist ?? width ?? seat ?? thighs ?? length ?? calves ?? build ?? muscle ?? shoulders ?? spacing) == null) return;
         var recipe = LegShape.Copy(scene.Design, length, calves);
+        if (motion.Bend.HasValue) recipe.Body.BendSupport = motion.Bend.Value;
+        if (motion.Twist.HasValue) recipe.Body.TwistSupport = motion.Twist.Value;
+        if (motion.Volume.HasValue) recipe.Body.JointVolume = motion.Volume.Value;
         if (curves != default) recipe.Body.SetCurves(curves.All, curves.Chest, curves.Waist, curves.Hip, curves.Thigh);
         if (waist.HasValue) recipe.Body.Waist = waist.Value;
         if (width.HasValue) recipe.Body.Hips = width.Value;
@@ -154,8 +167,12 @@ public partial class Editor
         if (arms.Thickness.HasValue) recipe.Body.ArmThickness = arms.Thickness.Value;
         if (arms.Blend.HasValue) recipe.Body.ShoulderBlend = arms.Blend.Value;
         bool pivotsMoved = recipe.Body.SocketSpacing != scene.Design.Body.SocketSpacing;
-        rig = LegShape.Refit(scene, rig, recipe, Remember,
-            LegShape.Overrides(waist.HasValue, width.HasValue, thighs.HasValue, arms.Upper.HasValue || arms.Lower.HasValue));
+        try
+        {
+            rig = LegShape.Refit(scene, rig, recipe, Remember,
+                LegShape.Overrides(waist.HasValue, width.HasValue, thighs.HasValue, arms.Upper.HasValue || arms.Lower.HasValue));
+        }
+        catch (InvalidOperationException e) { Say(e.Message); return; }
         Refresh();
         Say((length.HasValue || pivotsMoved) && scene.Keys.Count > 0
             ? "Leg fit changed. For a stationary clip, use Animate → Hold feet through clip again."

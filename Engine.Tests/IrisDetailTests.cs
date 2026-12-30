@@ -22,7 +22,25 @@ public class IrisDetailTests
         Assert.Equal(original, scene.Pack());
         scene.Design.Hair.Style = "layered-bob";
         Assert.Equal(Scene.PortraitFormat, Scene.Read(scene.Pack()).Format);
-        Assert.Throws<InvalidDataException>(() => Scene.Read("""{"Format":14,"Model":"Empty"}"""));
+        Assert.Throws<InvalidDataException>(() => Scene.Read("""{"Format":15,"Model":"Empty"}"""));
+    }
+
+    [Fact]
+    public void PortraitAndMotionFitSurviveTogetherAndDowngradeIndependently()
+    {
+        var scene = new Scene { Model = "Empty", Recipe = "study", Design = new() };
+        scene.Design.Body.TwistSupport = .7f;
+        var motion = Scene.Read(scene.Pack());
+        Assert.Equal(14, motion.Format);
+        motion.Design!.Face.Eyes.Detail = .8f;
+        var both = Scene.Read(motion.Pack());
+        Assert.Equal(15, both.Format);
+        Assert.Equal(.7f, both.Design!.Body.TwistSupport);
+        Assert.Equal(.8f, both.Design.Face.Eyes.Detail);
+        both.Design.Face.Eyes.Detail = 0;
+        Assert.Equal(Scene.MotionFitFormat, Scene.Read(both.Pack()).Format);
+        both.Design.Body.TwistSupport = 0;
+        Assert.Equal(Scene.RecipeFormat, Scene.Read(both.Pack()).Format);
     }
 
     const int Width = 1024, Height = 512;

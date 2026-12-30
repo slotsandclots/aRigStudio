@@ -1,0 +1,8 @@
+recipe celeste
+look anime
+draw-hair start bob
+shape-body chest-curve 100% waist-curve 55% hip-curve 75% thigh-curve 90% shoulder-blend 100% bend-support 100% twist-support 100% joint-volume 100%
+motion-check
+save motion-check.arig
+export MotionCheck-Unreal.glb for unreal
+export MotionCheck-Unity.glb for unity

@@ -571,6 +571,14 @@ public partial class Editor
             B(row, "Pinup", () => ApplyPosePreset("pinup"));
             B(row, "Seated", () => ApplyPosePreset("seated"));
             B(row, "Walk", () => ApplyPosePreset("walk"));
+            if (scene.Design != null) B(row, "Motion check", () =>
+            {
+                Stop();
+                try { MotionCheck.Create(scene, rig, Remember); }
+                catch (InvalidOperationException e) { Say(e.Message); return; }
+                Refresh();
+                Say($"Created {scene.Clip}. Play or inspect frames 104, 140, 176, 198 and 210.");
+            });
             if (SpringSolver.AllChains(scene, rig).Count > 0)
                 B(row, "Settle physics", () => Change(() => { SpringSolver.SolveStatic(scene, rig, 24); Edited(); }));
         }

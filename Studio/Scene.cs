@@ -17,9 +17,9 @@ public sealed partial class Scene
     // keys or an object tree (5), non-neutral calf shaping (6), and male bodies, the later face sliders and the
     // finishing options (7), mouth depth or curve (8), drawn hair, painted layers or authored expressions (9),
     // non-neutral hip joint spacing (10), fitted arms (11), the hourglass base (12), region curves (13)
-    // and iris detail or a layered bob (14).
+    // motion fitting (14) and iris detail or a layered bob (15).
     public const int StandardFormat = 2, RecipeFormat = 3, SculptFormat = 4, StudioFormat = 5, CalfFormat = 6, FinishFormat = 7,
-        MouthProfileFormat = 8, CreatorFormat = 9, HipSpacingFormat = 10, ArmFitFormat = 11, HourglassFormat = 12, RegionCurveFormat = 13, PortraitFormat = 14, Newest = PortraitFormat;
+        MouthProfileFormat = 8, CreatorFormat = 9, HipSpacingFormat = 10, ArmFitFormat = 11, HourglassFormat = 12, RegionCurveFormat = 13, MotionFitFormat = 14, PortraitFormat = 15, Newest = PortraitFormat;
     static bool UsesIrisDetail(FaceSpec? face) => face != null && (face.Eyes is { Detail: > 0 } || UsesIrisDetail(face.Own));
     static bool UsesMouthProfile(FaceSpec? face) => face != null &&
         (face.MouthDepth != 0 || face.MouthCurve != 0 || UsesMouthProfile(face.Own));
@@ -101,6 +101,7 @@ public sealed partial class Scene
         UsesDrawnHair(ref creator); UsesPaintLayers(ref creator); UsesOwnExpressions(ref creator);
         // Missing HipSpacing in older designs defaults to the original skeleton.
         Format = Design != null && (UsesIrisDetail(Design.Face) || HairFinish.Bob(Design.Hair)) ? PortraitFormat :
+            Design?.Body.HasMotionFit == true ? MotionFitFormat :
             Design?.Body.SplitCurves == true ? RegionCurveFormat :
             Design != null && Design.Body.Hourglass != 0 ? HourglassFormat :
             Design?.Body.FitsArms == true ? ArmFitFormat :
@@ -135,11 +136,11 @@ public sealed partial class Scene
             }
         }
         foreach (var p in s.Props) { if (p == null) throw new InvalidDataException("Null prop."); p.Check(); }
-        if (s.Format < RecipeFormat && s.Design != null || s.Format is RecipeFormat or SculptFormat or CalfFormat or FinishFormat or MouthProfileFormat or HipSpacingFormat or ArmFitFormat or HourglassFormat or RegionCurveFormat or PortraitFormat && s.Design == null ||
+        if (s.Format < RecipeFormat && s.Design != null || s.Format is RecipeFormat or SculptFormat or CalfFormat or FinishFormat or MouthProfileFormat or HipSpacingFormat or ArmFitFormat or HourglassFormat or RegionCurveFormat or MotionFitFormat or PortraitFormat && s.Design == null ||
             s.Design != null && (string.IsNullOrWhiteSpace(s.Recipe) || s.Design.Body == null ||
             s.Design.Face?.Eyes == null || s.Design.Hair == null || s.Design.Outfit == null || s.Design.Accessories == null))
             throw new InvalidDataException("Incomplete character design.");
-        s.Design?.Body.CheckHourglass();
+        s.Design?.Body.CheckFit();
         s.CheckClips(); s.CheckObjectTree();
         s.CheckDrawnHair(); s.CheckPaintLayers(); s.CheckOwnExpressions();
         if (s.Format == 1) s.Format = StandardFormat;
@@ -232,7 +233,16 @@ public sealed partial class Scene
         Colors.Remove(id);
     }
 }
-public record Joint(string Name, string Parent, V Offset);
+public record Joint(string Name, string Parent, V Offset)
+{
+    // Generated support joints share their driver's pivot. The driver is rebuilt
+    // from the recipe, leaving animation keys on the ordinary humanoid joints.
+    internal string? HalfTurnOf { get; init; }
+    internal Quaternion Turn(Scene s) => HalfTurnOf == null ? s.Rotation(Name) :
+        Quaternion.Slerp(Quaternion.Identity, s.Rotation(HalfTurnOf), .5f) * s.Rotation(Name);
+    internal V Place(Scene s) => Offset + s.Move(Name) + (HalfTurnOf == null ? V.Zero : s.Move(HalfTurnOf));
+    internal M Local(Scene s) => M.CreateScale(s.Scale(Name)) * M.CreateFromQuaternion(Turn(s)) * M.CreateTranslation(Place(s));
+}
 // How one point follows its joints: up to four of them. Blend is B's share, WeightC and WeightD
 // are C's and D's, and A gets whatever is left, so the shares always add up to 1. A point with
 // only A and B is stored exactly as projects stored it before four-joint skinning.

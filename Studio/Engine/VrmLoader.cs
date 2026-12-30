@@ -468,7 +468,7 @@ public static class VrmLoader
         FaceFinish.OpenMouth(rig);
 
         // Apply recipe body proportion scaling & smooth anatomical shaping BEFORE hair & garments
-        body.CheckHourglass();
+        body.CheckFit();
         bool male = MaleBody.Wanted(body);
         ApplyBodyProportions(rig, boneWorld, boneIndex, male ? MaleBody.Neutral(body) : body);
         if (male)
@@ -500,6 +500,11 @@ public static class VrmLoader
             ArmFit.Apply(rig.Parts.Single(p => p.Name == "skin_body"), boneWorld, boneIndex, boneParentName, body);
         if (body.SocketSpacing != 1f)
             FitPelvis(rig.Parts.Single(p => p.Name == "skin_body"), boneWorld, boneIndex, body.SocketSpacing);
+
+        if (body.BendSupport > 0)
+            LegFit.Apply(rig.Parts.Single(p => p.Name == "skin_body"), boneWorld, boneIndex, body.BendSupport);
+        if (body.TwistSupport > 0)
+            ForearmFit.Apply(rig.Parts.Single(p => p.Name == "skin_body"), boneWorld, boneIndex, body.TwistSupport);
 
         // Build final 55-bone Joint hierarchy with local offsets from shaped world positions
         rig.Base.Clear();
