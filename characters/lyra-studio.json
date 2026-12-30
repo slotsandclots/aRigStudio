@@ -54,7 +54,8 @@
       "lowerLid": 0.26,
       "browHeight": 0.23,
       "faceLength": 0.33,
-      "chinRoundness": 0.65,
+      "jawWidth": -0.12,
+      "chinRoundness": 0.15,
       "chinDepth": 0.29,
       "chinLength": 0.15,
       "noseBridge": 0.45,
@@ -78,10 +79,10 @@
       "eyeSpacing": 0.12,
       "skullHeight": 0.16,
       "cheekbones": 0.16,
-      "jawCorner": -0.1,
-      "chinWidth": 0.34,
+      "jawCorner": -0.16,
+      "chinWidth": 0.01,
       "profile": 0.23,
-      "jawAngle": 0.42
+      "jawAngle": 0.04
     },
     "lipLine": 0.93,
     "chinShadow": 0.34,
