@@ -21,6 +21,11 @@ recording on this computer. Audio stays separate from projects and exports.
 Apply vowel cues lets you refine the mouth by hand. Use Loop hair smoothly
 after timing the motion. Simulate shoulder cape uses installed Blender.
 
+For Vesper, record two poses and open Animate, Skirt movement. Choose
+Light for a loose hem, Regular for the original swing or Stiff for firmer
+folds. Leave the playhead in place while the simulation runs. Press Space
+to preview or Ctrl+Z to undo. Hand-posed skirt panels keep their turns.
+
 Choose Mira or a detailed character such as Vesper. In Animate, click
 Face study and press Space for a five-second performance in a new clip.
 For your own animation, start with three or more poses and try Smooth

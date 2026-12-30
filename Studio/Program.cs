@@ -288,6 +288,34 @@ public partial class Editor
         Require(scene.Design!.Face.Eyes.Detail == 0 && scene.Design.Face.MouthDepth == .5f, "Undo portrait");
         Switch("Sculpt");
         Require(!Previewing && rig.Procedural, "Sculpt replaced the recipe character");
+        Switch("Animate");
+        var fabrics = Inspector.Children.OfType<WrapPanel>().SelectMany(p => p.Children.OfType<Button>())
+            .Select(b => b.Content as string).ToArray();
+        Require(new[] { "Light", "Regular", "Stiff" }.All(fabrics.Contains), "Skirt movement controls");
+        scene.End = 12;
+        scene.Key(0);
+        scene.Values["r/hips/y"] = 35;
+        scene.Key(12);
+        Go(6);
+        var source = scene;
+        string originalSkirt = scene.Pack();
+        var beforeSkirt = Scene.Read(originalSkirt);
+        var movedSkirt = SimulateSkirt(originalSkirt, null, SkirtMotion.Fabric.Light);
+        Switch("Character");
+        Require(!ApplySkirtMotion(source, originalSkirt, movedSkirt), "Late skirt motion replaced a different panel");
+        Switch("Animate");
+        Go(8);
+        Require(!ApplySkirtMotion(source, originalSkirt, movedSkirt), "Late skirt motion overwrote a new playhead");
+        Go(6);
+        Require(ApplySkirtMotion(source, originalSkirt, movedSkirt) && scene.PhysicsOwned?.Any(SkirtRing.Owns) == true, "Skirt simulation");
+        History(undo, redo);
+        // Settling Vesper already assigned physics to her hair and tail.
+        // Undo must restore exactly the ownership and keys from before the bake.
+        Require(scene.Playhead == 6 && scene.Keys.Count == 2 &&
+            (scene.PhysicsOwned ?? []).SetEquals(beforeSkirt.PhysicsOwned ?? []) &&
+            scene.Keys.All(key => beforeSkirt.Keys[key.Key].SequenceEqual(key.Value)), "Undo skirt movement");
+        History(redo, undo);
+        Require(scene.Keys.Count == 13 && scene.PhysicsOwned?.Any(SkirtRing.Owns) == true, "Redo skirt movement");
         File.WriteAllText("checks/result.txt", "PASS");
     }
 }

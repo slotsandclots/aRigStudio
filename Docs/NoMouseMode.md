@@ -251,9 +251,39 @@ every frame, and changes nothing else in the clip. Standing still, the skirt goe
 shape. Joints named `skirt_...` carry the movement; a part of the skirt you turned by hand keeps its
 pose. `physics bake` includes the skirt. `physics clear` takes the movement out again, along with any hand-set
 hair and skirt turns. Try `recipe vesper`, `motion import fight-moves.bvh as Fight`, then `physics skirt`.
-There is no button for it in the editor yet. A minute of animation takes about half a minute. Recorded skirt
-movement is part of exported animations, but a VRM avatar's skirt does not swing live. In a very deep crouch the
-lining of a short skirt can still show through in small spots.
+
+In **Animate → Skirt movement**, choose a fabric after recording the body motion. Keep the project and playhead unchanged until the simulation finishes. Each choice records the result into the current clip. Use Ctrl+Z to return to your original keys. In a command file use one of these options.
+
+| Command | Motion |
+| --- | --- |
+| `physics skirt light` | The hem swings freely and responds more to wind. |
+| `physics skirt regular` | The original response, also used by `physics skirt` and `physics bake`. |
+| `physics skirt stiff` | The hem follows the hips more closely and resists wind. |
+
+The setting applies to this simulation only. The solver samples the clip into frame keys. Duplicate the clip first to keep the original timing curves. The recorded motion is saved with the project and exported in animations. A VRM avatar's skirt does not swing live. The lining can still show through in very deep crouches.
+
+To compare the same turn with two fabrics, open the saved project and switch between the Light and Stiff clips.
+
+```text
+recipe vesper-studio
+pose relax
+key 0
+frame 18
+turn hips 0 35 0
+key
+frame 36
+pose relax
+key
+frame 72
+key
+physics wind right
+clip rename Light
+clip copy Stiff
+physics skirt stiff
+clip use Light
+physics skirt light
+save Fabric-study.arig
+```
 
 | Instruction | What it does |
 | --- | --- |
