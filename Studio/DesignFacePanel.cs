@@ -34,6 +34,8 @@ public partial class Editor
         B(views, "¾", () => FrameDesignFace(-.68f));
         B(views, "Side", () => FrameDesignFace(-MathF.PI / 2));
         B(Row(), "Model study…", OpenModelStudy);
+        if (!design.Face.FemaleHead && !design.Face.MaleHead)
+            B(Row(), "Portrait details…", () => { Stop(); PortraitDetails(design); });
         var face = design.Face;
         Section(Inspector, "Eyes");
         void Shape(string title, float current, Func<FaceSpec, float, FaceSpec> edit) =>

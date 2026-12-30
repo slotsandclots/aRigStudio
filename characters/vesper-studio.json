@@ -1,0 +1,259 @@
+{
+  "name": "vesper-studio",
+  "base": "vroid-female",
+  "body": {
+    "height": 1.66,
+    "head": 0.89,
+    "legLength": 1.14,
+    "legThickness": 0.97,
+    "waist": 0.93,
+    "bust": 1.34,
+    "cleavage": 0.5,
+    "hips": 1.03,
+    "thighs": 1.05,
+    "glutes": 1.02,
+    "shoulders": 0.93,
+    "skin": "#FCE0D4",
+    "skinShadow": "#D69BA4",
+    "rimColor": "#B8E8FF",
+    "sss": 0.52,
+    "sssColor": "#E5685A",
+    "curves": 0.5,
+    "finish": 1,
+    "sculpt": {
+      "body": [
+        { "at": 0, "width": 0.92, "front": 0.94, "back": 0.92 },
+        { "at": 0.62, "width": 0.92, "front": 0.98, "back": 0.95 },
+        { "at": 1, "width": 0.91, "front": 0.98, "back": 0.92 },
+        { "at": 1.75, "width": 0.93, "front": 0.97, "back": 0.96 },
+        { "at": 2.5, "width": 0.95, "front": 0.97, "back": 0.98 },
+        { "at": 3.1, "width": 0.96, "front": 0.94, "back": 1 },
+        { "at": 4, "width": 0.95, "front": 0.94, "back": 0.92 },
+        { "at": 4.7, "width": 0.95, "front": 1, "back": 0.95 },
+        { "at": 5.2, "width": 1, "front": 1, "back": 1 }
+      ],
+      "arm": [
+        { "at": 0, "width": 0.92, "front": 0.94, "back": 0.94 },
+        { "at": 0.35, "width": 0.91, "front": 0.93, "back": 0.93 },
+        { "at": 1, "width": 0.96, "front": 0.96, "back": 0.96 },
+        { "at": 1.3, "width": 0.92, "front": 1, "back": 1 },
+        { "at": 2, "width": 0.95, "front": 1, "back": 1 }
+      ]
+    }
+  },
+  "face": {
+    "own": {
+      "eyeOpening": -0.12,
+      "eyeLength": 0.3,
+      "eyeTilt": 0.76,
+      "lidArch": 0.32,
+      "lowerLid": 0.38,
+      "browTilt": 0.48,
+      "browArch": 0.05,
+      "browThickness": 0.32,
+      "jawWidth": -0.22,
+      "chinLength": 0.15,
+      "chinRoundness": 0.1,
+      "chinDepth": 0.19,
+      "cheeks": -0.08,
+      "noseDepth": 0.12,
+      "noseBridge": 0.18,
+      "mouthWidth": 0.21,
+      "mouthCurve": 0.31,
+      "lipFullness": 0.32
+    },
+    "smile": 0.25,
+    "eyes": {
+      "color": "#2CE0C8",
+      "detail": 0.92,
+      "depth": 0.65,
+      "irisSize": 1.03,
+      "lidShadow": 0.62,
+      "glow": "#69FFDE"
+    },
+    "browColor": "#2B3242",
+    "eyelineColor": "#181B24",
+    "overHairAlpha": 0.6,
+    "head": {
+      "eyeSpacing": -0.12,
+      "skullWidth": -0.04,
+      "cheekbones": 0.14,
+      "cheekboneHeight": 0.31,
+      "jawCorner": -0.16,
+      "chinWidth": -0.04,
+      "browRidge": -0.23,
+      "jawAngle": 0.04
+    },
+    "lipLine": 0.6,
+    "chinShadow": 0.3,
+    "smoothOutline": true,
+    "softEars": 0.6
+  },
+  "hair": {
+    "style": "layered-bob",
+    "color": "#232938",
+    "tip": "#1B2233",
+    "underColor": "#2FB5B0",
+    "highlightColor": "#9CC7E6",
+    "highlightSecondary": "#6FA6C4",
+    "hairRing": 0.85,
+    "volume": 0.062,
+    "gloss": 0.72,
+    "seed": 29,
+    "flyaways": 4,
+    "bangs": {
+      "count": 10,
+      "spread": 70,
+      "width": 0.032,
+      "length": 0.148,
+      "part": 14,
+      "thick": 0.011,
+      "choppy": true,
+      "strands": 2,
+      "center": 0.1
+    },
+    "sides": {
+      "count": 6,
+      "length": 0.255,
+      "width": 0.03,
+      "curl": 0.45,
+      "flare": 0.85,
+      "thick": 0.013,
+      "frame": 1.2
+    },
+    "back": {
+      "count": 12,
+      "underCount": 8,
+      "length": 0.276,
+      "width": 0.056,
+      "curl": 0.75,
+      "innerLength": 1,
+      "thick": 0.017,
+      "vary": 0.4,
+      "open": 0.1
+    },
+    "springs": {
+      "chains": 4,
+      "segments": 3,
+      "stiffness": 0.42,
+      "drag": 0.28,
+      "gravity": 0.35
+    },
+    "finish": 1,
+    "shadeColor": "#141824",
+    "ringDrop": 0.12,
+    "ringSoft": 0.45,
+    "softLines": true
+  },
+  "outfit": {
+    "corset": {
+      "color": "#1E202B",
+      "panelColor": "#A62B38",
+      "pipingColor": "#D9B566",
+      "specular": 0.95,
+      "roughness": 0.18,
+      "metallic": 0.92,
+      "clearcoat": 0.92,
+      "clearcoatRoughness": 0.07,
+      "anisotropy": 0.75,
+      "halter": true,
+      "studs": true
+    },
+    "sleeves": {
+      "type": "fishnet",
+      "color": "#1E222E",
+      "opacity": 0.92,
+      "start": 0.14,
+      "end": 0.93,
+      "meshScale": 1.15,
+      "sheen": 0.35,
+      "sheenColor": "#7A84A0"
+    },
+    "gloves": {
+      "type": "cuffs",
+      "color": "#1E202B",
+      "trim": "#D9B566",
+      "buckleColor": "#D9B566",
+      "length": 0.25,
+      "scalloped": false,
+      "clearcoat": 0.86,
+      "anisotropy": 0.75
+    },
+    "bottom": {
+      "type": "asymSkirt",
+      "color": "#2C3140",
+      "pattern": "chevron",
+      "patternColor": "#535D75",
+      "accentColor": "#2FB5B0",
+      "lining": "#B82D3D",
+      "lapCover": false,
+      "beltColor": "#9E2836",
+      "beltStudColor": "#D9B566",
+      "length": 0.3,
+      "flare": 0.42,
+      "pleats": 10,
+      "pleatDepth": 0.06,
+      "jagged": 0.65,
+      "asymmetry": 0.72,
+      "sheen": 0.4,
+      "sheenColor": "#8AA0B8",
+      "anisotropy": 0.75
+    },
+    "shoes": {
+      "type": "platform",
+      "color": "#1E202B",
+      "sole": "#343A4A",
+      "strapColor": "#A62B38",
+      "buckleColor": "#D9B566",
+      "heelHeight": 0.072,
+      "specular": 0.92,
+      "roughness": 0.18,
+      "clearcoat": 0.92,
+      "clearcoatRoughness": 0.07,
+      "anisotropy": 0.75
+    }
+  },
+  "accessories": [
+    {
+      "type": "spadeTail",
+      "color": "#2A3244",
+      "accentColor": "#B82D3D",
+      "trimColor": "#D9B566",
+      "iridescence": 0.68,
+      "clearcoat": 0.75,
+      "anisotropy": 0.75,
+      "length": 0.85,
+      "segments": 6,
+      "radius": 0.016
+    },
+    {
+      "type": "rogueEars",
+      "color": "#232938",
+      "innerColor": "#4C3244",
+      "metalColor": "#D9B566",
+      "sss": 0.52,
+      "sssColor": "#E5685A",
+      "anisotropy": 0.75,
+      "length": 0.125,
+      "width": 0.042
+    },
+    {
+      "type": "spikedChoker",
+      "color": "#1E202B",
+      "metalColor": "#D9B566",
+      "anisotropy": 0.75,
+      "studs": 8
+    },
+    {
+      "type": "thighGarter",
+      "side": "left",
+      "at": 0.44,
+      "color": "#232734",
+      "gemColor": "#2FB5B0",
+      "metalColor": "#D9B566",
+      "iridescence": 0.68,
+      "clearcoat": 0.75,
+      "anisotropy": 0.75
+    }
+  ]
+}

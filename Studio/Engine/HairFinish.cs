@@ -15,8 +15,10 @@ internal static partial class HairFinish
     // Where the light ring lies on the texture: on the fringe, and on every other lock.
     const float FringeRing = .40f, Ring = .185f;
 
+    internal static bool Bob(HairSpec spec) => string.Equals(spec.Style, "layered-bob", StringComparison.OrdinalIgnoreCase);
+
     public static bool Wanted(HairSpec spec) =>
-        spec.Finish > 0 && (Tied(spec) || spec.Style.Equals("long", StringComparison.OrdinalIgnoreCase) && spec.Back.Length >= .36f);
+        spec.Finish > 0 && (Tied(spec) || Bob(spec) || spec.Style.Equals("long", StringComparison.OrdinalIgnoreCase) && spec.Back.Length >= .36f);
 
     readonly record struct Skin(int B0, float W0, int B1 = 0, float W1 = 0, int B2 = 0, float W2 = 0, int B3 = 0, float W3 = 0);
     sealed record Chain(int[] Bones, V[] At);
@@ -48,6 +50,7 @@ internal static partial class HairFinish
         (float Y, float Wide, float Edge, float Rear)[] sheet = [];
         Chain[] back = [];
         float tipY;
+        float BackLength => Bob(spec) ? Math.Clamp(spec.Back.Length, .24f, .34f) : Math.Clamp(spec.Back.Length, .36f, 1.12f);
         // With a second colour the locks underneath wear it, on the strip of the texture that thin strands use otherwise.
         readonly bool under2 = !string.IsNullOrWhiteSpace(spec.UnderColor);
         int Fine => under2 ? Medium : Thin;
@@ -56,7 +59,7 @@ internal static partial class HairFinish
 
         public MeshBuilder Build()
         {
-            tipY = sc.Y - Math.Clamp(spec.Back.Length, .36f, 1.12f) * Math.Clamp(spec.Back.InnerLength, 1, 1.14f) - .050f;
+            tipY = sc.Y - BackLength * Math.Clamp(spec.Back.InnerLength, 1, 1.14f) - .050f;
             // Half the width the curtain opens to, and how far behind the spine it hangs.
             float open = (m.ChestRadiusX * 1.15f + .022f) * (1 + Math.Clamp(spec.Back.Open, 0, .6f)), spine = m.BackSpineZ, back0 = sc.Z - m.SkullRz - lift;
             sheet =
@@ -192,13 +195,14 @@ internal static partial class HairFinish
                 V p = OnSheet(across, y, .010f), arm = OnSheet(across, m.ArmY, .010f);
                 return V.Lerp(p, new V(arm.X * 1.03f, y, float.Lerp(arm.Z, p.Z, .5f)), .72f);
             }
-            int count = 7, joints = 8;
+            int count = 7, joints = Bob(spec) ? 4 : 8;
             back = new Chain[count];
             string[] names = ["hair_R", "hair_BR2", "hair_BR1", "hair_BC", "hair_BL1", "hair_BL2", "hair_L"];
             for (int c = 0; c < count; c++)
             {
                 float across = c / (count - 1f) * 2 - 1;
                 float top = m.NeckY + .012f, low = tipY + (.05f + .10f * MathF.Abs(across));
+                if (Bob(spec)) low = MathF.Min(top - .065f, tipY + .025f + .05f * MathF.Abs(across));
                 var at = Enumerable.Range(0, joints).Select(k => Hung(across, float.Lerp(top, low, k / (float)joints))).ToArray();
                 back[c] = AddChain(names[c], at, .018f, 24, .35f, .65f);
             }
@@ -303,7 +307,8 @@ internal static partial class HairFinish
         void BackHair()
         {
             var bk = spec.Back;
-            float length = Math.Clamp(bk.Length, .36f, 1.12f), wide = Math.Clamp(bk.Width, .048f, .095f), thick = Math.Clamp(bk.Thick, .012f, .024f);
+            float length = BackLength, wide = Math.Clamp(bk.Width, .048f, .095f), thick = Math.Clamp(bk.Thick, .012f, .024f);
+            bool bob = Bob(spec);
 
             float Tex(float t, V p)
             {
@@ -338,8 +343,12 @@ internal static partial class HairFinish
                 float a = i / (big - 1f) * 2 - 1, edge = MathF.Abs(a) > .99f ? 1 : 0;
                 bool over = i % 2 == 1;
                 float low = sc.Y - length + .08f * a * a + ends[i % ends.Length] * (.2f + bk.Vary * 2.4f);
+                // Short staggered layers over the undercolour. Turn the last
+                // few centimetres outwards without pulling the roots off the cap.
+                if (bob) low = sc.Y - length + .045f * a * a + ends[i] * (.10f + .70f * Math.Clamp(bk.Vary, 0, 1));
                 float phase = phases[i % phases.Length], amount = .018f * bk.Curl * 2 * (over ? 1.1f : .9f) * (1 - .35f * edge), level = over ? .010f : 0;
-                var path = Sway(BackPath(a * (1 - .02f * edge), lift + .003f + (over ? .0045f : 0), .008f + level, low, .03f), amount, .95f, phase, a * .014f);
+                var path = Sway(BackPath(a * (1 - .02f * edge), lift + .003f + (over ? .0045f : 0), .008f + level, low, .03f), amount, .95f, phase,
+                    a * (bob ? .014f + .036f * Math.Clamp(spec.Sides.Flare, 0, 1) : .014f));
                 float grow = (over ? 1.12f : 1) * (1 + .16f * edge);
                 float Wide(float t)
                 {

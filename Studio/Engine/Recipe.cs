@@ -356,6 +356,9 @@ public sealed class EyeSpec
     public float LineWeight { get; set; } = 1f;
     /// <summary>From 0 to 1: more painted depth in the iris, with streaks running out from the pupil.</summary>
     public float Depth { get; set; }
+    /// <summary>From 0 to 1: definition of the shaded rim and broken crescent on the standard iris.</summary>
+    [JsonPropertyName("detail"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public float Detail { get; set => field = float.IsFinite(value) ? Math.Clamp(value, 0, 1) : 0; }
     /// <summary>From 0 to 1: the shadow the upper lid casts on the eye.</summary>
     public float LidShadow { get; set; }
     public string Color { get; set; } = "#3AA0C8";

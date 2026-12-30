@@ -135,6 +135,7 @@ public partial class Editor : Window
     void Change(Action edit) { Remember(); edit(); Refresh(); }
     void History(UndoSteps from, UndoSteps to)
     {
+        if (NeedsPortraitDecision()) return;
         if (from.Count == 0) return;
         Stop();
         var prev = Scene.Read(from.Peek());
@@ -168,6 +169,7 @@ public partial class Editor : Window
         var design = CharacterRecipe.Load(CharacterRecipe.FindPath(name));
         var built = CharacterBuilder.Build(design);
         string key = name.ToLowerInvariant();
+        if (key.EndsWith("-studio", StringComparison.Ordinal)) key = key[..^7];
         bool isVesper = key == "vesper";
         bool isNyx = key == "nyx";
         bool isLyra = key == "lyra";
@@ -293,6 +295,7 @@ public partial class Editor : Window
     }
     bool Save(bool choose)
     {
+        if (NeedsPortraitDecision()) return false;
         if (Previewing) { Say("Click Build figure before saving your sculpture."); return false; }
         if (Mouse.Captured != null) { Say("Finish dragging before saving."); return false; }
         Stop();

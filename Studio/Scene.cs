@@ -16,9 +16,11 @@ public sealed partial class Scene
     // that preserves the recipe (3), any non-neutral face sculpt (4), and several clips, eased
     // keys or an object tree (5), non-neutral calf shaping (6), and male bodies, the later face sliders and the
     // finishing options (7), mouth depth or curve (8), drawn hair, painted layers or authored expressions (9),
-    // non-neutral hip joint spacing (10), fitted arms (11), the hourglass base (12) region curves (13) and motion fitting (14).
+    // non-neutral hip joint spacing (10), fitted arms (11), the hourglass base (12), region curves (13)
+    // motion fitting (14) and iris detail or a layered bob (15).
     public const int StandardFormat = 2, RecipeFormat = 3, SculptFormat = 4, StudioFormat = 5, CalfFormat = 6, FinishFormat = 7,
-        MouthProfileFormat = 8, CreatorFormat = 9, HipSpacingFormat = 10, ArmFitFormat = 11, HourglassFormat = 12, RegionCurveFormat = 13, MotionFitFormat = 14, Newest = MotionFitFormat;
+        MouthProfileFormat = 8, CreatorFormat = 9, HipSpacingFormat = 10, ArmFitFormat = 11, HourglassFormat = 12, RegionCurveFormat = 13, MotionFitFormat = 14, PortraitFormat = 15, Newest = PortraitFormat;
+    static bool UsesIrisDetail(FaceSpec? face) => face != null && (face.Eyes is { Detail: > 0 } || UsesIrisDetail(face.Own));
     static bool UsesMouthProfile(FaceSpec? face) => face != null &&
         (face.MouthDepth != 0 || face.MouthCurve != 0 || UsesMouthProfile(face.Own));
     static bool UsesFinish(CharacterRecipe d)
@@ -26,7 +28,7 @@ public sealed partial class Scene
         static bool Face(FaceSpec? f) => f != null && (f.EyeSize != 0 || f.LidArch != 0 || f.LowerLid != 0 || f.EyeLength != 0 || f.NoseBridge != 0 || f.FaceLength != 0 ||
             f.NoseHeight != 0 || f.NoseWidth != 0 || f.MouthWidth != 0 || f.MouthHeight != 0 || f.BrowTilt != 0 || f.BrowArch != 0 || f.BrowThickness != 0 || f.BrowHeight != 0 ||
             f.Head != null || f.SmoothOutline || f.ChinShadow != 0 || f.LipLine != 0 || f.MaleHead || f.FemaleHead || f.Design != null || f.TidyFolds || f.SoftEars != 0 ||
-            f.Eyes is { } e && (!e.Lashes || e.LineWeight != 1 || e.Depth != 0 || e.LidShadow != 0) || Face(f.Own));
+            f.Eyes is { } e && (!e.Lashes || e.LineWeight != 1 || e.Depth != 0 || e.Detail != 0 || e.LidShadow != 0) || Face(f.Own));
         return d.Body.Form != "female" || d.Body.Curves != 0 || d.Body.SkinGlow != 0 || d.Body.Finish != 0 || d.Body.Sculpt != null || d.Body.MaleHands || d.Hair.Finish != 0 || d.Hair.NapeLift != 0 || d.Hair.SoftLines || d.Hair.Back.Open != 0 || d.Hair.Bangs.Points != 0 || Face(d.Face);
     }
     // Each feature that older editors would lose says here whether this project uses it.
@@ -98,7 +100,8 @@ public sealed partial class Scene
         bool creator = false;
         UsesDrawnHair(ref creator); UsesPaintLayers(ref creator); UsesOwnExpressions(ref creator);
         // Missing HipSpacing in older designs defaults to the original skeleton.
-        Format = Design?.Body.HasMotionFit == true ? MotionFitFormat :
+        Format = Design != null && (UsesIrisDetail(Design.Face) || HairFinish.Bob(Design.Hair)) ? PortraitFormat :
+            Design?.Body.HasMotionFit == true ? MotionFitFormat :
             Design?.Body.SplitCurves == true ? RegionCurveFormat :
             Design != null && Design.Body.Hourglass != 0 ? HourglassFormat :
             Design?.Body.FitsArms == true ? ArmFitFormat :
@@ -133,7 +136,7 @@ public sealed partial class Scene
             }
         }
         foreach (var p in s.Props) { if (p == null) throw new InvalidDataException("Null prop."); p.Check(); }
-        if (s.Format < RecipeFormat && s.Design != null || s.Format is RecipeFormat or SculptFormat or CalfFormat or FinishFormat or MouthProfileFormat or HipSpacingFormat or ArmFitFormat or HourglassFormat or RegionCurveFormat or MotionFitFormat && s.Design == null ||
+        if (s.Format < RecipeFormat && s.Design != null || s.Format is RecipeFormat or SculptFormat or CalfFormat or FinishFormat or MouthProfileFormat or HipSpacingFormat or ArmFitFormat or HourglassFormat or RegionCurveFormat or MotionFitFormat or PortraitFormat && s.Design == null ||
             s.Design != null && (string.IsNullOrWhiteSpace(s.Recipe) || s.Design.Body == null ||
             s.Design.Face?.Eyes == null || s.Design.Hair == null || s.Design.Outfit == null || s.Design.Accessories == null))
             throw new InvalidDataException("Incomplete character design.");

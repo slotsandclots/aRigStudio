@@ -60,7 +60,7 @@ Not tried in Unreal yet. The cloud checks the script's arithmetic against a stan
 
 ## Unity test
 
-Unity does not read GLB files by itself. Install Unity's free **glTFast** package once, version 6.10.3 or newer: Window > Package Management > Package Manager (Window > Package Manager on older versions), click **+**, **Install package by name**, enter `com.unity.cloud.gltfast`.
+Install **glTFast** once. In Window → Package Management → Package Manager, click **+**, choose **Install package by name** and enter `com.unity.cloud.gltfast`. Use version **6.22.0** for the tested setup. In Unity 6000.7.0f1 we reproduced a `SortAndNormalizeBoneWeightsJob` error on 6.10.3. Reimport the GLBs after updating.
 
 1. Drag `Mira_Unity.glb` into the Project window.
 2. **Skeleton:** drag her into the scene and unfold her in the Hierarchy. Next to `mira` and `mira_face` (the body and face meshes) is the skeleton. Its bones should read `Root`, `Hips`, `Spine`, `Chest`, `UpperChest`, `Neck`, `Head`, `LeftShoulder`, `LeftUpperArm`, `LeftLowerArm`, `LeftHand`, `LeftUpperLeg`, `LeftLowerLeg`, `LeftFoot`, `LeftToes`, the same with `Right`, and fingers such as `LeftIndexProximal`.
@@ -71,11 +71,16 @@ Unity does not read GLB files by itself. Install Unity's free **glTFast** packag
 7. **Anime look:** exporting for Unity also makes a folder, **aRigStudio anime look (Unity)**, beside the GLB. Drag that whole folder into the Project window once, then right-click the GLB and choose **aRigStudio > Set up the anime look**. Drag the new `Mira_Unity (anime)` prefab into the scene and compare it with the editor: two-tone shading, the band of light on the hair, outlines, brows showing faintly through the fringe. Try it with the Universal Render Pipeline and, if you can, with the Built-in one. Note the Unity version and any red lines in the Console.
 8. **Animation:** select `Mira_Unity.glb` in the Project window. In the Inspector set **Animation** to **Legacy** and click **Apply**. Drag her into the scene and press Play. She should wave. (With the default setting, Mecanim, the clip is imported but not hooked up to anything.)
 
+### Repeat the Studio edition check
+
+1. For each of `celeste-studio`, `vesper-studio`, `nyx-studio` and `lyra-studio`, run `recipe <name>`, `pose relax`, `face-study` and `export <Name>-unity.glb for unity`. Use the filenames below.
+2. Copy one exported Unity anime kit into a clean project's Assets folder. Import `Celeste-unity.glb`, `Vesper-unity.glb`, `Nyx-unity.glb` and `Lyra-unity.glb` directly under Assets. Wait for the four anime prefabs to appear. If needed, select the GLBs and use **Assets → aRigStudio → Set up the anime look**.
+3. Copy [StudioEditionCheck.cs](../scripts/Unity/StudioEditionCheck.cs) into Assets/Editor. Run **Tools → aRigStudio → Check Studio editions** or use `-executeMethod StudioEditionCheck.Run` in batch mode. Check the Console for one result per character. The check uses temporary instances and leaves the prefabs unchanged.
+
 ## Known limits and open questions
 
 - **Tried in Unreal 5.9 on Dec 21, 2026**, in an empty project with the default import settings: Mira, Celeste (a recipe character), the potion bottle and the snack machine. Size, uprightness, bone names, materials, face shapes and the wave all came through. The run found two faults, both fixed: a recipe character arrived with no face, and every character arrived as two Skeletal Meshes, body and face. Not tried: comparing her with the mannequin, turning bones by hand, and retargeting (steps 3, 4 and 8).
-- **The anime look has not been tried in Unreal or Unity yet.** The shader gives the same colours as the editor on 1,128 test points, both kits compile outside the engines, and the Unity shader was drawn in a browser beside the editor's picture. What only a real run can show is whether each engine accepts the materials and the scripts.
-- **Unity has not been tried at all.** Those steps come from Unity's and glTFast's documentation, not from a run.
+- **Unity 6000.7.0f1 with glTFast 6.22.0** imported all four Studio editions in batch mode. Each had two skinned meshes, 56 facial blend shapes, a five-second Face study and 11 anime material slots. Check lighting, outlines and visual parity in a rendered scene separately. The Mira walkthrough and the Unreal anime kit still need in-engine verification.
 - **Unreal:** the export aims at Unreal's retargeting, not at sharing the mannequin's own skeleton. Sharing it directly would need the mannequin's A-pose, bone directions and full bone set, which is a much larger change.
 - **Unity:** glTFast has no Rig tab, so a GLB cannot be set up as **Humanoid** in the Inspector. The bone names equal Unity's `HumanBodyBones` names, which leaves two ways forward: ship a small Unity editor script that builds the Humanoid Avatar from those names, or add FBX export for Unity. That is a decision for Noble.
 - A joint you add in the editor is called "Joint 1", with a space. Note whether either engine changes that name on import.

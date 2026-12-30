@@ -195,10 +195,12 @@ The quality target for proportions and finish is the main cast of Trails and of 
 - **Finished bodies and tied hair** (Dec 28), off by default. `finish` from 0 to 1 under `body` rounds the whole outline, gives the leg one long curve with a real knee, models the hands and evens the shading; on a man it evens the arms. It leaves the face exactly as it was, which a test checks (Engine/BodyFinish.cs). `finish` under `hair` now also builds ponytails and twin tails (Engine/HairTied.cs), with `frame`, `strands`, `center`, `shadeColor`, `fringeTip`, `ringDrop` and `ringSoft` to adjust them. `napeLift` shows more of the neck on short cuts, `softLines` draws hair outlines in the hair's own dark shade, `open` under `back` widens a long curtain and `points` under `bangs` breaks up a blunt fringe. `sculpt` under `body` gives each character their own silhouette: rings at places along the body or arm, each with a width, front and back scale (Engine/BodySculpt.cs).
 - **A new female head** can be adjusted with `design` under `face`. Noble decided on Dec 28 that the faces stay as they are, so no preview uses it.
 
+The Studio editions are separate recipes under Character. They build on the finished bodies and hair with individual portrait settings on the original head base. Existing recipes remain available unchanged.
+
 **Waiting for Noble:**
 
 - Whether the new male faces are the right direction.
-- Whether the previews with finished bodies and hair (`output/new-designs/bodies-and-hair`, Dec 28), all with their old faces, replace the current Celeste, Nyx, Lyra and Vesper. Until then those four stay exactly as they are.
+- Whether any Studio edition should become the default.
 
 **Next, once the faces are approved:** sliders for the new male head, then hair and clothes for the men.
 
