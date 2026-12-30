@@ -316,7 +316,7 @@ public static partial class SpringSolver
         // Use exactly the strands this bake owns, after the loop's hand-pose filter.
         var sweep = states.Where(s => s.ChainIndex == 0 && s.IsHair && !s.IsPonytail && !s.IsTwintail &&
             !IsSideHair(s) && !DrawnHairBuilder.OwnsChain(s.Chain) &&
-            s.ChainLength >= SweepArc.Length && s.ChainLength == s.Chain.Bones.Length).ToArray();
+            s.ChainLength >= 3 && s.ChainLength == s.Chain.Bones.Length).ToArray();
         var motion = new Movement(rig, allBones, states, colliders, Movement.Read(sample, allBones, springSet), scene.Wind, loopPeriodSec);
         motion.Settle(Math.Clamp(warmupFrames, 0, 120), (float)start / Scene.Fps);
 

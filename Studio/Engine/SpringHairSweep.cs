@@ -4,7 +4,12 @@ public static partial class SpringSolver
 {
     // Extra pitch along the hanging sheet, in degrees from the simulated style.
     // Lift over the arm, then turn back down so the ends still follow the spring.
-    static readonly float[] SweepArc = [30, 50, 30, 10, 0];
+    static ReadOnlySpan<float> SweepArc(int joints) => joints switch
+    {
+        3 => [30, 45, 10],
+        4 => [30, 50, 20, 0],
+        _ => [30, 50, 30, 10, 0]
+    };
 
     // The arm can pass between a strand's joints in a single frame. Pushing
     // those joints individually can send them to opposite sides of the arm.
@@ -112,11 +117,12 @@ public static partial class SpringSolver
     {
         float limit = SegmentPostColliderCapDeg(root, false) * (MathF.PI / 180);
         float total = 0;
-        for (int j = 0; j < SweepArc.Length; j++)
+        var arc = SweepArc(root.ChainLength);
+        for (int j = 0; j < arc.Length; j++)
         {
             string bone = root.Chain.Bones[j];
             V old = Turns.Read(key, "r/", bone);
-            V next = old with { X = old.X + SweepArc[j] * amount - total };
+            V next = old with { X = old.X + arc[j] * amount - total };
             var turn = Turns.Of(next);
             float angle = 2 * MathF.Acos(Math.Clamp(turn.W, -1, 1));
             if (angle > limit)

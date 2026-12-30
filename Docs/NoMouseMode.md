@@ -245,6 +245,11 @@ Hair follows the real arc of a fast turn or kick, lies on the moving trunk and l
 character faces, and returns to its designed style when the body stops. `physics bake` does the same for
 ears, tails and wings as well.
 
+Loose back hair with three or more joints lifts as an arm swings behind the body
+and settles as it passes. Side locks and overhead reaches can still intersect.
+Use `physics hair-loop soft` on a loop to keep strands you posed by hand.
+Regular hair simulation replaces those poses.
+
 Use `physics skirt` to make a skirt swing behind the body, open in a spin and slide over the legs
 instead of letting them through. It needs a character with a skirt and at least two poses, records
 every frame, and changes nothing else in the clip. Standing still, the skirt goes back to its designed
