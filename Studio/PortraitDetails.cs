@@ -4,10 +4,10 @@ namespace Studio;
 
 public partial class Editor
 {
-    Slider? pendingPortrait;
+    bool pendingPortrait;
     bool NeedsPortraitDecision()
     {
-        if (pendingPortrait == null || !Inspector.Children.Contains(pendingPortrait)) return false;
+        if (!pendingPortrait) return false;
         Say("Choose Apply portrait or Cancel before continuing.");
         return true;
     }
@@ -16,6 +16,7 @@ public partial class Editor
     // Stage them on a copy so dragging a slider never rebuilds the whole rig.
     void PortraitDetails(CharacterRecipe source)
     {
+        if (NeedsPortraitDecision()) return;
         var next = LegShape.Copy(source, null, null);
         var face = next.Face;
         var eyes = face.Eyes;
@@ -26,6 +27,7 @@ public partial class Editor
 
         void Back()
         {
+            pendingPortrait = false;
             Inspect();
             InspectorScroll.ScrollToTop();
         }
@@ -39,6 +41,7 @@ public partial class Editor
             {
                 Mouse.OverrideCursor = Cursors.Wait;
                 rig = LegShape.Refit(scene, rig, next, Remember);
+                pendingPortrait = false;
                 Refresh();
                 InspectorScroll.ScrollToTop();
                 Say("Updated the head and eyes. Undo restores the previous portrait.");
@@ -63,7 +66,7 @@ public partial class Editor
                 IsMoveToPointEnabled = true, Margin = new(2, 0, 2, 3), SmallChange = .01, LargeChange = .1 };
             AutomationProperties.SetName(slider, name);
             void Show() => value.Text = $"{slider.Value:0%}";
-            slider.ValueChanged += (_, _) => { pendingPortrait = slider; change((float)slider.Value); Show(); };
+            slider.ValueChanged += (_, _) => { pendingPortrait = true; change((float)slider.Value); Show(); };
             slider.MouseDoubleClick += (_, e) => { slider.Value = current; e.Handled = true; };
             Show();
             Inspector.Children.Add(slider);

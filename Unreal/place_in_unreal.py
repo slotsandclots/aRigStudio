@@ -4,7 +4,7 @@
 # layout.json. In Unreal: turn on the Python Editor Script Plugin and Editor Scripting Utilities once,
 # open the level the place should go in, choose Tools > Execute Python Script and pick that copy.
 #
-# It imports each piece once, with its collision, into /Game/aRigStudio/<place>, then stands copies
+# It imports each piece once, with its collision, into /Game/aRigStudio/Place_<id>, then stands copies
 # of them in the open level. Detailed pieces come with lighter versions, which become the LODs of their
 # mesh: Unreal shows those from far away where Nanite is off or can't draw the piece. Running it again after a rebuild replaces what it placed before and
 # nothing else. Unreal's own Import Into Level can also read the whole-place file, but it leaves
@@ -16,6 +16,7 @@ import json
 import math
 import os
 import re
+import uuid
 
 FORMAT = "aRigStudio place layout 1"
 # How far, in centimetres, an imported piece may be from the size the layout gives.
@@ -101,17 +102,24 @@ def read_layout(folder):
 
 # ---------------------------------------------------------------- inside Unreal
 
-def import_file(unreal, path, into):
+def import_file(unreal, path, into, temporary=None):
     """Imports one GLB and returns its Static Meshes, the solid one first."""
     task = unreal.AssetImportTask()
     task.filename = path
     task.destination_path = into
     task.automated = True
-    task.replace_existing = True
+    task.replace_existing = temporary is None
     task.save = False
     unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
     # Only what this import made. The folder may still hold meshes from an earlier version of the piece.
-    found = [unreal.EditorAssetLibrary.load_asset(p) for p in task.get_editor_property("imported_object_paths")]
+    paths = list(task.get_editor_property("imported_object_paths"))
+    if temporary is not None:
+        # Only newly imported assets in this job's private destination can be removed.
+        for item in paths:
+            if not item.startswith(into + "/") or "\\" in item or any(s in (".", "..") for s in item.split("/")):
+                raise RuntimeError("Unexpected temporary asset path")
+            temporary.add(item)
+    found = [unreal.EditorAssetLibrary.load_asset(p) for p in paths]
     meshes = [a for a in found if isinstance(a, unreal.StaticMesh)]
     # Shapes that arrived as meshes of their own were not understood as collision.
     return sorted((m for m in meshes if not m.get_name().startswith("UCX_")), key=lambda m: len(m.get_name()))
@@ -187,17 +195,19 @@ def attach(editor, piece, mesh, versions):
         raise RuntimeError("Unreal did not take the distances")
 
 
-def add_lods(unreal, editor, folder, piece, meshes, into):
+def add_lods(unreal, editor, folder, piece, meshes, into, temporary):
     """Imports a piece's lighter versions and attaches them. Returns why it could not, or None.
 
     A piece without them only costs speed, so nothing that goes wrong here may stop the place.
     """
-    clear_parts(unreal, into)  # A run that was stopped may have left some.
     try:
         versions = []
         for lod in piece["lods"]:
             path = os.path.join(folder, lod["file"])
-            made = import_file(unreal, path, f"{into}/{asset_name(os.path.basename(path)[:-4])}") if os.path.isfile(path) else []
+            dest = f"{into}/{asset_name(os.path.basename(path)[:-4])}"
+            if unreal.EditorAssetLibrary.does_directory_exist(dest):
+                raise RuntimeError("Temporary import folder already exists")
+            made = import_file(unreal, path, dest, temporary) if os.path.isfile(path) else []
             if len(made) != len(meshes):
                 raise RuntimeError(f"{lod['file']} did not import as it should")
             for full, light in zip(meshes, made):
@@ -222,26 +232,40 @@ def full_only(editor, meshes):
             pass  # It keeps what it has, which still shows.
 
 
-def clear_parts(unreal, into):
-    """Deletes the imported lighter versions. Their pieces hold copies, so nothing refers to them."""
-    library = unreal.EditorAssetLibrary
-    try:
-        return not library.does_directory_exist(into) or library.delete_directory(into)
-    except Exception:
-        return False
+def clear_parts(unreal, temporary):
+    """Never recursively delete a folder, even after a partial import."""
+    cleaned = True
+    for path in temporary:
+        try:
+            if not unreal.EditorAssetLibrary.delete_asset(path):
+                cleaned = False
+        except Exception:
+            cleaned = False
+    return cleaned
+
+
+def place_identity(layout, folder):
+    # Old exports have no ID. Isolate them by folder without claiming old name-only actors.
+    if "placeId" not in layout:
+        return uuid.uuid5(uuid.NAMESPACE_URL, os.path.normcase(os.path.realpath(folder))).hex
+    key = layout["placeId"]
+    if not isinstance(key, str) or not re.fullmatch("[0-9a-f]{32}", key) or key == "0" * 32:
+        raise RuntimeError("Invalid place identity. Rebuild this place in aRigStudio.")
+    return key
 
 
 def build(unreal, folder):
     if not hasattr(unreal, "EditorAssetLibrary"):
         raise RuntimeError("Turn on the Editor Scripting Utilities plugin (Edit > Plugins), restart Unreal and run this again.")
     layout = read_layout(folder)
-    name = asset_name(layout["name"])
-    home, tag = f"/Game/aRigStudio/{name}", f"aRigStudio place {name}"
+    key = place_identity(layout, folder)
+    name = f'{asset_name(layout["name"])}_{key[:8]}'
+    home, tag = f"/Game/aRigStudio/Place_{key}", f"aRigStudio place id {key}"
     editor = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
     actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     pieces, ground = layout["pieces"], layout.get("ground")
     notes, meshes, plain, left_over = [], {}, {}, False
-    parts = f"{home}/{PARTS}"
+    parts = f"{home}/{PARTS}/{uuid.uuid4().hex}"
     detailed = [piece["id"] for piece in pieces if piece.get("lods")]
     lods_work = all(hasattr(editor, name) for name in LOD_TOOLS)
     if detailed and not lods_work:
@@ -272,8 +296,10 @@ def build(unreal, folder):
                 # Importing over a mesh from an earlier run may leave that run's lighter versions on it.
                 full_only(editor, made)
                 if piece.get("lods"):
-                    problem = add_lods(unreal, editor, folder, piece, made, parts)
-                    left_over = not clear_parts(unreal, parts)
+                    temporary = set()
+                    problem = add_lods(unreal, editor, folder, piece, made, parts, temporary)
+                    if not clear_parts(unreal, temporary):
+                        left_over = True
                     if problem:
                         plain[piece["id"]] = problem
             if piece["collision"] and not editor.get_simple_collision_count(made[0]) + editor.get_convex_collision_count(made[0]):
@@ -282,7 +308,7 @@ def build(unreal, folder):
         if plain:
             notes.append(f"{', '.join(plain)} got no lighter versions for far away, so the full one shows at any distance ({next(iter(plain.values()))}).")
         if left_over:
-            notes.append(f"the folder {parts} is left over from importing. You can delete it.")
+            notes.append(f"some temporary assets could not be removed. Review {parts}.")
         step("Importing the ground")
         land = import_file(unreal, os.path.join(folder, ground["file"]), f"{home}/ground") if ground else []
         if ground and not land:

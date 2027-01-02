@@ -228,8 +228,8 @@ public sealed partial class Session
                 if (Scene.Design!.DrawnHair is not { Groups.Count: > 0 } now) throw Problem("There is no drawn hair to save yet.");
                 string json = Same(args[0], "all") && now.Groups.All(g => !Same(g.Name, "all")) ? HairEdit.Write(now) : HairEdit.Write(Of(now, args[0]));
                 string file = string.Join(' ', args.Skip(1));
-                Directory.CreateDirectory(Path.GetDirectoryName(PathOf(file))!);
-                Scene.Write(PathOf(file), System.Text.Encoding.UTF8.GetBytes(json));
+                Directory.CreateDirectory(Path.GetDirectoryName(OutputPath(file))!);
+                Scene.Write(OutputPath(file), System.Text.Encoding.UTF8.GetBytes(json));
                 Say("Saved the hair as " + file);
                 break;
             }

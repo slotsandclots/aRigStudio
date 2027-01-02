@@ -400,11 +400,11 @@ public sealed partial class Session
                 catch (ArgumentException) { throw Problem($"Unknown export target \"{w[^1]}\". Use: for unreal, for unity, or leave it off for Blender and other tools."); }
                 file = string.Join(' ', w.Skip(1).SkipLast(2));
             }
-            Directory.CreateDirectory(Path.GetDirectoryName(PathOf(file))!);
+            Directory.CreateDirectory(Path.GetDirectoryName(OutputPath(file))!);
             Rig.Update(Scene);
-            Scene.Write(PathOf(file), Export.Glb(Scene, Rig, profile, groupMaterials: true));
+            Scene.Write(OutputPath(file), Export.Glb(Scene, Rig, profile, groupMaterials: true));
             Rig.Update(Scene);
-            Say("Exported grouped " + file + " for " + profile.Label + "." + AnimeLook.WriteKitAndTell(PathOf(file), profile, Rig));
+            Say("Exported grouped " + file + " for " + profile.Label + "." + AnimeLook.WriteKitAndTell(OutputPath(file), profile, Rig, OutputPath));
             handled = true;
         }
     }

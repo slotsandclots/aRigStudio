@@ -66,6 +66,40 @@ public static class VrmLoader
         return fresh;
     }
 
+    internal static int[] SkeletonParents(JsonArray nodes)
+    {
+        var parents = new int[nodes.Count];
+        Array.Fill(parents, -1);
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            if (nodes[i] is not JsonObject node || node["children"] is not (null or JsonArray))
+                throw new InvalidDataException("Damaged VRM skeleton: invalid joint data.");
+            if (node["children"] is not JsonArray children) continue;
+            foreach (var child in children)
+            {
+                if (child is not JsonValue value || !value.TryGetValue<int>(out int index) ||
+                    (uint)index >= (uint)nodes.Count || parents[index] != -1)
+                    throw new InvalidDataException("Damaged VRM skeleton: a joint is missing or has multiple parents.");
+                parents[index] = i;
+            }
+        }
+
+        // Check every component, including disconnected joints. Avoid recursion on deep files.
+        var checkedPath = new bool[nodes.Count];
+        var visiting = new bool[nodes.Count];
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            for (int j = i; j >= 0 && !checkedPath[j]; j = parents[j])
+            {
+                if (visiting[j])
+                    throw new InvalidDataException("Damaged VRM skeleton: joint parents form a cycle. Please re-export the character.");
+                visiting[j] = true;
+            }
+            for (int j = i; j >= 0 && !checkedPath[j]; j = parents[j]) checkedPath[j] = true;
+        }
+        return parents;
+    }
+
     public static Rig LoadBase(BodySpec? body = null, FaceSpec? face = null, string? vrmPath = null)
     {
         body ??= new BodySpec();
@@ -76,15 +110,8 @@ public static class VrmLoader
         var gltf = JsonNode.Parse(vrm.JsonBytes)!;
         byte[] bin = vrm.Bin;
 
-        var nodes = gltf["nodes"]!.AsArray();
-        var parentNode = new int[nodes.Count];
-        Array.Fill(parentNode, -1);
-        for (int i = 0; i < nodes.Count; i++)
-        {
-            if (nodes[i]?["children"] is JsonArray ch)
-                foreach (var c in ch)
-                    parentNode[Rig.Index(c)] = i;
-        }
+        var nodes = gltf["nodes"] as JsonArray ?? throw new InvalidDataException("Damaged VRM skeleton: missing joints.");
+        var parentNode = SkeletonParents(nodes);
 
         // Compute world position of every glTF node flipped 180 deg around Y (x => -x, z => -z) so base faces +Z.
         var nodeWorld = new V[nodes.Count];

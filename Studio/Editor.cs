@@ -313,6 +313,7 @@ public partial class Editor : Window
     }
     void Import()
     {
+        if (NeedsPortraitDecision()) return;
         var d = new OpenFileDialog { Filter = "Wavefront geometry (*.obj)|*.obj" };
         if (d.ShowDialog() == true) { Add(Prop.FromObj(d.FileName), true); Fit(); }
     }

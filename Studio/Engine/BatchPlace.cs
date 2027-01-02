@@ -32,7 +32,9 @@ public sealed partial class Session
         var place = PlaceRecipe.Open(File.ReadAllText(path));
         var asked = ReadChanges(place, changes, example);
         var plan = PlaceBuilder.Plan(place, asked, Folder, Path.GetDirectoryName(path));
-        string folder = PathOf(output);
+        string folder = OutputPath(output);
+        OutputPath(Path.Combine(folder, "pieces"));
+        OutputPath(Path.Combine(folder, "layout.json"));
         PlaceBuilder.CheckOutput(folder, plan, unreal);
         string blender = BlenderBridge.Find() ?? throw Problem(BlenderBridge.Missing.Replace("props", "places"));
         foreach (string warning in plan.Warnings) Say("Check: " + warning);

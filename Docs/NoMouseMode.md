@@ -25,6 +25,14 @@ other way round. Files named in the instructions are found and saved next to the
 file. What happened is written to `my-instructions.txt.log.txt`. If a line cannot be done, the
 program stops there and the log says which line and why.
 
+By default, outputs must stay in the instruction file's folder or a subfolder.
+Use ordinary folders without symbolic links or junctions. Input files can still
+come from a shared library. For a trusted job that needs to write elsewhere,
+add `--allow-outside-output` **when launching** either version of the program.
+For example, `Desktop\aRigStudio.exe run my-instructions.txt --allow-outside-output`
+allows this run to replace files anywhere your account can write. The instruction
+file itself cannot enable this option.
+
 ## A first example
 
 `Docs/examples/mira-longer-hair.txt` changes Mira, makes a picture sheet, and takes the change back:

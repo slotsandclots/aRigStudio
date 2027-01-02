@@ -259,6 +259,8 @@ public sealed partial class Session
     public Scene Scene = new() { Model = "Empty" };
     public Rig Rig = new("Empty");
     public string Folder = Directory.GetCurrentDirectory();
+    public bool AllowOutsideOutput { get; init; }
+    public const string OutsideOutputOption = "--allow-outside-output";
     public readonly List<string> Log = [];
     readonly UndoSteps undo = new(int.MaxValue, 256_000_000);
     static readonly CultureInfo Plain = CultureInfo.InvariantCulture;
@@ -294,6 +296,33 @@ public sealed partial class Session
     }
     internal void Say(string message) => Log.Add(message);
     internal string PathOf(string name) => Path.GetFullPath(Path.Combine(Folder, name));
+    // Reads can reference a shared asset library. Only the caller can widen the output boundary.
+    internal string OutputPath(string name)
+    {
+        string path = PathOf(name);
+        if (AllowOutsideOutput) return path;
+        string root = Path.GetFullPath(Folder);
+        string prefix = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
+        if (!path.StartsWith(prefix, StringComparison.Ordinal) || path.Length == prefix.Length)
+            throw Problem($"Save inside the instructions folder. For trusted jobs only, launch with {OutsideOutputOption}.");
+
+        // GetFullPath resolves dots but not symbolic links or Windows junctions.
+        string current = root;
+        foreach (string part in path[prefix.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (OperatingSystem.IsWindows() && (part.Contains(':') || part.EndsWith(' ') || part.EndsWith('.')))
+                throw Problem("Choose a plain Windows file or folder name for output.");
+            current = Path.Combine(current, part);
+            try
+            {
+                if (File.GetAttributes(current).HasFlag(FileAttributes.ReparsePoint))
+                    throw Problem("Save directly in the instructions folder or a subfolder without links or junctions.");
+            }
+            catch (FileNotFoundException) { }
+            catch (DirectoryNotFoundException) { }
+        }
+        return path;
+    }
     internal void Remember() => undo.Push(Scene.Pack());
     internal void LoadRig(Scene next, Rig rig)
     {
@@ -477,7 +506,7 @@ public sealed partial class Session
                 break;
             case "save-pose":
                 Count(1, 99, "save-pose salute.arigpose");
-                SavedPose.Capture(Scene, Rig).Save(PathOf(rest));
+                SavedPose.Capture(Scene, Rig).Save(OutputPath(rest));
                 Say($"Saved pose to {rest}.");
                 break;
             case "apply-pose":
@@ -534,8 +563,8 @@ public sealed partial class Session
                 break;
             case "save":
                 Count(1, 99, "save my-character.arig");
-                Directory.CreateDirectory(Path.GetDirectoryName(PathOf(rest))!);
-                Scene.Save(PathOf(rest));
+                Directory.CreateDirectory(Path.GetDirectoryName(OutputPath(rest))!);
+                Scene.Save(OutputPath(rest));
                 Say("Saved " + rest);
                 break;
             case "export":
@@ -548,8 +577,8 @@ public sealed partial class Session
                     if (!written.Success) throw Problem("Write it like this: export my-character.vrm   (or: export my-character.vrm by Studio Name, or: export my-character.vrm 1.0 by Studio Name)");
                     string avatar = written.Groups[1].Value, author = written.Groups[4].Success ? written.Groups[4].Value.Trim() : "aRigStudio";
                     bool newer = written.Groups[2].Success;
-                    Directory.CreateDirectory(Path.GetDirectoryName(PathOf(avatar))!);
-                    Scene.Write(PathOf(avatar), Export.Vrm(Scene, Rig, new VrmInfo(Path.GetFileNameWithoutExtension(avatar), author), newer ? VrmVersion.New : VrmVersion.Old));
+                    Directory.CreateDirectory(Path.GetDirectoryName(OutputPath(avatar))!);
+                    Scene.Write(OutputPath(avatar), Export.Vrm(Scene, Rig, new VrmInfo(Path.GetFileNameWithoutExtension(avatar), author), newer ? VrmVersion.New : VrmVersion.Old));
                     Rig.Update(Scene);
                     Say("Exported " + avatar + " as an avatar for VTuber programs" + (newer ? " (VRM 1.0)" : ""));
                     break;
@@ -562,19 +591,19 @@ public sealed partial class Session
                     catch (ArgumentException) { throw Problem($"Unknown export target \"{w[^1]}\". Use: for unreal, for unity, or leave it off for Blender and other tools."); }
                     rest = string.Join(' ', w.Skip(1).SkipLast(2));
                 }
-                Directory.CreateDirectory(Path.GetDirectoryName(PathOf(rest))!);
+                Directory.CreateDirectory(Path.GetDirectoryName(OutputPath(rest))!);
                 Rig.Update(Scene);
-                Scene.Write(PathOf(rest), Export.Glb(Scene, Rig, profile, groupMaterials: Rig.Procedural && profile.MergeMaterials));
+                Scene.Write(OutputPath(rest), Export.Glb(Scene, Rig, profile, groupMaterials: Rig.Procedural && profile.MergeMaterials));
                 Rig.Update(Scene);
-                Say("Exported " + rest + " for " + profile.Label + "." + AnimeLook.WriteKitAndTell(PathOf(rest), profile, Rig));
+                Say("Exported " + rest + " for " + profile.Label + "." + AnimeLook.WriteKitAndTell(OutputPath(rest), profile, Rig, OutputPath));
                 break;
             case "sheet":
                 Count(1, 99, "sheet my-character.png");
                 Rig.Update(Scene);
                 var (everyone, stage) = OnStage();
                 var (pixels, sw, sh) = Sheet.Turnaround(everyone, stage);
-                Directory.CreateDirectory(Path.GetDirectoryName(PathOf(rest))!);
-                Scene.Write(PathOf(rest), Png.Write(pixels, sw, sh));
+                Directory.CreateDirectory(Path.GetDirectoryName(OutputPath(rest))!);
+                Scene.Write(OutputPath(rest), Png.Write(pixels, sw, sh));
                 Say($"Turnaround sheet saved as {rest}: front, left side, back and right side on top; from above, from below, face and three-quarter underneath.");
                 break;
             case "picture":
@@ -586,17 +615,17 @@ public sealed partial class Session
                     int[] shown;
                     try { shown = Hands.Picture(Scene, Same(w[1], "leftHand"), 900, 1200, Rig); }
                     finally { Rig.Update(Scene); }
-                    Directory.CreateDirectory(Path.GetDirectoryName(PathOf(close))!);
-                    Scene.Write(PathOf(close), Png.Write(shown, 900, 1200));
+                    Directory.CreateDirectory(Path.GetDirectoryName(OutputPath(close))!);
+                    Scene.Write(OutputPath(close), Png.Write(shown, 900, 1200));
                     Say($"Picture ({w[1]}) saved as {close}");
                     break;
                 }
                 string view = Sheet.Views.FirstOrDefault(v => Same(v.Name, w[1])).Name
                     ?? throw Problem($"Unknown view \"{w[1]}\". Use one of: {string.Join(", ", Sheet.Views.Select(v => v.Name))}, leftHand, rightHand.");
                 string file = string.Join(' ', w.Skip(2));
-                Directory.CreateDirectory(Path.GetDirectoryName(PathOf(file))!);
+                Directory.CreateDirectory(Path.GetDirectoryName(OutputPath(file))!);
                 var (cast, together) = OnStage();
-                Scene.Write(PathOf(file), Png.Write(Sheet.Picture(cast, together, view, 900, 1200), 900, 1200));
+                Scene.Write(OutputPath(file), Png.Write(Sheet.Picture(cast, together, view, 900, 1200), 900, 1200));
                 Say($"Picture ({view}) saved as {file}");
                 break;
             case "island":
@@ -909,14 +938,22 @@ public sealed partial class Session
 
     // Runs an instruction file and writes what happened next to it, as <file>.log.txt.
     // Returns 0 when every line worked and 1 otherwise.
-    public static int RunAndReport(string path, Action<string>? print = null)
+    public static int RunAndReport(string path, Action<string>? print = null, bool allowOutsideOutput = false)
     {
-        var session = new Session();
+        var session = new Session { AllowOutsideOutput = allowOutsideOutput };
         int code = 0;
         try { session.RunFile(path); session.Say("Done."); }
         catch (Exception e) { session.Say("Stopped. " + e.Message); code = 1; }
         foreach (string line in session.Log) print?.Invoke(line);
-        try { File.WriteAllLines(Path.GetFullPath(path) + ".log.txt", session.Log); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        try
+        {
+            string log = session.OutputPath(Path.GetFullPath(path) + ".log.txt");
+            Scene.Write(log, System.Text.Encoding.UTF8.GetBytes(string.Join(Environment.NewLine, session.Log) + Environment.NewLine));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            print?.Invoke("Could not write the log. " + e.Message);
+        }
         return code;
     }
 }

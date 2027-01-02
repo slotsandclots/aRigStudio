@@ -139,8 +139,8 @@ public sealed partial class Session
             {
                 Words(1, 99, "expression save my-faces.expressions");
                 string file = string.Join(' ', w.Skip(2)); var data = ExpressionFile.Write(Scene);
-                Directory.CreateDirectory(Path.GetDirectoryName(PathOf(file))!);
-                Scene.Write(PathOf(file), data);
+                Directory.CreateDirectory(Path.GetDirectoryName(OutputPath(file))!);
+                Scene.Write(OutputPath(file), data);
                 Say($"Saved {Scene.OwnExpressions?.Count ?? 0} expressions and {Scene.ShapeFixes?.Count ?? 0} corrections to {file}.");
                 break;
             }

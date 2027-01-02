@@ -65,7 +65,8 @@ public partial class Editor
     }
     void Inspect()
     {
-        pendingPortrait = null;
+        // The portrait panel holds a draft. Only Apply or Cancel may replace it.
+        if (pendingPortrait) return;
         Inspector.Children.Clear();
         if (creatorPanel != null && mode == "Character") { creatorPanel(); return; }
         if (mode == "Sculpt" && Blocked(Current)) { Heading.Text = "Sculpt"; BlockedPanel(Current!); return; }

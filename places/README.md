@@ -39,10 +39,12 @@ so players walk through walls. Use the script instead:
 2. Open the level the place should go in.
 3. Choose **Tools > Execute Python Script** and pick `place_in_unreal.py` in the place's folder.
 
-It imports the pieces into `/Game/aRigStudio/<place>` and stands copies of them in the level, in a
-folder of the same name in the Outliner. Run it again after a rebuild: it replaces the copies it made
-before, including any you moved by hand, and touches nothing else, though Unreal may forget what you
-could undo. In a World Partition level, load the
+It imports the pieces into `/Game/aRigStudio/Place_<id>`. The Outliner shows the name and a short ID.
+Each new build folder gets a unique `placeId` in `layout.json`. Keep that file when rebuilding.
+Copying an entire build preserves its identity. To make an independent place, build into a fresh folder.
+Older name-only imports are left alone, so check for duplicate scenery when upgrading.
+Running the new script again replaces the copies it made before, including any you moved by hand.
+Unreal may clear the undo history. In a World Partition level, load the
 whole area first, since copies that aren't loaded can't be found and would be left behind. **This has not been run in Unreal
 yet**; the test steps are in `Docs/ImportTests.md`.
 

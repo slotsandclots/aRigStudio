@@ -33,7 +33,7 @@ public sealed partial class Session
                     !w[2].EndsWith(".png", StringComparison.OrdinalIgnoreCase))
                     throw Problem("Use study profile|clay|mesh|styled|light file.png [128-768]");
                 var study = ModelStudy.Render(Scene, Rig, w[1].ToLowerInvariant(), side);
-                Scene.Write(PathOf(w[2]), Png.Write(study.Pixels, study.Width, study.Height));
+                Scene.Write(OutputPath(w[2]), Png.Write(study.Pixels, study.Width, study.Height));
                 Say($"Saved {w[1]} study to {w[2]}.");
                 return;
             case "look":
@@ -426,7 +426,7 @@ public sealed partial class Session
             throw Problem("Write it like this: render <view|sheet|overview|bust|back34|feet|lowangle|silhouette> <file.png> [w h]");
 
         Rig.Update(Scene);
-        string dest = PathOf(file);
+        string dest = OutputPath(file);
         Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
         // The partner, when there is one, is in every picture.
         var (scene, rig) = OnStage();
