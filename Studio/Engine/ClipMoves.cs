@@ -13,6 +13,13 @@ public static class ClipMoves
 
     // ---- Joining ------------------------------------------------------------------------
 
+    internal static IEnumerable<string> SkirtTracks(string joint)
+    {
+        foreach (char kind in "rt")
+            foreach (char axis in "xyz")
+                yield return $"{kind}/{joint}/{axis}";
+    }
+
     // One clip as something that can be asked for its pose at any time.
     sealed class Source
     {
@@ -32,6 +39,10 @@ public static class ClipMoves
             tracks = Keys.Values.SelectMany(k => k.Keys).Distinct().ToArray();
             turning = Turning(tracks);
         }
+        internal bool HandPosed(string joint) => !Owned.Contains(joint) && SkirtTracks(joint).Any(track =>
+            tracks.Contains(track) ? Keys.Values.Any(key => key.GetValueOrDefault(track) != 0)
+                                   : still.GetValueOrDefault(track) != 0);
+
         internal Dictionary<string, float> At(float t)
         {
             var pose = new Dictionary<string, float>(still);
@@ -191,6 +202,8 @@ public static class ClipMoves
         foreach (string k in tracks.Where(k => keys.Values.All(p => p[k] == 0)))
             foreach (var key in keys.Values) key.Remove(k);
         var owned = parts.SelectMany(p => p.Owned).ToHashSet();
+        // A later skirt bake must respect hand poses from any contributing clip.
+        owned.RemoveWhere(joint => SkirtRing.Owns(joint) && known.Values.Any(p => p.HandPosed(joint)));
 
         beforeApply?.Invoke();
         scene.NewClip(name);

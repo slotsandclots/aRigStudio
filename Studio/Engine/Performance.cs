@@ -44,11 +44,12 @@ internal static class Performance
     internal const int ExpressionFrames = 36;
     readonly record struct Accent(string Shape, float Weight, int Start, int Peak, int Release, int End)
     {
-        public void Add(Dictionary<string, float> pose, int frame, float strength)
+        public void Add(Dictionary<string, float> pose, int frame, float strength, float limit = 1)
         {
             string key = "f/" + Shape;
             float amount = Weight * strength * Pulse(frame, Start, Peak, Release, End);
-            pose[key] = float.Lerp(pose.GetValueOrDefault(key), 1, amount);
+            float current = pose.GetValueOrDefault(key);
+            pose[key] = current >= limit ? current : float.Lerp(current, limit, amount);
         }
     }
 
@@ -75,14 +76,21 @@ internal static class Performance
 
         MotionLayer.Apply(scene, scene.Playhead, scene.Playhead + ExpressionFrames, (frame, pose) =>
         {
-            // The lid shape moves both eyes. Yield to a wink on either side as well as a full blink.
-            float closed = pose.GetValueOrDefault("f/EYE_Close") +
-                Math.Max(pose.GetValueOrDefault("f/EYE_Close_L"), pose.GetValueOrDefault("f/EYE_Close_R"));
+            float blink = pose.GetValueOrDefault("f/EYE_Close");
+            float left = pose.GetValueOrDefault("f/EYE_Close_L"), right = pose.GetValueOrDefault("f/EYE_Close_R");
             // A vowel can be split across several shapes during a transition.
             float speech = pose.GetValueOrDefault("f/MTH_A") + pose.GetValueOrDefault("f/MTH_I") +
                 pose.GetValueOrDefault("f/MTH_U") + pose.GetValueOrDefault("f/MTH_E") + pose.GetValueOrDefault("f/MTH_O");
             brows.Add(pose, frame, strength);
-            lids.Add(pose, frame, strength * (1 - Math.Clamp(closed, 0, 1)));
+            if (mood == "delight")
+            {
+                // A wink can leave the open eye fully smiling. Shared joy must fit both lids.
+                left += pose.GetValueOrDefault("f/EYE_Joy_L");
+                right += pose.GetValueOrDefault("f/EYE_Joy_R");
+                lids.Add(pose, frame, strength, 1 - blink - Math.Max(left, right));
+            }
+            else
+                lids.Add(pose, frame, strength * (1 - Math.Clamp(blink + Math.Max(left, right), 0, 1)));
             // LipSync mixes generated speech at evaluation time, regardless of edit order.
             float room = pose.GetValueOrDefault(LipSync.Speech) > 0 ? 1 : 1 - Math.Clamp(2 * speech, 0, 1);
             mouth.Add(pose, frame, strength * room);

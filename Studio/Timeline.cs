@@ -242,6 +242,15 @@ public partial class Editor
             B(Inspector, "Hold feet through clip", HoldFeet);
         }
         EasingPanel();
+        if (SkirtMotion.HasSkirt(rig))
+        {
+            Section(Inspector, "Skirt movement");
+            Hint("Record two poses, then choose a fabric. This replaces timing curves with frame keys. Duplicate the clip first to keep both. Hand-posed panels keep their turns.");
+            var skirt = Row();
+            B(skirt, "Light", () => AddSkirtMotion(SkirtMotion.Fabric.Light), false, "Loose folds that catch more wind");
+            B(skirt, "Regular", () => AddSkirtMotion(SkirtMotion.Fabric.Regular), false, "Balanced swing and settling");
+            B(skirt, "Stiff", () => AddSkirtMotion(SkirtMotion.Fabric.Stiff), false, "Firm folds that follow the hips more closely");
+        }
         if (SpringSolver.HasHair(scene, rig))
         {
             Section(Inspector, "Hair movement");
@@ -354,6 +363,58 @@ public partial class Editor
         if (scene.Keys.Count < 2) { Say("Record at least two poses first."); return; }
         Change(() => SpringSolver.BakeHair(scene, rig, soft));
         Say("Added hair movement. Press Space to preview or Ctrl+Z to undo.");
+    }
+
+    bool simulatingSkirt;
+
+    async void AddSkirtMotion(SkirtMotion.Fabric fabric)
+    {
+        if (simulatingSkirt) { Say("Skirt simulation is already running."); return; }
+        Stop();
+        if (!Settle()) return;
+        if (scene.Keys.Count < 2) { Say("Record at least two poses first."); return; }
+        if (!SkirtMotion.CanBake(scene, rig)) { Say("Every skirt panel has a manual pose. Leave a panel free for simulation."); return; }
+        var source = scene;
+        string snapshot = source.Pack();
+        var panel = Inspector.Children[0];
+        var folder = System.IO.Path.GetDirectoryName(file);
+        simulatingSkirt = true;
+        Say("Simulating the skirt. Stay in Animate and keep the playhead still until it finishes.");
+        try
+        {
+            var next = await Task.Run(() => SimulateSkirt(snapshot, folder, fabric));
+            if (!IsLoaded) return;
+            // An inspector can contain edits that aren't in the project snapshot yet.
+            if (playing || !Inspector.Children.Contains(panel) || Keyboard.FocusedElement is TextBox ||
+                Mouse.Captured != null || Mouse.LeftButton == MouseButtonState.Pressed ||
+                !ApplySkirtMotion(source, snapshot, next))
+                Say("Editing resumed. Skirt motion was discarded.");
+        }
+        catch (Exception e) { if (IsLoaded) Say("Skirt simulation failed. " + e.Message); }
+        finally { simulatingSkirt = false; }
+    }
+
+    static Scene SimulateSkirt(string snapshot, string? folder, SkirtMotion.Fabric fabric)
+    {
+        // The solver updates the rig as it goes. Keep that work off the live scene.
+        var copy = Scene.Read(snapshot);
+        var model = copy.BuildRig(folder);
+        model.Update(copy);
+        SkirtMotion.Bake(copy, model, fabric: fabric);
+        return copy;
+    }
+
+    bool ApplySkirtMotion(Scene source, string snapshot, Scene next)
+    {
+        if (mode != "Animate" || scene != source || scene.Pack() != snapshot) return false;
+        Remember();
+        scene.Keys = next.Keys;
+        scene.Eases = next.Eases;
+        scene.PhysicsOwned = next.PhysicsOwned;
+        scene.Seek(scene.Playhead);
+        Refresh();
+        Say("Skirt movement recorded. Press Space to preview or Ctrl+Z to undo.");
+        return true;
     }
     void ReplaceClip(Action action)
     {

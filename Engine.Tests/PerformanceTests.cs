@@ -94,6 +94,51 @@ public class PerformanceTests
     }
 
     [Theory]
+    [InlineData("wink-left", "_L", "_R")]
+    [InlineData("wink-right", "_R", "_L")]
+    public void DelightOverAHalfWinkKeepsFullJoyWithinEachLidsRange(string wink, string shut, string open)
+    {
+        var scene = new Scene();
+        var rig = scene.BuildRig();
+        const string joy = "f/EYE_Joy", close = "f/EYE_Close";
+        scene.Values[joy] = 1;
+        scene.Key(0);
+        scene.Key(36);
+        scene.Seek(10);
+        FacialMotion.Add(scene, rig, wink, .5f);
+        scene.Seek(0);
+        Performance.Express(scene, rig, "delight", 1);
+
+        var peak = scene.Keys[14];
+        Assert.Equal(.5f, peak[close + shut]);
+        Assert.Equal(.5f, peak[joy + open]);
+        Assert.True(peak["f/BRW_Joy"] > 0 && peak["f/MTH_Joy"] > 0);
+        foreach (var pose in scene.Keys.Values)
+        {
+            Assert.Equal(1, pose[joy] + pose.GetValueOrDefault(joy + open), .00001f);
+            Assert.Equal(1, pose[joy] + pose.GetValueOrDefault(close + shut), .00001f);
+        }
+    }
+
+    [Fact]
+    public void DelightAccountsForAuthoredJoyOnTheOpenEyeEvenWhenTheOtherLidHasRoom()
+    {
+        var scene = new Scene();
+        var rig = scene.BuildRig();
+        scene.Values["f/EYE_Close"] = .1f;
+        scene.Values["f/EYE_Close_L"] = .25f;
+        scene.Values["f/EYE_Joy"] = .2f;
+        scene.Values["f/EYE_Joy_R"] = .55f;
+        Performance.Express(scene, rig, "delight", 1);
+
+        // The right eye has .15 left. Delight uses 30% of that at its peak.
+        Assert.Equal(.245f, scene.Keys[14]["f/EYE_Joy"], .00001f);
+        Assert.All(scene.Keys.Values, pose => Assert.Equal(.55f, pose["f/EYE_Joy_R"]));
+        Assert.Equal(.2f, scene.Keys[0]["f/EYE_Joy"]);
+        Assert.Equal(.2f, scene.Keys[36]["f/EYE_Joy"]);
+    }
+
+    [Theory]
     [InlineData("f/EYE_Close")]
     [InlineData("f/EYE_Close_L")]
     [InlineData("f/EYE_Close_R")]

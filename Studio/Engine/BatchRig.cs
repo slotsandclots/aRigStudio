@@ -265,7 +265,7 @@ public sealed partial class Session
         if (cmd == "physics")
         {
             if (w.Length < 2)
-                throw Problem("Try physics settle [steps], physics wind <x y z strength [gust] [turb]|breeze|gale|off>, physics hair [soft|flow], physics hair-loop [soft|flow], physics skirt, physics cape, physics bake [warmup] or physics clear.");
+                throw Problem("Try physics settle [steps], physics wind <x y z strength [gust] [turb]|breeze|gale|off>, physics hair [soft|flow], physics hair-loop [soft|flow], physics skirt [light|regular|stiff], physics cape, physics bake [warmup] or physics clear.");
             NeedCharacter("physics");
             string sub = w[1].ToLowerInvariant();
             switch (sub)
@@ -324,8 +324,14 @@ public sealed partial class Session
                     handled = true;
                     return;
                 case "skirt":
-                    if (w.Length != 2) throw Problem("Use physics skirt with no extra arguments.");
-                    SkirtMotion.Bake(Scene, Rig, Remember);
+                    var fabric = (w.Length == 2 ? "regular" : w.Length == 3 ? w[2].ToLowerInvariant() : "") switch
+                    {
+                        "light" => SkirtMotion.Fabric.Light,
+                        "regular" => SkirtMotion.Fabric.Regular,
+                        "stiff" => SkirtMotion.Fabric.Stiff,
+                        _ => throw Problem("Use physics skirt [light|regular|stiff].")
+                    };
+                    SkirtMotion.Bake(Scene, Rig, Remember, fabric);
                     Say("Added skirt movement across the clip.");
                     handled = true;
                     return;
@@ -384,7 +390,7 @@ public sealed partial class Session
                     return;
                 }
                 default:
-                    throw Problem($"Unknown physics action \"{w[1]}\". Try physics settle [steps], physics wind <...>, physics hair [soft|flow], physics skirt, physics bake [warmup] or physics clear.");
+                    throw Problem($"Unknown physics action \"{w[1]}\". Try physics settle [steps], physics wind <...>, physics hair [soft|flow], physics skirt [light|regular|stiff], physics bake [warmup] or physics clear.");
             }
         }
 

@@ -413,16 +413,22 @@ public static class Poses
         Rot(scene, bones, "rightLowerLeg", 92f, 0f, 2f);
         Rot(scene, bones, "rightFoot", 18f, 0f, 2f);
 
-        // The asymmetric skirt without lap coverage follows the thighs. Lift
-        // and spread its front panels over the bent legs, leaving the back free.
+        // Lift the five front panels over the thighs at the waist, then bend them
+        // back down halfway along the cloth so the hem falls around the knees.
         if (scene.Design?.Outfit.Bottom is { LapCover: false } bottom &&
             string.Equals(bottom.Type, "asymSkirt", StringComparison.OrdinalIgnoreCase))
         {
-            Rot(scene, bones, "skirt_00_0", -55, 0, 0);
-            Rot(scene, bones, "skirt_01_0", -55, 0, 35);
-            Rot(scene, bones, "skirt_02_0", -55, 0, 35);
-            Rot(scene, bones, "skirt_10_0", -55, 0, -35);
-            Rot(scene, bones, "skirt_11_0", -55, 0, -35);
+            void Panel(int chain, V waist, V bend)
+            {
+                Rot(scene, bones, SkirtRing.Name(chain, 0), waist.X, waist.Y, waist.Z);
+                Rot(scene, bones, SkirtRing.Name(chain, 1), bend.X, bend.Y, bend.Z);
+            }
+
+            Panel(0, new(-50, 0, 0), new(15, 0, 0));
+            Panel(1, new(-55, 0, 20), new(55, -10, -15));
+            Panel(2, new(-40, 25, 50), new(40, -15, -45));
+            Panel(10, new(-40, -25, -50), new(40, 15, 45));
+            Panel(11, new(-55, 0, -20), new(55, 10, 15));
         }
 
         // Arms braced naturally downward beside the hips/ledge, flaring just enough to clear wide hips

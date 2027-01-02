@@ -7,6 +7,21 @@ namespace Studio;
 // be, not down: the skirt is built hanging, and pulling it down again would change how it was designed.
 internal static class SkirtMotion
 {
+    internal enum Fabric { Regular, Light, Stiff }
+
+    // Effective spring frequency, damping ratio, air drag, wind coupling
+    // and the rate at which neighbouring folds share displacement.
+    readonly record struct Response(float Frequency, float Damping, float Air, float Wind, float Spread)
+    {
+        internal static Response For(Fabric fabric) => fabric switch
+        {
+            Fabric.Light => new(.86f, .44f, 1.9f, 4.0f, 18),
+            Fabric.Regular => new(1, .5f, 1.1f, 2.5f, 25),
+            Fabric.Stiff => new(1.28f, .68f, .7f, 1.3f, 36),
+            _ => throw new ArgumentOutOfRangeException(nameof(fabric))
+        };
+    }
+
     const float Gravity = 9.81f;
     // A turn that hardly moves the cloth would otherwise linger.
     const float Fastest = 2.5f, Unwind = 4;
@@ -45,7 +60,7 @@ internal static class SkirtMotion
             Enumerable.Range(0, SkirtRing.Levels).All(level => !Posed(SkirtRing.Name(c, level)))).ToArray();
     }
 
-    internal static void Bake(Scene scene, Rig rig, Action? beforeApply = null)
+    internal static void Bake(Scene scene, Rig rig, Action? beforeApply = null, Fabric fabric = Fabric.Regular)
     {
         if (!HasSkirt(rig)) throw new InvalidOperationException("This character has no skirt to move.");
         if (scene.Keys.Count < 2) throw new InvalidOperationException("Record at least two poses before adding skirt movement.");
@@ -73,7 +88,7 @@ internal static class SkirtMotion
 
         int end = scene.End, start = loop ? -2 * Scene.Fps : 0;
         float? loopPeriod = loop && end > 0 ? (float)end / Scene.Fps : null;
-        var cloth = new Cloth(rig, free, scene.Wind, loopPeriod);
+        var cloth = new Cloth(rig, free, scene.Wind, loopPeriod, Response.For(fabric));
         Cloth.Pose At(int frame)
         {
             Easing.Sample(scene.Keys, scene.Eases, frame, body, sample.Values);
@@ -146,8 +161,11 @@ internal static class SkirtMotion
         M[] matrices;
         M hipSpace, fromHips;
 
-        internal Cloth(Rig rig, int[] chains, WindField? wind = null, float? loopPeriod = null)
+        readonly Response response;
+
+        internal Cloth(Rig rig, int[] chains, WindField? wind, float? loopPeriod, Response response)
         {
+            this.response = response;
             this.wind = wind;
             this.loopPeriod = loopPeriod;
             // Only the joints that matter here: those the skirt and legs follow, and what they hang from.
@@ -155,6 +173,11 @@ internal static class SkirtMotion
             var index = rig.Base.Select((b, i) => (b.Name, i)).ToDictionary(x => x.Name, x => x.i);
             var legs = new[] { "spine", "hips", "leftUpperLeg", "rightUpperLeg", "leftLowerLeg", "rightLowerLeg", "leftFoot", "rightFoot", "leftToes", "rightToes" }
                 .Where(index.ContainsKey).Select(n => index[n]).ToHashSet();
+            // A fitted knee gives some skin weight to a helper driven by the
+            // shin. Dropping those vertices leaves a hole in the collision surface.
+            foreach (var i in index.Values)
+                if (rig.Base[i].HalfTurnOf is string driver && legs.Contains(index[driver]))
+                    legs.Add(i);
             var needed = new HashSet<int>();
             foreach (int b in surface.Bones.Select(b => (int)b).Concat(legs))
                 for (int i = b; i >= 0 && needed.Add(i);) i = index.GetValueOrDefault(rig.Base[i].Parent, -1);
@@ -205,6 +228,9 @@ internal static class SkirtMotion
                     float drop = V.Distance(rest[i], surface.Vertices[c * stride]);
                     float length = V.Distance(surface.Vertices[SkirtRing.Rows * (segs + 1) + c * stride], surface.Vertices[c * stride]);
                     tension[i] = MathF.Tau * float.Lerp(3.2f, 1.35f, MathF.Sqrt((float)r / SkirtRing.Rows)) * Math.Clamp(MathF.Sqrt(.3f / length), .8f, 1.6f);
+                    // Keep the fitting at the waistband. Let the material change
+                    // how readily the lower folds respond to steps and turns.
+                    tension[i] *= float.Lerp(1, response.Frequency, (float)r / SkirtRing.Rows);
                     room[i] = drop * Swing;
                 }
             holds = lists.Select(l => l.ToArray()).ToArray();
@@ -259,8 +285,9 @@ internal static class SkirtMotion
                 if (touching[i]) clearance[i] = V.Dot(rest[i] - wall[i], wallNormal[i]);
         }
 
-        internal Pose Read(Scene scene) => new(bones.Select(b => scene.Rotation(b.Name)).ToArray(),
-            bones.Select(b => scene.Move(b.Name)).ToArray(), bones.Select(b => scene.Scale(b.Name)).ToArray());
+        internal Pose Read(Scene scene) => new(bones.Select(b => b.Turn(scene)).ToArray(),
+            bones.Select(b => b.HalfTurnOf == null ? scene.Move(b.Name) : b.Place(scene) - b.Offset).ToArray(),
+            bones.Select(b => scene.Scale(b.Name)).ToArray());
 
         // Joints are turned before their children are placed, so a kick between two frames follows its arc.
         void Place(Pose a, Pose b, float t)
@@ -394,7 +421,7 @@ internal static class SkirtMotion
             // only the difference pulls.
             V down = V.Normalize(V.TransformNormal(-V.UnitY, hipSpace));
             V lean = (-V.UnitY - down) * Gravity * .6f;
-            const float follow = .5f, air = 1.1f;
+            float follow = response.Damping, air = response.Air;
             bool hasWind = wind is { Strength: > 1e-5f };
             for (int i = 0; i < count; i++)
             {
@@ -405,14 +432,14 @@ internal static class SkirtMotion
                 {
                     int row = i / columns;
                     float rowFrac = SkirtRing.Rows > 1 ? (float)row / (SkirtRing.Rows - 1) : 1f;
-                    accel += wind!.Evaluate(at[i], timeSec, loopPeriod) * (2.5f * (0.35f + 0.65f * rowFrac));
+                    accel += wind!.Evaluate(at[i], timeSec, loopPeriod) * (response.Wind * (0.35f + 0.65f * rowFrac));
                 }
                 speed[i] = (speed[i] + (k * (home[i] - at[i]) + c * homeSpeed + accel) * dt) / (1 + (c + air) * dt + k * dt * dt);
                 before[i] = at[i];
                 at[i] += speed[i] * dt;
             }
             // Neighbours share what moves them, so the cloth bends in folds instead of tearing.
-            float share = 1 - MathF.Exp(-25 * dt);
+            float share = 1 - MathF.Exp(-response.Spread * dt);
             for (int i = 0; i < count; i++)
             {
                 int row = i / columns, column = i % columns;

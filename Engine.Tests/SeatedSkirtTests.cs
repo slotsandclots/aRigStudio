@@ -6,6 +6,38 @@ public class SeatedSkirtTests
     [Theory]
     [InlineData("vesper")]
     [InlineData("vesper-studio")]
+    public void SeatedFrontCurvesDownOverTheKneesAndKeepsTheAsymmetricHem(string recipe)
+    {
+        var editor = new Session();
+        editor.Run("recipe " + recipe);
+        editor.Run("pose seated");
+        var skirt = editor.Rig.Parts.Single(p => p.Name == "outfit_skirt");
+
+        // Each row starts and ends at the centre front. Sample matching tips of the ten-tooth hem.
+        int stride = skirt.World.Length / (SkirtRing.Rows + 1);
+        int tooth = (stride - 1) / 10;
+        int middle = SkirtRing.Rows / 2 * stride;
+        int hem = SkirtRing.Rows * stride;
+        float HeightMm(int index) => skirt.World[index].Y * 1000;
+
+        // The old flat front dropped only 2–4 mm over its lower half. The curve should
+        // steepen towards the hem while the cloth still reaches forward over the lap.
+        float upperDrop = HeightMm(0) - HeightMm(middle);
+        float lowerDrop = HeightMm(middle) - HeightMm(hem);
+        Assert.InRange(lowerDrop, 40f, 60f);
+        Assert.True(lowerDrop > upperDrop + 15, $"Upper drop {upperDrop:F1} mm, lower drop {lowerDrop:F1} mm.");
+        Assert.True(skirt.World[hem].Z - skirt.World[middle].Z > .12f);
+
+        int longSide = stride - 1 - tooth;
+        Assert.InRange(HeightMm(hem + tooth) - HeightMm(hem + longSide), 50f, 80f);
+        foreach (int column in new[] { longSide, tooth })
+            Assert.True(HeightMm(middle + column) - HeightMm(hem + column) > 20,
+                $"Front tip at column {column} should hang below the lap.");
+    }
+
+    [Theory]
+    [InlineData("vesper")]
+    [InlineData("vesper-studio")]
     public void VesperSitsWithoutChangingTheOutfitOrLegPose(string recipe)
     {
         var editor = new Session();
@@ -27,9 +59,6 @@ public class SeatedSkirtTests
         var seated = skin.World.ToArray();
         // The stock seated pose originally cut through 130 outer skirt triangles here.
 
-        // Only the five front roots move. Their children carry the hem and lining.
-        string[] joints = ["skirt_00_0", "skirt_01_0", "skirt_02_0", "skirt_10_0", "skirt_11_0"];
-
         for (int frame = 0; frame <= scene.End; frame++)
         {
             scene.Seek(frame);
@@ -49,7 +78,12 @@ public class SeatedSkirtTests
         var rotations = glb["animations"]![0]!["channels"]!.AsArray().Select(c => c!["target"]!)
             .Where(t => t["path"]!.ToString() == "rotation")
             .Select(t => nodes[t["node"]!.GetValue<int>()]!["name"]!.ToString()).ToHashSet();
-        foreach (string joint in joints) Assert.Contains(joint, rotations);
+        // Export both the lift and the bend for each of the five front panels.
+        foreach (int chain in new[] { 0, 1, 2, 10, 11 })
+        {
+            Assert.Contains(SkirtRing.Name(chain, 0), rotations);
+            Assert.Contains(SkirtRing.Name(chain, 1), rotations);
+        }
     }
 
     // Compare the side of each cloth triangle facing its corresponding lining at rest and in motion.

@@ -4,8 +4,8 @@ namespace Studio;
 //
 // The body is placed halfway between two frames as well, along the arc its joints really take, so a
 // spinning kick swings the strands round and does not jerk them across. They then lie on the body's own
-// shape, whichever way it faces. Arms are left out: hair has too few joints to go round one, and thin
-// locks beside the face were caught on the wrong side of a raised hand.
+// shape, whichever way it faces. Direct arm pushes snag the thin locks beside the face. Instead,
+// SpringHairSweep.cs checks the loose back hair against swinging arms after the motion is solved.
 public static partial class SpringSolver
 {
     // The turn, place and size of every joint at one frame.
