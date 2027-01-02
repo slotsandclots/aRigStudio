@@ -75,5 +75,21 @@ public partial class Editor
         History(undo, redo);
         Press("Only a part");
         Press("On the spot");
+
+        Go(0); Press("Keep");
+        Go(12); Press("Set A"); Go(36); Press("Set B");
+        Press("0.5×"); Pick("Right arm"); Press("75%");
+        Play();
+        require(playing && playback == new PreviewLoop(12, 36, .5) && frame == 12, "Loop starts at A");
+        Stop();
+        require(JsonSerializer.Serialize(scene.Keys) == waveKeys, "Preview changed clip keys");
+        Press("Blend into new clip");
+        require(scene.ClipCount == 2 && frame == 24 && loopA == 12 && loopB == 36, "Blend on duplicate");
+        capture("pose-preview");
+        History(undo, redo);
+        require(scene.ClipCount == 1 && JsonSerializer.Serialize(scene.Keys) == waveKeys, "Undo blend");
+        heldPose = null;
+        poseRegion = "Whole pose"; poseStrength = 100;
+        Press("1×");
     }
 }

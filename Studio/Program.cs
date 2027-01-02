@@ -277,6 +277,10 @@ public partial class Editor
         detail.Value = .72;
         Require(scene.Design!.Face.Eyes.Detail == 0, "Unapplied portrait leaked into the character");
         Require(!Save(false), "Save should wait for a portrait decision");
+        int portraitFrame = frame;
+        Go(frame + 1); Play(); Insert(); Switch("Animate");
+        Require(frame == portraitFrame && !playing && Inspector.Children.Contains(detail) && !Settle(),
+            "Navigation should preserve the unfinished portrait");
         int steps = undo.Count;
         History(undo, redo);
         Require(undo.Count == steps, "Undo discarded an earlier edit during portrait design");

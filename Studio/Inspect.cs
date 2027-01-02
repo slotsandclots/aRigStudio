@@ -557,6 +557,7 @@ public partial class Editor
     void Skeleton()
     {
         Section(Inspector, "Pose tools");
+        if (rig.Bones.Count > 0) B(Inspector, "Keep pose for Animate", () => KeepPose(false));
         var row = Row();
         if (rig.Base.Count > 0 || PlantedPose.Available(rig))
         {

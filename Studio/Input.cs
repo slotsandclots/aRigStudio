@@ -275,7 +275,7 @@ public partial class Editor
             (false, Key.F) => Fit,
             (false, Key.Left) => () => Go(frame - 1),
             (false, Key.Right) => () => Go(frame + 1),
-            (false, Key.Escape) => () => { Stop(); ClearFace(); Refresh(); }
+            (false, Key.Escape) => () => { if (NeedsPortraitDecision()) return; Stop(); ClearFace(); Refresh(); }
             ,
             _ => null
         };

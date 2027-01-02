@@ -6,7 +6,15 @@ The Windows app uses C# and WPF on .NET 10. Mira, Nova and Aria in Characters ar
 
 Under Character, the Studio editions of Celeste, Vesper, Nyx and Lyra use separate recipes. The original editions and embedded models remain available. Each Studio edition has its own head shape, eye shading, body proportions and finished hair. Vesper wears a layered bob. The seated pose also turns the front panels of her asymmetric skirt so they clear her legs.
 
-In **Sculpt face → Portrait details**, use **Model study** to pin the current portrait before changing the sliders. **Apply portrait** rebuilds the character in one undo step. Leaving the panel discards unapplied changes. Projects with iris detail or a layered bob require an editor that understands format 15. Other designs still save in their earliest compatible format.
+In **Sculpt face → Portrait details**, use **Model study** to pin the current portrait before changing the sliders. **Apply portrait** rebuilds the character in one undo step. Apply or cancel before changing frames, playing or exporting. Projects with iris detail or a layered bob require an editor that understands format 15. Other designs still save in their earliest compatible format.
+
+## Review and reuse motion
+
+In **Animate**, set A and B on two different frames. Space repeats both endpoints and everything between them. Clear removes the range. Preview speed leaves the keys and export timing alone. Voice playback always runs at normal speed without looping. Changing clips clears the range except when creating a blended copy.
+
+**Keep** remembers the current pose until you close the editor or keep another pose. In **Rig**, use **Keep pose for Animate**. **Save…** writes the pose currently on screen to an `.arigpose` file. **Open…** loads a pose without changing the character. Pick the part to use and the strength. **Apply at current frame** changes the current clip, preserving adjacent whole frames. **Blend into new clip** eases the pose into a duplicate over A–B. Undo removes the copy.
+
+Poses transfer local rotations and matching expressions. An arm includes the wrist and leaves the fingers alone. A hand includes the wrist and fingers. The character keeps its own proportions, movement through the scene, clothing and hair. Check contacts on characters of different sizes. See [batch commands](../Docs/NoMouseMode.md#reusable-poses).
 
 ## Build
 

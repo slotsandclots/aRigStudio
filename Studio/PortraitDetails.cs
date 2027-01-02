@@ -8,7 +8,7 @@ public partial class Editor
     bool NeedsPortraitDecision()
     {
         if (pendingPortrait == null || !Inspector.Children.Contains(pendingPortrait)) return false;
-        Say("Apply the portrait or click Cancel before saving or undoing.");
+        Say("Choose Apply portrait or Cancel before continuing.");
         return true;
     }
 
@@ -50,7 +50,7 @@ public partial class Editor
         B(row, "Cancel", Back);
         B(row, "Apply portrait", Apply, true);
         B(Row(), "Model study…", OpenModelStudy);
-        Hint("Pin the current face in Model study. Apply once to rebuild the head, hair and textures. Leaving this panel discards unapplied changes.");
+        Hint("Pin the current face in Model study. Apply once to rebuild the head, hair and textures. Choose Cancel to discard changes.");
 
         void Adjust(string name, float current, Action<float> change, float min = 0, float max = 1)
         {

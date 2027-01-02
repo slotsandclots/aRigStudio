@@ -475,6 +475,15 @@ public sealed partial class Session
             case "reach":
                 Remember(); Reach(w);
                 break;
+            case "save-pose":
+                Count(1, 99, "save-pose salute.arigpose");
+                SavedPose.Capture(Scene, Rig).Save(PathOf(rest));
+                Say($"Saved pose to {rest}.");
+                break;
+            case "apply-pose":
+            case "blend-pose":
+                ApplySavedPose(w);
+                break;
             case "pose":
                 Count(1, 1, "pose relax   (or: pose t)");
                 if (!PlantedPose.Available(Rig)) NeedCharacter("pose");

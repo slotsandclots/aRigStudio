@@ -16,6 +16,7 @@ public partial class Editor
     double keyStart;
     bool Settle()
     {
+        if (NeedsPortraitDecision()) return false;
         if (!scene.Pending) return true;
         var answer = MessageBox.Show(this, "Save the current pose as a key? Choose No to discard the unrecorded pose.", "Unrecorded pose", MessageBoxButton.YesNoCancel);
         if (answer == MessageBoxResult.Cancel) return false;
@@ -101,12 +102,15 @@ public partial class Editor
                 Go(scene.End);
                 return;
             }
-            int t = (origin + (int)(clock.Elapsed.TotalSeconds * Scene.Fps)) % scene.End;
+            int t = voicePlayer != null
+                ? Math.Min(scene.End, origin + (int)(clock.Elapsed.TotalSeconds * Scene.Fps))
+                : playback.FrameAt(origin, clock.Elapsed.TotalSeconds);
             if (t != frame) { frame = t; scene.Seek(t); Draw(true); TimeIndicator(); }
         };
     }
     void Insert()
     {
+        if (NeedsPortraitDecision()) return;
         Change(() => scene.Key(frame));
         Say("Pose saved at frame " + frame + ". Drag its diamond to move it.");
     }
@@ -122,12 +126,19 @@ public partial class Editor
         timer.Stop(); playing = false; play.Content = "▶"; Inspect();
         queueStudy?.Invoke();
     }
-    void Play()
+    void Play() => StartPreview(false);
+    void StartPreview(bool voice)
     {
         if (playing) { Stop(); return; }
         if (!Settle()) return;
         if (scene.Keys.Count < 2) { Say("Add two different poses at different frames, or try the Wave clip in Animate."); return; }
         if (mode == "Sculpt") Switch("Animate");
+        CheckLoop();
+        playback = !voice && loopA is int a && loopB is int b
+            ? new PreviewLoop(a, b, reviewSpeed)
+            : new PreviewLoop(0, scene.End - 1, voice ? 1 : reviewSpeed);
+        if (!voice && loopB != null && (frame < playback.First || frame >= playback.Last))
+            Go(playback.First);
         origin = frame; clock.Restart(); timer.Start(); playing = true; play.Content = "Ⅱ";
         if (mode == "Animate") Inspect();
     }
@@ -144,6 +155,7 @@ public partial class Editor
     }
     void Timeline()
     {
+        CheckLoop();
         ClipTitle.Text = scene.Clip;
         auto.Content = scene.AutoKey ? "Auto key on" : "Auto key off";
         auto.Background = scene.AutoKey ? Ink("F5B65E") : Ink("353C4D");
@@ -156,6 +168,13 @@ public partial class Editor
         void Mark(UIElement element, double x, double y)
         {
             Canvas.SetLeft(element, x); Canvas.SetTop(element, y); Ruler.Children.Add(element);
+        }
+        if (loopA is int first)
+        {
+            if (loopB is int last)
+                Mark(new Border { Background = Mint, Opacity = .13, Height = 40, Width = X(last) - X(first) }, X(first), 23);
+            foreach (int edge in new[] { first, loopB ?? first }.Distinct())
+                Mark(new Border { Background = Mint, Height = 40, Width = 2 }, X(edge) - 1, 23);
         }
         for (int i = 0; i <= scene.End; i += step)
         {
@@ -178,6 +197,7 @@ public partial class Editor
     void AnimationPanel()
     {
         ClipPanel();
+        ReviewPanel();
         MotionPanel();
         FightPanel();
         if (FacialMotion.Available(rig))
