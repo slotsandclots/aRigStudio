@@ -9,7 +9,11 @@ public static class Program
     {
         // No-mouse mode: aRigStudio.exe run instructions.txt carries out the file with no window.
         // What happened is written next to it as instructions.txt.log.txt (Docs/NoMouseMode.md).
-        if (args.Length == 2 && args[0] == "run") return File.Exists(args[1]) ? Session.RunAndReport(args[1]) : 1;
+        if (args is ["run", ..])
+        {
+            if (args is not (["run", _] or ["run", _, Session.OutsideOutputOption]) || !File.Exists(args[1])) return 1;
+            return Session.RunAndReport(args[1], allowOutsideOutput: args.Length == 3);
+        }
         bool check = args.Contains("--check");
         try
         {
@@ -275,8 +279,17 @@ public partial class Editor
         var detail = Inspector.Children.OfType<Slider>().Single(s =>
             System.Windows.Automation.AutomationProperties.GetName(s) == "Iris detail");
         detail.Value = .72;
+        Refresh();
+        Inspect();
+        HipPanel();
+        Require(pendingPortrait && Inspector.Children.Contains(detail) && detail.Value == .72,
+            "Refreshing the interface discarded the unfinished portrait");
         Require(scene.Design!.Face.Eyes.Detail == 0, "Unapplied portrait leaked into the character");
         Require(!Save(false), "Save should wait for a portrait decision");
+        int portraitFrame = frame;
+        Go(frame + 1); Play(); Insert(); Switch("Animate");
+        Require(frame == portraitFrame && !playing && Inspector.Children.Contains(detail) && !Settle(),
+            "Navigation should preserve the unfinished portrait");
         int steps = undo.Count;
         History(undo, redo);
         Require(undo.Count == steps, "Undo discarded an earlier edit during portrait design");
@@ -286,6 +299,12 @@ public partial class Editor
         Require(scene.Design.Face.Eyes.Detail == .72f && scene.Design.Face.MouthDepth == .5f, "Apply portrait");
         History(undo, redo);
         Require(scene.Design!.Face.Eyes.Detail == 0 && scene.Design.Face.MouthDepth == .5f, "Undo portrait");
+        PortraitDetails(scene.Design);
+        Inspector.Children.OfType<Slider>().First().Value = .55;
+        Refresh();
+        Inspector.Children.OfType<WrapPanel>().SelectMany(p => p.Children.OfType<Button>())
+            .First(b => b.Content as string == "Cancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(!pendingPortrait && scene.Design.Face.Eyes.Detail == 0, "Cancel should release the draft without changing the face");
         Switch("Sculpt");
         Require(!Previewing && rig.Procedural, "Sculpt replaced the recipe character");
         File.WriteAllText("checks/result.txt", "PASS");

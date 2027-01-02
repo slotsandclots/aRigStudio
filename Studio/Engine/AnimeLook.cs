@@ -131,7 +131,7 @@ public sealed class AnimeLook
 
     // Writes the engine's kit beside an exported file and returns its folder, or null if this
     // export has none.
-    public static string? WriteKit(string exported, ExportProfile profile, Rig rig)
+    public static string? WriteKit(string exported, ExportProfile profile, Rig rig, Func<string, string>? outputPath = null)
     {
         if (!profile.MergeMaterials || rig.Parts.Count == 0) return null;
         string beside = Path.GetDirectoryName(Path.GetFullPath(exported))!;
@@ -139,6 +139,7 @@ public sealed class AnimeLook
         foreach (var (name, bytes) in KitFiles(profile))
         {
             string path = Path.Combine(folder, name.Replace('/', Path.DirectorySeparatorChar));
+            if (outputPath != null) path = outputPath(path);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             if (File.Exists(path))
             {
@@ -155,11 +156,11 @@ public sealed class AnimeLook
 
     // Writes the kit and says so in a sentence, or says why it could not. By then the character is
     // already saved, so a kit file that is locked or read-only must not look like a failed export.
-    public static string WriteKitAndTell(string exported, ExportProfile profile, Rig rig)
+    public static string WriteKitAndTell(string exported, ExportProfile profile, Rig rig, Func<string, string>? outputPath = null)
     {
         try
         {
-            return WriteKit(exported, profile, rig) is not { } kit ? ""
+            return WriteKit(exported, profile, rig, outputPath) is not { } kit ? ""
                 : " The folder \"" + Path.GetRelativePath(Path.GetDirectoryName(Path.GetFullPath(exported))!, kit) + "\" brings the anime shading into the engine.";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -175,7 +176,7 @@ public sealed class AnimeLook
         for (var at = new DirectoryInfo(folder); at?.Parent != null; at = at.Parent)
             if (at.Name.Equals("Assets", StringComparison.OrdinalIgnoreCase) && Directory.Exists(Path.Combine(at.Parent.FullName, "ProjectSettings")))
             {
-                string? script = Directory.EnumerateFiles(at.FullName, "aRigAnimeSetup.cs", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })
+                string? script = Directory.EnumerateFiles(at.FullName, "aRigAnimeSetup.cs", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint })
                     .Order(StringComparer.Ordinal).FirstOrDefault();
                 if (script == null) return null;
                 string editor = Path.GetDirectoryName(script)!, kit = Path.GetDirectoryName(editor)!;

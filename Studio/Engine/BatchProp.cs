@@ -32,7 +32,7 @@ public sealed partial class Session
         PropSettings.Resolve(plan.Recipe, values);
         string blender = BlenderBridge.Find() ?? throw Problem(BlenderBridge.Missing);
         string glb = output + ".glb", sheet = output + "-sheet.png";
-        var made = PropBuilder.Build(recipe, PathOf(glb), PathOf(sheet), blender, Folder, settings: values, collision: unreal);
+        var made = PropBuilder.Build(recipe, OutputPath(glb), OutputPath(sheet), blender, Folder, settings: values, collision: unreal);
         string size = string.Join(" x ", made.Size.Select(s => s.ToString("0.##", CultureInfo.InvariantCulture)));
         string changed = asked.Count == 0 ? "" : " with " + string.Join(", ", asked.Select(a => $"{a.Key} {PropSettings.Named(plan.Settings, a.Key).Show(a.Value)}"));
         Say($"Built \"{made.Name}\"{changed} in Blender {made.Blender}: {made.Points.ToString("N0", CultureInfo.InvariantCulture)} points, {made.Triangles.ToString("N0", CultureInfo.InvariantCulture)} triangles, " +

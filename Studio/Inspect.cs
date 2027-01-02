@@ -65,7 +65,8 @@ public partial class Editor
     }
     void Inspect()
     {
-        pendingPortrait = null;
+        // The portrait panel holds a draft. Only Apply or Cancel may replace it.
+        if (pendingPortrait) return;
         Inspector.Children.Clear();
         if (creatorPanel != null && mode == "Character") { creatorPanel(); return; }
         if (mode == "Sculpt" && Blocked(Current)) { Heading.Text = "Sculpt"; BlockedPanel(Current!); return; }
@@ -557,6 +558,7 @@ public partial class Editor
     void Skeleton()
     {
         Section(Inspector, "Pose tools");
+        if (rig.Bones.Count > 0) B(Inspector, "Keep pose for Animate", () => KeepPose(false));
         var row = Row();
         if (rig.Base.Count > 0 || PlantedPose.Available(rig))
         {

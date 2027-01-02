@@ -4,6 +4,7 @@ public partial class Editor
 {
     void ShowIslandDialog()
     {
+        if (NeedsPortraitDecision()) return;
         if (Previewing) { Say("Click Build figure before adding an island."); return; }
         Stop();
         var panel = new StackPanel { Margin = new(16) };

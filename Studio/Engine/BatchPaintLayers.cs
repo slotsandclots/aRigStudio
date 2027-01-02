@@ -94,8 +94,8 @@ public sealed partial class Session
                 var (_, state) = PaintDesk.Ready(Scene, Rig, paint.Surface);
                 var picture = paint.Layers.Any(l => Same(l.Name, w[3])) ? null : Same(w[3], "all") ? state.Shown : Same(w[3], "base") ? state.Under : Same(w[3], "guide") ? PaintDesk.Guide(state) : null;
                 picture ??= LayerAt(w[2], w[3]).Layer.Pixels(paint.W, paint.H) ?? new int[paint.W * paint.H];
-                Directory.CreateDirectory(Path.GetDirectoryName(PathOf(file))!);
-                Scene.Write(PathOf(file), Png.Write(picture, paint.W, paint.H, picture.Any(c => c >>> 24 != 255)));
+                Directory.CreateDirectory(Path.GetDirectoryName(OutputPath(file))!);
+                Scene.Write(OutputPath(file), Png.Write(picture, paint.W, paint.H, picture.Any(c => c >>> 24 != 255)));
                 Say($"Saved {file} ({paint.W} x {paint.H}).");
                 break;
             }
@@ -202,8 +202,8 @@ public sealed partial class Session
             {
                 Need(4, 99, "layer save face_skin my-makeup.paint");
                 var paint = PaintIn(w[2]); string file = string.Join(' ', w.Skip(3));
-                Directory.CreateDirectory(Path.GetDirectoryName(PathOf(file))!);
-                Scene.Write(PathOf(file), System.Text.Encoding.UTF8.GetBytes(paint.Pack()));
+                Directory.CreateDirectory(Path.GetDirectoryName(OutputPath(file))!);
+                Scene.Write(OutputPath(file), System.Text.Encoding.UTF8.GetBytes(paint.Pack()));
                 Say($"Saved the {Several(paint.Layers.Count, "layer")} on {paint.Surface} as {file}.");
                 break;
             }

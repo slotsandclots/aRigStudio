@@ -62,11 +62,29 @@ public static class BlenderBridge
             .Select(x => Path.Combine(x.dir, "blender.exe"));
     }
 
-    // One of the scripts in the Blender folder, found next to the instructions, the working
-    // folder or the program, the same way character recipes are found.
-    public static string Script(string name, string? baseDir = null) =>
-        CharacterRecipe.SearchRoots(baseDir).Prepend(AppContext.BaseDirectory).Select(root => Path.Combine(root, "Blender", name)).FirstOrDefault(File.Exists)
-        ?? throw new FileNotFoundException($"Could not find Blender/{name}, which comes with aRigStudio. Reinstall aRigStudio or run it from its own folder.");
+    // Keep the optional argument for existing callers. Project folders never supply executable code.
+    public static string Script(string name, string? baseDir = null)
+    {
+        if (name is not ("build_place.py" or "build_prop.py" or "edit_mesh.py" or "drape_cape.py"))
+            throw new InvalidOperationException("Choose a Blender script bundled with aRigStudio.");
+        if (name is "build_place.py" or "build_prop.py") InstalledScript("Blender", "collision.py");
+        if (name == "build_place.py")
+        {
+            InstalledScript("Blender", "build_prop.py");
+            InstalledScript("Blender", "lods.py");
+        }
+        return InstalledScript("Blender", name);
+    }
+
+    internal static string InstalledScript(string folder, string name)
+    {
+        string directory = Path.Combine(AppContext.BaseDirectory, folder);
+        string path = Path.Combine(directory, name);
+        if (!File.Exists(path) || File.GetAttributes(directory).HasFlag(FileAttributes.ReparsePoint) ||
+            File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
+            throw new FileNotFoundException($"Missing or linked {folder}/{name} in the aRigStudio installation. Reinstall aRigStudio.");
+        return path;
+    }
 
     // Explains what went wrong when Blender did not finish the job it was given.
     internal static void Expect(int code, List<string> lines, string report, string job)
@@ -80,6 +98,8 @@ public static class BlenderBridge
     // Runs Blender with no window and returns its exit code and everything it printed.
     public static (int Code, List<string> Lines) Run(string blender, string script, IEnumerable<string> settings, TimeSpan timeout)
     {
+        if (script != Script(Path.GetFileName(script)))
+            throw new InvalidOperationException("Only installed aRigStudio scripts can run in Blender.");
         var start = new ProcessStartInfo(blender)
         {
             RedirectStandardOutput = true,

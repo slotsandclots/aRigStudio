@@ -440,7 +440,12 @@ public class PlaceTests : IDisposable
         Assert.Contains("--unreal", seen);
         Assert.Equal(["layout.json", "motel-sheet.png", "motel.glb", "pieces/box.glb", "pieces/ground.glb", "place_in_unreal.py"], Files(home));
         var layout = JsonNode.Parse(File.ReadAllText(Path.Combine(home, "layout.json")))!;
-        Assert.Equal(["format", "name", "units", "pieces", "instances", "ground", "files"], layout.AsObject().Select(p => p.Key));
+        Assert.Equal(["format", "name", "units", "pieces", "instances", "ground", "files", "placeId"], layout.AsObject().Select(p => p.Key));
+        string id = layout["placeId"]!.ToString();
+        Assert.True(Guid.TryParseExact(id, "N", out _));
+        string other = Path.Combine(folder, "another");
+        PlaceBuilder.Build(first, other, true, 90, 60, FakeBlender(first));
+        Assert.NotEqual(id, JsonNode.Parse(File.ReadAllText(Path.Combine(other, "layout.json")))!["placeId"]!.ToString());
         Assert.Equal("""{"id":"box","file":"pieces/box.glb","mesh":"Solid","low":[-0.5,0,-0.5],"high":[0.5,1,0.5],"collision":1}""", layout["pieces"]![0]!.ToJsonString());
         Assert.Equal("""{"piece":"box","name":"box","at":[1,0,2],"turn":[0,90,0],"quaternion":[0,0.707107,0,0.707107],"scale":2}""", layout["instances"]![0]!.ToJsonString());
         Assert.Equal("""{"file":"pieces/ground.glb"}""", layout["ground"]!.ToJsonString());
@@ -454,6 +459,7 @@ public class PlaceTests : IDisposable
         var second = Plan(Recipe(Room()));
         seen.Clear();
         PlaceBuilder.Build(second, home, false, 90, 60, FakeBlender(second, seen));
+        Assert.Equal(id, JsonNode.Parse(File.ReadAllText(Path.Combine(home, "layout.json")))!["placeId"]!.ToString());
         Assert.DoesNotContain("--unreal", seen);
         Assert.Equal(new[] { "layout.json", "motel-sheet.png", "motel.glb", "notes.txt", "pieces/mine.glb" }.Concat(second.Pieces.Select(p => $"pieces/{p.Id}.glb")).Order(StringComparer.Ordinal), Files(home));
         Assert.True(File.Exists(Path.Combine(folder, "out", "precious.glb")));

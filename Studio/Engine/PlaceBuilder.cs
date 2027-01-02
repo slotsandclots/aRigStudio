@@ -465,9 +465,14 @@ public static class PlaceBuilder
             (int[], int, int) Picture(string name) => Png.Read(File.ReadAllBytes(Path.Combine(views, name + ".png")));
             var (sheet, w, h) = Compose(Picture("overview"), Picture("plan"), [.. Enumerable.Range(1, plan.LowerFloors).Select(n => ($"FLOOR {n} FROM THE BOTTOM", Picture($"floor{n}"))), .. plan.Views.Select((v, i) => (v.Name, Picture($"view{i + 1}")))]);
             Scene.Write(Path.Combine(built, stem + "-sheet.png"), Png.Write(sheet, w, h));
-            File.WriteAllText(Path.Combine(built, LayoutFile), Layout(plan, made, id => MeshIn(Path.Combine(built, PieceFile(id))), targets.Concat(Kept(folder)).Distinct()).ToJsonString(new() { WriteIndented = true }));
+            var layout = Layout(plan, made, id => MeshIn(Path.Combine(built, PieceFile(id))), targets.Concat(Kept(folder)).Distinct());
+            // Preserve identity across rebuilds and folder renames, independently of the recipe name.
+            string previous = Path.Combine(folder, LayoutFile);
+            string? savedId = File.Exists(previous) ? JsonNode.Parse(File.ReadAllText(previous))?["placeId"]?.ToString() : null;
+            layout["placeId"] = (Guid.TryParseExact(savedId, "N", out var placeId) && placeId != Guid.Empty ? placeId : Guid.NewGuid()).ToString("N");
+            File.WriteAllText(Path.Combine(built, LayoutFile), layout.ToJsonString(new() { WriteIndented = true }));
             // Puts the pieces together in Unreal. It travels with the place, since it reads the layout next to it.
-            if (unreal) File.Copy(UnrealScript(baseDir), Path.Combine(built, InUnreal));
+            if (unreal) File.Copy(BlenderBridge.InstalledScript("Unreal", InUnreal), Path.Combine(built, InUnreal));
             Install(built, folder, targets);
             return made;
         }
@@ -475,9 +480,6 @@ public static class PlaceBuilder
     }
 
     const string LayoutFile = "layout.json", InUnreal = "place_in_unreal.py";
-    static string UnrealScript(string? baseDir) =>
-        CharacterRecipe.SearchRoots(baseDir).Prepend(AppContext.BaseDirectory).Select(root => Path.Combine(root, "Unreal", InUnreal)).FirstOrDefault(File.Exists)
-        ?? throw new FileNotFoundException($"Could not find Unreal/{InUnreal}, which comes with aRigStudio. Reinstall aRigStudio or run it from its own folder.");
     static string PieceFile(string id) => $"pieces/{id}.glb";
 
     static List<string> PieceFiles(PlacePlan plan) => [.. plan.Pieces.Select(p => PieceFile(p.Id)), .. plan.Ground == null ? Array.Empty<string>() : [PieceFile("ground")]];

@@ -82,7 +82,7 @@ public partial class Editor
         try
         {
             player.Load();
-            Play();
+            StartPreview(true);
             if (playing)
             {
                 voicePlayer = player;

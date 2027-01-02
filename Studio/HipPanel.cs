@@ -6,6 +6,7 @@ public partial class Editor
     // hip and upper-leg scaling at the same vertices.
     void HipPanel()
     {
+        if (NeedsPortraitDecision()) return;
         if (scene.Design is not { } design) return;
         bool male = MaleBody.Wanted(design.Body);
         Heading.Text = "Body and legs";

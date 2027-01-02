@@ -25,6 +25,14 @@ other way round. Files named in the instructions are found and saved next to the
 file. What happened is written to `my-instructions.txt.log.txt`. If a line cannot be done, the
 program stops there and the log says which line and why.
 
+By default, outputs must stay in the instruction file's folder or a subfolder.
+Use ordinary folders without symbolic links or junctions. Input files can still
+come from a shared library. For a trusted job that needs to write elsewhere,
+add `--allow-outside-output` **when launching** either version of the program.
+For example, `Desktop\aRigStudio.exe run my-instructions.txt --allow-outside-output`
+allows this run to replace files anywhere your account can write. The instruction
+file itself cannot enable this option.
+
 ## A first example
 
 `Docs/examples/mira-longer-hair.txt` changes Mira, makes a picture sheet, and takes the change back:
@@ -234,6 +242,24 @@ Words you can add at the end of `push`, `smooth`, `inflate`, `deflate` and `eras
 | `reach leftHand by 0 0.2 0` | Moves a hand or foot from where it is now. |
 
 `list` shows the joint names. If the spot is too far away, the limb stretches as far as it can and the log says how far short it fell.
+
+### Reusable poses
+
+Save a pose on one character and blend the arm into a second character’s motion. The last instruction saves both clips in one editable project.
+
+```text
+new Mira
+turn rightHand 0 45 0
+save-pose wrist turn.arigpose
+new Nova
+wave
+blend-pose right-arm 75 12 36 wrist turn.arigpose
+save corrected.arig
+```
+
+Use `apply-pose right-arm 50 wrist turn.arigpose` to apply half strength to the current frame instead. Strength runs from 1 to 100. Regions are `whole-pose`, `left-arm`, `right-arm`, `left-hand`, `right-hand`, `legs`, `torso` and `face`. Missing controls stay unchanged. The arm includes the wrist and excludes the fingers. The hand includes both. Only joint rotations and expressions transfer.
+
+Blending duplicates the clip, fades over up to six frames on each side, and keeps frames outside the range unchanged at 24 fps. One or two frames apply at the selected strength without a fade. An edit may add keys to preserve easing at whole frames. Sampling between frames can differ. Use `film review from 12 to 36` to inspect the result and `undo` to remove the edit.
 
 ### Animation
 

@@ -251,7 +251,7 @@ public partial class Editor
         // A click beside the object while adding edges is a miss, not a wish to start over.
         if (mode == "Model" && pickEdges && ctrlSel) return;
         ClearFace();
-        if (item.id == "") { Refresh(); return; }
+        if (item.id == "") { if (!pendingPortrait) Refresh(); return; }
         if (mode == "Materials") { material = item.id; Refresh(); }
         else Say("Choose Materials to tint a surface or Model to edit a mesh.");
     }
@@ -275,7 +275,7 @@ public partial class Editor
             (false, Key.F) => Fit,
             (false, Key.Left) => () => Go(frame - 1),
             (false, Key.Right) => () => Go(frame + 1),
-            (false, Key.Escape) => () => { Stop(); ClearFace(); Refresh(); }
+            (false, Key.Escape) => () => { if (NeedsPortraitDecision()) return; Stop(); ClearFace(); Refresh(); }
             ,
             _ => null
         };

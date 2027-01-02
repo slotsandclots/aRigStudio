@@ -101,7 +101,7 @@ public sealed partial class Session
         var frames = Enumerable.Range(0, (to - from) / every + 1).Select(i => from + i * every).ToArray();
         if (frames.Length > MostFrames) throw Problem($"That is {frames.Length} frames, and a film can have {MostFrames}. Use a shorter range, or every 2.");
 
-        string path = PathOf(folder);
+        string path = OutputPath(folder);
         if (File.Exists(path)) throw Problem($"\"{folder}\" is a file. Give the film a folder of its own.");
         string[] old = OldFilm(path, folder);
 

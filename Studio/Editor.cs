@@ -152,6 +152,7 @@ public partial class Editor : Window
     }
     bool Leave()
     {
+        if (NeedsPortraitDecision()) return false;
         Stop(); if (!dirty) return true;
         var answer = MessageBox.Show(this, "Save your changes before leaving this scene?", "aRigStudio", MessageBoxButton.YesNoCancel);
         return answer == MessageBoxResult.No || (answer == MessageBoxResult.Yes && Save(false));
@@ -271,6 +272,7 @@ public partial class Editor : Window
         nextRig.Update(next);
         scene = next; rig = nextRig; file = path; session = Guid.NewGuid().ToString("N"); copied = null;
         recording = null; ForgetMotion();
+        reviewClip = null; reviewSpeed = 1;
         designingFace = false;
         CloseCreatorPanel();
         undo.Clear(); redo.Clear(); dirty = false; frame = scene.Playhead; selected = FirstObject();
@@ -311,6 +313,7 @@ public partial class Editor : Window
     }
     void Import()
     {
+        if (NeedsPortraitDecision()) return;
         var d = new OpenFileDialog { Filter = "Wavefront geometry (*.obj)|*.obj" };
         if (d.ShowDialog() == true) { Add(Prop.FromObj(d.FileName), true); Fit(); }
     }
@@ -405,6 +408,7 @@ public partial class Editor : Window
     void ClearFace() { View.Face = View.Vertex = -1; View.SelectedFaces.Clear(); View.SelectedEdges.Clear(); dragShares = null; }
     void Switch(string next)
     {
+        if (NeedsPortraitDecision()) return;
         Stop();
         CloseCreatorPanel();
         designingFace = false;

@@ -129,7 +129,8 @@ def pretend(layout, way, collision=True, broken=(), without=(), refuse=False, le
             for half in ("", "_glass"):
                 if half and not any(p.get("glass") and name.startswith(p["id"]) for p in layout["pieces"]):
                     # A glass half that an earlier version of the piece had and this one doesn't.
-                    assets[path + half] = "left over"
+                    if task.replace_existing:
+                        assets[path + half] = "left over"
                     continue
                 # The pane is thinner than the piece, so Unreal gives it a smaller ball.
                 low, high = boxes.get(file, ((0, 0, 0), (1, 1, 1)))
@@ -173,11 +174,10 @@ def pretend(layout, way, collision=True, broken=(), without=(), refuse=False, le
         mesh.screens = sizes
         return True
 
-    def delete(folder):
-        assert folder.endswith("/" + place.PARTS)
+    def delete(path):
+        assert "/" + place.PARTS + "/" in path
         if not leave:
-            for path in [p for p in assets if p.startswith(folder + "/")]:
-                del assets[path]
+            del assets[path]
         return not leave
 
     lods = dict(get_lod_count=lambda m: len(m.lods), remove_lods=lambda m: m.lods.__delitem__(slice(1, None)) or True,
@@ -191,7 +191,7 @@ def pretend(layout, way, collision=True, broken=(), without=(), refuse=False, le
         AssetImportTask=Task, StaticMesh=Mesh, StaticMeshEditorSubsystem=editor, EditorActorSubsystem=actors,
         get_editor_subsystem=lambda kind: kind, ScopedSlowTask=lambda n, what: Progress(), ScopedEditorTransaction=lambda what: contextlib.nullcontext(),
         AssetToolsHelpers=types.SimpleNamespace(get_asset_tools=lambda: types.SimpleNamespace(import_asset_tasks=run)),
-        EditorAssetLibrary=types.SimpleNamespace(load_asset=assets.get, delete_directory=delete,
+        EditorAssetLibrary=types.SimpleNamespace(load_asset=assets.get, delete_asset=delete,
                                                  does_directory_exist=lambda folder: any(p.startswith(folder + "/") for p in assets),
                                                  save_directory=lambda *_, **__: None),
         CollisionTraceFlag=types.SimpleNamespace(CTF_USE_COMPLEX_AS_SIMPLE="surface"),
@@ -326,6 +326,32 @@ def sample(folder):
         json.dump(layout, file)
 
 
+def check_ownership(root):
+    a, b = (os.path.join(root, n) for n in ("first", "second"))
+    sample(a)
+    sample(b)
+    layout = place.read_layout(a)
+    assert place.place_identity(layout, a) != place.place_identity(layout, b)
+    fake, level, assets = pretend(layout, place.WAYS["front along +Y"])
+    for folder, key in ((a, "a" * 32), (b, "b" * 32)):
+        layout["placeId"] = key
+        with open(os.path.join(folder, "layout.json"), "w", encoding="utf-8") as file:
+            json.dump(layout, file)
+    unrelated = "/Game/aRigStudio/Place_" + "a" * 32 + "/" + place.PARTS + "/mine"
+    assets[unrelated] = "mine"
+    place.build(fake, a)
+    original = list(level)
+    first = dict(assets)
+    place.build(fake, b)
+    assert len(level) == 2 * len(original) and all(actor in level for actor in original)
+    assert all(assets[path] is mesh for path, mesh in first.items())
+    other = level[len(original):]
+    place.build(fake, a)
+    assert len(level) == 2 * len(original) and all(actor in level for actor in other)
+    assert all(actor not in level for actor in original)
+    assert assets[unrelated] == "mine"
+
+
 def level_layout(folder):
     """Leaves only pieces that look the same both ways round."""
     path = os.path.join(folder, "layout.json")
@@ -340,6 +366,7 @@ def level_layout(folder):
 if __name__ == "__main__":
     check_turns()
     with tempfile.TemporaryDirectory() as made:
+        check_ownership(made)
         sample(os.path.join(made, "yard"))
         check_build(os.path.join(made, "yard"), uneven=True)
         even = os.path.join(made, "even")
